@@ -24,8 +24,8 @@
   // Members, metres: post (along the wall, then into it), mullion, transom height and depth.
   const POST = { w: 0.12, d: 0.16 }, MULLION = { w: 0.055, d: 0.1 }, TRANSOM = { h: 0.07, d: 0.12 }, LIGHT = 2.4;
   const COLUMN_X = 23.8, COLUMN_Z = Object.freeze(Array.from({ length: 9 }, (_, k) => -34 + k * 8.5)), SCONCE_Y = 3.2;
-  // Seat the stage pier on the outer half of the marble sill, behind the halving board.
-  const columnX = (side, z) => side < 0 && z === 0 ? -(SILL.inner + SILL.outer) / 2 - .08 : side * COLUMN_X;
+  // Every column stands in line at x +-COLUMN_X, the west one at z 0 too: the bandstand stands in front of it.
+  const columnX = side => side * COLUMN_X;
   const GOLD = K.GOLD, PALE_GOLD = "#e0c27e", WHITE = K.WHITE, SHADE = K.SHADE, FLAME = "#ffd27a", WAX = "#f4ead6", GLOW = "#ffe2a8";
   // The terrace, its podium and the balustrade stand outside under the moon alone, where no lamp reaches: their faces
   // keep a little of their own colour (MOONLIT, an emissive share), so they read as a pale edge against the night; so

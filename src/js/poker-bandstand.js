@@ -2,7 +2,8 @@
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
-  const floor = Object.freeze({kind:"bandstand", x:-22.85, z:0, hx:1.04, hz:2.43, solid:true});
+  // In front of the colonnade's west column at z 0, its backdrop clear of the column's sconce.
+  const floor = Object.freeze({kind:"bandstand", x:-22.03, z:0, hx:1.04, hz:2.43, solid:true});
   const gold="#deae65", ivory="#f8e6be", wood="#83472e", ebony="#29242a", velvet="#6f2432";
   const box = (x,y,z,w,h,d,color,emissive=.15) => M.box({w,h,d,color,emissive,offset:{x,y,z}});
   const turned = (x,y,z,profile,color,segments=12,e=.22) =>

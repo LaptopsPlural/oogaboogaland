@@ -41736,7 +41736,7 @@ const pokerGlazingChecks = (BL) => {
       const cols = env.children.filter(n => n.geometry === g.column && g.column === K.column({ h: 8.8 }));
       const colsOk = cols.length === 17 && [-1, 1].every(s => G.COLUMN_Z.filter(z => s < 0 || z !== 0).every(z => cols.some(n => n.position.x === G.columnX(s,z) && n.position.y === 0 && n.position.z === z))) &&
         G.COLUMN_Z.every((z, k) => z === -34 + k * 8.5) && G.COLUMN_X === 23.8;
-      const slots = BL.pokerStatues.SLOTS.map(s => [s.x, s.z]).join(";") === "-22.3,18;22.3,18;-22.3,6;22.3,6;-22.3,-6;22.3,-6;-22.3,-18;22.3,-18";
+      const slots = BL.pokerStatues.SLOTS.map(s => [s.x, s.z]).join(";") === "-22.3,18;22.3,18;-22.3,7;22.3,7;-22.3,-7;22.3,-7;-22.3,-18;22.3,-18";
       const boxes = P.FURNITURE.filter(f => f.kind === "cage" || f.kind === "bar").map(f => [f.kind, f.x, f.z, f.hx, f.hz].join()).join(";") === "bar,-10,-34.55,8,1.65;bar,10,-34.55,8,1.65;cage,22.4,31,1,2.5";
       record("poker glazing: the columns, statues and cage clear the deeper bar footprints", colsOk && slots && boxes, JSON.stringify({ cols: cols.length, slots, boxes }));
       // Rule: the glazing adds no walk block, no pick target, no point light and nothing in the vault's root: the room
