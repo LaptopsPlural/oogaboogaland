@@ -38505,8 +38505,24 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       turn.style.fontSize = "";
       el.dataset.connection = was.connection; conn.textContent = was.conn; rec.hidden = true; cd.textContent = was.cd; cd.classList.toggle("idle", was.idle); turn.textContent = was.turn; help.textContent = was.help;
     }
+    // The bubble is a sibling of the bordered seat button, not of its portrait. Measure their rendered centers,
+    // including the visitor's thicker border. Show the same nodes as showEmote without inventing remote players;
+    // the room's send, routing, expiry and gestures are exercised by the existing emote playthrough.
+    const emotes = seatsAt.map(j => {
+      const seat = seatNodes[j], face = seat.querySelector(".poker-face"), bubble = seat.querySelector(".poker-seat-emote");
+      const saved = { hidden: bubble.hidden, text: bubble.textContent, animation: bubble.style.animation };
+      try {
+        bubble.hidden = false; bubble.textContent = "👏"; bubble.style.animation = "none";
+        const f = face.getBoundingClientRect(), e = bubble.getBoundingClientRect();
+        return { seat: j, yours: seat.classList.contains("yours"), visible: !face.hidden && f.width > 0 && e.width > 0,
+          dx: e.left + e.width / 2 - f.left - f.width / 2, dy: e.top + e.height / 2 - f.top - f.height / 2 };
+      } finally {
+        bubble.hidden = saved.hidden; bubble.textContent = saved.text;
+        if (saved.animation) bubble.style.animation = saved.animation; else bubble.style.removeProperty("animation");
+      }
+    });
     const need = ["waiting", "deal", "preflop", "flop", "turn", "river", "notice", "result", "many", "countdown", "paused", "emote", "stopped", "reconnecting", "long"];
-    return { moved, zoomMoved, missing: need.filter(k => !seen.has(k)), folds, shoved, counting, pausedText, readable, readableAt, privateLabels, handLabels, parts: Object.keys(base).length + Object.keys(chips).length };
+    return { moved, zoomMoved, missing: need.filter(k => !seen.has(k)), folds, shoved, counting, pausedText, readable, readableAt, privateLabels, handLabels, emotes, parts: Object.keys(base).length + Object.keys(chips).length };
   })()`;
   // A long result, written by the panel's own formatter: every one of nine seats paid from a main pot and two side pots,
   // each under a 32-character name. It must stay inside the dock's slot, uncovered, scroll by the device's own input
@@ -38540,6 +38556,8 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       const r = await b.evaluate(hand);
       record(`rule: the Ember Den's table panel holds still through a whole hand on ${size.name} (${size.w}×${size.h}): no core part moves or resizes`,
         !r.moved.length && !r.zoomMoved.length && !r.missing.length && r.readable && r.folds >= 2 && r.shoved && /^Next hand in \d+s$/.test(r.counting) && r.pausedText === "Practice paused", JSON.stringify(r));
+      record(`rule: emote bubbles stay centered over the visitor's and opponents' portraits on ${size.name} (${size.w}×${size.h})`,
+        r.emotes?.length === 4 && r.emotes.some(e => e.yours) && r.emotes.every(e => e.visible && Math.abs(e.dx) <= 1 && Math.abs(e.dy) <= 1), JSON.stringify(r.emotes));
       for (const zoom of [false, true]) {
         const w = await b.evaluate(result("write", zoom));
         // The device's own scrolling over the result: a finger's drag upward on a phone, the mouse wheel on a desktop.
@@ -38556,6 +38574,11 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       }
       record(`rule: every revealed finisher has a hand type on ${size.name}, with no opponent labels before showdown or folded-hand labels`,
         r.privateLabels && r.handLabels?.filter(p => p.expected).length >= 2 && r.handLabels.every(p => p.actual === p.expected), JSON.stringify(r.handLabels));
+      if (process.env.POKER_SHOTS) {
+        await b.evaluate('BL.scenes.poker.debug.poker.react(0,"👏"); __ooga.advance(1 / 30, 1 / 30)');
+        await b.screenshot(join(process.env.POKER_SHOTS, `poker-emote-${size.w}x${size.h}.png`));
+        await b.evaluate('__ooga.advance(BL.pokerEmotes.SHOW_TIME, 1 / 30)');
+      }
     }
   } finally {
     await b.send("Emulation.setDeviceMetricsOverride", { width: PHONE_SIZE.w, height: PHONE_SIZE.h, deviceScaleFactor: 2, mobile: true });
