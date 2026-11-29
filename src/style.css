@@ -10783,13 +10783,6 @@ body[data-lounge-exterior] .poker-return,
   animation: game-coin 2.6s ease-in-out infinite;
 }
 
-#poker-intro-banana {
-  width: 54px;
-  height: 54px;
-  transform-box: view-box;
-  transform-origin: center;
-}
-
 .game-intro-goal {
   margin: 0;
   font-size: 14px;
@@ -10867,17 +10860,6 @@ body[data-lounge-exterior] .poker-return,
   line-height: 1.3;
 }
 
-/* Ember Den's rule tiles contain text only, with no leading icon column. */
-[data-intro="poker"] .game-rules li {
-  grid-template-columns: minmax(0, 1fr);
-  row-gap: 3px;
-  align-content: start;
-}
-
-[data-intro="poker"] .game-rules b {
-  white-space: normal;
-}
-
 .game-intro .actions {
   justify-content: center;
 }
@@ -10931,13 +10913,6 @@ body[data-lounge-exterior] .poker-return,
 @media (max-width: 520px) {
   .game-rules {
     grid-template-columns: 1fr;
-  }
-
-  /* In one column Ember Den's headings sit beside their lines, so the card clears the touch controls. */
-  [data-intro="poker"] .game-rules li {
-    grid-template-columns: max-content minmax(0, 1fr);
-    column-gap: 8px;
-    align-items: baseline;
   }
 
   .game-intro .game-intro-title {
@@ -12413,7 +12388,7 @@ body[data-raid-mirror] #overlay {
   --pk-haloVeil: #45654f8c; --pk-deepVeil: #142820d9;
   pointer-events: none; color: var(--pk-text);
 }
-#poker .poker-return, #poker .game-intro, #poker .poker-focus { pointer-events: auto; }
+#poker .poker-return, #poker .poker-focus { pointer-events: auto; }
 /* Ask Ooga To Move: the line on a computer opponent's seat card, and the bar while the visitor's Ooga carries a guest
    overhead (what the aim says, the keys, Throw and Put down), low in the middle of the floor view, clear of the sticks. */
 .poker-ask { display: block; margin-top: 5px; padding: 3px 4px; font-size: 9px; font-weight: 700; letter-spacing: 0.04em; line-height: 1.2; color: var(--pk-ink); background: var(--pk-accent); border-radius: 6px; overflow-wrap: anywhere; }
@@ -14737,8 +14712,6 @@ body[data-cabinet-phase="menu"] .cloud-hopper-intro .cloud-hopper-scores-title {
   --arcade-button-hover: linear-gradient(#d1cdc6, #bdb8b0); color: var(--ink);
 }
 :is(#block, #poker, #arcade-ui) :is(.race-results, .race-pause) .actions button:is(:hover, .virtual-hover):not(:disabled) { background: var(--arcade-button-hover); }
-#poker .game-intro .actions button { min-height: 38px; border: 2px solid var(--wood-edge); border-radius: 6px; box-shadow: 0 3px 0 var(--nail); white-space: nowrap; }
-#poker .game-intro .actions button:not(:disabled):hover { border-color: var(--wood-edge); }
 .cabinet-exit { background: linear-gradient(#77706a, #4a4541); color: var(--paper); }
 .cabinet-exit:hover { background: linear-gradient(#8a837c, #77706a); }
 

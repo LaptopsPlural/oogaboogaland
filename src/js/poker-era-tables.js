@@ -96,19 +96,20 @@
       p.push(disc(x,.88,z,.16,.056,"#586879"),disc(x,.935,z,.118,.035,blue,12,.66),
         M.moved(crystal(.132,.345,blue),x,.963,z));
     }
-    // Silver conductors, interleaved with short forks and solder pads around the player's rail.
+    // Silver conductors, interleaved with short forks and solder pads around the player's rail. Where the forks meet
+    // each other and the conductor their tops stand at least 4 mm apart (sunk into the felt as needed), so the depth
+    // buffer keeps them apart from across the room.
     railLine(p,routeStart,routeEnd,.96,.025,blue,.57);
     for(let i=0;i<12;i++){
       const a=i*tau/12;
-      const start=edge(a,.967), fork=edge(a+.09,.91), tip=edge(a+.23,.958), low=edge(a+.18,.865);
-      p.push(M.beam(...start,...fork,.020,"#99b5d1",.4),M.beam(...fork,...tip,.024,"#bdeaff",.6),
-        M.beam(...fork,...low,.014,blue,.5),disc(...low,.023,.008,blue,8,.73));
+      p.push(M.beam(...edge(a,.967,.7865),...edge(a+.09,.91,.7865),.020,"#99b5d1",.4),M.beam(...edge(a+.09,.91,.7885),...edge(a+.23,.958,.7885),.024,"#bdeaff",.6),
+        M.beam(...edge(a+.09,.91,.7855),...edge(a+.18,.865,.7855),.014,blue,.5),disc(...edge(a+.18,.865),.023,.008,blue,8,.73));
     }
     return M.merge(...p);
   };
   const workX=-1.08, workZ=-1.17, wheelX=workX+.24, axleY=1.095;
   const proofOfWork=()=>{
-    const p=[box(workX,.931,workZ,.94,.09,.39,"#614d44"),box(workX,.985,workZ,.89,.085,.34,enamel),
+    const p=[box(workX,.931,workZ,.94,.09,.39,"#614d44"),box(workX,.985,workZ,.89,.085,.33,enamel),
       box(workX-.17,axleY,workZ+.054,.44,.23,.205,"#a4754e"),box(workX-.17,axleY,workZ+.16,.414,.207,.018,"#111b1b"),
       text("000",.029,workX-.17,axleY,workZ+.171,"#f4b759",.44,.006)];
     for(const side of [-1,1])p.push(box(workX+side*.431,1.055,workZ,.06,.20,.36,copper));
@@ -164,7 +165,7 @@
     for(let i=0;i<4;i++){
       const start=.18,end=start+Math.PI*1.66/2**i,r=.993-i*.036;
       railLine(p,start,end,r,.022,i%2?"#c88d69":"#f7cf81",.45);
-      p.push(disc(...edge(end,r),.033,.012,gold,10,.55));
+      p.push(disc(...edge(end,r),.033,.016,gold,10,.55));
     }
     return M.merge(...p);
   };
@@ -187,8 +188,8 @@
     for(let i=0;i<46;i++){
       const a=i*tau/46,b=a+.071,h=[.037,.070,.042,.085,.050][i%5];
       railLine(p,a,b,.967,.017,"#dfae67",.40);
-      p.push(M.beam(...edge(a,.967),...edge(a,.967-h),.017,copper,.26),
-        M.beam(...edge(a,.967-h),...edge(b,.967-h),.015,amber,.42));
+      p.push(M.beam(...edge(a,.967,.788),...edge(a,.967-h,.788),.017,copper,.26),
+        M.beam(...edge(a,.967-h,.784),...edge(b,.967-h,.784),.015,amber,.42));
     }
     return M.merge(...p);
   };
@@ -202,7 +203,7 @@
     railLine(p,0,tau,.936,.027,"#c99049",.37);
     for(let i=0;i<21;i++){
       const a=capAngle+(i+1)*tau/21,[x,,z]=edge(a,.936), last=i===20;
-      const setting=box(0,.795,0,last?.20:.136,.022,.106,last?gold:"#9b7556");
+      const setting=box(0,.799,0,last?.20:.136,.022,.106,last?gold:"#9b7556");
       const gem=M.bevelBox({w:last?.164:.105,h:last?.060:.034,d:.077,bevel:.014,color:last?"#f8b538":"#f6e6cb",emissive:last?.72:.52,offset:{x:0,y:.824,z:0}});
       p.push(M.moved(M.turnedY(M.merge(setting,gem),Math.atan2(-1.25*Math.cos(a),-1.95*Math.sin(a))),x,0,z));
     }
@@ -242,11 +243,12 @@
     }
     // The rootlets branch into the outer greenstone ribbon; malachite tips catch the pendant light.
     for(let i=0;i<10;i++){
-      const a=i*tau/10,u=edge(a,.992),v=edge(a+.11,.928),w=edge(a+.30,.905);
-      p.push(M.beam(...u,...v,.023,copper,.35),M.beam(...v,...w,.017,"#a78c62",.38));
+      // Each rootlet steps 4 mm down under the one it springs from (sunk into the felt as needed).
+      const a=i*tau/10,u=edge(a,.992),v=edge(a+.11,.928),w=edge(a+.30,.905,.7885);
+      p.push(M.beam(...u,...v,.023,copper,.35),M.beam(...edge(a+.11,.928,.7905),...edge(a+.30,.905,.7905),.017,"#a78c62",.38));
       for(const off of [-.043,.041]){
         const tip=edge(a+.375,.91+off);
-        p.push(M.beam(...w,...tip,.013,"#8baf83",.47),disc(...tip,.022,.008,mint,7,.52));
+        p.push(M.beam(...w,...edge(a+.375,.91+off,.7885),.013,"#8baf83",.47),disc(...tip,.022,.008,mint,7,.52));
       }
     }
     return M.merge(...p);
@@ -349,7 +351,7 @@
         if(k%3===1){
           const a0=stone(a-.028,.966),a1=stone(a+.044,.966);
           p.push(M.beam(...a0,...a1,.020,gold));
-          for(const pt of [a0,a1])p.push(disc(pt[0],.798,pt[2],.016,.008,copper,6));
+          for(const pt of [a0,a1])p.push(disc(pt[0],.798,pt[2],.016,.012,copper,6));
         }
       }
       for(let k=0;k<6;k++){

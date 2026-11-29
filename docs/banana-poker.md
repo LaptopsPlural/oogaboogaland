@@ -59,8 +59,12 @@ For a direct file preview, append `?scene=poker` to the file URL.
 In the island, possess an Ooga and enter ₿IFRÖST. Walk through The Ember Den's
 window beside the DSB Land window: its arch glows in the room's felt colour and
 it shows a picture of the room. The same Ooga appears directly in the room,
-without a title card or transition animation. The return mirror brings them
-back to ₿IFRÖST, in front of that window.
+without a title card or transition animation. Opening the room's address
+directly puts the player straight into the room too; the room has no title card,
+and its tips are in the Controls dialog. The return mirror brings them
+back to ₿IFRÖST, in front of that window, as does the HUD's Leave. Escape on foot,
+with nothing else to close, asks first: **Stay** (the default) keeps the player in
+the room, as do Escape and a press outside the question; **Leave** goes.
 
 On the gaming floor, walk up to a chair to see its table number and name. Choose **Open table** (Y on a keyboard) to watch, then **Take a seat** when you want to play. **Keep walking** dismisses the offer until you approach again. Jump and Act let you move past tables.
 
@@ -454,6 +458,11 @@ ends, traditional numbered pip layouts, original double-ended Jack/Queen/King
 portraits and identical navy-and-gold banana backs. `poker-cards.js` supplies
 one cached vector design to both the tabletop meshes and inline HUD SVGs.
 There are no card textures, remote fonts, external images or extra requests.
+The print stands on the paper in at most seven layers, 0.585 mm apart at the
+tables' scale (a shape over one of another colour takes the next layer up), and
+a table past 26 m from the eye draws its cards taller, so the depth buffer keeps
+every layer apart from anywhere in the hall; on Canvas 2D each card sorts as one
+stack in layer order, a card lying on its pair after it.
 Only public community cards use face-up meshes; private tabletop cards remain
 backs. The hand display has larger cards and accessible full card names.
 
@@ -525,7 +534,8 @@ conversation groups in the arrival band, by the fountain and down the
 promenade, places at the side glass looking out at the planets, the cashier
 cage and the ropes. They sit by a short slide, watch, talk and move on. The
 waiters collect a Pizza Day Negroni and a HODL Old Fashioned at Whale Watch, deliver
-them at two rails, and visit a third table before returning. The pit boss keeps the middle
+them at free rail places at two tables, and go straight back for more; a table they cannot
+reach is passed over, and while every place at the bar is taken they wait a step from it. The pit boss keeps the middle
 of the floor, and security stands at the doors and ropes.
 
 The crowd reads only what every player sees of a table: its pot, phase, hand

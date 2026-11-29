@@ -188,9 +188,10 @@
       box(T.podiumIn * 2, T.under - T.podium, pd, SHADE, 0, (T.under + T.podium) / 2, T.podiumEnd - pd / 2),
       box(T.podiumIn * 2, 0.05, pd + 0.06, GOLD, 0, T.under - 0.12, T.podiumEnd - pd / 2 + 0.03)];
     if(bookcase){
-      run(parts,lite,false,RAIL.z,-RAIL.x,-15.83,3,false);
-      run(parts,lite,false,RAIL.z,10.6,BOOK_X-BOOK_HALF,2,false);
-      run(parts,lite,false,RAIL.z,BOOK_X+BOOK_HALF,RAIL.x,1,false);
+      // Unbroken but for the bookcase's passage, whose rail line lies inside the lounge's doorway, a newel either side.
+      const bay=2*RAIL.x/RAIL.endSegments;
+      for(const [from,to] of [[-RAIL.x,BOOK_X-BOOK_HALF],[BOOK_X+BOOK_HALF,RAIL.x]]) run(parts,lite,false,RAIL.z,from,to,Math.max(1,Math.round((to-from)/bay)),false);
+      for(const x of [BOOK_X-BOOK_HALF,BOOK_X+BOOK_HALF]) parts.push(...newel(x,T.top,RAIL.z));
     }else run(parts, lite, false, RAIL.z, -RAIL.x, RAIL.x, RAIL.endSegments, false);
     return noShadow(moonlit(M.merge(...parts)));
   });

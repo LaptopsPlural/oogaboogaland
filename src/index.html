@@ -2051,6 +2051,10 @@
         <h3 id="poker-leave-title">Leave this table?</h3><p id="poker-leave-detail"></p>
         <div><button type="button" data-poker="stay" autofocus>Stay at table</button><button type="button" data-poker="confirm-leave">Leave table</button></div>
       </dialog>
+      <dialog class="poker-leave" data-poker="room-leave" aria-labelledby="poker-room-leave-title" aria-describedby="poker-room-leave-detail">
+        <h3 id="poker-room-leave-title">Leave the Ember Den?</h3><p id="poker-room-leave-detail">You go back through the mirror to ₿IFRÖST.</p>
+        <div><button type="button" data-poker="room-stay" autofocus>Stay</button><button type="button" data-poker="room-confirm">Leave</button></div>
+      </dialog>
       <dialog class="poker-sheet" aria-labelledby="poker-sheet-title"><header><h3 id="poker-sheet-title"></h3><button type="button" data-poker="close-sheet" aria-label="Return to table" autofocus>×</button></header>
         <nav class="poker-sheet-nav" aria-label="Table tools"><button type="button" data-sheet="history">Hand history</button><button type="button" data-sheet="options">Options</button></nav>
         <p class="poker-sheet-turn" data-poker="sheet-turn" hidden><span data-poker="sheet-turn-label" role="status"></span><span data-poker="sheet-clock"></span></p>
@@ -2072,30 +2076,6 @@
               <details class="poker-rules"><summary>How to play</summary><p>Make the best five-card hand from your two private cards and the five community cards. Check when no bet is owed, call to match, raise to increase the bet, or fold to leave this hand.</p><p>The bet amount is your total for this round. Presets only choose an amount. All-ins create side pots; ties split pots. Banana chips are free, have no cash value and cannot be bought, transferred or redeemed. No rake.</p><p>Walk the floor asks before giving up your seat. In practice, Leave seat during a hand checks or folds your remaining turns and releases the seat afterward. Live players must stay connected after folding and leave between hands.</p><p>Live contributions and betting turns have a 90-second deadline. If it expires, the hand cancels and committed chips return. Signed-in recovery works on the same browser and device: reconnect before the deadline. Anonymous local-service keys are lost on reload. Use Forget recovery after standing to remove saved keys.</p><p>Voice follows the table you watch. Walking returns to floor voice. Spectators can join table conversations; private cards remain hidden.</p></details></div></section>
         <div class="poker-sheet-content"></div>
       </dialog>
-      <section class="race-results game-intro" data-intro="poker" hidden aria-label="Welcome to The Ember Den">
-        <p class="game-intro-kicker">The underground banana club</p>
-        <h2 class="game-intro-title"><span data-sign>The Ember Den</span></h2>
-        <svg class="game-intro-coin" id="poker-intro-banana" viewBox="0 0 9 9" shape-rendering="crispEdges" aria-hidden="true">
-          <g transform="translate(.5 0)">
-            <path fill="#211b14" d="M0 0h1v5H0zM2 0h1v2H2zM3 2h1v2H3zM4 4h1v1H4zM1 5h1v2H1zM5 5h1v1H5zM6 6h1v1H6zM2 7h2v1H2zM7 7h1v1H7zM4 8h4v1H4z" />
-            <path fill="#ffd84a" d="M1 2h2v2H1zM1 4h3v1H1zM2 5h3v1H2zM2 6h4v1H2zM4 7h3v1H4z" />
-            <path fill="#789a3b" d="M1 0h1v2H1z" />
-          </g>
-        </svg>
-        <p class="game-intro-goal">Pull up a stone seat. The gorillas will deal.</p>
-        <ul class="game-rules">
-          <li><b>Ten tables</b><small>Nine player seats at every table.</small></li>
-          <li><b>Free banana chips</b><small>No money, purchases or rake.</small></li>
-          <li><b>Start with two</b><small>Take a seat, add bots, start a hand.</small></li>
-          <li><b>Hold’em</b><small>Two private cards, five community cards.</small></li>
-          <li><b>Walk and watch</b><small data-coarse="Move with the sticks. At a chair, tap Open table to watch.">WASD and drag to explore. At a chair, press Y to open the table.</small></li>
-          <li><b>Local or live</b><small>Local practice with computer opponents. Live poker when connected to the poker service.</small></li>
-        </ul>
-        <div class="actions">
-          <button type="button" class="game-intro-go" data-action="intro-go">Enter The Ember Den</button>
-          <button type="button" data-action="leave">Exit Game</button>
-        </div>
-      </section>
     </div>
     <!-- The donation dialog (#donation-popup) is built here by donation-popup.js, shared with Ooga Chat. -->
     <div id="factory-donation-fields" hidden></div>

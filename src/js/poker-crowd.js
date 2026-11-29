@@ -274,7 +274,7 @@
   // bet, lean, split (one or two cheer, the rest groan or shrug), cheer, groan, shake, toss.
   const GAME_LEAN = 0.08, GAME_IN = 0.16, BET_ARM = -1.25, SHRUG = 0.45, SHRUG_TIME = 1.6, TOSS = 0.55;
   const GAME = Object.freeze({ BET: 1, LEAN: 2, SPLIT: 3, CHEER: 4, GROAN: 5, SHAKE: 6, TOSS: 7 });
-  const GREET_R = 2.5, GREET_EVERY = 60, STAGGER = 1.2, STUMBLES = 3, ESCORT_SIT = 30, SERVE = 4, TRAIL = 1.6, TRAIL_GO = 2.4;
+  const GREET_R = 2.5, GREET_EVERY = 60, STAGGER = 1.2, STUMBLES = 3, ESCORT_SIT = 30, SERVE = 4, WAIT_OUT = 1.6, TRAIL = 1.6, TRAIL_GO = 2.4;
   // The lounges' residents: a sip every `SIP_GAP` to twice that, taking `SIP` s (up, at the lips, down), the glass held
   // at the lap between; the head turns to whoever speaks within `HEED_TALK` m, else whoever passes within `HEED_PASS`,
   // looked for again every `HEED_EVERY` s, never more than `HEED_TURN` off the body's facing.
@@ -317,8 +317,8 @@
         slide: { fromX: 0, fromZ: 0, toX: 0, toZ: 0, fromYaw: 0, toYaw: 0, t: 0, time: 0, next: "", seat: 0 },
         waypoint: [wp], gait: 0, gaitPhase: 0, gaitMix: 0, closeSide: 0, closeBack: false,
         // What it is about: `job` (serve, post, boss, and the escort's fetch, await, escort and escorted), the table it
-        // watches and the hand it waits out, its escort partner, the seat's height, the waiter's loop of stops.
-        job: "", table: -1, hand: -1, partner: null, seatY: 0, loop: 0, stops: [null, null, null, null],
+        // watches and the hand it waits out, its escort partner, the seat's height, the waiter's round of stops.
+        job: "", table: -1, hand: -1, partner: null, seatY: 0, loop: 0, stops: [null, null, null],
         lean: 0, cheer: 0, gasp: 0, armUp: 0, handUp: 0, talk: 0, greet: 0, mutter: 12 + 13 * rand(),
         // Walking time to the drunk's next stumble, the stumble under way and how many so far.
         walked: 0, restAt: 20 + 20 * rand(), stagger: 0, stumbles: 0,
@@ -328,7 +328,7 @@
     });
     // The residents: one record a lounge seat the floor offers (filled by `setSpots`), each a lounge cast member in turn.
     const residents = [];
-    let strolls = null, capNow = -1, buildPending = true, cursor = 0, routes = 0, bubbles = 0, pollClock = 0, railsBy = null, loungeSeats = null;
+    let strolls = null, capNow = -1, buildPending = true, cursor = 0, routes = 0, bubbles = 0, pollClock = 0, railsBy = null, loungeSeats = null, barWait = null;
     const approaches = new Map(), byKind = {};
     let listener=null;
     // Table talk carries to the next rail. A distant guest still reacts in the room.
@@ -399,6 +399,10 @@
       strolls = byKind.stroll;
       approaches.clear();
       for (const s of list) if (SEATS[s.kind]) approaches.set(s, findApproach(s));
+      // Where a waiter waits for a place at the bar to come free: a step out into the room from the bar place nearest the
+      // service end, on floor a route ends at.
+      const pickup = nearest(byKind.bar, BL.pokerTerrace.serviceX, -31.95);
+      barWait = pickup ? Object.freeze({ kind: "wait", ...findApproach({ x: pickup.x, z: pickup.z + WAIT_OUT }), yaw: pickup.yaw, table: -1 }) : null;
       loungeSeats = lite ? byKind.lounge.filter(s => s.seat === "sofa") : byKind.lounge;
       while (residents.length < loungeSeats.length) {
         const c = C.LOUNGE[residents.length % C.LOUNGE.length], rand = Mth.mulberry32(Mth.fnv1a(c.id) + residents.length);
@@ -479,7 +483,7 @@
       if(m.type==="waiter" && m.id==="waiter-1"){
         const pickup=serveStop(m);
         if(pickup){
-          standAt(m,pickup); m.job="serve"; m.loop=1;
+          standAt(m,pickup); m.job="serve"; m.loop=1; m.stops[1]=null;
           settle(m,pickup.yaw,"serve",SERVE); return;
         }
       }
@@ -539,7 +543,7 @@
       if (m.talk > 0) { m.talk = 0; bubbles--; stat.crowdBubbles = bubbles; if (!m.agent) fx.hush(m); }
       if(m.drinks) for(const glass of m.drinks) glass.visible=false;
       if(m.parts && !m.agent) BL.pokerModels.bendKnees(m.parts,false);
-      m.state = "parked"; m.pending = false; m.n = 0; m.spot = null; m.job = ""; m.table = -1; m.game = -1; m.loop = 0; m.slide.seat = 0; m.stagger = 0;
+      m.state = "parked"; m.pending = false; m.n = 0; m.spot = null; m.job = ""; m.table = -1; m.game = -1; m.loop = 0; m.stops.fill(null); m.slide.seat = 0; m.stagger = 0;
       if (m.smoke) m.smoke.hide();
       if (m.root) { m.root.visible = false; if (m.agent) m.agent.place(m.x, m.z, m.yaw); }
     };
@@ -604,21 +608,27 @@
       if (!s && kind !== "stroll") s = freeIn(m, byKind[kind]);
       return s || freeStroll(m);
     };
-    // The waiter's loop: the Whale Watch pickup, then rail spots at three different tables, 4 s at each.
+    // The waiter's round: the free bar place nearest the Whale Watch's service end to pick up its two drinks, then a free
+    // rail place at each of two different tables, a drink at each, `SERVE` s at every stop, and back to the bar. `stops[k]`
+    // is where stop k was last sent, cleared as the stop before it is reached, so a stop asked for again with its place
+    // still set was not got to (no route, a route that stopped short, held up): that place, and at a table that table,
+    // is passed over. Null with nowhere free.
     const serveStop = m => {
-      if (m.loop === 0) {
-        m.stops[0] = nearest(byKind.bar, BL.pokerTerrace.serviceX, -31.95) || nearest(byKind.stool, m.x, m.z);
-        if(!spotFree(m.stops[0],m)) return null;
-        let a = -1, b = -1;
-        for (let k = 1; k < 4; k++) {
-          let t = Math.floor(m.rand() * TABLE_N);
-          for (let n = 0; n < TABLE_N && (t === a || t === b || !railsBy[t].length); n++) t = (t + 1) % TABLE_N;
-          const rails = railsBy[t];
-          m.stops[k] = rails[Math.floor(m.rand() * rails.length)];
-          if (k === 1) a = t; else b = t;
+      const k = m.loop, failed = m.stops[k];
+      let s = null;
+      if (k === 0) {
+        let best = Infinity;
+        for (const b of byKind.bar) {
+          const d = (b.x - BL.pokerTerrace.serviceX) ** 2 + (b.z + 31.95) ** 2;
+          if (d < best && b !== failed && spotFree(b, m)) { best = d; s = b; }
         }
+      } else {
+        // Never the table it served just before, nor one it could not get to.
+        const skip = failed ? failed.table : -1, before = m.stops[3 - k], prior = before ? before.table : -1;
+        for (let n = 0, t = Math.floor(m.rand() * TABLE_N); n < TABLE_N && !s; n++, t = (t + 1) % TABLE_N) if (t !== skip && t !== prior) s = freeIn(m, railsBy[t]);
       }
-      return m.stops[m.loop];
+      m.stops[k] = s;
+      return s;
     };
     // Security's post: a free door or rope, else a stroll.
     const postSpot = m => {
@@ -632,7 +642,8 @@
       if (m.partner) cancelEscort(m);
       if (m.job !== "boss") m.table = -1;
       let s;
-      if (m.type === "waiter") { m.job = "serve"; s = serveStop(m); }
+      // With no bar place free it waits a step from the bar, not where its last stop left it.
+      if (m.type === "waiter") { m.job = "serve"; s = serveStop(m) || (m.loop === 0 && barWait && !near(m.x, m.z, barWait.x, barWait.z, REACH) ? barWait : null); }
       else if (m.type === "security") { m.job = "post"; s = postSpot(m); }
       else if (m.type === "pitBoss") {
         s = m.job === "boss" ? freeIn(m, railsBy[m.table]) || railsBy[m.table][0] || null : null;
@@ -652,8 +663,9 @@
         return;
       }
       if (m.job === "serve") {
-        m.loop=(m.loop+1)%4;
-        settle(m, s.yaw, "serve", SERVE);
+        // Come to wait by the bar: no stop of the round, so it looks again shortly.
+        if (s !== m.stops[m.loop]) idle(m, 1 + m.rand());
+        else { m.loop = (m.loop + 1) % 3; m.stops[m.loop] = null; settle(m, s.yaw, "serve", SERVE); }
       }
       else if (m.job === "post") settle(m, s.yaw, "post", m.type === "security" ? 60 + 30 * m.rand() : Infinity);
       else if (m.job === "boss") { m.table = s.table; settle(m, s.yaw, "watch", Infinity); }

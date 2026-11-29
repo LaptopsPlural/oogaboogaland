@@ -27,6 +27,9 @@
     const shapes = [];
     const poly = (points, color) => shapes.push({ points, color });
     const rect = (x, y, w, h, color) => poly([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], color);
+    // A band t wide just inside a rectangle's edge, as four strips that never overlap one another, so a border and the
+    // panel inside it lie side by side rather than one painted over the other (each overlap costs the mesh a layer).
+    const frame = (x, y, w, h, t, color) => { rect(x, y, w, t, color); rect(x, y + h - t, w, t, color); rect(x, y + t, t, h - 2 * t, color); rect(x + w - t, y + t, t, h - 2 * t, color); };
     const oval = (x, y, rx, ry, color) => poly(Array.from({ length: 20 }, (_, i) => { const a = i * Math.PI / 10; return [x + Math.cos(a) * rx, y + Math.sin(a) * ry]; }), color);
     const line = (points, width, color) => {
       for (let i = 1; i < points.length; i++) {
@@ -54,7 +57,7 @@
       if (flip) for (let i = start; i < shapes.length; i++) shapes[i].points = shapes[i].points.map(p => [2 * x - p[0], 2 * y - p[1]]);
     };
     if (c === null) {
-      rect(5, 5, 90, 130, BLUE); rect(8, 8, 84, 124, "#e9d9ac"); rect(10, 10, 80, 120, BLUE);
+      frame(5, 5, 90, 130, 3, BLUE); frame(8, 8, 84, 124, 2, "#e9d9ac"); rect(10, 10, 80, 120, BLUE);
       // Two-way woven diamonds, with a banana medallion at the centre.
       for (let row = 0; row < 10; row++) for (let col = 0; col < 6; col++) {
         const x = 16 + col * 13.5, y = 15 + row * 12;
@@ -78,7 +81,7 @@
         if (half) rotateFrom(first);
       }
       if (value > 10 && value < 14) {
-        rect(25, 28, 50, 84, GOLD); rect(26, 29, 48, 82, "#f6edd7");
+        frame(25, 28, 50, 84, 1, GOLD); rect(26, 29, 48, 82, "#f6edd7");
         for (let half = 0; half < 2; half++) {
           const first = shapes.length;
           // Original double-ended court artwork: a jacket, sash, crown/cap and
@@ -125,16 +128,50 @@
     }
     return designs[key] = shapes;
   };
+  // The print stands on the paper in layers. A 24-bit depth buffer tells two surfaces at distance d apart only when they
+  // are more than d² / (2^24 near) apart: at the poker camera's 0.2 m near plane 3 µm at the table view's 3.2 m, 0.75 mm
+  // across the hall's 50 m and 1.5 mm from its far corner, 70 m off. A shape takes the lowest layer over every shape of
+  // another colour it overlaps (overlaps of one colour show nothing either way), so the deepest design needs only
+  // LEVELS layers, STEP apart (0.585 mm at the tables' TABLE_K: two depth steps at 28 m, seen down the frame's edge,
+  // where a step is a fifth longer); past that the room raises
+  // each card's height with the distance (`pokerModels.cardRise`), so the layers never come closer than two steps. The
+  // paper is 2 HALF thick, and a card lying on another stands STACK over it, its paper clear of the lower card's print.
+  // Every face carries its `layer` (the paper 0, the print 1 to LEVELS), which Canvas 2D sorts by instead of the
+  // faces' own centres, since there a small shape on a big one would otherwise fall behind it at some angles.
+  const HALF = 0.004, STEP = 0.0013, LEVELS = 7, STACK = 2 * HALF + (LEVELS + 1) * STEP;
+  const overlaps = (a, b) => {
+    for (const poly of [a, b]) for (let i = 0; i < poly.length; i++) {
+      const p = poly[i], q = poly[(i + 1) % poly.length], nx = q[1] - p[1], ny = p[0] - q[0], l = Math.hypot(nx, ny);
+      if (l < 1e-9) continue;
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (const v of a) { const d = (v[0] * nx + v[1] * ny) / l; if (d < a0) a0 = d; if (d > a1) a1 = d; }
+      for (const v of b) { const d = (v[0] * nx + v[1] * ny) / l; if (d < b0) b0 = d; if (d > b1) b1 = d; }
+      // Shapes that only touch along an edge or at a corner share no area.
+      if (Math.min(a1, b1) - Math.max(a0, b0) < 1e-6) return false;
+    }
+    return true;
+  };
+  const levels = (c, shapes) => {
+    const level = new Array(shapes.length);
+    for (let i = 0; i < shapes.length; i++) {
+      let l = 1;
+      for (let j = 0; j < i; j++) if (level[j] + 1 > l && overlaps(shapes[i].points, shapes[j].points)) l = Math.max(l, level[j] + (shapes[j].color === shapes[i].color ? 0 : 1));
+      if (l > LEVELS) throw new Error("poker card " + c + " needs print layer " + l + ", over LEVELS");
+      level[i] = l;
+    }
+    return level;
+  };
   const geometry = c => {
     const key = c === null ? 52 : c;
     if (meshes[key]) return meshes[key];
-    const print = M.geometry(); let y = 0.013;
-    for (const shape of design(c)) {
+    const print = M.geometry(), shapes = design(c), level = levels(c, shapes);
+    for (let s = 0; s < shapes.length; s++) {
+      const shape = shapes[s], y = HALF + level[s] * STEP;
       const indices = shape.points.map(p => M.pushVert(print, (p[0] - 50) * 0.006, y, (p[1] - 70) * 0.006));
       let area = 0;
       for (let i = 0; i < shape.points.length; i++) { const a = shape.points[i], b = shape.points[(i + 1) % shape.points.length]; area += a[0] * b[1] - a[1] * b[0]; }
       if (area > 0) indices.reverse();
-      M.face(print, indices, BL.math.hexToRgb(shape.color)); y += 0.000015;
+      M.face(print, indices, BL.math.hexToRgb(shape.color)); print.faces[print.faces.length - 1].layer = level[s];
     }
     const paper = M.geometry(), top = [], bottom = [], rgb = BL.math.hexToRgb(PAPER);
     for (let corner = 0; corner < 4; corner++) {
@@ -142,11 +179,12 @@
       for (let step = 0; step <= 4; step++) {
         const a = corner * Math.PI / 2 + step * Math.PI / 8;
         const px = x + Math.cos(a) * 0.034, pz = z + Math.sin(a) * 0.034;
-        bottom.push(M.pushVert(paper, px, -0.009, pz)); top.push(M.pushVert(paper, px, 0.009, pz));
+        bottom.push(M.pushVert(paper, px, -HALF, pz)); top.push(M.pushVert(paper, px, HALF, pz));
       }
     }
     M.face(paper, top.slice().reverse(), rgb); M.face(paper, bottom, rgb);
     for (let i = 0; i < top.length; i++) { const j = (i + 1) % top.length; M.face(paper, [bottom[i], top[i], top[j], bottom[j]], rgb); }
+    for (const f of paper.faces) f.layer = 0;
     return meshes[key] = M.merge(paper, print);
   };
   const svg = c => {
@@ -163,5 +201,5 @@
     return root;
   };
   const label = c => c === null ? "Face-down card" : ["Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Jack", "Queen", "King", "Ace"][c % 13] + " of " + ["clubs", "diamonds", "hearts", "spades"][Math.floor(c / 13)];
-  BL.pokerCards = { geometry, svg, label };
+  BL.pokerCards = { geometry, svg, label, STEP, LEVELS, STACK };
 })();

@@ -65,8 +65,9 @@
     const hardware=[plate(.38,.132,.038,.014,brass),M.moved(plate(.358,.114,.033,.008,"#513023"),0,.009,0),
       M.moved(plate(.109,.094,.025,.010,ink),0,.015,0)];
     for(const side of [-1,1]){
+      // Each polished lip stands just behind its dark flute, not over it, so the two never share a plane.
       for(let j=0;j<3;j++)hardware.push(block(side*.107,.016,(j-1)*.027,.072,.006,.013,"#2b211a"),
-        block(side*.107,.020,(j-1)*.027+.008,.071,.004,.005,polish,.27));
+        block(side*.107,.020,(j-1)*.027+.009,.071,.004,.005,polish,.27));
       hardware.push(block(side*.153,.018,0,.014,.005,.014,polish,.4));
     }
     for(const side of [-1,1])hardware.push(M.beam(-.027,.023,0,0,.023,side*.032,.009,polish,.47),

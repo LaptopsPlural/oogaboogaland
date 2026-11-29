@@ -68,6 +68,26 @@
   const node = (geo, x = 0, y = 0, z = 0) => S.createNode({ geometry: geo, position: { x, y, z } });
   // A card, chip or button laid on the felt: at TABLE_K of its size every way, as the table is in plan.
   const onFelt = (geo, x = 0, y = 0, z = 0) => { const n = node(geo, x, y, z); n.scale.x = n.scale.y = n.scale.z = TABLE_K; return n; };
+  // Two cards fanned on the felt, the second lying on the first: STACK over it (poker-cards.js), and on Canvas 2D sorted
+  // as one stack with it, its layers after the first card's, so it stays on top from every side.
+  const pairOnFelt = geo => {
+    const low = onFelt(geo, -0.26 * TABLE_K), high = onFelt(geo, 0.26 * TABLE_K, BL.pokerCards.STACK * TABLE_K);
+    high.layerAnchor = low; high.layerBase = BL.pokerCards.LEVELS + 1;
+    return [low, high];
+  };
+  // How many times its height a card is drawn at distance d from the table's middle, for an eye whose near plane is
+  // `near`: enough that the farthest card's print layers, STEP apart (poker-cards.js), stay two 24-bit depth steps
+  // apart (d² / (2^23 near) metres), allowing 0.8 for a view down the edge of the frame. 1 to 26 m from the table's
+  // middle; at 70 m a card stands about 5 cm tall, under a pixel at that range on a 1080-line screen.
+  const cardRise = (d, near) => { const far = d + FELT_A; return Math.max(1, far * far / (0.8 * 8388608 * near * BL.pokerCards.STEP * TABLE_K)); };
+  // A table's cards (the hole pairs, the board, the dealt card, and the tossed pair through `placeToss`) at that
+  // height, every frame.
+  const riseCards = (t, k) => {
+    t.rise = k;
+    for (let j = 0; j < t.backs.length; j++) t.backs[j].scale.y = k;
+    for (let j = 0; j < t.board.length; j++) t.board[j].scale.y = TABLE_K * k;
+    t.dealCard.scale.y = TABLE_K * k;
+  };
   // Banana Club is a white marble hall built from the marble kit, in the colours of its one preset (poker-themes.js).
   const K = BL.pokerMarble, GOLD = K.GOLD, T = BL.pokerThemes.club;
   // Banana Club's fittings, each drawn inside its FURNITURE box: one-offs bake into the shell, and pieces repeated
@@ -419,7 +439,7 @@
     const tossNode = () => {
       if (t.toss) return t.toss;
       const toss = S.createNode();
-      S.addChild(toss, onFelt(g.back, -0.26 * TABLE_K), onFelt(g.back, 0.26 * TABLE_K, 0.015 * TABLE_K)); toss.visible = false; S.addChild(t.root, toss);
+      S.addChild(toss, ...pairOnFelt(g.back)); toss.visible = false; S.addChild(t.root, toss);
       return t.toss = toss;
     };
     const pushNode = () => {
@@ -439,7 +459,7 @@
         const toss = tossNode(), from = t.backs[j].position, u = 1 - k;
         toss.position.x = from.x * u; toss.position.y = from.y + 0.04 * k; toss.position.z = from.z * u;
         toss.rotation.y = SEATS[j].yaw + k * 0.8;
-        toss.scale.x = toss.scale.y = toss.scale.z = u;
+        toss.scale.x = toss.scale.z = u; toss.scale.y = u * t.rise;
         toss.visible = k < 1;
       },
       hideToss: () => { if (t.toss) t.toss.visible = false; },
@@ -543,7 +563,7 @@
         const s = SEATS[j], pl = PLACES[j], chair = node(geo.chair, s.x, 0, s.z); chair.rotation.y = s.yaw; chairs.push(chair); S.addChild(group, chair);
         const pile = onFelt(geo.chip, pl.x * 0.65, FELT_Y + 0.01, pl.z * 0.59); pile.visible = false; chips.push(pile); S.addChild(group, pile);
         const cards = S.createNode({ position: { x: pl.x * 0.57, y: FELT_Y + 0.02, z: pl.z * 0.57 }, rotation: { x: 0, y: s.yaw, z: 0 } });
-        S.addChild(cards, onFelt(geo.back, -0.26 * TABLE_K), onFelt(geo.back, 0.26 * TABLE_K, 0.015 * TABLE_K)); cards.visible = false; backs.push(cards); S.addChild(group, cards);
+        S.addChild(cards, ...pairOnFelt(geo.back)); cards.visible = false; backs.push(cards); S.addChild(group, cards);
       }
       // Deal left to right and print upright as seen from the gorilla's side of the table.
       const board = Array.from({ length: 5 }, (_, j) => { const n = onFelt(geo.back, (2 - j) * 0.72 * TABLE_K, FELT_Y + 0.03); n.rotation.y = Math.PI; n.visible = false; S.addChild(group, n); return n; });
@@ -562,7 +582,7 @@
       const dealCard = onFelt(geo.back, 0, FELT_Y + 0.12, DEAL_FROM); dealCard.visible = false; S.addChild(group, dealCard);
       S.addChild(root, group);
       const table = { root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, label, plate:label, agent, dealCard,
-        beads: SEATS.map(() => null), toss: null, push: null, actors: new Array(SEATS.length).fill(null), version: -1, pulse: 0 };
+        beads: SEATS.map(() => null), toss: null, push: null, rise: 1, actors: new Array(SEATS.length).fill(null), version: -1, pulse: 0 };
       if(i===LIGHTNING)table.chairPlay=chairTable(table,geo);
       tables.push(Object.assign(table, lite ? LITE_PROPS : tellProps(table, geo)));
     }
@@ -887,5 +907,5 @@
     if (p.legL) p.legL.rotation.x = 0; if (p.legR) p.legR.rotation.x = 0;
     if (p.armL) p.armL.rotation.x = STAND_ARMS; if (p.armR) p.armR.rotation.x = STAND_ARMS;
   };
-  BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, TABLE_K, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, PLACES, BEAD_Y, TABLES, GAMES, SEATS, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, card, build, walkable, crosses, setLite, nearestClear, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, sitPose, standPose };
+  BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, TABLE_K, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, PLACES, BEAD_Y, TABLES, GAMES, SEATS, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, card, cardRise, riseCards, build, walkable, crosses, setLite, nearestClear, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, sitPose, standPose };
 })();

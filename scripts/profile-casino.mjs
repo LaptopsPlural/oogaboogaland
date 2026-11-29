@@ -14,7 +14,7 @@ const init = `
     return start.apply(this, args);
   };
   function ready() {
-    if (window.BL?.scenes?.poker?.debug?.poker?.room && document.querySelector("#poker .game-intro-go")) {
+    if (window.BL?.scenes?.poker?.debug?.poker?.room) {
       window.casinoReady = performance.now();
       window.casinoTransfer = [...performance.getEntriesByType("navigation"),...performance.getEntriesByType("resource")].reduce((sum,r)=>sum+r.transferSize,0);
     }
@@ -58,7 +58,8 @@ async function run(origin, trial) {
       throw Error("Casino did not open");
     }
     const cold = await visit();
-    const center = await b.evaluate('(()=>{const r=document.querySelector("#poker .game-intro-go").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()');
+    // The room has no title card: a press on the view is the gesture its sound waits for.
+    const center = await b.evaluate('(()=>{const r=document.getElementById("scene").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()');
     await b.click(...center);
     await b.evaluate('BL.scenes.poker.debug.poker.action("quick")');
     for (let i = 0; i < 150 && !await b.evaluate("!!BL.scenes.poker.debug.poker.audio.stats.playlist.playing"); i++) await b.sleep(100);

@@ -5,6 +5,8 @@
   const { updateWorld, traverseVisible, matrixModeOf, hiddenFromCamera, hiddenFromCutaway } = BL.scene;
   const DEFAULT_SKY = [0.5, 0.52, 0.58];
   const DEFAULT_GROUND = [0.22, 0.2, 0.19];
+  // The depth one face `layer` sorts before the next (view metres): far below anything a stack's layers could be told from.
+  const LAYER_DEPTH = 1e-5;
   // Approximate near-side outlines, north up and east right, matching SKY_FS.
   // USGS feature centers: https://planetarynames.wr.usgs.gov/
   // NASA visual reference: https://science.nasa.gov/resource/colorful-moon/
@@ -628,6 +630,11 @@
       const glyphNx = w[8] / glyphLength, glyphNy = w[9] / glyphLength, glyphNz = w[10] / glyphLength;
       const glyphPlane = localMatrixGlyph ? glyphNx * w[12] + glyphNy * w[13] + glyphNz * w[14] : 0;
       const glyphDepth = localMatrixGlyph ? view[2] * w[12] + view[6] * w[13] + view[10] * w[14] + view[14] : 0;
+      // Faces carrying a `layer` (a card's paper and print, poker-cards.js) sort as one flat stack at their node's origin,
+      // or at the origin of its `layerAnchor`, in layer order after its `layerBase`, never by their own centres: by those a
+      // small shape printed on a big face falls behind it at some angles.
+      const layerWorld = node.layerAnchor ? node.layerAnchor.world : w, layerBase = node.layerBase || 0;
+      const layerDepth = view[2] * layerWorld[12] + view[6] * layerWorld[13] + view[10] * layerWorld[14] + view[14];
       const matrixMode = matrixModeOf(node) || node.tip;
       if (mirrorFace && portalFace) return;
       let mirrorMinimumY = -Infinity;
@@ -938,7 +945,7 @@
                 minY = Math.min(minY, rec.pts[k*2+1]); maxY = Math.max(maxY, rec.pts[k*2+1]);
               }
               rec.n = clipped;
-              rec.depth = zsum / clipped - (node.depthBias || 0);
+              rec.depth = (face.layer === undefined ? zsum / clipped : layerDepth + (layerBase + face.layer) * LAYER_DEPTH) - (node.depthBias || 0);
               rec.depthOffset = !!node.geometry.depthOffset;
               rec.line = false;
               rec.smokeOpacity = faceOpacity;
