@@ -11,7 +11,7 @@ banana chips.
 - Walk up to a chair, then press **Y** or tap **Open table** to watch or take a seat.
 - For a quick practice hand or live play, open **Table tools → Options** at a table.
 - **Follow a hand:** the oval table emphasizes the board, pot, acting player,
-  stacks and round bets. Private cards sit beside the turn prompt. Table tools
+  stacks and round bets. Private cards sit above the visitor’s own plaque, always at the bottom. Table tools
   opens hand history and table options.
 - **Act:** Fold, Check/Call and Bet/Raise retain their positions. Presets choose
   a size without sending it. The input is a total for the round; helper text
@@ -37,40 +37,66 @@ banana chips.
 
 The selected table sets the artwork, title, crest, rail, seat and control palette in practice and live play. Each surface follows its matching floor table. The hosted site fetches the selected picture when the table opens. The single-file build embeds all ten.
 
-On portrait phones the action dock sits below the table. In phone landscape it sits beside the board. Tap a seat to inspect its stack and last action. The seat sheet offers the applicable seating or move action. Bet or Raise opens the sizing sheet, where the player chooses an amount and submits it. Table tools opens on Hand history. Open Options to manage preferences. Choose another table from the casino floor. A changed turn or connection closes an outstanding bet before it can be submitted.
+On portrait phones the action dock sits below the table. In phone landscape the status strip and the action dock sit beside the table. Tap a seat to inspect its stack and last action. The seat sheet offers the applicable seating or move action. The dock exposes the presets, slider, exact total and Bet/Raise button directly. Presets only select an amount; the action button sends it. Chair view retains the sizing sheet. Table tools opens on Hand history. Open Options to manage preferences. Choose another table from the casino floor. A changed turn or connection closes an outstanding bet before it can be submitted.
 
 ## The table view
 
-The focused table view now reads as a table in the room rather than a panel
-over it:
+The 2D panel fills the viewport with an opaque table palette. Walk the floor,
+Table tools, connection recovery, hand timing and emotes remain available.
+The physical room and optional chair view retain their existing controls.
+The artwork's dark surround extends across the full horizontal section. The
+image has no rounded crop, and keeps the same table dimensions and seat anchors;
+only the matching background layer expands to fill the screen.
 
-- **The pot you can see:** three chip stacks sit under the pot figure and grow
-  with it, eight chips high at most (`BL.pokerHud.potChips`). Their row keeps
-  the same height empty or full, so the board never moves as the pot grows or
-  as a result shrinks it to the amount collected.
-- **Rail and felt:** the room's ten material palettes and rail fittings appear in the seated view. Card faces and chip counts stay readable over the clear center.
-- **Faces at the seats:** every occupied seat shows its character's face: the
-  visitor's own Ooga, a computer opponent's cast member, a live player's own
-  Ooga when they sit in that chair as themselves, or else their hashed
-  stand-in (see Players at the tables in [banana-poker.md](banana-poker.md)). By default it is a 22px round badge on the seat's edge, on
-  the side away from that seat's cards and bet, so it covers no text; a seat
-  112px or wider shows two columns with a 48px face beside the name. The acting
-  seat's face ring glows and a folded seat's face dims. A face is painted only
-  when the character at that seat changes, and an emptied seat loses it.
-  Occupied seats are drawn solid; only folded and open seats are dimmed.
-- **The dealer:** the dealer shows the room's own gorilla's face over the
-  suited bust (48px, 40px on phones and short desktops). On each new hand at
-  the table shown, the dealer dips and a card swings out for 700 ms. Nothing
-  moves under reduced motion, and switching tables or joining or leaving live
-  play does not trigger it.
-- **The room behind the table:** on desktop the backdrop is a see-through veil
-  in the panel's colours, so the room shows dimly round the table. The table
-  head, status strip, action dock and result banner each sit on a
-  solid surface so their text stays readable. On phones the backdrop stays
-  solid. The crowd keeps strolling behind the view. The visitor's own Ooga is
-  held in its chair while seated, and stands idle rather than frozen
-  mid-stride while watching a table unseated. Losing a live seat with the
-  view open closes the view.
+- **Stable geometry:** each viewport reserves fixed table, plaque, turn/help
+  and action-dock boxes. Dealing, betting, folding and settlement never resize
+  these boxes. Landscape phones devote the left side to a taller table and the
+  right side to a dock extending from directly below the header to the bottom
+  safe margin, with matching 12px gaps below the header and at the right and
+  bottom edges (larger where device safe areas require it). Connection status
+  and timing share the header. The landscape table name and mode badge wrap
+  within their own fixed area, clear of connection text and controls; the result area
+  fills the dock above its next-hand controls instead of staying at a fixed
+  small height. The dock keeps the same dimensions during and after a hand.
+- **Seats:** the visitor stays at the bottom. Horizontal opaque plaques match
+  the portrait's height. Empty seats show a centered plus, with accessible
+  seating labels. Landscape phones use a smaller 32px vacancy circle and 14px
+  plus while retaining the full tap target. Long names truncate visually and remain available in the
+  seat's accessible name, tooltip and details dialog. The dealer button follows
+  its real seat; there is no fixed gorilla dealer in the 2D panel.
+- **Cards:** hole cards tuck above and behind each plaque during play. Revealed
+  cards extend farther at showdown. One deterministic best five for each actual
+  main/side-pot winner is highlighted; unused cards and losing hands retract and
+  mute their colors without becoming transparent. Split winners contribute a
+  union of used board cards. Unrevealed wins do not invent a winning five;
+  folded cards always stay face-down. Folded plaques and portraits also mute.
+  Each nonfolded player with a revealed hand gets their hand type below their
+  plaque at showdown, including losing hands. All hand-type labels use the
+  visitor's same font, size, weight and color at each screen size. Hidden hands
+  get no public label.
+- **Amounts:** all numbers, including 2D card ranks, use system-ui with tabular
+  digits. In portrait and short landscape views, community ranks sit closely
+  above their centered suits; player cards show rank and suit side by side,
+  except raised, highlighted winning cards, which center the rank above the suit.
+  The pot label, amount and
+  banana-chip label form one centered group between the upper felt and board.
+- **Betting:** Min, one-third pot, half pot and All in select legal round totals.
+  Each round bet sits on the felt side of its owner. Lower-corner bets follow
+  the inward diagonal beside their cards; they stay inward of the side-seat
+  bets, preserving left-to-right seat order without overlapping the cards.
+  In compact views all bets are centered at the top edge of their owners'
+  card pairs, overlapping only two pixels of the card border. Ranks and suits
+  remain clear underneath. The visitor's cards use the same tucked height as
+  the opponents', with no extra exposure to accommodate a bet.
+  The slider and input share that total, and Bet or Raise to displays it before
+  submission. The existing legal bounds, short all-ins, raise reopening and
+  pending-command lock remain authoritative. Help states additional chips and
+  remaining stack. Secondary tools share the action buttons' visual language.
+- **Results:** the felt carries a short summary. Complete winner/side-pot/refund
+  information stays in a bounded, focusable, touch-scrollable region in the
+  fixed dock, with hand history and next-hand controls. Long names and many
+  awards cannot cover player seats or move the action buttons.
+
 - **Emotes:** with a live room connection and an Ooga to drive, an Emote
   button sits beside Walk the floor (in the status strip on phones, 44px tall)
   and opens a menu of ten emotes, each an emoji and its name: a dropdown on
@@ -114,13 +140,14 @@ betting rules, payout accounting and private-card filtering are unchanged.
 
 ## Validation handoff
 
-Per `AGENTS.md`, validation defaults to **wait**: build and JavaScript syntax
-checks only. The added live-bridge regression covers duplicate input, stale
-acknowledgments, reconnection, progress/error notices and stopped-worker state.
-It is written but has not been executed in this revision. No browser sessions,
-screenshots, runtime tests or performance measurements were run.
+This revision was built and its changed JavaScript was syntax-checked. Actual
+practice-hand screenshots were captured on desktop, portrait and landscape
+phones using the repository browser driver. No live deployment or two-account
+live hand was performed. The extended steady-panel and winning-five regressions
+are recorded in `test/run.mjs`; the full suite remains subject to the repository's
+explicit test authorization and STOP ledger.
 
-Found / maintainer play-tests before marking the PR ready:
+Remaining maintainer acceptance checks:
 
 - Complete practice hands using all action types, preset sizes, short all-ins,
   free refills and automatic dealing; compare chip totals and showdown results.
@@ -136,16 +163,10 @@ Found / maintainer play-tests before marking the PR ready:
   second action can be submitted while a move is uncertain.
 - Walk a spectator between floor and table voice, with an occupied seat
   walking and returning too. Check visual presence and private-card boundaries.
-- The table view: the browser suite now checks that every occupied seat shows
-  its own face and an emptied seat loses it, and that the dealer's face is
-  painted and the deal gesture shows and ends; the `poker` and `bifrost`
-  browser sessions pass with them. The view was looked at by eye on
-  desktop and at phone size. Still to check:
-  reduced motion by eye (no deal gesture or card motion), 200% text zoom (the
-  pot, board and acting seat stay readable with the room behind), a
-  20-character player name at 390px wide (it wraps and the seat stays on the
-  table), and a live table with two signed-in accounts (faces and the deal
-  gesture on live seats).
+- The table view: existing portrait and dealer hooks remain covered by the
+  suite, with the fixed dealer hidden in 2D. Those suites were not rerun for
+  this update. Still to check: reduced motion, 200% text zoom, a full live table
+  with two signed-in accounts, and long names opening in the seat details.
 - Seated players: the browser suite checks a remote seated as itself in a
   chair this page has empty, hidden behind a computer opponent, standing at
   floor height, and, with the tables made live as far as the scene reads them,

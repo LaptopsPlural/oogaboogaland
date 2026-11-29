@@ -1,5 +1,5 @@
-// One bounded vector deck for the HUD and both 3D renderers. No textures, fonts,
-// downloads or per-frame painting; every back is the same, regardless of its card.
+// One bounded vector deck for the HUD and both 3D renderers. The HUD can use
+// system-font ranks; no downloads or per-frame painting. Every back is identical.
 (() => {
   "use strict";
   const BL = window.BL, M = BL.models, NS = "http://www.w3.org/2000/svg";
@@ -77,6 +77,7 @@
       for (let half = 0; half < 2; half++) {
         const first = shapes.length, scale = rank === "10" ? 0.82 : 1.25;
         for (let j = 0; j < rank.length; j++) for (const stroke of GLYPHS[rank[j]]) line(stroke.map(p => [7 + (p[0] + j * 10) * scale, 9 + p[1] * 1.25]), 1.45, color);
+        for (let i = first; i < shapes.length; i++) shapes[i].rank = true;
         suit(type, 12.5, 33, 7.5, color);
         if (half) rotateFrom(first);
       }
@@ -187,16 +188,23 @@
     for (const f of paper.faces) f.layer = 0;
     return meshes[key] = M.merge(paper, print);
   };
-  const svg = c => {
+  const svg = (c, fontRanks = false) => {
     const root = document.createElementNS(NS, "svg");
     root.setAttribute("viewBox", "0 0 100 140"); root.setAttribute("aria-hidden", "true"); root.setAttribute("focusable", "false");
     const paper = document.createElementNS(NS, "rect");
     for (const [k, v] of Object.entries({ x: 0.6, y: 0.6, width: 98.8, height: 138.8, rx: 7, fill: PAPER, stroke: "#d8cdb9", "stroke-width": 1.2 })) paper.setAttribute(k, String(v));
     root.appendChild(paper);
     for (const shape of design(c)) {
+      if (fontRanks && shape.rank) continue;
       const path = document.createElementNS(NS, "path");
       path.setAttribute("d", "M" + shape.points.map(p => p.map(v => v.toFixed(2)).join(",")).join("L") + "Z");
       path.setAttribute("fill", shape.color); root.appendChild(path);
+    }
+    if (fontRanks && c !== null) for (let half = 0; half < 2; half++) {
+      const text = document.createElementNS(NS, "text"), value = c % 13 + 2;
+      for (const [k, v] of Object.entries({ x: 6, y: 24, fill: c >= 13 && c < 39 ? RED : INK, "font-family": "system-ui, sans-serif", "font-size": value === 10 ? 15 : 19, "font-weight": 700 })) text.setAttribute(k, String(v));
+      if (half) text.setAttribute("transform", "translate(100 140) rotate(180)");
+      text.textContent = value <= 10 ? String(value) : "JQKA"[value - 11]; root.appendChild(text);
     }
     return root;
   };

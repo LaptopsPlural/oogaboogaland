@@ -38203,6 +38203,34 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     return { notes, looks:new Set(styles).size, pictures:surfaces.size, history,options,seat };
   })()`);
   record("poker HUD: all ten table themes offer Hand history and Options and return to play without placing a wager",!looks.notes.length && looks.looks===10 && looks.pictures===10 && looks.history && looks.options && looks.seat,JSON.stringify(looks));
+  // Watchtower: long table titles ran under the absolutely positioned landscape status strip. Check real names,
+  // including the mode badge, with both an empty practice strip and the longest connection/recovery controls.
+  for (const [width, height] of [[667,375],[844,390],[932,430]]) {
+    await b.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:1,mobile:true});
+    const header = await b.evaluate(`(() => {
+      const P=BL.scenes.poker.debug.poker, el=document.getElementById("poker"), q=s=>el.querySelector(s), failures=[];
+      const strip=q('.poker-status-strip'), conn=q('[data-poker="connection"]'), timer=q('[data-poker="countdown"]'), reconnect=q('[data-poker="reconnect"]'), emote=strip.querySelector('[data-poker="emote"]');
+      const saved={connection:el.dataset.connection,conn:conn.textContent,timer:timer.textContent,idle:timer.classList.contains('idle'),reconnect:reconnect.hidden,emote:emote.hidden};
+      let cases=0;
+      const inside=(r,b)=>r.left>=b.left-1 && r.right<=b.right+1 && r.top>=b.top-1 && r.bottom<=b.bottom+1;
+      try {
+        for(let i=0;i<10;i++) for(const live of [false,true]) {
+          P.select(i); el.dataset.connection=live?'failed':'practice'; conn.textContent=live?'Connection stopped':'Practice · on your device';
+          reconnect.hidden=!live; emote.hidden=!live; timer.classList.toggle('idle',!live); timer.textContent=live?'Waiting for table update':'';
+          const title=q('.poker-table-title'), name=q('[data-poker="title"]'), badge=q('.poker-mode-badge'), head=q('.poker-table-head').getBoundingClientRect(), titleBox=title.getBoundingClientRect(), statusBox=strip.getBoundingClientRect(), tools=q('.poker-table-tools').getBoundingClientRect();
+          const range=document.createRange(); range.selectNodeContents(name); const text=[...range.getClientRects()];
+          const readable=text.length>0 && text.every(r=>inside(r,titleBox) && inside(r,head)) && inside(badge.getBoundingClientRect(),titleBox) && inside(badge.getBoundingClientRect(),head);
+          const separate=titleBox.right+8<=statusBox.left && statusBox.right+8<=tools.left && inside(statusBox,head) && inside(tools,head);
+          const buttons=[...q('.poker-table-tools').querySelectorAll(':scope > button')].filter(n=>getComputedStyle(n).visibility!=='hidden' && n.getClientRects().length);
+          const reachable=buttons.every(n=>{const r=n.getBoundingClientRect(), hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.height>=44 && (hit===n || n.contains(hit));});
+          if(!readable || !separate || !reachable) failures.push({name:name.textContent,live,readable,separate,reachable,title:[titleBox.left,titleBox.right,titleBox.top,titleBox.bottom],status:[statusBox.left,statusBox.right],tools:[tools.left,tools.right],head:[head.top,head.bottom]});
+          cases++;
+        }
+      } finally { el.dataset.connection=saved.connection; conn.textContent=saved.conn; timer.textContent=saved.timer; timer.classList.toggle('idle',saved.idle); reconnect.hidden=saved.reconnect; emote.hidden=saved.emote; }
+      return {cases,failures};
+    })()`);
+    record("poker HUD: every landscape table title and mode badge stays readable and separate from status and tools at "+width+"×"+height,header.cases===20 && !header.failures.length,JSON.stringify(header));
+  }
   await b.send("Emulation.setDeviceMetricsOverride",{width:844,height:390,deviceScaleFactor:1,mobile:true});
   const bet=await b.evaluate(`(() => {
     const P=BL.scenes.poker.debug.poker, t=P.session.tables[2], el=document.getElementById("poker"), sheet=el.querySelector(".poker-sheet");
@@ -38213,18 +38241,16 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     P.action("start");
     for(let i=0;i<30;i++){const s=t.snapshot("local-player");if(s.phase==="flop" && s.legal)break;call();}
     P.action("auto",false);
-    const version=t.version, open=el.querySelector('[data-sheet="bet"]');
-    const r=open.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
-    if(target!==open || r.width<44 || r.height<44)return {unreachable:true,rect:r.toJSON()};
-    open.click(); if(!sheet.open || !sheet.contains(el.querySelector('[data-poker="raise"]')))return {opened:false};
-    sheet.querySelector('[data-poker-size="half"]').click();
-    const amount=Number(sheet.querySelector('[data-poker="amount"]').value);
-    sheet.querySelector('[data-poker="close-sheet"]').click(); const cancelled=!sheet.open && t.version===version;
-    open.click();
-    const sizing = sheet.querySelector(".poker-sizing"), rect = sheet.getBoundingClientRect();
-    sheet.dispatchEvent(new PointerEvent("pointerdown",{bubbles:true,clientX:rect.left-1,clientY:rect.top-1}));
-    const restored = !sheet.open && !sheet.contains(sizing) && el.contains(sizing) && t.version === version;
-    open.click();sheet.querySelector('[data-poker="raise"]').click();
+    const version=t.version, raise=el.querySelector('[data-poker="raise"]'), half=el.querySelector('[data-poker-size="half"]');
+    for (const n of [raise,half]) {
+      const r=n.getBoundingClientRect(), target=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+      if(!(target===n || n.contains(target)) || r.width<44 || r.height<44)return {unreachable:true,rect:r.toJSON()};
+    }
+    half.click(); const amount=Number(el.querySelector('[data-poker="amount"]').value);
+    const selectedOnly=t.version===version;
+    el.querySelector('[data-poker-size="min"]').click(); const cancelled=selectedOnly && t.version===version;
+    half.click(); const restored=Number(el.querySelector('[data-poker="amount"]').value)===amount && t.version===version;
+    raise.click();
     return {cancelled,restored,paid:t.snapshot("local-player").seats.find(p=>p?.id==="local-player").roundBet,amount,closed:!sheet.open};
   })()`);
   record("poker HUD: a mobile half-pot wager can be cancelled, then submitted for exactly the displayed amount",bet.cancelled && bet.restored && bet.closed && bet.amount>0 && bet.paid===bet.amount,JSON.stringify(bet));
@@ -38276,8 +38302,22 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
     await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
     record("poker floor: entry has no table list and the look stick is draggable at "+width+"×"+height,pad.clear && looking,JSON.stringify({pad,looking}));
   }
-  const r = await b.evaluate(`(() => { const P = BL.scenes.poker.debug.poker; P.select(0); document.querySelector('[data-poker="tools"]').click(); document.querySelector('[data-sheet="options"]').click(); document.querySelector('[data-poker-action="quick"]').click(); const panel = document.querySelector('[data-poker="focus"]'), r = panel.getBoundingClientRect(); return { fits: !panel.hidden && r.left >= 0 && r.right <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1, seats: document.querySelectorAll(".poker-seats button").length, cards: document.querySelectorAll(".poker-hand .poker-card").length }; })()`);
-  record("poker phone: nine seat choices and two private cards fit the panel", r.fits && r.seats === 9 && r.cards === 2, JSON.stringify(r));
+  const r = await b.evaluate(`(() => {
+    const P = BL.scenes.poker.debug.poker, t = P.session.tables[0], HERO = "local-player";
+    // Quick Play queues a seat when every table is mid-hand. This visibility check needs a dealt-in visitor,
+    // so finish this table's current hand first, without depending on the crowd's random dealing times.
+    P.session.autoDeal[0] = false;
+    for (let g = 0; t.playing && g < 200; g++) { const s = t.snapshot(), p = s.seats[s.turn], l = t.snapshot(p.id).legal; t.act(p.id, l.check ? "check" : "call"); }
+    if (t.playing) throw new Error("poker phone: fixture table did not finish its hand");
+    P.select(0); document.querySelector('[data-poker="tools"]').click(); document.querySelector('[data-sheet="options"]').click(); document.querySelector('[data-poker-action="quick"]').click();
+    for (let g = 0; t.playing && !t.snapshot(HERO).legal && g < 30; g++) { const s = t.snapshot(), p = s.seats[s.turn], l = t.snapshot(p.id).legal; t.act(p.id, l.check ? "check" : "call"); }
+    P.action("auto", false);
+    const s = t.snapshot(HERO), own = s.seats.find(p => p?.id === HERO), panel = document.querySelector('[data-poker="focus"]'), r = panel.getBoundingClientRect();
+    return { fits: !panel.hidden && r.left >= 0 && r.right <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1,
+      seats: document.querySelectorAll(".poker-seats button").length, cards: document.querySelectorAll(".poker-seat.yours .poker-seat-cards .poker-card[data-face]").length,
+      dealt: !!own?.inHand && !own.folded && own.cards.every(Number.isInteger), acting: !!s.legal };
+  })()`);
+  record("poker phone: nine seat choices and two private cards fit the panel", r.fits && r.seats === 9 && r.cards === 2 && r.dealt && r.acting, JSON.stringify(r));
   // The room faked only as far as the scene reads it for the Emote button (`reactions`, `room`), restored after. Open,
   // the menu lies inside the screen and its first and last emotes are uncovered; Escape closes it and leaves the table
   // view open, and a press outside closes it again; closed, the table still fits as above,
@@ -38288,9 +38328,17 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
     const uncovered = n => { const r = n.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!hit && (hit === n || n.contains(hit)); };
     const fit = () => {
       const panel = document.querySelector('[data-poker="focus"]'), r = panel.getBoundingClientRect();
-      const dock = [...document.querySelectorAll('.poker-hand .poker-card, .poker-actions button')].filter(n => n.getClientRects().length);
+      const cards = [...document.querySelectorAll('.poker-seat.yours .poker-seat-cards .poker-card')];
+      const dock = [...document.querySelectorAll('.poker-actions button')].filter(n => n.getClientRects().length);
+      // Tucked cards are intentionally covered by the plaque below their indices. Their print also ignores pointer
+      // input; enable hit testing only for this measurement, without changing paint order, then restore it exactly.
+      const cardsOk = cards.length === 2 && cards.every(n => {
+        const r = n.getBoundingClientRect(), pointer = n.style.pointerEvents;
+        try { n.style.pointerEvents = "auto"; const hit = document.elementFromPoint(r.left + r.width / 2, r.top + 12); return inside(r) && !!hit && (hit === n || n.contains(hit)); }
+        finally { if (pointer) n.style.pointerEvents = pointer; else n.style.removeProperty("pointer-events"); }
+      });
       return { fits: !panel.hidden && r.left >= 0 && r.right <= innerWidth && panel.scrollWidth <= panel.clientWidth + 1, seats: document.querySelectorAll(".poker-seats button").length, cards: document.querySelectorAll(".poker-hand .poker-card").length,
-        dock: dock.length, dockOk: dock.length > 0 && dock.every(n => inside(n.getBoundingClientRect()) && uncovered(n)) };
+        dock: dock.length, dockOk: cardsOk && dock.length === 3 && dock.every(n => inside(n.getBoundingClientRect()) && uncovered(n)) };
     };
     try {
       N.state.reactions = true; N.state.room = "live"; __ooga.advance(1 / 30, 1 / 30);
@@ -38310,6 +38358,211 @@ scene("poker", { opts: PHONE_SIZE, steps: [phone("poker", { required: ["#joy-mov
   record("rule: the Emote button and its open menu are on screen, and the table still fits", em.ok, JSON.stringify(em));
   if (process.env.POKER_SHOTS) await b.screenshot(join(process.env.POKER_SHOTS, "poker-phone.png"));
 } }] });
+// The Ember Den's table panel holds still through a hand (#960): at each screen size a whole practice hand is played at
+// table four, and every core part's box (the table and its felt, the dealer, the pot and its chips, the street, the
+// board's five slots, the status strip and its timer, each occupied seat's plaque, its tucked cards and its clock's
+// corner, the dealer and blind chips from the deal on, the private hand and the action dock) is read at every state
+// against its first reading at that size. The opponents are acted for here, before any frame lets them choose, so the
+// hand always holds a fold, an all in on the river and a showdown.
+const POKER_LONG_NAMES = ["Maximiliana Wolfgang Worthington", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", "Bartholomew Fitzgerald-Ashcombes"];
+const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a screen size no core part of the table panel moves or resizes through a whole hand (waiting, the deal, each street, a fold, an all in, showdown, the result, the countdown, a notice, paused, the Emote button, a stopped and a reconnecting connection), so nothing jumps under a player's eye or finger", run: async b => {
+  await b.evaluate(`document.querySelector('[data-intro="poker"] .game-intro-go')?.click()`);
+  const T = 3;
+  // Table four plays this step's hands alone: its own players finish their hand and stand, and it stops dealing itself.
+  const ready = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, t = P.session.tables[${T}];
+    P.session.autoDeal[${T}] = false; let g = 0; while (t.playing && g++ < 200) B.advance(0.8, 0.2);
+    for (const p of t.snapshot().seats) if (p) t.leave(p.id);
+    B.advance(0.9, 1 / 30);
+    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); document.querySelector('[data-poker-action="bots"]').click(); B.advance(1 / 30, 1 / 30);
+    // The bots take the longest names a seat holds (32 characters), one with no break in it, so every label, plaque and
+    // result names them at full length.
+    const LONG = ${JSON.stringify(POKER_LONG_NAMES)};
+    t.snapshot().seats.forEach((p, j) => { if (p?.bot) { const name = LONG.shift(); t.leave(p.id); t.join(p.id, name, true, j); } });
+    P.select(${T}); B.advance(1 / 30, 1 / 30);
+    const s = t.snapshot(); return { playing: t.playing, seated: s.seats.filter(Boolean).length, hero: s.seats.some(p => p?.id === "local-player"), view: !document.querySelector('[data-poker="focus"]').hidden, long: s.seats.filter(p => p?.bot && p.name.length === 32).length }; })()`);
+  if (ready.playing || ready.seated !== 4 || !ready.hero || !ready.view || ready.long !== 3) throw new Error("poker: table four did not seat the visitor and three bots for the steady panel check " + JSON.stringify(ready));
+  const hand = `(() => {
+    const B = __ooga, P = BL.scenes.poker.debug.poker, N = BL.net, T = ${T}, t = P.session.tables[T], HERO = "local-player";
+    const el = document.getElementById("poker"), panel = el.querySelector('[data-poker="focus"]'), q = sel => el.querySelector(sel);
+    const frame = () => B.advance(1 / 30, 1 / 30), click = a => q('[data-poker-action="' + a + '"]').click();
+    // A box as laid out: running CSS animations (a card's deal, the dealer's dip) are finished first, and the box is read
+    // against the panel's own scrolled content, in whole pixels.
+    const box = n => { if (!n || !n.getClientRects().length) return null; const r = n.getBoundingClientRect(), p = panel.getBoundingClientRect(); return [r.left - p.left + panel.scrollLeft, r.top - p.top + panel.scrollTop, r.width, r.height].map(v => Math.round(v)); };
+    const seatsAt = t.snapshot().seats.map((p, j) => p ? j : -1).filter(j => j >= 0), seatNodes = el.querySelectorAll(".poker-seat");
+    const parts = dealt => {
+      for (const a of document.getAnimations()) try { a.finish(); } catch {}
+      const out = {}, put = (k, n) => { out[k] = box(n); };
+      put("table", q(".poker-arena")); put("felt", q(".poker-felt")); put("dealer", q(".poker-dealer"));
+      put("pot", q(".poker-pot")); put("pot chips", q(".poker-pot-chips")); put("street", q(".poker-street")); put("board", q(".poker-board"));
+      // Used cards deliberately rise at showdown; their layout slots must stay fixed.
+      q(".poker-board").querySelectorAll(".poker-card").forEach((n, i) => { out["board slot " + (i + 1)] = [n.offsetLeft,n.offsetTop,n.offsetWidth,n.offsetHeight]; });
+      put("status strip", q(".poker-status-strip")); put("countdown", q('[data-poker="countdown"]'));
+      put("hand", q(".poker-hand")); q(".poker-hand").querySelectorAll(".poker-card").forEach((n, i) => put("hand card " + (i + 1), n));
+      put("dock", q(".poker-dock")); put("private hand", q(".poker-private"));
+      put("turn row", q(".poker-turn")); put("help row", q(".poker-turn-help"));
+      if (!q('[data-poker="controls"]').hidden) put("action row",q(".poker-actions"));
+      // The table setup takes the action row's place between hands; it is held to its own first reading while it shows.
+      put("setup", q(".poker-setup"));
+      for (const j of seatsAt) {
+        const s = seatNodes[j], k = "seat " + (j + 1);
+        put(k, s.querySelector(".poker-seat-button")); put(k + " clock", s.querySelector(".poker-seat-clock"));
+        // Hole cards extend above the plaque at showdown, but keep their size.
+        const row=s.querySelector(".poker-seat-cards"); out[k+" card size"]=[row.offsetWidth,row.offsetHeight];
+        // The dealer and blind chips move only between hands, so they count from the deal on.
+        if (dealt) put(k + " chip", s.querySelector(".poker-position"));
+      }
+      return out;
+    };
+    const base = {}, chips = {}, moved = [], seen = new Set(), zoomMoved = [];
+    const look = (label, dealt) => {
+      const now = parts(dealt);
+      for (const k in now) {
+        const ref = k.endsWith(" chip") ? chips : base;
+        // The setup has no box while the betting buttons show.
+        if (k === "setup" && !now[k]) continue;
+        if (!(k in ref)) { ref[k] = now[k]; continue; }
+        const a = ref[k], c = now[k], same = a === c || !!a && !!c && a.every((v, i) => Math.abs(v - c[i]) <= 1);
+        // Each part that moves is named once, at the first state it moved in, so one part cannot crowd out another.
+        if (!same && moved.length < 24 && !moved.some(m => m.part === k)) moved.push({ at: label, part: k, was: a, now: c });
+      }
+      seen.add(label.split(" ")[0]);
+    };
+    // Each size plays its hand from full stacks, so no one is all in from the blinds: a broke visitor refills by the button.
+    for (const p of t.snapshot().seats) if (p?.bot && p.stack < BL.pokerRules.BUY_IN) t.refill(p.id);
+    frame(); const heroStack = t.snapshot().seats.find(p => p?.id === HERO).stack, broke = heroStack === 0;
+    if (broke) { click("refill"); frame(); } else if (heroStack < BL.pokerRules.BUY_IN) { t.refill(HERO); frame(); }
+    look("waiting", false);
+    // The deal re-renders the panel at once (the action's refresh), so it is read before any frame lets an opponent act.
+    click("start"); look("deal", true);
+    const privateLabels = [...seatNodes].every(n => n.classList.contains("yours") || !n.querySelector(".poker-seat-hand-name").textContent);
+    // Every state below needs the visitor in the hand: a hand they sit out says so and stops here.
+    const dealt = t.snapshot(HERO), dealtIn = !!dealt.seats.find(p => p?.id === HERO)?.inHand;
+    if (!dealtIn) return { moved, missing: ["dealt in"], broke, hero: dealt.seats.find(p => p?.id === HERO), phase: dealt.phase, notice: q('[data-poker="notice"]').textContent };
+    let folds = 0, shoved = false, noticed = false, guard = 0;
+    while (t.playing && guard++ < 400) {
+      let s = t.snapshot();
+      // The computer opponents: the first to act folds, the first on the river that can raise goes all in, the rest
+      // call, or fold to the all in. A frame runs only on the visitor's turn, so the scene's own bots never choose.
+      while (t.playing && s.turn >= 0 && s.seats[s.turn]?.bot) {
+        const p = s.seats[s.turn], l = t.snapshot(p.id).legal;
+        if (!folds || shoved) { t.act(p.id, "fold"); folds++; }
+        else if (s.phase === "river" && l.canRaise) { t.act(p.id, "raise", l.max); shoved = true; }
+        else t.act(p.id, l.check ? "check" : "call");
+        s = t.snapshot();
+      }
+      frame(); s = t.snapshot();
+      look(s.phase + (s.seats[s.turn]?.id === HERO ? " your turn" : ""), true);
+      // A notice mid-hand: switching tables while seated is refused in words.
+      if (s.phase === "flop" && !noticed) { noticed = true; P.select((T + 1) % 10); frame(); look("notice", true); }
+      if (t.playing && s.seats[s.turn]?.id === HERO) click("call");
+      else if (t.playing) B.advance(0.2, 1 / 30);
+    }
+    // The opponents' last moves were made on the table directly, so the panel shows the result at its next refresh.
+    P.action("auto", false); frame(); for (let g = 0; t.snapshot().result && el.dataset.handComplete !== "true" && g < 60; g++) frame();
+    const result = !!t.snapshot().result; if (result) look("result", true);
+    const shown = t.snapshot(HERO), handLabels = shown.seats.map((p, i) => ({
+      expected: p?.inHand && !p.folded ? BL.pokerRules.evaluate(p.cards.concat(shown.board)).name : "",
+      actual: seatNodes[i].querySelector(".poker-seat-hand-name").textContent
+    }));
+    const resultNode=q('[data-poker="result"]'), savedResult=resultNode.textContent;
+    resultNode.textContent=Array.from({length:9},(_,i)=>"LongWinnerNameWithThirtyTwoChars"+i+" collects 9,999 chips · Straight flush").join(" / ");
+    look("many winners",true);
+    const resultStyle=getComputedStyle(resultNode), resultBox=resultNode.getBoundingClientRect(), dockBox=q('.poker-dock').getBoundingClientRect();
+    resultNode.scrollTop=resultNode.scrollHeight;
+    const readable=resultStyle.overflowY==='auto' && resultNode.scrollTop>0 && resultBox.top>=dockBox.top && resultBox.bottom<=dockBox.bottom;
+    const readableAt={overflow:resultStyle.overflowY,scrolled:resultNode.scrollTop,result:[resultBox.top,resultBox.bottom].map(Math.round),dock:[dockBox.top,dockBox.bottom].map(Math.round),hidden:resultNode.hidden,display:resultStyle.display,complete:el.dataset.handComplete,table:!!t.snapshot().result};
+    resultNode.textContent=savedResult;resultNode.scrollTop=0;
+    const turnNode=q('[data-poker="turn"]'), savedTurn=turnNode.textContent;
+    turnNode.textContent="LongPlayerNameWithThirtyTwoCharsX to act";look("long name",true);turnNode.textContent=savedTurn;
+    P.action("auto", true); frame(); look("countdown", true);
+    B.advance(1, 1 / 30); look("countdown later", true);
+    const counting = q('[data-poker="countdown"]').textContent;
+    P.action("pause"); frame(); look("paused", true);
+    const pausedText = q('[data-poker="countdown"]').textContent;
+    P.action("pause"); P.action("auto", false); frame();
+    // The Emote buttons, shown as the room's reactions show them, the room faked only as far as the panel reads it.
+    const saved = { reactions: N.state.reactions, room: N.state.room };
+    try { N.state.reactions = true; N.state.room = "live"; frame(); look("emote", true); }
+    finally { N.state.reactions = saved.reactions; N.state.room = saved.room; frame(); }
+    // A live table's stopped and reconnecting states, written as setLive and the timer write them: practice has no
+    // connection to lose, so their words are put in place by hand and taken back after.
+    const conn = q('[data-poker="connection"]'), rec = q('[data-poker="reconnect"]'), cd = q('[data-poker="countdown"]'), turn = q('[data-poker="turn"]'), help = q('[data-poker="turn-help"]');
+    const was = { connection: el.dataset.connection, conn: conn.textContent, cd: cd.textContent, idle: cd.classList.contains("idle"), turn: turn.textContent, help: help.textContent };
+    try {
+      el.dataset.connection = "failed"; conn.textContent = "Connection stopped"; rec.hidden = false; cd.textContent = "Waiting for table update"; cd.classList.remove("idle");
+      turn.textContent = "Connection stopped"; help.textContent = "Reconnect to recover your seat on this device."; look("stopped", true);
+      el.dataset.connection = "reconnecting"; conn.textContent = "Reconnecting · waiting for table"; rec.hidden = true; cd.textContent = "Table timer · 1:30";
+      turn.textContent = "Reconnecting to your table…"; help.textContent = "Your next action unlocks when the table confirms this one."; look("reconnecting", true);
+      el.dataset.connection = was.connection; conn.textContent = was.conn; cd.textContent = was.cd; cd.classList.toggle("idle", was.idle); help.textContent = was.help;
+      // Another player's turn, as the panel words it, for each long name, then with the text enlarged to twice its size.
+      for (const p of t.snapshot().seats) if (p?.bot) { turn.textContent = p.name + " to act"; look("long name " + p.name, true); }
+      // With the turn line's text at twice its size its reserved room grows with it, so those rows are held to each other.
+      turn.style.fontSize = "200%"; const rows = () => JSON.stringify(['[data-poker="turn"]', '[data-poker="turn-help"]', ".poker-dock"].map(sel => box(q(sel))));
+      turn.textContent = "Your turn · check for free or bet"; const zoomBase = rows();
+      for (const p of t.snapshot().seats) if (p?.bot) { turn.textContent = p.name + " to act"; const now = rows(); if (now !== zoomBase) zoomMoved.push({ name: p.name, was: zoomBase, now }); }
+      seen.add("long");
+    } finally {
+      turn.style.fontSize = "";
+      el.dataset.connection = was.connection; conn.textContent = was.conn; rec.hidden = true; cd.textContent = was.cd; cd.classList.toggle("idle", was.idle); turn.textContent = was.turn; help.textContent = was.help;
+    }
+    const need = ["waiting", "deal", "preflop", "flop", "turn", "river", "notice", "result", "many", "countdown", "paused", "emote", "stopped", "reconnecting", "long"];
+    return { moved, zoomMoved, missing: need.filter(k => !seen.has(k)), folds, shoved, counting, pausedText, readable, readableAt, privateLabels, handLabels, parts: Object.keys(base).length + Object.keys(chips).length };
+  })()`;
+  // A long result, written by the panel's own formatter: every one of nine seats paid from a main pot and two side pots,
+  // each under a 32-character name. It must stay inside the dock's slot, uncovered, scroll by the device's own input
+  // to its last line, and leave the dock's rows where they were, at normal size and with its text at twice the size.
+  const result = (mode, zoom) => `(() => {
+    const el = document.getElementById("poker"), r = el.querySelector('[data-poker="result"]'), c = el.querySelector(".poker-dock");
+    const rows = () => ['[data-poker="turn"]', '[data-poker="turn-help"]', '[data-poker="controls"]', ".poker-setup", ".poker-dock"].map(sel => { const n = el.querySelector(sel); if (!n || !n.getClientRects().length) return null; const b = n.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round); });
+    // Practice is paused while the result is read, or the other tables' play would have the panel rewrite it meanwhile.
+    const P = BL.scenes.poker.debug.poker;
+    if (${JSON.stringify(mode)} === "write") {
+      if (!P.session.paused) P.action("pause");
+      const before = rows(), LONG = ${JSON.stringify(POKER_LONG_NAMES)}, names = [], seats = [], awards = [];
+      for (let i = 0; i < 9; i++) { names.push((LONG[i % 3] + i).slice(-32)); seats.push({ name: names[i], cards: [] }); awards.push(1000 + i * 37); }
+      const text = BL.pokerHud.resultText({ seats, board: [], result: { revealed: false, names, awards, pots: [{ refund: false, winners: [0, 1, 2, 3, 4, 5, 6, 7, 8] }, { refund: false, winners: [3, 4, 5] }, { refund: true, winners: [8] }] } });
+      r.hidden = false; r.textContent = text; r.style.fontSize = ${zoom ? '"200%"' : '""'}; r.scrollTop = 0;
+      const b = r.getBoundingClientRect(), cb = c.getBoundingClientRect(), x = b.left + b.width / 2;
+      const covered = [b.top + 3, b.top + b.height / 2, b.bottom - 3].filter(y => { const hit = document.elementFromPoint(x, y); return !hit || !r.contains(hit); }).length;
+      const after = rows();
+      return { text: text.length, inside: b.top >= cb.top - 1 && b.bottom <= cb.bottom + 1 && b.left >= cb.left - 1 && b.right <= cb.right + 1, covered, scrolls: r.scrollHeight > r.clientHeight + 4, still: JSON.stringify(before) === JSON.stringify(after), x: Math.round(x), y: Math.round(b.top + b.height / 2), top: Math.round(b.top), bottom: Math.round(b.bottom), box: [b.top, b.bottom, cb.top, cb.bottom].map(Math.round) };
+    }
+    const end = r.scrollHeight - r.clientHeight, read = { scrolled: r.scrollTop, end, mine: r.textContent.includes(${JSON.stringify(POKER_LONG_NAMES[0].slice(-10))}) && r.getClientRects().length > 0, hidden: r.hidden, focus: el.querySelector('[data-poker="focus"]').hidden, scene: document.body.dataset.activeScene };
+    r.style.fontSize = ""; r.scrollTop = 0; if (P.session.paused) P.action("pause"); P.select(${T});
+    return read;
+  })()`;
+  const sizes = [{ name: "a phone upright", w: 390, h: 844, mobile: true }, { name: "a phone on its side", w: 844, h: 390, mobile: true }, { name: "desktop", w: 1440, h: 900, mobile: false }, { name: "a short desktop", w: 1024, h: 700, mobile: false }, { name: "a narrow desktop", w: 721, h: 800, mobile: false }, { name: "a narrow tall desktop", w: 721, h: 900, mobile: false }];
+  try {
+    for (const size of sizes) {
+      await b.send("Emulation.setTouchEmulationEnabled", size.mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
+      await b.send("Emulation.setDeviceMetricsOverride", { width: size.w, height: size.h, deviceScaleFactor: size.mobile ? 2 : 1, mobile: size.mobile });
+      await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))");
+      const r = await b.evaluate(hand);
+      record(`rule: the Ember Den's table panel holds still through a whole hand on ${size.name} (${size.w}×${size.h}): no core part moves or resizes`,
+        !r.moved.length && !r.zoomMoved.length && !r.missing.length && r.readable && r.folds >= 2 && r.shoved && /^Next hand in \d+s$/.test(r.counting) && r.pausedText === "Practice paused", JSON.stringify(r));
+      for (const zoom of [false, true]) {
+        const w = await b.evaluate(result("write", zoom));
+        // The device's own scrolling over the result: a finger's drag upward on a phone, the mouse wheel on a desktop.
+        if (size.mobile) {
+          const from = { x: w.x, y: w.bottom - 3 }, to = { x: w.x, y: w.top - 40 };
+          await b.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [from] });
+          for (let i = 1; i <= 6; i++) await b.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: w.x, y: from.y + (to.y - from.y) * i / 6 }] });
+          await b.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        } else await b.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: w.x, y: w.y, deltaX: 0, deltaY: 400 });
+        await b.evaluate("new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(resolve,150))))");
+        const s = await b.evaluate(result("read", zoom));
+        record(`rule: a long nine-seat split result on ${size.name} (${size.w}×${size.h})${zoom ? " with its text at 200%" : ""} stays inside the dock, uncovered, scrolls by ${size.mobile ? "touch" : "wheel"}, and moves none of the dock's rows`,
+          w.inside && !w.covered && w.scrolls && w.still && s.mine && s.scrolled > 0, JSON.stringify({ w, s }));
+      }
+      record(`rule: every revealed finisher has a hand type on ${size.name}, with no opponent labels before showdown or folded-hand labels`,
+        r.privateLabels && r.handLabels?.filter(p => p.expected).length >= 2 && r.handLabels.every(p => p.actual === p.expected), JSON.stringify(r.handLabels));
+    }
+  } finally {
+    await b.send("Emulation.setDeviceMetricsOverride", { width: PHONE_SIZE.w, height: PHONE_SIZE.h, deviceScaleFactor: 2, mobile: true });
+    await b.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+  }
+} };
+scene("poker", { label: "steady panel", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [pokerSteadyPanel] });
 // The island world (island-world.js) decides an NPC's state where it runs, over the `override`s this check sets by hand to
 // test the gorillas' beds; off, the crew's own state decides, as the gorillas read it either way.
 scene("hub", { label: "gorilla population restoration", query: "status=clankin&islandworld=0", exclusive: true, opts: { motion: true }, steps: [hubGorillaPopulation] });
@@ -41938,6 +42191,16 @@ const pokerChecks = (BL) => {
   for (let i = 0; i < 3; i++) tieSeats[i] = { cards: cards(hands[i]), totalBet: 1, inHand: true, folded: i === 1 };
   const tie = R.settle(tieSeats, cards("Ts Js Qs Ks As"), 0);
   record("poker pots: board plays and the odd chip goes clockwise left of the button", tie.awards[0] === 1 && tie.awards[2] === 2);
+  {
+    const s = { board: cards("Ah Kh 8h 3h 2c"), seats: [{ inHand:true, folded:false, cards:cards("Qh Jc") }], result: { revealed:true, pots:[{ winners:[0], refund:false }] } };
+    const flush = BL.pokerHud.winningCards(s);
+    const boardOnly = BL.pokerHud.winningCards({ board:cards("Ts Js Qs Ks As"), seats:tieSeats, result:{ ...tie, revealed:true } });
+    const privateHand = { ...s, result:{ ...s.result, revealed:false }, seats:[{ get cards() { throw new Error("Unrevealed cards read"); } }] };
+    const hidden = BL.pokerHud.winningCards(privateHand);
+    const sidePots = BL.pokerHud.winningCards({ board, seats, result:{ ...paid, revealed:true } });
+    record("poker winning five: flush uses one hole card, a board-only split uses none, side-pot winners contribute and unrevealed cards stay private",
+      flush.board === 15 && flush.seats[0] === 1 && boardOnly.board === 31 && boardOnly.seats.every(n => n === 0) && hidden.board === 0 && sidePots.seats[0] !== 0 && sidePots.seats[1] !== 0 && sidePots.seats[2] !== 0 && sidePots.seats[3] === 0);
+  }
   const source = readFileSync(join(root, "src/js/poker-rules.js"), "utf8");
   let draws = 0;
   const rejection = { window: {}, crypto: { getRandomValues(a) { a[0] = draws++ ? 4 : 0xffffffff; return a; } } };
@@ -41989,7 +42252,7 @@ const pokerChecks = (BL) => {
     const rows = [];
     // Three players: pot 15, facing 10. A pot-sized raise calls 10 first,
     // then raises 25, for a total of 35 (not 25 or 45).
-    for (const [preset, expected] of [["min", 20], ["half", 23], ["threeQuarter", 29], ["pot", 35], ["all", 1000]]) {
+    for (const [preset, expected] of [["min", 20], ["third", 20], ["half", 23], ["threeQuarter", 29], ["pot", 35], ["all", 1000]]) {
       const t = Q.create(); for (const id of ["a", "b", "c"]) t.join(id, id);
       t.start(); const before = t.snapshot("a"), amount = BL.pokerHud.betAmount(before, preset);
       t.act("a", "raise", amount); const after = t.snapshot();
