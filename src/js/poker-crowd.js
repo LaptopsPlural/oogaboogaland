@@ -426,11 +426,23 @@
 
     // ---- building and the cap ----
     const dressStaff = m => {
-      const d = C.staffDress(m.type), p = m.parts;
+      const d = C.staffDress(m.type), p = m.parts, W = m.agent.wear;
+      // The new body (clanker-dress.js): the jacket and sleeves painted on, the head's piece from the old face to the new
+      // one, the waiter's tray held level in the right fist with its drinks on it.
+      if (W.fitted) {
+        W.outfit(m.type);
+        if (d.head) W.piece("head", d.head, BL.clankerDress.FACE, "head");
+        if (d.arm) { const level = d.level || (d.level = { arm: M.turnedX(d.arm, C.TRAY_ARM), drinks: d.drinks.map((g) => M.turnedX(g, C.TRAY_ARM)),
+            at: { x: 0, y: -C.TRAY_HAND * Math.cos(C.TRAY_ARM), z: -C.TRAY_HAND * Math.sin(C.TRAY_ARM) } });
+          const tray = W.hold("R", level.arm, "level", null, level.at);
+          m.drinks = level.drinks.map((geometry) => { const glass = S.createNode({ geometry, position: { ...tray.position } }); glass.visible = false; S.addChild(tray.parent, glass); return glass; });
+        }
+        return;
+      }
       if (d.head) S.addChild(p.head, S.createNode({ geometry: d.head }));
       S.addChild(p.torso, S.createNode({ geometry: d.torso }));
       if(d.drinks) m.drinks=d.drinks.map(geometry=>{
-        const glass=S.createNode({geometry}); glass.visible=false; S.addChild(p.armR,glass); return glass;
+        const glass=S.createNode({geometry}); glass.visible=false; S.addChild(m.agent ? m.agent.socket("handR") : p.armR,glass); return glass;
       });
       if (d.arm) S.addChild(p.armR, S.createNode({ geometry: d.arm }));
       for (const arm of [p.armR, p.armL]) S.addChild(arm, S.createNode({ geometry: d.sleeve }));

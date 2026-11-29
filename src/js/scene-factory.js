@@ -1656,7 +1656,7 @@
       const cx = x, cz = z;
       const walkable = (fx, fz, nx, nz) => Math.abs(nx - cx) < w / 2 - 0.5 && Math.abs(nz - cz) < d / 2 - 0.5;
       const agent = BL.agent.create({ groundAt: () => y, walkable, form: "ape", x, z, heading, scale: 0.72 });
-      addChild(agent.parts.head, createNode({ position: { x: 0, y: 0.6, z: 0.05 }, geometry: hat }));
+      agent.wear.hat(hat, { position: { x: 0, y: 0.6, z: 0.05 } });
       agent.pace(x, z, radius);
       addChild(root, agent.root);
       const g = { agent };

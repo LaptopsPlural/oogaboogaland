@@ -4055,11 +4055,8 @@
   };
   const riderSupportAllowed = (node) => clankerPartOwners.get(node) === grabSupportEntry;
   const clankerGripAt = (entry) => {
-    const arm = entry.gorilla.parts.armL;
     BL.scene.updateWorld(entry.root, entry.root.parent.world);
-    const bounds = BL.scene.boundsOf(arm.geometry);
-    BL.math.mat4.transformPoint(dragHand, arm.world, bounds.center[0], bounds.min[1] + 0.08, bounds.center[2]);
-    return dragHand;
+    return entry.gorilla.grip("armL", dragHand);
   };
   const rageCaptive = (entry) => entry?.capture?.cave || null;
   const rageCaptureEligible = (entry, cave) => !!entry && !!cave && uprightCharacter(cave)
@@ -7815,8 +7812,8 @@
   const combatCameraAnchor = (player, gorilla) => {
     const p = player.root.position, a = COMBAT_CAMERA_HEAD, feet = p.y - (gorilla ? 0 : player.baseY);
     if (gorilla) {
-      const head = player.gorilla.parts.head, bounds = BL.scene.boundsOf(head.geometry);
       updateWorld(player.root, player.root.parent.world);
+      const head = player.gorilla.visualHead, bounds = BL.scene.boundsOf(head.geometry);
       math.mat4.transformPoint(COMBAT_CAMERA_POINT, head.world, bounds.center[0], bounds.min[1] + (bounds.max[1] - bounds.min[1]) * 0.65, bounds.max[2] + 0.01);
       setVec(a, COMBAT_CAMERA_POINT[0], COMBAT_CAMERA_POINT[1], COMBAT_CAMERA_POINT[2]);
     } else setVec(a, p.x, feet + player.headOffset * 0.95 + player.viewLift, p.z);
@@ -9268,7 +9265,14 @@
         | (gorilla.sleep.stage === "asleep" ? 64 : 0);
       g[1] = gorilla.speed; g[2] = m.climbStride; g[3] = m.climbDirection; g[4] = m.climbSide; g[5] = m.swim;
       if (g[0] & 64) g[3] = gorilla.sleep.pose === "left" ? -1 : gorilla.sleep.pose === "right" ? 1 : 0;
-      BL.net.sendPose(p.x, p.y, p.z, gorilla.heading, g);
+      // The new body's climbing and dragging (net.js `gx`): the rise into a climb, the lean into the rock, the haul over
+      // a top and the top over its feet, and an Ooga dragged with how far its throw is wound.
+      const gx = gorilla.netExtra, hauling = Number.isFinite(m.haul);
+      gx[0] = Math.round(Math.max(0, Math.min(1, m.climbApproach || 0)) * 100); gx[1] = Math.round(Math.max(0, Math.min(30, m.climbLean || 0)));
+      gx[2] = hauling ? Math.round(Math.max(0, Math.min(1, m.haul)) * 100) : -1;
+      gx[3] = hauling ? Math.round(Math.max(-4, Math.min(4, m.haulTop - p.y)) * 100) : 0;
+      gx[4] = m.dragging ? 1 + Math.round(Math.max(0, Math.min(1, m.throwProgress || 0)) * 100) : 0;
+      BL.net.sendPose(p.x, p.y, p.z, gorilla.heading, g, 0, 0, null, 0, 0, gx);
       BL.net.setHealth(gorilla.health.value / gorilla.health.max * 100, gorilla.health.value <= 0);
     } else if (driven.camp.seat && driven.camp.seat.kind === "hammock") {
       // Entry/exit share the actual body transform; settled rest shares a still seat, with no sway traffic.
@@ -9386,7 +9390,7 @@
   };
   const guideEyeAt = (player, out) => {
     if (player.gorilla) {
-      const head = player.gorilla.parts.head, bounds = BL.scene.boundsOf(head.geometry);
+      const head = player.gorilla.visualHead, bounds = BL.scene.boundsOf(head.geometry);
       // The overlay follows rendering, so this is the current posed head,
       // including the low walking stance and a head resting on its pillow.
       math.mat4.transformPoint(GUIDE_EYE, head.world, bounds.center[0], bounds.min[1] + (bounds.max[1] - bounds.min[1]) * 0.65, bounds.max[2] + 0.01);
@@ -11019,15 +11023,19 @@
       }
       const heat = f.burning ? f.heat * (f.rolling ? Math.max(0, 1 - f.rollTime / 3) : 1) : 0;
       for (let j = 0; j < parts.length; j++) { parts[j].ember = 0; parts[j].scorch = 0; }
+      const body = entry.gorilla.body;
       for (let j = 0; j < CLANKER_BURN_PARTS.length; j++) {
-        const part = entry.gorilla.parts[CLANKER_BURN_PARTS[j]];
-        part.ember = spread[j] * heat;
-        part.scorch = spread[j] * f.soot;
+        const name = CLANKER_BURN_PARTS[j], part = body ? entry.gorilla.socket(name) : entry.gorilla.parts[name];
+        const ember = spread[j] * heat, scorch = spread[j] * f.soot;
+        // The drawn body's parts that stand for this one, and what hangs on it.
+        const drawn = body ? body.region(name) : null;
+        if (drawn) for (let k = 0; k < drawn.length; k++) { drawn[k].ember = ember; drawn[k].scorch = scorch; }
+        else { part.ember = ember; part.scorch = scorch; }
         for (let k = 0; k < part.children.length; k++) {
           const child = part.children[k];
           if (child === entry.gorilla.labFlask || !child.geometry) continue;
-          child.ember = part.ember;
-          child.scorch = part.scorch;
+          child.ember = ember;
+          child.scorch = scorch;
         }
       }
       if (f.burning || f.soot > 0.7) {
@@ -11043,7 +11051,7 @@
               pick -= spread[j];
               if (pick < 0) { index = j; break; }
             }
-            const part = entry.gorilla.parts[CLANKER_BURN_PARTS[index]], b = BL.scene.boundsOf(part.geometry), m = part.world;
+            const part = entry.gorilla.drawn(CLANKER_BURN_PARTS[index]), b = BL.scene.boundsOf(part.geometry), m = part.world;
             const x = lerp(b.min[0], b.max[0], Math.random()), y = lerp(b.min[1], b.max[1], Math.random() * spread[index]), z = b.max[2];
             fx.spawnParticle(f.burning ? CLANKER_FIRE[i % 2] : CLANKER_SMOKE,
               m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14],
@@ -11082,16 +11090,19 @@
       left: math.mat4.create(), right: math.mat4.create(), hit: false,
       serial: -1, lastHitAt: -Infinity, powerSpent: false
     };
+    const body = entry.gorilla.body;
     const visit = (node, region = "body") => {
-      if (node === entry.gorilla.parts.head) region = "head";
-      if (node.geometry) {
+      if (node === entry.gorilla.parts.head || body && body.regionOf(node) === "head") region = "head";
+      if (node.geometry || body && body.regionOf(node)) {
         entry.renderParts.push(node);
-        addTarget(node, { kind: "clanker", entry, cave: entry, priority: 2, weaponType: "enemy", hitRegion: region });
+        if (node.geometry) addTarget(node, { kind: "clanker", entry, cave: entry, priority: 2, weaponType: "enemy", hitRegion: region });
         clankerPartOwners.set(node, entry);
       }
       for (const child of node.children) visit(child, region);
     };
     visit(entry.root);
+    // The drawn body's later rigs (its glyph form, made the first time it shows) are targets and parts too.
+    if (body) body.onRig = (rig) => visit(rig);
     clankerMeshes.add(entry.root);
   };
   const CLANKER_TALL_OBSTACLE = {
@@ -11671,6 +11682,13 @@
       BL.solidProps.prepare(geometry);
     }
     if (BL.scenes.bifrost) yield* BL.bifrostIsle.prepareSteps();
+    // The gorillas' new body (clanker-body.js): its parts and first torso weld, a slice at a time, so making the companions
+    // builds only nodes; the other welds and the glyph form follow once the island is playable.
+    // (and the code form's parts and first weld too, whose single steps run longer than a frame: built here, behind the
+    // curtain, the rest of both forms' welds then make ready in idle time in short slices)
+    if (BL.clankerBody && BL.clankerBody.on) { yield* BL.clankerModel.prepareSteps("ape", slice, true); yield* BL.clankerModel.prepareSteps("code", slice, true);
+      // (and the lab's and B.C.A.'s outfit pieces, fitted as gorillas cross their veils: each longer than a frame)
+      if (BL.clankerDress) yield* BL.clankerDress.prepareSteps(slice); }
     // Repo Island's rock, then its walked shells' collision trees, a task each.
     yield* BL.repoIslandModels.rockSteps.steps(slice);
     for (const geometry of [BL.repoIslandModels.rockSteps().soil, BL.repoIslandModels.bridge().stone]) {
@@ -12582,7 +12600,7 @@
         if (on) {
           body.root.sightHidden = true;
           body.netBody = body.npc.netBody;
-          body.netMotion = new Float64Array(6);
+          body.netMotion = new Float64Array(6); body.netExtra = new Int16Array(5);
           registerClanker(body);
           guideBody(body, true);
           npcGhosts?.set(body.npc, true);
@@ -12603,7 +12621,7 @@
     shared.fireThreats = () => clankers.list;
     for (const entry of clankers.list) {
       entry.netBody = BL.net.gorillaBody(entry.owner.traits.name);
-      entry.netMotion = new Float64Array(6);
+      entry.netMotion = new Float64Array(6); entry.netExtra = new Int16Array(5);
       registerClanker(entry);
     }
     resetRageThrowMap(false);

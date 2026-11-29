@@ -555,8 +555,9 @@
       // The dealer, a gorilla at DEALER_SCALE: as tall as a standing Ooga guest, so it reads as staff beside the table, not over it.
       const agent = BL.agent.create({ groundAt: () => 0, x: 0, z: DEALER_Z, managed: true, scale: DEALER_SCALE });
       agent.poseManaged(1, 0, 0, DEALER_Z, 0, 0, false, true);
-      S.addChild(agent.parts.torso, node(geo.jacket));
-      for (const arm of [agent.parts.armR, agent.parts.armL]) S.addChild(arm, node(geo.sleeve), node(geo.cuff));
+      // (the new body's jacket, shirt, tie, sleeves and cuffs painted on: clanker-dress.js)
+      if (agent.wear.fitted) agent.wear.outfit("poker");
+      else { S.addChild(agent.parts.torso, node(geo.jacket)); for (const arm of [agent.parts.armR, agent.parts.armL]) S.addChild(arm, node(geo.sleeve), node(geo.cuff)); }
       S.addChild(group, agent.root);
       const dealCard = onFelt(geo.back, 0, FELT_Y + 0.12, DEAL_FROM); dealCard.visible = false; S.addChild(group, dealCard);
       S.addChild(root, group);

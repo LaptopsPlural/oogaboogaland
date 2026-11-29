@@ -433,8 +433,7 @@
         const bay = createNode({ geometry: AM.rallyRepairBay() });
         const panel = createNode({ geometry: AM.cabinetPanel(c.index), position: { x: -1.08, y: 0.1, z: 0.28 }, rotation: { x: -0.22, y: -0.4, z: -0.12 } });
         const clanker = BL.agent.create({ groundAt: () => 0, form: "ape", x: -0.32, z: 1.3, heading: Math.PI - 0.35, scale: 0.65 });
-        addChild(clanker.parts.head, createNode({ geometry: AM.staffHat(2) }));
-        addChild(clanker.parts.torso, createNode({ geometry: AM.staffVest(2) }));
+        staffDress(clanker, 2, 2);
         clanker.chest.rotation.x = 1.35;
         clanker.parts.head.rotation.x = -0.4;
         clanker.parts.armR.rotation.x = -2.65;
@@ -442,7 +441,7 @@
         // The handle sits in the right palm; its tip reaches into the bay as the wrist turns.
         const driver = createNode({ geometry: AM.repairDriver(), position: { x: 0.04, y: -0.84, z: 0.48 },
           rotation: { x: 2.6, y: 0, z: 0 }, scale: { x: 1.54, y: 1.54, z: 1.54 } });
-        addChild(clanker.parts.armR, driver);
+        addChild(clanker.socket("handR"), driver);
         addChild(node, bay, panel, clanker.root);
         repair = { clanker, driver, cabinet: c };
         // The detached panel and worker occupy only this service bay; keep the aisle and fire approach clear.
@@ -1471,6 +1470,23 @@
   // tray, and the roll so its strip hangs), and otherwise its turn about x (out along the arm); the tray sits between
   // both fists.
   const PROP_GRIP = [[0, -1.1, 0.12, false, Math.PI / 2], [0, -1.1, 0.12, false, Math.PI / 2], [-0.516, -1.1, 0.14, true, 0], [0, -1.1, 0.1, true, 0], [0, -1.1, 0.12, false, Math.PI / 2]];
+  // On the new body (clanker-dress.js) each is held as the new fist holds it: a tool's handle through the fist's hole,
+  // the tray level between both fists, the roll in the grip.
+  const PROP_HOLD = ["tool", "tool", "tray", "roll", "tool"];
+  // The staff's uniform on a gorilla: its hat seated on the head, the coat painted on (with its gold-edged hem), and the
+  // vest wrapped onto the torso, its own back, side panels, shoulder yokes, back trim and collar left to the painted
+  // coat (`drop`), what lay on those panels brought down onto the body (`panels`), the token on its back kept round
+  // (`rigid`), and the server's apron skirt worn under the rest (`under`).
+  const staffDress = (agent, hat, vest) => {
+    const W = agent.wear;
+    W.outfit("staff");
+    W.hat(AM.staffHat(hat));
+    W.vest(AM.staffVest(vest), { rigid: (x, y, z) => z < -0.345 && Math.hypot(x, y - 0.654) < 0.21,
+      drop: (x, y, z, c) => { const m = Math.max(c[0], c[1], c[2]) || 1, dark = m * (m > 1 ? 1 : 255) < 110, red = c[0] === m && c[1] / m < 0.4 && c[2] / m < 0.4;
+        if (dark && c[1] / m < 0.7) return false;
+        return y >= 0.15 && y <= 1.15 && ((z >= -0.385 && z <= -0.15) || (red && Math.abs(x) >= 0.425 && Math.abs(x) <= 0.49 && Math.abs(z) <= 0.34)) || (red && Math.abs(x) >= 0.25 && y >= 0.6); },
+      panels: { y0: 0.2, y1: 1.03, side: 0.482, back: 0.353 }, under: vest === 3 ? (x, y, z) => z > 0.34 && Math.abs(x) < 0.37 && y < 0.42 : null });
+  };
 
   // The crew's floor plan: which cells of a `GRID` m lattice over the hall a gorilla may stand in with `CLEAR` m to
   // spare round its feet, on the floor and the stage (`FLOOR`) or on the deck (`DECK`), laid once the room is. Routes
@@ -1733,13 +1749,11 @@
         said: false, tick: 0, spun: false,  mx: s.x, mz: s.z, walked: 0, done: 0
       };
       g.agent = BL.agent.create({ groundAt: (x, z) => supportAt(x, z, g.agent ? g.agent.root.position.y : y), walkable: (ax, az, bx, bz, feet) => crewStep(g, ax, az, bx, bz, feet), form: "ape", x: s.x, z: s.z, heading: s.facing, scale: CREW_SCALE });
-      const P = g.agent.parts;
-      addChild(P.head, createNode({ geometry: AM.staffHat(role.hat) }));
-      addChild(P.torso, createNode({ geometry: AM.staffVest(role.vest) }));
+      staffDress(g.agent, role.hat, role.vest);
       if (role.prop >= 0) {
         const [x, py, z, , turn] = PROP_GRIP[role.prop];
-        g.prop = createNode({ position: { x, y: py, z }, rotation: { x: turn, y: 0, z: 0 }, geometry: AM.staffProp(role.prop), visible: false });
-        addChild(P[role.hand], g.prop);
+        g.prop = g.agent.wear.hold(role.hand === "armR" ? "R" : "L", AM.staffProp(role.prop), PROP_HOLD[role.prop], { position: { x, y: py, z }, rotation: { x: turn, y: 0, z: 0 } });
+        g.prop.visible = false;
       }
       addChild(root, g.agent.root);
       s.taken = g;
@@ -1894,15 +1908,18 @@
     P.armL.rotation.y = k > 0.001 ? POSE.ry * k : 0;
     P.head.rotation.y = k > 0.001 ? POSE.hy * k : 0;
     const c = g.carry;
+    if (g.role.id === "runner") { a.wear.bend("R", -1.1 * c); a.wear.bend("L", -1.1 * c); }
     if (c > 0.001) {
       const pitch = a.chest.rotation.x, tray = g.role.id === "runner";
-      P[g.role.hand].rotation.x = mix(P[g.role.hand].rotation.x, -pitch - (tray ? 1.35 : 0.55), c);
-      if (tray) { P.armR.rotation.x = mix(P.armR.rotation.x, -pitch - 1.35, c); P.armR.rotation.z = mix(P.armR.rotation.z, 0.1, c); P.armL.rotation.z = mix(P.armL.rotation.z, -0.1, c); }
+      // (the new body carries the tray on its forearms, its elbows bent and its upper arms nearer hanging)
+      const up = tray && a.wear.fitted ? 0.35 : tray ? 1.35 : 0.55;
+      P[g.role.hand].rotation.x = mix(P[g.role.hand].rotation.x, -pitch - up, c);
+      if (tray) { P.armR.rotation.x = mix(P.armR.rotation.x, -pitch - up, c); P.armR.rotation.z = mix(P.armR.rotation.z, 0.1, c); P.armL.rotation.z = mix(P.armL.rotation.z, -0.1, c); }
     }
     if (g.prop) {
       const id = g.role.id, show = id === "gamemaster" || (id === "runner" ? g.carrying : g.phase === "work" && g.job.prop && g.blend > 0.5);
       g.prop.visible = show;
-      if (show && PROP_GRIP[g.role.prop][3]) g.prop.rotation.x = -(a.chest.rotation.x + P[g.role.hand].rotation.x);
+      if (show && PROP_GRIP[g.role.prop][3] && !a.wear.fitted) g.prop.rotation.x = -(a.chest.rotation.x + P[g.role.hand].rotation.x);
     }
   };
 
@@ -2255,7 +2272,7 @@
     arcadeScene.input = input;
     arcadeScene.debug = {
       hud, camera, controls: pilot.controls, pilot, crew: people, cavemen: people ? people.cavemen : null,
-      arcade: { blockWatch: AW, get watchGate() { return watchGate; }, get zipline() { return zipline; }, screens, crowd, walkers, bots, spin, play, open, stations, carnival, nearStation, supportAt, slide: SLIDE, railSitter, walkable: walkableFor, flyable: flyableFor, sightClear, pointHidden, blocks, audio, staff, life, get frame() { return shownFrame; }, get doors() { return doors; }, get doorWalk() { return doorWalk; } },
+      arcade: { get staff() { return staff; }, blockWatch: AW, get watchGate() { return watchGate; }, get zipline() { return zipline; }, screens, crowd, walkers, bots, spin, play, open, stations, carnival, nearStation, supportAt, slide: SLIDE, railSitter, walkable: walkableFor, flyable: flyableFor, sightClear, pointHidden, blocks, audio, staff, life, get frame() { return shownFrame; }, get doors() { return doors; }, get doorWalk() { return doorWalk; } },
       // HALLOWEEN: the arena's hunt (its herald's until it has loaded).
       get halloween() { return ghosts ? ghosts.debug : ghostEntry && ghostEntry.debug; },
       get arena() { return { armed, inArena, zone: zoneNow, fence: fenceK, gameMode, along: hallwayAlong, hearing: huntHearing, blendTo: BL.net.state.blendTo, blendT: BL.net.state.blendT }; }

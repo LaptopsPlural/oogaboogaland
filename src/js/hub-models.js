@@ -659,6 +659,7 @@
         const kind = i === 2 ? side > 0 ? "die" : "beaker" : i === 1 ? "beaker" : "flask";
         const geometry = kind === "die" ? labDie() : kind === "beaker" ? labBeaker(side > 0 ? 1 : 0) : BL.agent.labFlaskGeometry(side > 0 ? 1 : 0);
         if (kind === "beaker") geometry.labGripY = 0.3;
+        geometry.labKind = kind;
         const item = createNode({ geometry, position: { ...home }, rotation: { x: 0, y: facing, z: 0 } });
         BL.models.attachGlassShell(item);
         addChild(node, item);

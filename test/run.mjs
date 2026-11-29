@@ -5212,15 +5212,27 @@ const characterChecks = async () => {
   record("characters: every src/characters file registers one handle, builds a whole Ooga and uses only known hooks", rows.length === CAST && CAST === BL.contributors.roster.length && unique && ordered && rows.every((r) => r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette), JSON.stringify(rows.filter((r) => !(r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette))));
   Object.assign(BL, { pilot: { WALK: { speed: 2.8, gravity: 9.8 } }, crew: { JUMP_SPEED: 4 } });
   for (const name of ["convex", "agent"]) runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
-  const mouth = { x: 0, z: 0, ry: 0, floorY: 0 }, coatClip = BL.agent.labCoatClip(mouth), suitClip = BL.agent.suitClip(mouth);
-  for (const clip of [coatClip, suitClip]) for (const part of Object.values(clip)) {
-    if (part?.ape) mirrorGeometries.add(part.ape).add(part.code);
+  // A gorilla is drawn as the new clanker body (clanker-body.js); the old rig's voxel parts, coat and suits only drive it
+  // off the scene and are never drawn. Its meshes in both forms: every part, the chest's two, the first and the standing
+  // torso weld, the live sleeve, and the glyph form's code rain, every frame of its loop (r.rain shows one a twelfth of a
+  // second, as a child of the part it falls down, made the first time it shows).
+  runInNewContext(await readFile(join(root, "src/js/clanker-model.js"), "utf8"), context);
+  const rainFrames = new Set();
+  for (const form of ["ape", "code"]) {
+    const M = BL.clankerModel, rig = M.rig(M.sets.B, form);
+    collect(rig.root);
+    if (rig.rainHosts) for (let f = 0; f < 60; f++) {
+      rig.rain((f + 0.5) / 12);
+      for (const [, layer] of rig.rainHosts) if (layer.geometry) { rainFrames.add(layer.geometry); mirrorGeometries.add(layer.geometry); }
+    }
+    for (const geo of [rig.chestGeo, rig.chestWeld, M.weld(rig, 0), M.weld(rig, rig.weldGeos.length - 1)]) if (geo) mirrorGeometries.add(geo);
   }
-  for (const suit of suitClip.suits) for (const geo of Object.values(suit)) mirrorGeometries.add(geo);
-  for (const suitColor of [null, ...Array.from({ length: BL.agent.SUIT_COLORS }, (_, i) => i)]) {
-    const rig = BL.agent.create({ groundAt: () => 0, managed: true, coatClip, ...(suitColor === null ? {} : { suitClip, suitColor }) });
-    for (const form of ["ape", "code"]) { rig.setForm(form); collect(rig.root); }
-    rig.dispose();
+  // and dressed (clanker-dress.js): each outfit's painted meshes and the pieces worn with it
+  runInNewContext(await readFile(join(root, "src/js/clanker-dress.js"), "utf8"), context);
+  for (const outfit of Object.keys(BL.clankerDress.OUTFITS)) {
+    const M = BL.clankerModel, rig = BL.clankerDress.look("ape:" + outfit, () => {});
+    collect(rig.root);
+    for (const geo of [rig.chestGeo, rig.chestWeld, M.weld(rig, 0), M.weld(rig, rig.weldGeos.length - 1)]) if (geo) mirrorGeometries.add(geo);
   }
   for (const variant of [undefined, 0, 1]) {
     const flask = BL.agent.labFlaskGeometry(variant);
@@ -5258,7 +5270,8 @@ const characterChecks = async () => {
   const characters = kortikHeads.every(key => kortik[key].characterPart === true)
     && kortik.parts.katana.geometry.characterPart === true && kortik.parts.sword.geometry.characterPart === true
     && tessGeometries.size === 37 && [...tessGeometries].every(geo => geo.characterPart === true)
-    && BL.factoryModels.forgeWave().gold.characterPart !== true;
+    && BL.factoryModels.forgeWave().gold.characterPart !== true
+    && rainFrames.size > 60 && [...rainFrames].every(geo => geo.characterPart === true);
   // Exercise the renderer's real reduced-capture decision on actual builder output, in both storage paths.
   const source = await readFile(join(root, "src/js/gl-renderer.js"), "utf8"), start = source.indexOf("    const captureInstanceVisible ="), end = source.indexOf("    const drawCaptureRuns =", start);
   if (start < 0 || end < 0) throw new Error("Reduced mirror capture predicate not found");
@@ -5282,7 +5295,7 @@ const characterChecks = async () => {
   check(BL.models.box({ w: 0.1, h: 0.1, d: 0.1, color: "#ffffff" }), false);
   const jetpack = worn.every(geo => geo.characterPart === true && BL.scene.boundsOf(geo).radius < 1.25);
   const magazine = spare.node.geometry.characterPart === true;
-  record("mirror character ownership: reduced captures keep Ooga, gorilla, Tess and Kortik bodies, detail and head swaps, worn gear and effects, while still culling small scenery and out-of-frustum parts", failures === 0 && small > 0 && jetpack && magazine && characters, JSON.stringify({ geometries: mirrorGeometries.size, small, failures, jetpack, magazine, characters }));
+  record("mirror character ownership: reduced captures keep Ooga, gorilla, Tess and Kortik bodies, detail and head swaps, worn gear and effects, while still culling small scenery and out-of-frustum parts", failures === 0 && small > 0 && jetpack && magazine && characters, JSON.stringify({ geometries: mirrorGeometries.size, rain: rainFrames.size, small, failures, jetpack, magazine, characters }));
 };
 // The mempool.space feed parser in Node: message shapes as the socket sends them, no socket.
 const mempoolFeedChecks = async () => {
@@ -33400,14 +33413,17 @@ scene("hub", { label: "chilling", query: "status=chillin&pos=0&islandworld=0",
     && state.available >= 5 && state.innerOccupied === state.available && state.rings.length > 1 && state.rings.some(([, count]) => count > 1) && state.gap >= -1e-6 && !state.occupiedBeds && !state.spin && Math.abs(state.clubYaw) < 1e-6, JSON.stringify(state));
   const seated = await b.evaluate(`(() => {
     const gorilla = BL.agent.create({ managed: true, groundAt: () => 0 }), motion = { groom: 0, groomPhase: 0 };
-    const parts = [gorilla.parts.head, gorilla.parts.armR, gorilla.parts.armL];
-    gorilla.poseManaged(2, 0, 0, 0, 0, 0, false, false, "sit", motion);
-    const low = parts.map(part => part.rotation.x), high = low.slice();
+    // the drawn head and arms: the new clanker body's (clanker-body.js), each one's turn measured from where it starts
+    const rig = gorilla.body && gorilla.body.rig, parts = rig ? [gorilla.visualHead, rig.armR, rig.armL] : [gorilla.parts.head, gorilla.parts.armR, gorilla.parts.armL];
+    const turn = (part) => part.quaternion ? [...part.quaternion] : [Math.sin(part.rotation.x / 2), 0, 0, Math.cos(part.rotation.x / 2)];
+    gorilla.poseManaged(2, 0, 0, 0, 0, 0, false, false, "sit", motion); BL.scene.updateWorld(gorilla.root, null);
+    const start = parts.map(turn), high = parts.map(() => 0), low = high.slice();
     let compact = true, displacement = 0;
     for (let frame = 0; frame < 9 * 60; frame++) {
       motion.groomPhase = frame / 60;
-      gorilla.poseManaged(1 / 60, 0, 0, 0, 0, 0, false, false, "sit", motion);
-      for (let i = 0; i < parts.length; i++) { low[i] = Math.min(low[i], parts[i].rotation.x); high[i] = Math.max(high[i], parts[i].rotation.x); }
+      gorilla.poseManaged(1 / 60, 0, 0, 0, 0, 0, false, false, "sit", motion); BL.scene.updateWorld(gorilla.root, null);
+      for (let i = 0; i < parts.length; i++) { const q = turn(parts[i]), d = Math.abs(q[0] * start[i][0] + q[1] * start[i][1] + q[2] * start[i][2] + q[3] * start[i][3]);
+        high[i] = Math.max(high[i], 2 * Math.acos(Math.min(1, d))); }
       compact &&= gorilla.sitCompact;
       displacement = Math.max(displacement, Math.hypot(gorilla.root.position.x, gorilla.root.position.y, gorilla.root.position.z));
     }
@@ -34737,7 +34753,7 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
     e.climb.active = e.jump.active = e.fire.burning = e.fire.rolling = false; e.root.visible = true;
     e.gorilla.poseManaged(2, 7, e.root.position.y, 0, e.heading, 0, false, false, "", e.motion);
     BL.scene.updateWorld(BL.scenes.hub.root); B.headquarters.solids.props.sync();
-    const originalHeadHidden = !!e.gorilla.parts.head.cameraHidden, originalOogaHeadHidden = !!e.owner.parts.head.cameraHidden, near = B.camera.near;
+    const originalHeadHidden = !!e.gorilla.visualHead.cameraHidden, originalOogaHeadHidden = !!e.owner.parts.head.cameraHidden, near = B.camera.near;
     reticle.dataset.sight = reticle.dataset.close = reticle.dataset.occluded = "true";
     reticle.dataset.hit = "object"; reticle.style.left = "31px"; reticle.style.top = "47px"; reticle.style.setProperty("--reticle-hit", "1");
     const entryEye = { x: 19, y: e.root.position.y + 15, z: 18 };
@@ -34799,7 +34815,7 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
         focused: P.focused, locked: document.pointerLockElement === canvas, tabConsumed: tab.defaultPrevented,
         nativeCursor: !document.body.classList.contains("carry-cursor-active") && !document.body.classList.contains("aim-cursor-focused"),
         visible: getComputedStyle(reticle).visibility, stroke: getComputedStyle(reticle.querySelector("svg")).stroke,
-        headHidden: !!g().gorilla.parts.head.cameraHidden, mix: camera.orthoMix, cutaway: B.renderOpts.birdsEyeCutaway,
+        headHidden: !!g().gorilla.visualHead.cameraHidden, mix: camera.orthoMix, cutaway: B.renderOpts.birdsEyeCutaway,
         outlined: B.headquarters.cameraCover.outlined, objectLines: B.headquarters.sightGuides.objectCount,
         hudView: button.dataset.view, hudCombat: button.dataset.combat,
         side: (camera.target.x - p.x) * Math.cos(orbit.yaw) - (camera.target.z - p.z) * Math.sin(orbit.yaw),
@@ -35052,7 +35068,7 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
       // Letting go is teardown's alone now (a scene leaving, an account change): it still clears everything.
       const last = g();
       P.release();
-      const released = { active: P.active, controlled: last.controlled, headHidden: !!last.gorilla.parts.head.cameraHidden,
+      const released = { active: P.active, controlled: last.controlled, headHidden: !!last.gorilla.visualHead.cameraHidden,
         hidden: reticle.hidden, target: reticle.dataset.target, hit: reticle.dataset.hit,
         positionCleared: !reticle.style.left && !reticle.style.top, near: B.camera.near,
         eyeDelta: Math.hypot(B.camera.position.x - eye.x, B.camera.position.y - eye.y, B.camera.position.z - eye.z),
@@ -35121,7 +35137,7 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
             const reversing = B.pilot.cameraHandoff.active;
             reversal = handoff(B, P, () => tap("t"), () => P.possess(e));
             reversed = reversing && reversal.smooth && !!g() && P.view === view && !P.combat
-              && !!g().gorilla.parts.head.cameraHidden && !!e.owner.parts.head.cameraHidden === originalOogaHeadHidden;
+              && !!g().gorilla.visualHead.cameraHidden && !!e.owner.parts.head.cameraHidden === originalOogaHeadHidden;
           }
           let cursorFreed = true, nativeToOoga = true, nativeToGorilla = true;
           if (combat) {
@@ -35131,7 +35147,7 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
           }
           const oogaBlend = handoff(B, B.pilot, () => tap("t"));
           const toOoga = !!drivenOf(B, e.owner) && B.pilot.mode === view && B.pilot.aiming === combat;
-          if (reversal) reversed &&= !!e.gorilla.parts.head.cameraHidden === originalHeadHidden;
+          if (reversal) reversed &&= !!e.gorilla.visualHead.cameraHidden === originalHeadHidden;
           if (combat) {
             nativeToOoga = nativeCursor();
             tap("t"); P.update(2);
@@ -35144,7 +35160,7 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
         BL.net.state.me = null; tap("t");
         const signedOutKeepsBody = !!drivenOf(B, e.owner) && !P.active;
         B.pilot.release(true);
-        const headsRestored = !!e.gorilla.parts.head.cameraHidden === originalHeadHidden && !!e.owner.parts.head.cameraHidden === originalOogaHeadHidden;
+        const headsRestored = !!e.gorilla.visualHead.cameraHidden === originalHeadHidden && !!e.owner.parts.head.cameraHidden === originalOogaHeadHidden;
         pair = { retook, companion, grabKeepsBody, repeatKeepsBody, returned, samePositions, reversed, headsRestored, signedOutKeepsBody };
       } finally { B.pilot.release(true); P.release(); BL.net.state.me = account; BL.net.state.backend = backend; }
       const retakes = [], accountAfter = BL.net.state.me, backendAfter = BL.net.state.backend;
@@ -35525,14 +35541,16 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
       e.motion.lab = !entering;
       e.gorilla.poseManaged(2, x, 0, z, 3.665191429188082, 0.9, false, !entering, "", e.motion);
       S.updateWorld(e.root, root.world);
-      let head = center(e.parts.head), torso = center(e.parts.torso), maxStep = 0;
+      // the drawn head and torso: the new clanker body's (clanker-body.js), not the off-scene rig that drives it
+      const drawnHead = e.gorilla.visualHead, drawnTorso = e.gorilla.body ? e.gorilla.body.rig.chest : e.parts.torso;
+      let head = center(drawnHead), torso = center(drawnTorso), maxStep = 0;
       const before = e.gorilla.debug.pitch;
       e.motion.lab = entering;
       for (let frame = 1; frame <= 24; frame++) {
         e.gorilla.poseManaged(1 / 30, x + sign * frame * 0.015, 0, z + sign * frame * 0.02598076211353316,
           3.665191429188082, 0.9, false, entering, "", e.motion);
         S.updateWorld(e.root, root.world);
-        const nextHead = center(e.parts.head), nextTorso = center(e.parts.torso);
+        const nextHead = center(drawnHead), nextTorso = center(drawnTorso);
         maxStep = Math.max(maxStep, Math.hypot(...nextHead.map((n, i) => n - head[i])), Math.hypot(...nextTorso.map((n, i) => n - torso[i])));
         head = nextHead; torso = nextTorso;
       }
@@ -37292,7 +37310,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     // Hands the music marked before this step (the Quick seat wait above played one at the visitor's table) are not this step's.
     const handsBefore = P.audio.stats.hands;
     const suit = BL.pokerModels.geometry();
-    const count = P.room.tables.length, seats = P.room.tables.every(t => t.chairs.length === 9), dealers = P.room.tables.every(t =>
+    // (a dealer drawn as the new clanker body wears the jacket painted on: clanker-dress.js's "poker" outfit)
+    const count = P.room.tables.length, seats = P.room.tables.every(t => t.chairs.length === 9), dealers = P.room.tables.every(t => t.agent.body ? t.agent.body.rig.look === "ape:poker" :
       t.agent.parts.torso.children.some(n => n.geometry === suit.jacket)
       && [t.agent.parts.armL, t.agent.parts.armR].every(arm => [suit.sleeve, suit.cuff].every(g => arm.children.some(n => n.geometry === g))));
     P.select(0); click("join");
@@ -39586,14 +39605,23 @@ const factoryGeometryAudit = (scenes, renderer, state) => {
   const audit = { generation: 0, current: null, hub: [], hubSeen: false };
   const collect = factory.allGeometry, hall = factory.hallGeometry, island = hub.islandGeometry;
   if ([collect, hall, island].some(fn => typeof fn !== "function")) throw new Error("Missing Factory ownership collectors");
-  let alternatives = null;
+  let alternatives = null, bodies = null;
   factory.hallGeometry = set => {
     const add = set.add, descriptor = Object.getOwnPropertyDescriptor(set, "add");
-    set.add = function (geometry) { if (alternatives) alternatives.push(id(geometry)); return add.call(this, geometry); };
+    // What a worker's body declares (clanker-body.js: its rig, every weld step of its form, its outfit's pieces) is
+    // its own pool, shared by every worker of a form, apart from the hall's fixed slots.
+    let body = false;
+    const agents = (factory.debug?.factory?.scene?.crew || []).map(g => {
+      const agent = g.agent, own = Object.getOwnPropertyDescriptor(agent, "liveGeometry"), fn = agent.liveGeometry;
+      agent.liveGeometry = s => { body = true; try { return fn.call(agent, s); } finally { body = false; } };
+      return [agent, own];
+    });
+    set.add = function (geometry) { if (alternatives) (body ? bodies : alternatives).push(id(geometry)); return add.call(this, geometry); };
     try { return hall(set); }
     finally {
       if (descriptor) Object.defineProperty(set, "add", descriptor);
       else delete set.add;
+      for (const [agent, own] of agents) { if (own) Object.defineProperty(agent, "liveGeometry", own); else delete agent.liveGeometry; }
     }
   };
   factory.allGeometry = set => {
@@ -39602,19 +39630,19 @@ const factoryGeometryAudit = (scenes, renderer, state) => {
       for (const child of node.children) walk(child);
     };
     walk(factory.root);
-    const empty = set.size === 0, borrowed = [], slots = [], remove = set.delete, descriptor = Object.getOwnPropertyDescriptor(set, "delete");
+    const empty = set.size === 0, borrowed = [], slots = [], pool = [], remove = set.delete, descriptor = Object.getOwnPropertyDescriptor(set, "delete");
     set.delete = function (geometry) { borrowed.push(id(geometry)); return remove.call(this, geometry); };
     let result;
-    alternatives = slots;
+    alternatives = slots; bodies = pool;
     try { result = collect(set); }
     finally {
-      alternatives = null;
+      alternatives = bodies = null;
       if (descriptor) Object.defineProperty(set, "delete", descriptor);
       else delete set.delete;
     }
     const stats = factory.stats();
     audit.current = { generation: ++audit.generation, expected: ids(result), empty: empty && result === set,
-      graph: [...graph], alternatives: slots, borrowed, avatars: factory.debug.crew ? 1 : 0, hangar: factory.debug.factory.scene.hangar ? 1 : 0,
+      graph: [...graph], alternatives: slots, bodies: pool, borrowed, avatars: factory.debug.crew ? 1 : 0, hangar: factory.debug.factory.scene.hangar ? 1 : 0,
       structural: stats.allNodes - stats.particles - stats.pool, particles: stats.particles + stats.pool,
       workers: factory.debug.factory.scene.crew.length, remotes: stats.reservedPlayers, quality: renderer.quality };
     return result;
@@ -39649,22 +39677,22 @@ const factoryGeometryBound = (baseline, previous, current, { sameVisit = false }
     if (!(f && f.kind === "webgl2" && f.empty && f.hubSeen && f.quality === "low"
       && Array.isArray(rows) && rows.length > 0 && rows.length === snapshot.stats?.gl?.records && list(rows.map(row => row?.id))
       && list(f.keep) && list(f.expected) && f.expected.length > 0 && list(f.hub) && f.hub.length > 0
-      && list(f.graph) && list(f.borrowed) && ids(f.alternatives) && (f.avatars === 0 || f.avatars === 1) && (f.hangar === 0 || f.hangar === 1)
-      && f.alternatives.length === 125 + f.avatars * 2 + f.hangar
+      && list(f.graph) && list(f.borrowed) && ids(f.alternatives) && ids(f.bodies) && f.bodies.length > 0 && (f.avatars === 0 || f.avatars === 1) && (f.hangar === 0 || f.hangar === 1)
+      && f.alternatives.length === 59 + f.avatars * 2 + f.hangar
       && Number.isSafeInteger(f.generation) && f.generation > 0
       && Number.isSafeInteger(f.structural) && f.structural >= 0
       && Number.isSafeInteger(f.particles) && f.particles >= 0 && f.particles <= 240 && f.workers === 11 && f.remotes === 0
       && f.graph.length <= f.structural + f.particles
       && f.keep.length === f.expected.length && f.keep.every(id => f.expected.includes(id)))) return false;
     // This inventory is anchored independently of the outer collector's result: current graph plus
-    // the fixed declared alternate slots, minus the existing borrowed-island deletions.
-    const owned = new Set([...f.graph, ...f.alternatives]);
+    // the fixed declared alternate slots and the workers' body pool, minus the existing borrowed-island deletions.
+    const owned = new Set([...f.graph, ...f.alternatives, ...f.bodies]);
     for (const id of f.borrowed) owned.delete(id);
     return owned.size === f.expected.length && f.expected.every(id => owned.has(id));
   };
   if (![baseline, previous, current].every(complete)) return { ok: false, complete: false, captures: [baseline, previous, current].map(s => ({
     records: s?.stats?.gl?.records, rows: s?.geometry?.length, keep: s?.factory?.keep?.length, collected: s?.factory?.expected?.length,
-    graph: s?.factory?.graph?.length, slots: s?.factory?.alternatives?.length, structural: s?.factory?.structural,
+    graph: s?.factory?.graph?.length, slots: s?.factory?.alternatives?.length, bodies: s?.factory?.bodies?.length, pool: new Set(s?.factory?.bodies).size, structural: s?.factory?.structural,
     particles: s?.factory?.particles, workers: s?.factory?.workers, avatars: s?.factory?.avatars, hangar: s?.factory?.hangar, remotes: s?.factory?.remotes,
     kind: s?.factory?.kind, quality: s?.factory?.quality, empty: s?.factory?.empty, hubSeen: s?.factory?.hubSeen
   })) };
@@ -39673,12 +39701,14 @@ const factoryGeometryBound = (baseline, previous, current, { sameVisit = false }
   const outside = snapshot => snapshot.geometry.reduce((n, row) => n + (!snapshot.factory.keep.includes(row.id) || snapshot.factory.hub.includes(row.id)), 0);
   const from = outside(baseline), to = outside(current);
   const retired = p.keep.filter(id => !keep.has(id) && !hub.has(id) && resident.has(id));
-  // One node per FX slot (fx.js, 240 max). Off graph: 37 fixed variants, 11x6 worker parts,
-  // gate 1, the hangar's door 1 while the hangar is open, low Tess 13, Kortik 8 and up to two avatar heads. Remotes
-  // are absent in this fixture.
+  // One node per FX slot (fx.js, 240 max). Off graph: 37 fixed variants, gate 1, the hangar's door 1 while the hangar
+  // is open, low Tess 13, Kortik 8, up to two avatar heads, and the workers' body pool. Remotes are absent in this
+  // fixture. Every form's welds and outfit pieces are made before the baseline (`prepareNow`), so the pool is whole
+  // there and never grows past it.
   // This is independent of observed keep sizes; exact membership above rejects extra owners below this ceiling too.
-  const capacity = a.structural + 240 + 127 + a.hangar;
-  const structure = p.structural === a.structural && z.structural === a.structural && z.avatars === a.avatars && z.hangar === a.hangar && z.keep.length <= capacity;
+  const pool = f => new Set(f.bodies).size, capacity = a.structural + 240 + 61 + pool(a) + a.hangar;
+  const structure = p.structural === a.structural && z.structural === a.structural && z.avatars === a.avatars && z.hangar === a.hangar
+    && pool(p) <= pool(a) && pool(z) <= pool(a) && z.keep.length <= capacity;
   const generation = z.generation === p.generation + (sameVisit ? 0 : 1);
   return { ok: structure && generation && retired.length === 0 && Math.abs(to - from) <= 3,
     complete: true, structure, generation, capacity, keep: z.keep.length, outside: [from, to], retired };
@@ -39785,7 +39815,7 @@ const gpuGeometryDiagnosticChecks = async () => {
     const sample = audit.snapshot(), idOf = g => identities.ids.get(g);
     observation = calls === 1 && islandCalls === 1 && !Object.hasOwn(destination, "add") && !Object.hasOwn(fakeFactory.retainedGeometry, "delete")
       && sample.empty && sample.generation === 1 && sample.structural === 7 && sample.particles === 3
-      && sample.alternatives.length === 125 && sample.graph.length === 3 && sample.borrowed.includes(idOf(borrowed))
+      && sample.alternatives.length === 59 && sample.bodies.length === 66 && sample.graph.length === 3 && sample.borrowed.includes(idOf(borrowed))
       && sample.keep.includes(idOf(oldOnly)) && !sample.expected.includes(idOf(oldOnly))
       && sample.hub.includes(idOf(sharedPart)) && sample.hub.includes(idOf(alternate)) && sample.hub.includes(idOf(borrowed))
       && !sample.hub.includes(idOf(currentPart));
@@ -39801,7 +39831,7 @@ const gpuGeometryDiagnosticChecks = async () => {
   const makeFactorySnapshot = (keep, residents, generation, extra = {}) => ({
     stats: { gl: { records: residents.length } }, geometry: residents.map(id => ({ id, owners: [], references: 24, omittedOwners: 16 })),
     factory: { kind: "webgl2", empty: true, hubSeen: true, quality: "low", structural: 100, particles: 20, workers: 11, remotes: 0,
-      expected: [...keep], keep: [...keep], graph: [...keep], alternatives: Array(125).fill(10), borrowed: [], avatars: 0, hangar: 0,
+      expected: [...keep], keep: [...keep], graph: [...keep], alternatives: Array(59).fill(10), bodies: Array(66).fill(10), borrowed: [], avatars: 0, hangar: 0,
       hub: [1, 2, 3], generation, ...extra }
   });
   const initial = makeFactorySnapshot(firstKeep, [1, 2, 3, 10, ...range(20).slice(0, 5)], 1);
@@ -39820,11 +39850,14 @@ const gpuGeometryDiagnosticChecks = async () => {
     nonresidentInside: !accepts(altered({ keep: [...nextKeep, 999] })),
     sameSizeSubstitution: !accepts(altered({ keep: [...nextKeep.slice(0, -1), 20] })),
     collectorUnion: !accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20] })),
-    historicalAlternate: !accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20], alternatives: [...Array(125).fill(10), 20] })),
+    historicalAlternate: !accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20], alternatives: [...Array(59).fill(10), 20] })),
+    // A worker's body may declare only what its pool held at the baseline.
+    growingBodyPool: !accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20], bodies: [...Array(65).fill(10), 20] })),
+    bodyPoolReuse: accepts(altered({ bodies: Array(30).fill(10) })),
     // Reusing a geometry in an existing declared slot is current bounded ownership, not appended history.
-    declaredSlotReuse: accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20], alternatives: [...Array(124).fill(10), 20] })),
+    declaredSlotReuse: accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20], alternatives: [...Array(58).fill(10), 20] })),
     // While the hangar is open its door's shield is one more declared slot, in every capture alike.
-    hangarDoor: accepts(altered({ hangar: 1, alternatives: Array(126).fill(10) }), makeFactorySnapshot(firstKeep, initial.geometry.map(row => row.id), 1, { hangar: 1, alternatives: Array(126).fill(10) })),
+    hangarDoor: accepts(altered({ hangar: 1, alternatives: Array(60).fill(10) }), makeFactorySnapshot(firstKeep, initial.geometry.map(row => row.id), 1, { hangar: 1, alternatives: Array(60).fill(10) })),
     growingGraph: !accepts(altered({ keep: [...nextKeep, 20], expected: [...nextKeep, 20], graph: [...nextKeep, 20], structural: 101 })),
     fxCeiling: !accepts(altered({ particles: 241 })),
     duplicateKeep: !accepts(altered({ keep: [...nextKeep, 10], expected: [...nextKeep, 10] })),
@@ -40021,6 +40054,10 @@ scene("factory", { label: "lifecycle", exclusive: true, url: hubPage(src, "repos
   })()`);
   // A legendary tip two seconds before each departure, so every visit leaves with cubes or bananas in the air.
   const tip = (id) => b.evaluate(`(() => { const B = window.__ooga; window.BL.scenes.factory.onDonation({ id: "${id}", sats: 120000, handle: "soak", message: "", at: Date.now() }); B.advance(2, 1 / 30); const c = B.stats().cooker; return c.cubes + c.bananas + c.queued; })()`);
+  // The new body's idle-time preparation (both forms' welds, the outfits' pieces) runs on real-time timers this soak's
+  // simulated time does not wait for; made before the warming visit, whose departure records the workers' body pool the
+  // later visits are held to, so neither the pool nor the heap counts it as retained by a visit.
+  await b.evaluate("BL.clankerBody && BL.clankerBody.prepareNow()");
   // Warm both scenes and the cooker's show, so the counts below start from a visit made after the instrumenting.
   await travel("factory"); await tip("soak-warm"); await travel("lab"); await travel("hub"); await settled(); await rendered(2);
   // Hold Merge Rock rotation steady and finish its required detail preloads before accounting.
@@ -48095,6 +48132,16 @@ const integrationChecks = async BL => {
   const cleared=remote.g===null&&remote.bodyKind==="ooga";
   gm({t:"body",id:72,name:"gorilla:w-s-bitcoin"});gm({t:"state",ps:[],gs:[72,4,2,3,0,-1,0]});
   record("integration gorilla reception: late-join, streamed locomotion and sleep share cached storage, absent or invalid state cannot erase it, and body changes clear stale gorilla pose before reuse",joined&&reused&&retained&&slept&&cleared&&remote.g===storage&&remote.g[4]===-1,JSON.stringify({joined,reused,retained,slept,cleared}));
+  // The new body's extra (net.js gx) rides beside g: sent with it, read from gxs, none from an older room or a bad list.
+  g.advance(101);g.net.sendPose(20,3,4,.5,motion,0,0,null,0,0,[40,12,55,-120,31]);
+  const sentExtra=poses().at(-1).gx?.join()==="40,12,55,-120,31"&&poses().at(-1).g.join()===motion.join();
+  g.advance(101);g.net.sendPose(21,3,4,.5,motion,0,0,null,0,0,[40,12.5,55,-120,31]);
+  const badSent=Object.hasOwn(poses().at(-1),"g")&&!Object.hasOwn(poses().at(-1),"gx");
+  gm({t:"state",ps:[],gs:[72,4,2,3,0,0,0],gxs:[72,0,10,50,30,0]});const readExtra=remote.gx?.join()==="0,10,50,30,0";
+  gm({t:"state",ps:[],gs:[72,4,2,3,0,0,0]});const olderRoom=remote.gx===null&&remote.g===storage;
+  gm({t:"state",ps:[],gs:[72,4,2,3,0,0,0],gxs:[72,0,99,50,30,0]});const boundedRead=remote.gx===null&&remote.g===storage;
+  record("integration gorilla extra: the new body's climb, haul and drag ride a gorilla's pose beside g, a bad extra is dropped alone, and a page reads them from gxs and none from an older room",sentExtra&&badSent&&readExtra&&olderRoom&&boundedRead,JSON.stringify({sentExtra,badSent,readExtra,olderRoom,boundedRead}));
+  g.advance(101);
   g.net.setBody(gorilla);g.net.sendPose(2,3,4,.5,motion);const beforeRejoin=poses().length;
   gm({t:"kick",reason:"replaced"});g.net.rejoin();gw=g.sockets.at(-1);gm({t:"welcome",you:{id:71},players:[{id:72,login:"peer",body:"gorilla:w-s-bitcoin",zone:"outside",g:[1,0,0,0,0,0]}],now:Date.now()});
   g.net.sendPose(2,3,4,.5,motion);

@@ -2720,8 +2720,9 @@
       add(rig.root);
       // Clanktown's Clankrillas: the same rig with a chrome forearm, a red visor band and an antenna added on.
       if (A.id === "clank") {
-        addChild(rig.parts.armR, createNode({ geometry: BM.clankArm(9) }));
-        addChild(rig.parts.head, createNode({ geometry: BM.clankVisor(9) }));
+        // (on the new body the arm's sleeve sits round the forearm just above the fist, the visor across the brow)
+        rig.wear.piece("foreR", BM.clankArm(9), (b) => ({ position: { x: 0, y: (b.min[1] + b.max[1]) / 2 + 0.71, z: 0 }, scale: { x: 1.05, y: 1, z: 1.05 } }), "armR");
+        rig.wear.piece("head", BM.clankVisor(9), (b) => ({ position: { x: 0, y: 0.03, z: b.max[2] - 0.53 } }), "head");
       }
       return rig;
     });
@@ -2918,10 +2919,9 @@
   // `clankerGripAt`, `alignDraggedFoot` and `grabbedOogaPose` (private to its scene) cut down to a flat field.
   const GRIP_HAND = [0, 0, 0], GRIP_FOOT = [0, 0, 0];
   const holdByFoot = (rig, a, heading) => {
-    const arm = rig.parts.armL, foot = a.cave.parts.legR, M4 = BL.math.mat4, p = a.body.position;
+    const foot = a.cave.parts.legR, M4 = BL.math.mat4, p = a.body.position;
     updateWorld(rig.root, rig.root.parent.world);
-    const hb = boundsOf(arm.geometry);
-    M4.transformPoint(GRIP_HAND, arm.world, hb.center[0], hb.min[1] + 0.08, hb.center[2]);
+    rig.grip("armL", GRIP_HAND);
     const reach = a.cave.traits.height * 0.9;
     a.body.rotation.x = -Math.acos(clamp((0.12 - GRIP_HAND[1]) / reach, -0.7, 0.3));
     a.body.rotation.y = heading; a.body.rotation.z = 0;

@@ -28,6 +28,9 @@
         geometry = BL.ghostStyle(source);
         // HALLOWEEN: a straight round keeps pointing along its line.
         if (source.straight) geometry.straight = true;
+        // A gorilla's drawn body swaps some meshes as it moves (clanker-body.js); a swap keeps the look through this, and
+        // its code rain finds its cells from the mesh this one restyles.
+        geometry.restyle = twin; geometry.restyled = source;
         twins.set(source, geometry); sources.set(geometry, source);
       }
       if (marking) used.add(geometry);
@@ -60,10 +63,11 @@
       sources.delete(geometry); twins.delete(source); rounds.delete(geometry);
       renderer.releaseGeometry(geometry);
     };
-    // Twins no ghost wears now and no recent round flies in.
+    // Twins no ghost wears now and no recent round flies in. A looping set's frames (a gorilla's code rain) come round
+    // again, so theirs stay while anyone is a ghost.
     const prune = () => {
-      for (const geometry of twins.values()) {
-        if (used.has(geometry) || clock - (rounds.get(geometry) ?? -Infinity) < LINGER) continue;
+      for (const [source, geometry] of twins) {
+        if (used.has(geometry) || source.cycles && ghosts.size || clock - (rounds.get(geometry) ?? -Infinity) < LINGER) continue;
         release(geometry);
       }
       used.clear();

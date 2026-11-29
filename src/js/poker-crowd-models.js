@@ -373,5 +373,5 @@
     drunk: Object.freeze(["Was it red? It was red.", "Who moved the floor?", "I'm fine. The room isn't.", "Where did my hat go? Oh.", "One more hand. Or two.", "Hic. Excuse me, chair."])
   });
 
-  BL.pokerCrowdModels = { CAST, TYPES, LOUNGE, SMOKERS, CIGAR_TIP, HIP, castFor, staffFor, seatTraits, seatFigure, staffDress, TRAY_ARM, LINES };
+  BL.pokerCrowdModels = { CAST, TYPES, LOUNGE, SMOKERS, CIGAR_TIP, HIP, castFor, staffFor, seatTraits, seatFigure, staffDress, TRAY_ARM, TRAY_HAND: HAND, LINES };
 })();

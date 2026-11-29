@@ -334,12 +334,12 @@ test("shared hockey presentation derives one solo Clanker and head scores from t
   const BL={hockeyWire:W,net:{state:{me:{id:3},body:"c",selfId:3},hockeyTables:tables,serverNow:()=>now},
     scene:{addChild,removeChild,createNode:opts=>Object.assign(node(),opts),boundsOf:()=>({min:[-.2,0,-.2],max:[.2,1,.2]})},
     models:{caveman:cave},contributors:{traitsFor:()=>({})},crew:{bodyHeightOf:()=>2},arcadeModels:{staffHat:()=>({})},
-    agent:{create:()=>{const r=cave();r.poseManaged=(dt,x,y,z,yaw,speed)=>{Object.assign(r.root.position,{x,y,z});r.speed=speed;};r.dispose=()=>removeChild(root,r.root);r.liveGeometry=()=>{};rigs.push(r);return r;}}};
+    agent:{create:()=>{const r=cave();r.poseManaged=(dt,x,y,z,yaw,speed)=>{Object.assign(r.root.position,{x,y,z});r.speed=speed;};r.dispose=()=>removeChild(root,r.root);r.liveGeometry=()=>{};r.wear={hat:hat=>{r.hat=hat;}};rigs.push(r);return r;}}};
   runInNewContext(readFileSync(new URL("../../src/js/hockey-players.js",import.meta.url),"utf8"),{window:{BL}});
   const view=BL.hockeyPlayers.create({root,games:[{rivalU:0}],body:id=>humans.get(id)});
   view.update(.1);assert.equal(rigs.length,0,"no session means no fake opponent");
   tables[0]={s:"0123456789abcdef",ids:[1,0],phase:"lobby",start:now,a:null};view.update(.1);assert.equal(rigs.length,0);
-  tables[0].phase="play";view.update(.1);assert.equal(rigs.length,1);assert.ok(rigs[0].root.position.x<W.TABLES[0][0]);
+  tables[0].phase="play";view.update(.1);assert.equal(rigs.length,1);assert.ok(rigs[0].hat,"the solo Clanker wears the ringmaster's hat");assert.ok(rigs[0].root.position.x<W.TABLES[0][0]);
   now+=2400;view.update(.1);assert.equal(rigs[0].root.position.x,W.TABLES[0][0]);assert.equal(rigs[0].speed,0);
   const a=frame();a[8]=a[14]=2;a[9]=a[15]=3;tables[0].a=a;
   const scores=[],ctx={save(){},restore(){},strokeText(){},fillText:s=>scores.push(s)};view.draw(ctx,(x,y)=>({x,y}));assert.deepEqual(scores,["2","3"]);

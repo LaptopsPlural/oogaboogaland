@@ -276,7 +276,7 @@
       // Measured as built, before it is placed: feet at the root's own height, as the crew measures its Oogas.
       const height = gorilla ? 0 : BL.crew.bodyHeightOf(cave);
       addChild(root, cave.root);
-      const motion = gorilla ? { walkPhase: NaN, walkGait: "knuckle", climb: 0, climbStride: 0, climbDirection: 0, climbSide: 0, swim: 0, lab: false, labRunIn: false, office: false, officeRise: 0 } : null;
+      const motion = gorilla ? { walkPhase: NaN, walkGait: "knuckle", climb: 0, climbStride: 0, climbDirection: 0, climbSide: 0, swim: 0, lab: false, labRunIn: false, office: false, officeRise: 0, climbApproach: 0, climbLean: 0, haul: NaN, haulTop: 0, dragging: false, throwProgress: 0 } : null;
       if (!gorilla) {
         cave.baseY = cave.root.position.y; cave.bodyHeight = height; cave.jetFuel = 1; cave.hopV = 0;
         if (cave.parts.dog) {
@@ -373,6 +373,11 @@
       motion.labRunIn = !(flags & 2);
       motion.office = !!(flags & 32);
       motion.officeRise = flags & 2 ? 1 : 0;
+      // The new body's climbing and dragging from its page's extra (net.js `gx`); an older page sends none.
+      const gx = sleeping ? null : rec.gx;
+      motion.climbApproach = gx ? gx[0] / 100 : 0; motion.climbLean = gx ? gx[1] : 0;
+      motion.haul = gx && gx[2] >= 0 ? gx[2] / 100 : NaN; motion.haulTop = entry.y + (gx ? gx[3] / 100 : 0);
+      motion.dragging = !!(gx && gx[4] > 0); motion.throwProgress = gx && gx[4] > 0 ? (gx[4] - 1) / 100 : 0;
       const speed = sleeping ? 0 : g ? g[1] : Math.hypot(entry.dx, entry.dz) / Math.max(dt, 1e-3);
       const lounge = sleeping ? g[3] < -0.5 ? "left" : g[3] > 0.5 ? "right" : "back" : "";
       entry.cave.poseManaged(dt, entry.x, entry.y, entry.z, entry.yaw, speed, !!(flags & 1), !!(flags & 2), lounge, motion);
@@ -860,7 +865,7 @@
       if (selfReactT > 0 || ownHand) {
         const rig = own && (own.parts ? own : own.gorilla);
         headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
-        if (rig && rig.parts && rig.parts.head && rig.root.visible) projectHead(rig.parts.head, project);
+        if (rig && rig.parts && rig.parts.head && rig.root.visible) projectHead(rig.visualHead || rig.parts.head, project);
         if (headTop !== Infinity) {
           const x = Math.round((headMinX + headMaxX) / 2), y = Math.round(headTop);
           drawReaction(ctx, x, y, selfReact, selfReactT, ownHand);
@@ -896,10 +901,10 @@
         const rec = entry.cloud ? cloudOf(entry.id) : net.remotes.get(entry.id);
         if (!rec || !entry.cave.root.visible) continue;
         headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
-        projectHead(entry.cave.parts.head, project);
+        projectHead(entry.cave.visualHead || entry.cave.parts.head, project);
         if (headTop === Infinity) continue;
         headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
-        anchorHead(entry.cave.parts.head, exact);
+        anchorHead(entry.cave.visualHead || entry.cave.parts.head, exact);
         if (headTop === Infinity) continue;
         // A speaker seated on a cloud whose head is wholly out of the view has no plate: clamped to the edge, a bench's
         // names would float there in a stack over nobody. (A walking player's plate keeps to the edge, as an NPC's does.)

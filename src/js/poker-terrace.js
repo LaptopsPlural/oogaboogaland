@@ -156,14 +156,16 @@
     const z=-34.82, agent=BL.agent.create({groundAt:()=>0,x:serviceX,z,managed:true,scale:.96});
     agent.poseManaged(1,serviceX,0,z,0,0,false,true);
     const p=agent.parts, d=BL.pokerCrowdModels.staffDress("waiter");
-    add(p.torso,d.torso);
-    add(p.torso,M.merge(box(0,.32,.36,.65,.36,.058,"#925735",.23),
-      box(0,.53,.37,.68,.064,.065,brass,.33),beam(-.28,.91,.36,.14,.56,.38,.056,copper)));
-    add(p.armL,d.sleeve); add(p.armR,d.sleeve);
+    // (the new body's jacket and sleeves painted on, the apron wrapped onto its torso: clanker-dress.js)
+    const W=agent.wear, apron=M.merge(box(0,.32,.36,.65,.36,.058,"#925735",.23),
+      box(0,.53,.37,.68,.064,.065,brass,.33),beam(-.28,.91,.36,.14,.56,.38,.056,copper));
+    if(W.fitted){ W.outfit("waiter"); W.vest(apron); }
+    else { add(p.torso,d.torso); add(p.torso,apron); add(p.armL,d.sleeve); add(p.armR,d.sleeve); }
     p.armL.rotation.x=-.83; S.addChild(root,agent.root);
     const silver="#c8d2c9";
     const shaker=turned(0,0,0,[[0,0],[.071,0],[.105,.21],[.108,.265],[.071,.305],[.048,.33],[.05,.375],[0,.375]],silver,12,.55);
-    add(p.armR,M.moved(M.turnedX(shaker,.85),0,-.69,.10));
+    if(W.fitted) W.piece("foreR",M.turnedX(shaker,.85),{position:{x:0,y:BL.clankerDress.FIST.y-.05,z:BL.clankerDress.FIST.z+.08}});
+    else add(p.armR,M.moved(M.turnedX(shaker,.85),0,-.69,.10));
     const lipZ=-33.17;
     const pour=add(root,turned(0,0,0,[[.011,0],[.014,.27]],"#cf7137",6,.67),serviceX-.30,1.23,lipZ);
     const spoon=add(root,M.merge(beam(0,0,0,.04,.27,0,.015,silver),

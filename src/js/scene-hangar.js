@@ -1347,8 +1347,9 @@
       const walkable = (fx, fz, nx, nz) => Math.hypot(nx - x, nz - z) < radius + 0.4 && HM.supportAt(nx, nz, y) === y && HM.clearAt(nx, nz, y, CREW_BODY, fx, fz)
         && clearOfOoga(fx, fz, nx, nz, y) && !(scene.anomaly.keepsOut(nx, nz, y, CREW_HEIGHT, CREW_BODY) && !scene.anomaly.keepsOut(fx, fz, y, CREW_HEIGHT, CREW_BODY));
       const agent = BL.agent.create({ groundAt: () => y, walkable, form: "ape", x, z, heading, scale: 0.86 });
-      addChild(agent.parts.head, createNode({ position: { x: 0, y: 0.6, z: 0.05 }, geometry: hat }));
-      addChild(agent.parts.torso, createNode({ geometry: vest }));
+      // (the new body's vest is painted on: navy with two yellow bands)
+      agent.wear.hat(hat, { position: { x: 0, y: 0.6, z: 0.05 } });
+      if (agent.wear.fitted) agent.wear.outfit("hivis"); else addChild(agent.parts.torso, createNode({ geometry: vest }));
       const at = agent.root.position, target = [{ x, z }];
       const reaches = (tx, tz) => {
         const n = Math.ceil(Math.hypot(tx - at.x, tz - at.z) / 0.25);
