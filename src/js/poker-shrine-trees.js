@@ -62,7 +62,7 @@
     };
     const angle=(y,u)=>gap(y)+(tau-2*gap(y))*u;
     const heights=[0,.035,.083,.14,.21,.25,mouthBottom,.30,.321,.35,.39,.432,.47,.51,.55,.575,mouthTop,.64,.72,.83,.96,1.10,1.22,1.35,1.46,collar];
-    const segments=lite?24:44,rimR=[],rimL=[],flareY=.21;
+    const segments=lite?12:44,rimR=[],rimL=[],flareY=.21;
     const fibreAt=(a,y)=>bark[Math.round((.5+.31*Math.cos(8*a-2*y+phase)+.18*Math.cos(13*a+y+phase*.6))*5)];
     for(let k=0;k<heights.length;k++){
       const y=heights[k];
@@ -119,7 +119,7 @@
     const rootRand=BL.math.mulberry32(89431+index*733);
     // Paint the height of each tapered root into one ground surface so shoulders
     // and forks meet as continuous wood. Negative heights disappear under turf.
-    const soil=-.018, extent=1.65, grid=lite?128:192, step=2*extent/(grid-1);
+    const soil=-.018, extent=1.65, grid=lite?64:192, step=2*extent/(grid-1);
     const relief=new Float32Array(grid*grid).fill(soil);
     const ridge=(curve,base,tip)=>{
       let prev=curve(0);
@@ -177,7 +177,7 @@
       const from=sink(.36);
       grow(underground,path(from,point(from.x,-depth*.44,from.z+.12),polar(a+.6,-depth*.64,reach,reach),polar(a+.85,-depth*.84,reach*1.38,reach)),.018,.002,5,4,j);
     }
-    const roots=M.geometry(),spokes=segments*(lite?4:5),rows=lite?39:57;
+    const roots=M.geometry(),spokes=segments*(lite?2:5),rows=lite?12:57;
     for(let j=0;j<spokes;j++){
       const u=j*segments/spokes,k=Math.floor(u),f=u-k,a=tau*j/spokes;
       // Begin on the exact polygon edge of the bole, including its lean and flutes.
@@ -218,20 +218,19 @@
     };
     // Alternating leaves on arching young shoots. Blades are angled independently so
     // dappled daylight can pass through both a single spray and the spaces between boughs.
-    let sprayIndex=0;
     const foliage=(tip,heading,light)=>{
-      // Nine sprays per flush; alternate four and five in the sparse Canvas crown.
-      const density=lite?4+sprayIndex++%2:9;
+      // Broader leaf sprays carry the crown silhouette in the Canvas mesh.
+      const density=lite?1:9;
       for(let s=0;s<density;s++){
         const a=heading+(twigRand()-.5)*3.9,span=.095+.14*twigRand(),lift=(twigRand()-.48)*.22;
         const origin=offset(tip,a,twigRand()*.045,(twigRand()-.5)*.075);
         const end=offset(origin,a,span,lift-.035),shoot=path(origin,offset(origin,a,.05,lift*.65),
           offset(end,a,-.045,.065),end);
-        if(s%3===0)branch(shoot,.003,.0006,3,3,s);
-        const pairs=lite?3:4;
+        if(!lite && s%3===0)branch(shoot,.003,.0006,3,3,s);
+        const pairs=lite?2:4;
         for(let j=0;j<2*pairs+1;j++){
           const u=.12+.87*j/(2*pairs),birth=shoot(u),base=crown(birth.x,birth.y,birth.z),angle=a+(j%2?-1:1)*(.64+.69*twigRand());
-          const len=(.046+.038*twigRand())*(lite?1.32:1),w=len*(.24+.09*twigRand()),dy=len*(twigRand()-.60);
+          const len=(.046+.038*twigRand())*(lite?2.4:1),w=len*(.24+.09*twigRand()),dy=len*(twigRand()-.60);
           const blade=offset(base,angle,len,dy),belly=offset(base,angle,len*.47,dy*.45+.006);
           const left=offset(belly,angle-pi/2,w,.005),right=offset(belly,angle+pi/2,w,-.005);
           const ids=[base,right,blade,left].map(p=>M.pushVert(leaves,p.x,p.y,p.z));
@@ -251,7 +250,7 @@
       const end=offset(root,a+sweep,length,rise);
       const leader=path(root,offset(root,a,.08+.11*rand(),rise*.68),
         offset(end,a+sweep,-length*.46,-rise*.13-.11),end);
-      branch(leader,(.086-.006*j)*1.34,.012,12,lite?7:11,j);
+      branch(leader,(.086-.006*j)*1.34,.012,lite?5:12,lite?4:11,j);
       // Use the aisle-facing lower bough for a display perch, clear of the relic below.
       if(!upright){
         const tip=leader(.70),outer=crown(tip.x,tip.y,tip.z);
@@ -261,13 +260,14 @@
         const t=.25+k*.215+(rand()-.5)*.06,q=leader(t),side=k%2?1:-1,b=a+sweep+side*(.43+.61*rand());
         const run=.26+.25*rand(),up=.12+.24*rand(),finish=offset(q,b,run,up);
         const fork=path(q,offset(q,a+sweep,.10,up*.24),offset(finish,b,-.09,-.10),finish);
-        branch(fork,.045+(1-t)*.031,.005,7,lite?5:7,j+k);
+        branch(fork,.045+(1-t)*.031,.005,lite?3:7,lite?3:7,j+k);
         foliage(finish,b,2.35+(finish.y-1));
         for(let n=0;n<4;n++){
           const v=.29+n*.22,q2=fork(v),c=b+(n%2?-1:1)*(.48+.82*rand());
           const reach=.11+.17*rand(),dy=(rand()-.22)*.19,end2=offset(q2,c,reach,dy);
+          if(lite && n%2)continue;
           const shoot=path(q2,offset(q2,b,.058,.062),offset(end2,c,-.065,.048),end2);
-          branch(shoot,.012+.007*(1-v),.0018,4,4,n);
+          branch(shoot,.012+.007*(1-v),.0018,lite?2:4,lite?3:4,n);
           const light=1.65+(end2.y-1)*2.2;
           foliage(end2,c,light);
           if(n%2===0)foliage(shoot(.38),c+(n?-1.25:1.25),light-.65);
@@ -297,7 +297,8 @@
     const wood=M.merge(...limbs);
     wood.smooth=true;wood.sway=.016;
     trunk.smooth=true;cavity.smooth=true;
-    if(typeof document!=="undefined"){
+    // Canvas shades the grain already painted into the wood faces.
+    if(!lite && typeof document!=="undefined"){
       for(const g of [trunk,wood,cavity]){
         const bounds=BL.scene.boundsOf(g);
         g.imageSurface={canvas:barkAtlas(),version:1,atlas:true,atlasMin:bounds.min,atlasMax:bounds.max,rect:[0,0,1,1],smooth:true};

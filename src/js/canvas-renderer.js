@@ -2007,7 +2007,20 @@
       const v = node.geometry.verts, a = rec.imageA * 3, b = rec.imageB * 3, c = rec.imageC * 3, d = rec.imageD * 3;
       const m = imageView, rect = surface.rect, curve = surface.curve;
       const oblique = perspectiveWeight * (Math.abs(m[2] * rect[2]) + Math.abs(m[6] * rect[3])) > 0.0001;
-      const columns = oblique && !surface.tessellated ? 12 : 1, rows = oblique ? 8 : 1;
+      // On a small, nearly equidistant face the affine image already projects within
+      // a pixel. Subdivide in proportion to projected size and relative depth change.
+      let divisions = 1;
+      if (oblique) {
+        const za = -(m[2]*v[a] + m[6]*v[a+1] + m[10]*v[a+2] + m[14]);
+        const zb = -(m[2]*v[b] + m[6]*v[b+1] + m[10]*v[b+2] + m[14]);
+        const zc = -(m[2]*v[c] + m[6]*v[c+1] + m[10]*v[c+2] + m[14]);
+        const zd = -(m[2]*v[d] + m[6]*v[d+1] + m[10]*v[d+2] + m[14]);
+        const closest = Math.min(za, zb, zc, zd);
+        const span = Math.max(rec.scrMaxX-rec.scrMinX, rec.scrMaxY-rec.scrMinY);
+        const depthChange = perspectiveWeight * (Math.max(za, zb, zc, zd) - closest);
+        divisions = closest > near && !curve ? Math.max(1, Math.ceil(Math.sqrt(span * depthChange / projectedDepth(closest)))) : 12;
+      }
+      const columns = surface.tessellated ? 1 : Math.min(divisions, 12), rows = Math.min(divisions, 8);
       for (let y = 0; y <= rows; y++) for (let x = 0; x <= columns; x++) {
         const u = x / columns, t = 1 - y / rows, at = (y * (columns + 1) + x) * 5;
         const px = lerp(lerp(v[a], v[b], u), lerp(v[d], v[c], u), t);

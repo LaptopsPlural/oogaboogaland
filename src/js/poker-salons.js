@@ -238,22 +238,25 @@
   };
   const origin = i => i < 0 ? { x: 0, y: 0, z: 0 } : ROOMS[i];
   const build = (lite, vaultDoor, den, onLoungeReady) => {
-    let glyph, hearth, heirlooms, entry, wind, landscapes, exterior;
+    let glyph, hearth, heirlooms, entry, wind, landscapes, exterior, canvasInterior;
     const glasswork={};
-    const chairs=[],windowLight=S.createNode();
+    const chairs=[],windowLight=S.createNode({visible:false});
     windowLight.lights=new Float32Array(2*BL.pokerCathedral.bayCount*8);
     const root = S.createNode(), solids = [], targets = [], rooms = [];
     // The bookcase hides a whole second scene. Build it once on approach, or immediately for a room spawn.
     const lighting=new AbortController();
     const buildLounge=function* (slice){
-      const r=ROOMS[0],room=rooms[0],g=interior(0,lite);
+      const r=ROOMS[0],entrance=rooms[0],g=interior(0,lite);
+      entry=BL.pokerLoungeDoor.build(entrance,r,DOORS[0][3]-r.z-r.d/2);
+      // The closed inner leaves occlude the whole nave from the casino. Keep the
+      // passage and its moving doors drawable while Canvas skips the room behind them.
+      const room=lite ? (canvasInterior=add(entrance,null)) : entrance;
       room.geometry=g.geometry;solids[0]=g.solids;
-      entry=BL.pokerLoungeDoor.build(room,r,DOORS[0][3]-r.z-r.d/2);
       S.addChild(room,windowLight);
       if(!g.lawn)g.lawn=yield* BL.pokerLoungeGrass.buildSteps(r,lite,g.solids,slice);
       const meadow=BL.pokerLoungeGrass.install(room,r,g.lawn,lite);
       yield* BL.buildTasks.pause(slice);
-      const {windows,rect}=BL.pokerLoungeStone.outfit(room,r,lite);
+      const {windows,rect}=BL.pokerLoungeStone.outfit(room,r,lite,windowLight);
       glasswork.windows=windows;
       wind=(time,calm,tier)=>{meadow(time,calm,tier);heirlooms.sway(time,calm);};
       // Crop the bookmatched marble at the edges of each wall.
@@ -284,10 +287,10 @@
       hearth=fireplace(room,r,lite);
       const {table,toys,blanket}=BL.pokerLoungeStone.firesideTable(room,r);
       yield* BL.buildTasks.pause(slice);
-      heirlooms=yield* BL.pokerLoungeHeirlooms.createSteps(room,r,lite,g.solids,blanket,slice);
+      heirlooms=yield* BL.pokerLoungeHeirlooms.createSteps(room,r,lite,g.solids,blanket,slice,windowLight);
       const occluders=chairs.concat(table,toys,heirlooms.treeOccluders,heirlooms.items.filter(prop=>prop.footprint).map(prop=>prop.node));
       landscapes=BL.pokerTimelineGlass.install(room,r,windowLight,windows,rect,occluders,lite,g.lawn.ground,lighting.signal,glasswork);
-      gather(room);
+      gather(entrance);
       onLoungeReady?.(heirlooms,landscapes,chairs,entry);
     };
     const lounge=BL.doorReady.create({code:"poker",scope:"poker",steps:buildLounge});
@@ -380,7 +383,7 @@
     const show = id => {
       refreshGate();
       if((id===0 || shelf.opened) && !BL.offlineLoungePack && !lounge.ready)lounge.step(Infinity);
-      windowLight.visible=id===0;
+      if(id!==0)windowLight.visible=false;
       facade.visible=id<=0;
       rooms[2].visible = roofScope.root.visible = id !== 1;
       for (let i = 0; i < 2; i++) rooms[i].visible = i === id || i === 0 && id < 0 && shelf.opened;
@@ -389,7 +392,13 @@
     // Seen through the open bookcase, the lounge occupies only the angular opening
     // between the jambs. Adjacent casino windows continue to look out onto the ocean.
     const surfaces=new Set(),left=new Float32Array(4),right=new Float32Array(4),lintel=new Float32Array(4);
-    const gather=n=>{if(n.geometry)surfaces.add(n.geometry);for(const child of n.children)gather(child);};
+    const interiorSurfaces=new Set(),innerLeft=new Float32Array(4),innerRight=new Float32Array(4);
+    const gather=(n,set=surfaces)=>{
+      if(n===windowLight)return;
+      if(n===canvasInterior)set=interiorSurfaces;
+      if(n.geometry)set.add(n.geometry);
+      for(const child of n.children)gather(child,set);
+    };
     const approach=(position,id)=>{
       if(heirlooms || id!==-1 || BL.offlineLoungePack)return;
       const door=DOORS[0],dx=position.x-door[2],dz=position.z-door[3];
@@ -397,27 +406,47 @@
     };
     let clipped=false;
     const portalView=(eye,id)=>{
-      if(rooms[0].visible)heirlooms?.view(eye);
-      const door=DOORS[0], dz=eye.z-door[3], outside=id<0 && shelf.opened && dz>.001;
+      const door=DOORS[0], dz=eye.z-door[3], outside=id<=0 && shelf.opened && dz>.001;
+      // The room and its glass have different sight lines. An orbit camera can still be
+      // in the casino after the Ooga crosses the sill. Texture loads affect only the children.
+      const r=ROOMS[0],x=Math.abs(eye.x-r.x),y=eye.y-r.y,front=r.z+r.d/2;
+      const nave=x<=r.w/2 && eye.z>=r.z-r.d/2 && eye.z<=front && y<=r.h;
+      const passage=eye.z>front && eye.z<=door[3] && x<=BL.pokerLoungeDoor.half && y<=BL.pokerLoungeDoor.crown(x);
+      const inside=y>=0 && (nave || passage);
+      if(canvasInterior && !outside)canvasInterior.visible=true;
+      windowLight.visible=id===0 && inside;
+      if(windowLight.visible)heirlooms?.view(eye);
       if(outside!==clipped){
         for(const g of surfaces){g.clipSlab=outside?left:null;g.clipSlab2=outside?right:null;g.clipPlane=outside?lintel:null;}
+        for(const g of interiorSurfaces){g.clipSlab=outside?innerLeft:null;g.clipSlab2=outside?innerRight:null;g.clipPlane=outside?lintel:null;}
         clipped=outside;
       }
-      if(!outside)return;
-      const jamb=(plane,side)=>{
-        const x=door[2]+side*BL.pokerLoungeDoor.half, dx=x-eye.x, scale=side/(128*Math.hypot(dx,dz));
+      if(!outside)return inside;
+      const jamb=(plane,side,x)=>{
+        const dx=x-eye.x, scale=side/(128*Math.hypot(dx,dz));
         plane[0]=dz*scale;plane[2]=dx*scale;
         plane[3]=1-plane[0]*x-plane[2]*door[3];
       };
-      jamb(left,-1);jamb(right,1);
+      const outerLeft=door[2]-BL.pokerLoungeDoor.half,outerRight=door[2]+BL.pokerLoungeDoor.half;
+      jamb(left,-1,outerLeft);jamb(right,1,outerRight);
+      if(canvasInterior){
+        // Project the clear gap between the chapel leaves onto the bookcase sill.
+        // Only the intersection of the two openings exposes the room behind the passage.
+        const depth=eye.z-(r.z+entry.leaves[0].position.z),scale=dz/depth;
+        const x0=Math.max(outerLeft,eye.x+(r.x-entry.gap-eye.x)*scale);
+        const x1=Math.min(outerRight,eye.x+(r.x+entry.gap-eye.x)*scale);
+        canvasInterior.visible=x1>x0;
+        jamb(innerLeft,-1,x0);jamb(innerRight,1,x1);
+      }
       const slope=(BL.pokerLoungeDoor.crown(0)-eye.y)/dz;
       lintel[1]=1;lintel[2]=slope;lintel[3]=-eye.y-slope*eye.z;
+      return inside;
     };
     show(-1);
     const dispose=()=>{lighting.abort();lounge.reset();heirlooms?.dispose();};
     const exteriorView=()=>exterior ??= BL.pokerLoungeExterior.build(ROOMS[0],glasswork,entry,lite);
     return { root, solids, targets, chairs, car, liftPose, approach, dispose, exteriorView, get hearth(){return hearth;}, get wind(){return wind;},
-      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.projector;}, windowLights:windowLight.lights, portalView, glyph, shelf, roofScope, roofWins, sighting, refreshGate, show };
+      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, portalView, glyph, shelf, roofScope, roofWins, sighting, refreshGate, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.
   const clear = (set, r, ax, az, bx, bz, radius, bounds = true) => {
