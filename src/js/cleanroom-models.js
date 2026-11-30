@@ -426,7 +426,7 @@
     const lecterns = [[-4.6, DECK.lobby + 0.75], [4.6, DECK.lobby + 0.75]];
     for (const [x, lz] of lecterns) {
       parts.push(box({ w: 0.14, h: 0.95, d: 0.14, color: INK.steel, offset: { x, y: y + 0.475, z: lz } }), box({ w: 0.5, h: 0.05, d: 0.4, color: INK.steelDk, offset: { x, y: y + 0.025, z: lz } }));
-      parts.push(moved(models.turnedX(box({ w: 1.5, h: 0.06, d: 0.9, color: INK.graphite }), -0.5), x, y + 1.02, lz));
+      parts.push(moved(models.turnedX(box({ w: 1.5, h: 0.06, d: 0.9, color: INK.graphite }), 0.5), x, y + 1.02, lz));
     }
     // Planters along the front wall, EntropyLab's sprout in each: a white trough, dark soil and green shoots.
     for (const x of [-19, -14.5, -10, 10, 14.5, 19]) {
@@ -553,6 +553,7 @@
     for (const x of [-19, -14.5, -10, 10, 14.5, 19]) block(x - 0.95, x + 0.95, H.z1 - 0.8, H.z1, K.y - 1, K.y + 1.6);
     for (const x of [-7, 7]) block(x - 1.35, x + 1.35, H.z1 - 1.1, H.z1, K.y - 1, K.y + 1.1);
     for (const b of BAYS) { const t = totemAt(b), wide = t.turn ? 0.25 : 0.8, deep = t.turn ? 0.8 : 0.25; block(t.x - wide, t.x + wide, t.z - deep, t.z + deep, -1, 2.8); }
+    for (const b of FURNITURE) boxes.push(b[0], b[1], b[2], b[3], b[4], b[5]);
     return { rects: new Float32Array(rects), boxes: new Float32Array(boxes), C };
   };
   // What the view cannot see through, [x0, x1, y0, y1, z0, z1] each: the deck's slabs, the plant room under the lobby,
@@ -586,6 +587,9 @@
   };
   // Where a bay's totem stands and the way it faces: at the edge nearest the walkway its visitors come by.
   const totemAt = (b) => b.x === 0 ? { x: b.x - b.hw + 1.1, z: b.z + b.hd - 0.5, turn: 0 } : { x: b.x - Math.sign(b.x) * (b.hw - 0.5), z: b.z + b.hd - 1.1, turn: -Math.sign(b.x) * Math.PI / 2 };
+  // What else stands in walkers' way: the stations' equipment (cleanroom-stations.js), [x0, x1, z0, z1, from, to] each.
+  let FURNITURE = [];
+  const furnish = (boxes) => { FURNITURE = boxes; FLOOR = null; };
   const floorOf = (room = null) => {
     const key = room ? `${room.w}/${room.h}/${room.from}/${room.to}` : "";
     if (!FLOOR || floorRoom !== key) { FLOOR = buildFloor(room); floorRoom = key; }
@@ -643,6 +647,6 @@
   // The clean side of the airlock: the lab floor and the gowning room past the bench, where everyone wears the suit.
   const cleanSide = (x, z, feet) => feet < DECK.y - 1 && !(z > LOCK.bench.z && Math.abs(x) < LOCK.half + 0.3);
 
-  BL.cleanroomModels = { LAYOUT, INK, FONT, SERIF, STEP, GATES, setGate, floorOf, supportAt, clearAt, walkable, cleanSide, RING, ringNear, ringSide, ringAt, BLINDS, sight, totemAt, TOTEM,
+  BL.cleanroomModels = { LAYOUT, INK, FONT, SERIF, STEP, GATES, setGate, furnish, floorOf, supportAt, clearAt, walkable, cleanSide, RING, ringNear, ringSide, ringAt, BLINDS, sight, totemAt, TOTEM,
     shell, deck, stair, airlock, lockDoor, lockLamp, archRing, copyRoom, meadow, lobby, bayMarks, totem, totemFace, slab, flat, up, down, faceX, faceZ, quad };
 })();

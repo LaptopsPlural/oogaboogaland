@@ -13,7 +13,7 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { math, models, contributors, hud: hudMod, interact: interactMod, pilot: pilotMod, fx: fxMod } = BL;
-  const CM = BL.cleanroomModels, LD = BL.labDoors;
+  const CM = BL.cleanroomModels, LD = BL.labDoors, { LESSONS } = BL.cleanroomLessons;
   const { clamp } = math;
   const { createNode, addChild, removeChild, createCamera, stepTweens, tweenCount, traverseVisible } = BL.scene;
   const { LAYOUT, INK, GATES } = CM, { HALL, DECK, STAIR, LOCK, DOOR_Z, BAYS } = LAYOUT, D = LD.DOOR;
@@ -182,6 +182,15 @@
       targets.push(n);
       s.bays.push(n);
     });
+    // The stations' equipment, consoles and screens; a tap on a screen opens its station's lesson.
+    stations = BL.cleanroomStations.create({ hud, steam: (x, y, z) => { if (Math.random() < 0.5) fx.spawnParticle(mist, x + (Math.random() - 0.5) * 0.5, y + Math.random() * 0.3, z, (Math.random() - 0.5) * 0.5, 0.9 + Math.random() * 0.8, 0.3 + Math.random() * 0.4, 0.9, 4, 0.5); } });
+    for (const n of stations.nodes) addChild(root, n);
+    for (const p of stations.picks) { input.add(p.node, { kind: "lesson", id: p.id }, { radius: p.radius }); targets.push(p.node); }
+    // The lobby's two lecterns carry the lessons that belong to no bay: why the lab runs offline, and Verify.
+    lobby.lecterns.forEach(([x, z], i) => {
+      const id = i ? "verify" : "offline", n = add(LECTERN(id), { position: { x, y: DECK.y + 1.02 + 0.031, z: z + 0.017 }, rotation: { x: -(Math.PI / 2 - 0.5), y: 0, z: 0 }, sightHidden: true });
+      input.add(n, { kind: "lesson", id }, { radius: 0.9 }); targets.push(n);
+    });
     return s;
   };
   const lamp = (i, x, y, z, radius, r, g, b) => {
@@ -214,7 +223,7 @@
   // A hold goes with its Ooga: another player's body the pool has dropped is out of the graph, and its hold is let go.
   const letGo = (hold, cave) => { if (!cave.root.parent) holds.delete(cave); };
   const SPOT = { x: 0, z: 0 }, holds = new Map();
-  let petTold = false;
+  let petTold = false, stations = null, actPrompt = false, atSpot = null;
   const petLife = (cave, feet) => {
     const pet = cave.pet;
     if (!pet || !cave.root.visible) return;
@@ -257,6 +266,17 @@
     CM.ringAt(from + Math.max(-PET.lead, Math.min(PET.lead, turn)), SPOT);
     hold.x = SPOT.x; hold.z = SPOT.z;
   };
+  // A lectern's face: its lesson's first page, as the board shows it.
+  const LECTERN = BL.models.variants((id) => LD.picture(1.36, 0.85, 1280 / 1.36, (g) => BL.cleanroomLessons.paint(g, LESSONS[id], 0), 0.8));
+  // A station's lesson, in the HUD's board dialog; and Space at a station's console, which runs its demonstration (a
+  // console with none opens the lesson).
+  const openLesson = (id) => hud.openBoard(BL.cleanroomLessons.board(id).open());
+  const useStation = (x, z, reach, feet) => {
+    const at = stations && stations.near(x, z, feet);
+    if (!at) return false;
+    if (at.press() === false) openLesson(at.id);
+    return true;
+  };
   // There is no banana pile in here. Space must jump even when the rifle needs ammunition.
   const reloadPolicy = { near: () => false, available: () => false };
   // A reload of this tab stands where the Ooga stood (visit-spot.js), while the floor is still there to walk on from.
@@ -276,6 +296,7 @@
     hud.setAreaLabel("LAB");
     hooks = {};
     input = interactMod.create({ canvas: ctx.canvas, renderer, camera, hooks });
+    CM.furnish(BL.cleanroomStations.blocks());
     CM.floorOf(world.cleanroomRoom || null);
     const clampTarget = (p) => {
       p.y = clamp(p.y, 0.5, HALL.h - 2.5);
@@ -310,7 +331,8 @@
     });
     const tipFor = (hit) => {
       const o = hit.owner;
-      return o.kind === "bay" ? `${BAYS[o.bay].number} · ${BAYS[o.bay].name}` : TIPS[o.kind] ? TIPS[o.kind][0] : "";
+      if (o.kind === "lesson") { const lesson = LESSONS[o.id]; return `${lesson.number} · ${lesson.name} · open the lesson`; }
+      return o.kind === "bay" ? `${BAYS[o.bay].number} · ${BAYS[o.bay].name} · open the lesson` : TIPS[o.kind] ? TIPS[o.kind][0] : "";
     };
     Object.assign(hooks, {
       onHover: (hit, p) => {
@@ -322,7 +344,9 @@
         if (!hit) return;
         const o = hit.owner;
         if (o.kind === "exit") return leaveRoom();
-        if (o.kind === "bay") return hud.toast(`${BAYS[o.bay].name} · ${BAYS[o.bay].app}. ${TIPS.bay[1]}`);
+        if (o.kind === "bay") return openLesson(BAYS[o.bay].id);
+        if (o.kind === "lesson") return openLesson(o.id);
+        if (o.kind === "rule") return openLesson("offline");
         if (TIPS[o.kind]) hud.toast(TIPS[o.kind][1]);
       },
       ...pilot.hooks
@@ -371,7 +395,7 @@
       // Keep the visitor's weapons and magazines across the doorway, as the hangar does.
       playerWorld = { level: 0, weapons: world.weapons, magazine: world.magazine };
       const shared = { root, input, hud, game, world: playerWorld, playerName, weaponsEnabled: true, fx, viewYaw: 0, outsideActors, outsideActorHeight: BL.remotePlayers.BODY_HEIGHT,
-        groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, reloadPolicy, useNear: () => false };
+        groundAt: groundFor, walkable: walkableFor, flyable: flyableFor, reloadPolicy, useNear: useStation };
       people = shared.crew = BL.crew.create(shared);
       world.weapons = playerWorld.weapons;
       world.magazine = playerWorld.magazine;
@@ -410,7 +434,7 @@
     scene_.debug = {
       hud, camera, controls: pilot.controls, pilot, crew: people, cavemen: people ? people.cavemen : null,
       cleanroom: { layout: LAYOUT, lock, get scene() { return scene; }, get avatar() { return avatar; }, get doors() { return doors; }, get walk() { return doorWalk; },
-        get suit() { return suit; }, get suitLevel() { return suitLevel; }, set suitLevel(v) { suitLevel = v; }, get copy() { return copy; } }
+        get suit() { return suit; }, get suitLevel() { return suitLevel; }, set suitLevel(v) { suitLevel = v; }, get copy() { return copy; }, get stations() { return stations; } }
     };
   };
 
@@ -496,6 +520,12 @@
     if (people) people.update(dt, elapsed);
     lockLife(dt, drivenHere);
     suitLife(dt, drivenHere);
+    // The stations: their demonstrations and screens, and the act button's word for the one the Ooga stands at.
+    stations.update(dt);
+    const at = drivenHere && stations.near(drivenHere.root.position.x, drivenHere.root.position.z, drivenHere.root.position.y - drivenHere.baseY);
+    if (at) { hud.setAct(at.label); actPrompt = true; }
+    else if (actPrompt) { actPrompt = false; pilot.showAct(); }
+    if (at !== atSpot) { atSpot = at; if (at) hud.hint(COARSE ? `Tap ${at.label} to ${at.tip}` : `Press Space to ${at.tip}`); }
     pilot.update(dt);
     if (doorWalk) doorWalk.view(dt);
     // The Ooga driven here goes to the room with where it stands and its health; other players here are shown.
@@ -540,7 +570,7 @@
     footsteps.dispose();
     footsteps = null;
     suit.dispose();
-    holds.clear(); petTold = false;
+    holds.clear(); petTold = false; stations = null; actPrompt = false; atSpot = null;
     suit = null;
     if (avatar) people.unparkWeapons(avatar);
     if (people) people.dispose();
@@ -560,6 +590,7 @@
     if (scene) for (let i = 0; i < 3; i++) set.add(CM.lockLamp(i));
     if (doors) doors.liveGeometry(set);
     if (suit) suit.liveGeometry(set);
+    if (stations) stations.liveGeometry(set);
     if (avatar) set.add(avatar.headOpen).add(avatar.headClosed);
     if (remotes) remotes.liveGeometry(set);
   };
@@ -575,6 +606,7 @@
     CM.deck(); yield;
     CM.stair(); CM.airlock(); CM.lockDoor(); CM.archRing(); yield;
     CM.lobby(); CM.bayMarks(); CM.totem(); yield;
+    BL.cleanroomStations.build(); yield;
     for (let i = 0; i < BAYS.length; i++) { CM.totemFace(i); if (i % 4 === 3) yield; }
   };
 

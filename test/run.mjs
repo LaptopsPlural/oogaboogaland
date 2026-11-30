@@ -37194,6 +37194,44 @@ const cleanroomSealed = { name: "cleanroom sealed", why: "rule: the lab floor is
     return { shut, open }; })()`);
   record("cleanroom sealed: with the air shower's doors shut no walk from the deck reaches the lab floor, and with them open the whole floor is reached", r.shut.cells > 1500 && r.shut.floor === 0 && r.open.floor > 4000, JSON.stringify(r));
 } };
+const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Ooga works every station from where it stands, each tool's own demonstration answering, every lesson opens in the board dialog four pages each, and End Session wipes the lab", run: async (b) => {
+  const r = await b.evaluate(`(() => { const B = __ooga, S = B.cleanroom.stations, CM = BL.cleanroomModels, hud = B.hud;
+    // Every spot is a place a body can stand, on the lab floor.
+    const stand = S.spots.map((s) => CM.clearAt(s.x, s.z, 0, 0.3) && CM.supportAt(s.x, s.z, 0) === 0);
+    const press = (s, n = 1) => { B.pilot.navigate({ position: { x: s.x, y: 0, z: s.z }, yaw: 0, pitch: 0.3, dist: 5 }); B.advance(0.3, 1 / 30);
+      for (let i = 0; i < n; i++) { window.dispatchEvent(new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true })); B.advance(0.1, 1 / 30); window.dispatchEvent(new KeyboardEvent("keyup", { key: " ", code: "Space", bubbles: true })); B.advance(0.2, 1 / 30); } };
+    const at = (id, label) => S.spots.filter((s) => s.id === id && s.label === label);
+    const act = (s) => { B.pilot.navigate({ position: { x: s.x, y: 0, z: s.z }, yaw: 0, pitch: 0.3, dist: 5 }); B.advance(0.3, 1 / 30); return document.getElementById("act").textContent; };
+    const acts = { entropy: act(at("entropy", "ROLL")[0]) };
+    press(at("entropy", "ROLL")[0], 12); press(at("seed", "PASSPHRASE")[0]); press(at("keys", "DERIVE")[0]); B.advance(3, 1 / 30);
+    const posts = at("multisig", "TURN KEY"); press(posts[0]); const one = S.state().multisig.signed.slice(); press(posts[1]); B.advance(3, 1 / 30);
+    const used = S.state(), grounded = B.pilot.player.root.position.y - B.pilot.player.baseY;
+    // Every lesson, through the dialog: its title lettered, its four pages turned.
+    const lessons = {};
+    for (const id of Object.keys(BL.cleanroomLessons.LESSONS)) { try { const board = BL.cleanroomLessons.board(id).open(); hud.openBoard(board); for (let i = 0; i < board.count; i++) { board.go(i); B.advance(1 / 30, 1 / 30); } lessons[id] = board.count; hud.closeBoard(); } catch (error) { lessons[id] = String(error.message || error); } }
+    // The other stations, each from its own console.
+    const one1 = (id, label, n = 1, wait = 0) => { press(at(id, label)[0], n); if (wait) B.advance(wait, 1 / 30); return S.state()[id]; };
+    const more = { privkey: one1("privkey", "SECURE"), psbt: one1("psbt", "INSPECT", 1, 4.2), tampered: one1("psbt", "INSPECT", 1, 4.2), lightning: one1("lightning", "DECODE", 1, 3.6), core: one1("core", "CHECK", 1, 4.4),
+      bip85: (one1("bip85", "DERIVE", 1, 1.4), one1("bip85", "DERIVE", 1, 1.4)), privacy: (one1("privacy", "SEND", 1, 2.2), one1("privacy", "SEND", 1, 2.2)), vanity: one1("vanity", "GRIND", 1, 12) };
+    // Eleven more payments, past the rack's twelve totes, each landed by the station's own clock.
+    const send = at("privacy", "SEND")[0]; for (let i = 0; i < 11; i++) { send.press(); S.update(2); }
+    more.rack = S.state().privacy;
+    // End Session, at the journal's console: every station is wiped.
+    const ended = one1("journal", "END SESSION");
+    return { stand, acts, used, one, grounded, lessons, more, ended, after: S.state(), furnished: S.furnished, bays: CM.LAYOUT.BAYS.map((x) => x.id) }; })()`);
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  record("cleanroom stations: every spot to press is a place to stand, and at the entropy bay's console the act button says ROLL", r.stand.length > 0 && r.stand.every(Boolean) && r.acts.entropy === "ROLL", JSON.stringify({ stand: r.stand, acts: r.acts }));
+  record("cleanroom stations: twelve presses roll twelve dice, a press sets the passphrase, a press derives the next script type's twenty addresses, and the second co-signer's key opens the valve the first could not",
+    r.used.entropy.rolls === 12 && sum(r.used.entropy.faces) === 12 && r.used.seed.pass === true && r.used.keys.type === 86 && r.used.keys.lit === 20 && r.one.filter(Boolean).length === 1
+    && r.used.multisig.signed.filter(Boolean).length === 2 && r.used.multisig.open > 0.9 && r.used.multisig.level > 0.2 && Math.abs(r.grounded) < 0.05, JSON.stringify({ used: r.used, one: r.one, grounded: r.grounded }));
+  const m = r.more;
+  record("cleanroom stations: Secure entry turns on, the inspector passes one transaction and stops the next for its swapped change, an invoice decodes, the wallet file's checks run, two children are derived, two payments land apart, a thirteenth starts a fresh rack of twelve, and the grinders find a prefix Bech32 can spell",
+    r.furnished.length === r.bays.length && m.privkey.secure === true && m.psbt.runs === 1 && !m.psbt.bad && !m.psbt.busy && m.tampered.runs === 2 && m.tampered.bad && m.lightning.runs === 1 && !m.lightning.busy && m.core.runs === 1 && !m.core.busy
+    && m.bip85.index === 1 && m.privacy.sent === 2 && m.privacy.lit === 2 && m.rack.sent === 13 && m.rack.lit === 1 && !m.vanity.on && m.vanity.found > 0 && m.vanity.chars === 2 && /^bc1q[ac-hj-np-z02-9]{2}$/.test(m.vanity.prefix), JSON.stringify(m));
+  record("cleanroom stations: every bay's lesson and the lobby's two open in the board dialog with four pages, and End Session at the journal's console wipes every station",
+    r.bays.every((id) => r.lessons[id] === 4) && r.lessons.offline === 4 && r.lessons.verify === 4 && r.ended.ended === 1 && r.after.entropy.rolls === 0 && r.after.seed.pass === false && r.after.keys.type === 84 && r.after.multisig.signed.every((x) => !x)
+    && r.after.psbt.runs === 0 && r.after.bip85.index === -1 && r.after.privacy.sent === 0 && r.after.vanity.found === 0 && r.after.privkey.secure === false, JSON.stringify({ lessons: r.lessons, ended: r.ended, after: r.after }));
+} };
 const cleanroomDoors = { name: "cleanroom doors", why: "playthrough: the island lab's sliding doors walk the same Ooga through into the clean room's lobby, and the clean room's walk it back out into the lab", run: async (b) => {
   const asked = await b.evaluate(`(() => { const B = __ooga, d = BL.scenes.hub.debug.labDoor, m = B.island.mouths.find((q) => q.id === "c11"), sr = Math.sin(m.ry), cr = Math.cos(m.ry), along = d.doorZ + 2.2;
     // The visitor's own body, which the island keeps apart from its Ooga's working one.
@@ -37222,7 +37260,7 @@ const cleanroomCanvas = { name: "cleanroom canvas2d", why: "contract: the Canvas
     return { kind: B.renderer.kind, scene: B.scene, colours: seen.size, suit: B.cleanroom.suitLevel, painted: B.cleanroom.suit.stats().painted }; })()`);
   record("cleanroom canvas2d: with WebGL2 unavailable the clean room still boots and paints, the Ooga suited on its floor", r.kind === "canvas2d" && r.scene === "cleanroom" && r.colours >= 4 && r.suit === 1 && r.painted === 9, JSON.stringify(r));
 } };
-scene("cleanroom", { query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomWalking, cleanroomAirlock, cleanroomSealed, trip("cleanroom")] });
+scene("cleanroom", { query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomWalking, cleanroomAirlock, cleanroomSealed, cleanroomStations, trip("cleanroom")] });
 scene("cleanroom", { label: "doors", url: hubPage(src, `wip=1&solo=1&character=${CLEAN_OOGA}&pos=0`), opts: { motion: true }, steps: [cleanroomDoors] });
 scene("cleanroom", { label: "canvas2d", query: `canvas2d=1&${CLEAN_QUERY}`, steps: [cleanroomCanvas] });
 scene("factory", { label: "canvas2d", query: "canvas2d=1&character=portlandhodl", steps: [factoryCanvas, factoryGreeter] });
