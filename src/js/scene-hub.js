@@ -509,7 +509,7 @@
   // Every way out of an island cabinet's Cloud Hopper but its own Exit (Escape at the menu, Return to the island, a lost
   // seat) comes back with this place and no yard: the launch used it up, and the Ooga would never be stood at its cabinet.
   const restoreCloudYard = (ctx) => { if (ctx.place === "cloud-hopper-return" && cloudYard && !world.arcadeYard) { world.arcadeYard = cloudYard; cloudYard = null; } };
-  let magazineState, clankers, clankerPlay, clankerMeshes, clankerPartOwners, grabSupportEntry = null, entropyLab, chalkboard, factoryMouth = null, arcadeMouth = null, bcaMouth = null, glCanvas = null;
+  let magazineState, clankers, clankerPlay, clankerMeshes, clankerPartOwners, grabSupportEntry = null, entropyLab, labDoor = null, chalkboard, factoryMouth = null, arcadeMouth = null, bcaMouth = null, glCanvas = null;
   const dragHand = new Float64Array(3), dragFoot = new Float64Array(3);
   const THROW_SWING_TIME = 0.28, THROW_SETTLE_TIME = 0.2, THROW_CARRY_SPEED_MAX = 8;
   const clankerCaptures = [];
@@ -1484,7 +1484,7 @@
   // A `ceiling` run is two cables into the room, [left x, right x, from z, to z, height, lamp places, lamp kind], the kind a
   // hanging lantern unless named (EntropyLab's white strip lights).
   const THEMES = {
-    lab: { glass: 4, icon: "die", banners: [[-1, 1], [1, 1]], string: ["bulb", 4], ceiling: [[-1.6, 1.6, -1.5, -5.6, 3.0, [0.3, 0.72], "tube"]], pieces: [["die", -4.1, 2.8, 0, 1], ["die", -3.5, 3.6, 1, 3], ["die", -4.1, 2.8, 1, 4, 0.5], ["terminal", 3.7, 1.0], ["die", 4.3, 3.2, 1, 2]] },
+    lab: { glass: 4, icon: "die", banners: [[-1, 1], [1, 1]], string: ["bulb", 4], ceiling: [[-2.5, 2.5, -1.5, -5.2, 3.68, [0.3, 0.72], "tube"]], pieces: [["die", -4.1, 2.8, 0, 1], ["die", -3.5, 3.6, 1, 3], ["die", -4.1, 2.8, 1, 4, 0.5], ["terminal", 3.7, 1.0], ["die", 4.3, 3.2, 1, 2]] },
     matrix: { glass: 2, icon: "glyph", banners: [[1, 2], [-1, 2]], string: ["bulb", 2], pieces: [["monolith", -5.0, 0.9, 0, 0], ["monolith", 5.0, 0.9, 0, 1], ["runeStone", -4.2, 2.8, 0, 0], ["runeStone", 4.4, 2.9, 0, 1]] },
     lightning: { glass: 0, icon: "bolt", banners: [[-1, 0], [1, 0]], string: ["hanging", 0, [0.3, 0.7]], boards: true, pieces: [["gauge", 5.0, 0.9], ["cart", 5.7, 2.4, 1], ["coil", 3.8, 3.4]] },
     arcade: { glass: 3, icon: "invader", banners: [[-1, 3], [1, 3]], string: ["hanging", 3, [0.12, 0.5, 0.88]], ceiling: [[-2.35, 2.35, -1.5, -5.2, 3.72, [0.1, 0.26, 0.42, 0.58, 0.74, 0.9], "bulb"]], pieces: [["tokenStack", -3.45, 1.65, 1, 0], ["bigJoystick", -3.0, 2.8, 0, 0]] },
@@ -2487,9 +2487,10 @@
       const lab = hubModels.entropyLab(m.room, m.floorY);
       addChild(group, lab.node);
       for (const node of lab.solids) solids.add(node);
-      for (const display of lab.displays) if (display.node.geometry.imageSurface) {
-        addTarget(display.node, { kind: "lab-link", priority: 2, weaponType: "none" });
-      }
+      // The clean room's sliding doors fill the room's back wall (lab-doors.js); the logo screen over them links out.
+      const entrance = BL.labDoors.build({ group, mouth: m, solids, addTarget, removeTarget });
+      addTarget(entrance.door.logo, { kind: "lab-link", priority: 2, weaponType: "none" });
+      labDoor = { slot, mouth: m, entrance, snap: false };
       const sr = Math.sin(m.ry), cr = Math.cos(m.ry);
       const stations = lab.stations.map((station) => ({
         ...station,
@@ -6443,6 +6444,8 @@
         return o.slot.status === "open" ? o.slot.scene === "lab" ? `${o.slot.name} · island workshop` : o.slot.title ? `${o.slot.name} · ${o.slot.title}` : walkedInto(o.slot) ? `${o.slot.name} · walk in through the cave` : `${o.slot.name} · tap to enter` : o.slot.status === "headquarters" ? "Headquarters · walk down the ramp" : o.slot.status === "mirror" ? `${o.slot.name} · mirror` : o.slot.status === "sleeping" ? "A project sleeps here · zzz" : o.slot.soon ? `${o.slot.name} · coming soon` : "An empty cave";
       case "arcade-cabinet":
         return arcadeMouth.entrance.tip(o);
+      case "lab-door":
+        return labDoor.entrance.tip();
       case "cave-sign":
         return `${o.slot.name} · open GitHub repo in a new tab`;
       case "gate":
@@ -6780,6 +6783,7 @@
       return hammock.free(HAMMOCK_FROM) || HAMMOCK_FULL;
     }
     if (arcadeMouth && !copyOn) { const near = arcadeMouth.entrance.nearby(x, y, z, player); if (near) return near; }
+    if (labDoor && player && !copyOn) { const near = labDoor.entrance.nearby(x, y, z); if (near) return near; }
     if (player && !copyOn && timechainIsland.gate && timechainIsland.gate.nearKeypad(x, y, z)) return timechainIsland.gate.action;
     if (player && nearChalkboard(x, y, z)) return CHALK_ACTION;
     return null;
@@ -6796,6 +6800,7 @@
     else if (action.sleep) crew.sleepPlayer(action);
     else if (action === timechainIsland.gate.action) timechainIsland.gate.engage();
     else if (action === CHALK_ACTION) chalkboard.open(null);
+    else if (action.kind === "lab-door") labDoor.entrance.use(action);
     else arcadeMouth.entrance.use(action);
   };
   // Stationary functional controls take priority over a jump or jetpack thrust.
@@ -6814,6 +6819,12 @@
     if (!arcadeMouth) return;
     arcadeMouth.entrance.bind({ pilot, crew, input, hud, ctx, world, go, renderer, camera, cabinet: ctx.cabinet, coarse: COARSE, followMin: FOLLOW.min, refreshPrompt: () => {},
       entering: () => entering, setEntering: (on) => { entering = on; }, grab: () => { factoryWalk.grab = true; arcadeMouth.snap = true; } });
+  };
+  // The clean room's sliding doors at the back of EntropyLab's room, handed this visit's controls (lab-doors.js).
+  const bindLabDoor = (ctx) => {
+    if (!labDoor) return;
+    labDoor.entrance.bind({ pilot, crew, input, hud, ctx, world, go, camera, followMin: FOLLOW.min,
+      setEntering: (on) => { entering = on; }, grab: () => { factoryWalk.grab = true; labDoor.snap = true; } });
   };
   const enterScene = (view, id) => {
     if (entering) return;
@@ -7030,6 +7041,16 @@
     updatePlayerCave(pilot.player);
     setCameraCave(playerCaveIndex);
   };
+  // Back out of the clean room by Escape or its Leave button: inside EntropyLab's room before the sliding doors, far
+  // enough from them that the view behind the Ooga stays on this side.
+  const arriveFromLab = () => {
+    labDoor.entrance.standBefore(FOLLOW.min + 0.7);
+    cameraPreviousValid = cameraTerrainValid = cameraTerrainRecovering = cameraManualContact = false;
+    cameraTrailPlayer = null; cameraTrailCount = cameraTrailNext = 0;
+    caveEntryPlayer = null;
+    updatePlayerCave(pilot.player);
+    setCameraCave(playerCaveIndex);
+  };
   // B.C.A.'s veil, in a banker's lamp amber, where the lab's stands, so the gorillas' suits show from where they cross.
   const BCA_TINT = [1, 0.78, 0.4], BCA_VEIL_Z = 0.5;
   // EntropyLab's veil: its glyphs are white.
@@ -7121,6 +7142,15 @@
   const snapArcadeView = () => {
     const entrance = arcadeMouth.entrance, view = snapFromShield(entrance.door.node, arcadeMouth.slot && island.mouths.find((m) => m.id === arcadeMouth.slot.id), BL.arcadeEntrance.DOOR_Z, ARCADE_VIEW);
     if (view) world.arcadeView = view;
+  };
+  // The clean room looks back out through its own copy of EntropyLab's room at this: the island past the room's mouth
+  // as the doors see it, to the mouth's own opening, with the doors and the gorillas at work in the room out of the shot.
+  const snapLabView = () => {
+    const from = labDoor.entrance.doorZ, reach = PORTAL_Z - from, gorillas = clankers.list, shown = gorillas.map((e) => e.root.visible);
+    for (const e of gorillas) e.root.visible = false;
+    const view = snapFromShield(labDoor.entrance.door.node, labDoor.mouth, from, { width: 640, eye: 1.2, across: 2.5 / reach, up: 1.8 / reach, down: 1.2 / reach, colour: 1, mist: 0, haze: [0, 0, 0] });
+    gorillas.forEach((e, i) => { e.root.visible = shown[i]; });
+    if (view) world.cleanroomView = view;
   };
   const snapFromShield = (group, m, from, V) => {
     const sr = Math.sin(m.ry), cr = Math.cos(m.ry);
@@ -7299,6 +7329,9 @@
         break;
       case "arcade-cabinet":
         arcadeMouth.entrance.tap(o);
+        break;
+      case "lab-door":
+        hud.toast(labDoor.entrance.tip());
         break;
       case "cave-sign":
         window.open(`https://github.com/${o.repo}`, "_blank", "noopener,noreferrer");
@@ -7551,7 +7584,8 @@
       } else if (action === CHALK_ACTION) {
         hud.hint(COARSE ? "Tap WRITE to use the chalkboard" : "Press Space to write on the chalkboard");
         hud.setAct("WRITE");
-      } else arcadeMouth.entrance.prompt(action, hud, COARSE);
+      } else if (action.kind === "lab-door") labDoor.entrance.prompt(action, hud, COARSE);
+      else arcadeMouth.entrance.prompt(action, hud, COARSE);
     } else if (hadPlayerPrompt || player) pilot.showAct();
   };
   const syncMatrixInside = (player) => {
@@ -8798,6 +8832,7 @@
     factoryWalk.warming = false;
     if (factoryMouth && !cloudPlaying()) factoryShield(dt, elapsed);
     if (arcadeMouth && !cloudPlaying()) arcadeMouth.entrance.update(dt, elapsed, pilot.player);
+    if (labDoor && !cloudPlaying()) labDoor.entrance.update(dt, elapsed, pilot.player);
     if (bifrostIsle && !cloudPlaying() && !copyOn) bifrostGate(dt, elapsed);
     if (bcaMouth) bcaVeil(dt, elapsed);
     if (factoryDeparting || bifrostDeparting) { npcGhosts.paint(dt); return; } // The Ooga through a shield and its camera hold through the director fade.
@@ -8996,6 +9031,7 @@
     // Commit portal and Matrix state after that, before rendering, so mirror and interior never disagree.
     syncMatrixInside(player);
     if (arcadeMouth && !cloudPlaying()) arcadeMouth.entrance.afterCamera(camera, dt);
+    if (labDoor && !cloudPlaying()) labDoor.entrance.afterCamera(camera, dt);
     // The factory's window follows the eye, so it moves once the camera is final for the frame.
     if (factoryMouth && factoryMouth.hall) factoryMouth.hall.update(dt, camera, RENDER_OPTS, !factoryMouth.phase.paused);
     if (factoryMouth && factoryMouth.roofWindow) {
@@ -9033,6 +9069,7 @@
     // The Timechain Sphere's doorway holds its Ooga from the keypad until it is through.
     if (timechainIsland.gate && timechainIsland.gate.busy) { hud.toast("Finish at the Timechain Sphere's doors first"); return false; }
     if (arcadeMouth?.entrance.walk?.holding) { hud.toast("Finish walking through Ooga Arcade's doors first"); return false; }
+    if (labDoor?.entrance.walk?.holding) { hud.toast("Finish walking through the lab's doors first"); return false; }
     const refusal = mayDriveOoga(cave);
     if (refusal) { hud.toast(refusal); return false; }
     if (cave.remoteControlled || cave.ghostTrack) { hud.toast(`Someone is already driving ${cave.traits.display}`); return false; }
@@ -9055,6 +9092,7 @@
     }
     if (clankerPlay.player === entry || clankerPlay.player?.npc === entry) return true;
     if (arcadeMouth?.entrance.walk?.holding) { hud.toast("Finish walking through Ooga Arcade's doors first"); return false; }
+    if (labDoor?.entrance.walk?.holding) { hud.toast("Finish walking through the lab's doors first"); return false; }
     const refusal = BL.net.mayDriveGorilla(entry.owner.traits.name);
     if (refusal) { hud.toast(refusal); return false; }
     if (entry.remoteControlled || entry.ghostTrack) { hud.toast("Someone is already driving that gorilla"); return false; }
@@ -9403,6 +9441,10 @@
     }
     if (from === "arcade" && step === "arcade.hall" && arcadeMouth) {
       out.x = arcadeMouth.x; out.y = arcadeMouth.y + DOOR_Y - 1.1; out.z = arcadeMouth.z;
+      return true;
+    }
+    if (from === "lab" && step === "lab.cleanroom" && labDoor) {
+      out.x = labDoor.entrance.at.x; out.y = labDoor.entrance.at.y + DOOR_Y - 1.1; out.z = labDoor.entrance.at.z;
       return true;
     }
     if (from === "sphere" && step.startsWith("sphere-")) return bridgeDoor("sphere", true, out);
@@ -10804,12 +10846,10 @@
     return true;
   };
   const updateLabEquipment = (dt) => {
-    let screens = 0, claims = 0;
-    for (const e of clankers.list) if (e.active && e.motion.lab && e.lab.station >= 0) {
-      claims |= 1 << e.lab.station;
-      if (e.motion.labWork === "type" || e.motion.labWork === "touch") screens |= 1 << e.lab.station;
-    }
-    entropyLab.updateScreens(dt, screens, claims);
+    let screens = 0;
+    for (const e of clankers.list) if (e.active && e.motion.lab && e.lab.station >= 0
+      && (e.motion.labWork === "type" || e.motion.labWork === "touch")) screens |= 1 << e.lab.station;
+    entropyLab.updateScreens(dt, screens);
     for (const item of entropyLab.equipment) {
       if (!item.rolling) continue;
       const r = item.roll, rotation = item.node.rotation;
@@ -11753,8 +11793,10 @@
     if (factoryMouth && factoryMouth.snap) snapFactoryView();
     if (bifrostIsle && bifrostIsle.snap) snapBifrostView();
     if (arcadeMouth && arcadeMouth.snap) snapArcadeView();
+    if (labDoor && labDoor.snap) snapLabView();
     if (factoryMouth) factoryMouth.snap = false;
     if (arcadeMouth) arcadeMouth.snap = false;
+    if (labDoor) labDoor.snap = false;
     if (bifrostIsle) bifrostIsle.snap = false;
     // Heimdall's horn closes its sound as a full leave does; his next blast opens it again.
     if (bifrostIsle) bifrostIsle.heimdall.dispose();
@@ -11829,6 +11871,7 @@
     world.islandKeep = null;
     if (factoryMouth) factoryMouth.snap = false;
     if (arcadeMouth) arcadeMouth.snap = false;
+    if (labDoor) labDoor.snap = false;
     if (bifrostIsle) bifrostIsle.snap = false;
     hubScene.root = root; hubScene.camera = camera; hubScene.input = input; hubScene.debug = heldDebug;
     heldDebug = null;
@@ -11860,7 +11903,7 @@
     BL.net.setHub(true);
     crew.refreshStates(true);
     restoreCloudYard(ctx);
-    const handsBack = ctx.from === "dsb" || ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" || ctx.from === "lab" || ctx.from === "timechain" || !!world.arcadeYard;
+    const handsBack = ctx.from === "dsb" || ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" || ctx.from === "lab" || ctx.from === "cleanroom" || ctx.from === "timechain" || !!world.arcadeYard;
     const returningCharacter = handsBack ? (world.arcadeYard ? world.arcadeYard.name : world.pilot) : null;
     if (handsBack) world.pilot = null;
     if (returningCharacter) {
@@ -11879,6 +11922,7 @@
     unsubscribeActivity = contributors.subscribe(() => crew.refreshStates());
     unsubscribeAccount = watchAccount();
     bindArcadeEntrance(ctx);
+    bindLabDoor(ctx);
     BL.players.setDoors(doorToward);
     BL.players.setCloudSpot(cloudSpotOf);
     BL.chatCopy.attach(copyHooks);
@@ -11892,13 +11936,17 @@
     world.factoryCrossing = null;
     const arcadeCrossing = ctx.from === "arcade" ? world.arcadeCrossing : null, arcadeYard = world.arcadeYard;
     world.arcadeCrossing = world.arcadeYard = null;
+    const labCrossing = ctx.from === "cleanroom" ? world.cleanroomCrossing : null;
+    world.cleanroomCrossing = null;
     if (returningCharacter && bifrostCrossing && pilot.player && bifrostIsle) arriveFromBifrost(bifrostCrossing);
     else if (returningCharacter && sphereExit && pilot.player) timechainIsland.gate.arrive(sphereExit);
     else if (returningCharacter && factoryCrossing && pilot.player && factoryMouth) arriveFromFactory(factoryCrossing);
     else if (returningCharacter && arcadeYard && pilot.player && arcadeMouth) arcadeMouth.entrance.standAt(arcadeYard.slot);
     else if (returningCharacter && arcadeCrossing && pilot.player && arcadeMouth) { arcadeMouth.entrance.arrive(arcadeCrossing); factoryWalk.still = 1; factoryWalk.hold = BL.factoryWindow.GLIDE.still; }
     else if (returningCharacter && ctx.from === "arcade" && pilot.player && arcadeMouth) arriveFromArcade();
-    else if (returningCharacter) navigate(routedPlace || (ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" ? ctx.from : ctx.from === "timechain" ? "timechain" : "pile"), false, false);
+    else if (returningCharacter && labCrossing && pilot.player && labDoor) { labDoor.entrance.arrive(labCrossing); factoryWalk.still = 1; factoryWalk.hold = BL.factoryWindow.GLIDE.still; }
+    else if (returningCharacter && ctx.from === "cleanroom" && pilot.player && labDoor) arriveFromLab();
+    else if (returningCharacter) navigate(routedPlace || (ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" ? ctx.from : ctx.from === "timechain" ? "timechain" : ctx.from === "cleanroom" ? "lab" : "pile"), false, false);
     else navigate(routedPlace || (ctx.from === "bifrost" ? "bifrost" : "pile"), false, false);
     if (donate) hud.openFeed();
     clankers.sync(); clankerMeshes.sync();
@@ -12992,7 +13040,7 @@
     const initialGorilla = initialCharacter && preloadedGorilla ? crew.cavemen.get(initialCharacter.name) : null;
     // The Ooga that went into DSB, the Lightning Factory, ₿IFRÖST or Ooga Arcade comes back out as the one played.
     restoreCloudYard(ctx);
-    const handsBack = ctx.from === "dsb" || ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" || ctx.from === "lab" || ctx.from === "timechain" || !!world.arcadeYard;
+    const handsBack = ctx.from === "dsb" || ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" || ctx.from === "lab" || ctx.from === "cleanroom" || ctx.from === "timechain" || !!world.arcadeYard;
     const returningCharacter = handsBack ? (world.arcadeYard ? world.arcadeYard.name : world.pilot) : null;
     if (handsBack) world.pilot = null;
     if (initialGorilla) {
@@ -13020,6 +13068,7 @@
     claimView = claimArrival = false;
     unsubscribeAccount = watchAccount();
     bindArcadeEntrance(ctx);
+    bindLabDoor(ctx);
     BL.players.setDoors(doorToward);
     BL.players.setCloudSpot(cloudSpotOf);
     BL.chatCopy.attach(copyHooks);
@@ -13038,13 +13087,17 @@
     world.factoryCrossing = null;
     const arcadeCrossing = ctx.from === "arcade" ? world.arcadeCrossing : null, arcadeYard = world.arcadeYard;
     world.arcadeCrossing = world.arcadeYard = null;
+    const labCrossing = ctx.from === "cleanroom" ? world.cleanroomCrossing : null;
+    world.cleanroomCrossing = null;
     if (returningCharacter && bifrostCrossing && pilot.player && bifrostIsle) arriveFromBifrost(bifrostCrossing);
     else if (returningCharacter && sphereExit && pilot.player) timechainIsland.gate.arrive(sphereExit);
     else if (returningCharacter && factoryCrossing && pilot.player && factoryMouth) arriveFromFactory(factoryCrossing);
     else if (returningCharacter && arcadeYard && pilot.player && arcadeMouth) arcadeMouth.entrance.standAt(arcadeYard.slot);
     else if (returningCharacter && arcadeCrossing && pilot.player && arcadeMouth) { arcadeMouth.entrance.arrive(arcadeCrossing); factoryWalk.still = 1; factoryWalk.hold = BL.factoryWindow.GLIDE.still; }
     else if (returningCharacter && ctx.from === "arcade" && pilot.player && arcadeMouth) arriveFromArcade();
-    else if (returningCharacter) navigate(routedPlace || (ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" ? ctx.from : ctx.from === "timechain" ? "timechain" : "pile"), false, false);
+    else if (returningCharacter && labCrossing && pilot.player && labDoor) { labDoor.entrance.arrive(labCrossing); factoryWalk.still = 1; factoryWalk.hold = BL.factoryWindow.GLIDE.still; }
+    else if (returningCharacter && ctx.from === "cleanroom" && pilot.player && labDoor) arriveFromLab();
+    else if (returningCharacter) navigate(routedPlace || (ctx.from === "factory" || ctx.from === "bifrost" || ctx.from === "arcade" ? ctx.from : ctx.from === "timechain" ? "timechain" : ctx.from === "cleanroom" ? "lab" : "pile"), false, false);
     else if (ctx.from === "bifrost" && !routedPlace) navigate("bifrost", false, false);
     else if (!signedInArrival && !crew.sleeping && !initialGorilla && (routedPlace || preloadedView || initialCharacter || initialFirstPerson)) navigate(routedPlace || preloadedView || "pile", false, false);
     if (donate) hud.openFeed();
@@ -13094,6 +13147,7 @@
         selectDebugGorilla,
         get timechainIsland() { return timechainIsland; },
         get arcadeEntrance() { return arcadeMouth && arcadeMouth.entrance; },
+        get labDoor() { return labDoor && labDoor.entrance; },
         levelOf,
         insideSphere,
         get factory() { return factoryMouth && factoryMouth.hall ? factoryMouth.hall.debug : null; },
@@ -13282,6 +13336,7 @@
   // the island, driving again, and nothing is photographed for a crossing that did not happen.
   const stay = () => {
     if (arcadeMouth) arcadeMouth.entrance.stay();
+    if (labDoor) { labDoor.entrance.stay(); world.cleanroomCrossing = null; }
     factoryHeld = factoryDeparting;
     entering = factoryDeparting = bifrostDeparting = false;
     factoryWalk.phase = 0; factoryWalk.seen = factoryWalk.through = factoryWalk.grab = false; factoryWalk.still = factoryWalk.hold = 0;
@@ -13289,6 +13344,7 @@
     world.bifrostCrossing = world.factoryCrossing = world.islandKeep = null;
     if (factoryMouth) factoryMouth.snap = false;
     if (arcadeMouth) arcadeMouth.snap = false;
+    if (labDoor) labDoor.snap = false;
     if (bifrostIsle) bifrostIsle.snap = false;
     pilot.controls.reset(); input.reset(); pilot.setActive(true);
   };
@@ -13299,6 +13355,7 @@
     copySelfHidden = false;
     bifrostWalk?.reset(); bifrostWalk = null;
     if (arcadeMouth) arcadeMouth.entrance.unbind();
+    if (labDoor) labDoor.entrance.unbind();
     // Left by Back or Forward, the logo or any other way than a door of its own (which handed its Ooga over and set
     // `entering`), the island hands on the Ooga driven, as every other scene does, so the next one plays the same one;
     // driving none (a gorilla), nothing stale goes with it.
@@ -13333,6 +13390,7 @@
     if (factoryMouth && factoryMouth.snap) snapFactoryView();
     if (bifrostIsle && bifrostIsle.snap) snapBifrostView();
     if (arcadeMouth && arcadeMouth.snap) snapArcadeView();
+    if (labDoor && labDoor.snap) snapLabView();
     glCanvas = null;
     poolBlockHovered = poolBlockHoverIgnore = ghostHovered = null;
     ghostHoverText = "";
@@ -13456,7 +13514,8 @@
     }
     if (bcaMouth) bcaMouth.phase.dispose();
     if (arcadeMouth) arcadeMouth.entrance.dispose();
-    factoryMouth = factoryReady = arcadeMouth = bcaMouth = coilCharge = null;
+    if (labDoor) labDoor.entrance.dispose();
+    factoryMouth = factoryReady = arcadeMouth = labDoor = bcaMouth = coilCharge = null;
     if (bifrostIsle) {
       if (bifrostIsle.window) bifrostIsle.window.dispose();
       bifrostIsle.phase.dispose();
@@ -13559,6 +13618,7 @@
     for (const veil of caveVeils) veil.phase.liveGeometry(set);
     if (factoryMouth) factoryMouth.phase.liveGeometry(set);
     if (arcadeMouth) arcadeMouth.entrance.liveGeometry(set);
+    if (labDoor) labDoor.entrance.liveGeometry(set);
     if (bcaMouth) bcaMouth.phase.liveGeometry(set);
     if (bifrostIsle) bifrostIsle.phase.liveGeometry(set);
     for (const item of clankerEquipment) set.add(item.node.geometry);
@@ -13593,7 +13653,7 @@
     // that route's place, so a reload of the new address stands them where they were.
     routed(place) { spotPlace = spotPlaceOf(place); },
     // Readying the hall takes a slice of frames that are otherwise the island's; the tier does not judge them.
-    get warming() { return factoryWalk.warming || !!arcadeMouth?.entrance.warming || !!headquarters?.denSite.warming; },
+    get warming() { return factoryWalk.warming || !!arcadeMouth?.entrance.warming || !!headquarters?.denSite.warming || !!labDoor?.entrance.warming; },
     // The wall build a WebGL2 boot leaves for after its first paint, as a share of the boot CPU measured without it.
     get bootDeferred() { return rockGuidesSteps ? ROCK_GUIDES_BOOT_SHARE : 0; },
     // The Lightning Factory's builders stay warm while the island runs, since its shield walks straight in.

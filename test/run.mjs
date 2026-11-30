@@ -35084,10 +35084,10 @@ scene("hub", { label: "lab work rotation", query: "status=clankin&islandworld=0"
       duplicate ||= claims > 1;
     }
     for (let i = 0; i < lab.stations.length; i++) lab.stations[i].enabled = enabled[i];
-    const workers = C.list.slice(0, 7), regular = lab.stations.map((station, i) => station.overflow ? -1 : i).filter(i => i >= 0);
-    const middle = lab.stations.findIndex(station => station.overflow), display = lab.displays.find(display => display.station === middle);
+    const workers = C.list.slice(0, 7), regular = lab.stations.map((station, i) => i);
+    const display = lab.displays.find(display => display.station === desk);
     prepare(workers.slice(0, 6));
-    const used = new Set(); let shared = false, premature = false, allClaimed = false, beakerWorked = false, dieRolled = false;
+    const used = new Set(); let shared = false, allClaimed = false, beakerWorked = false, dieRolled = false;
     const step = (seconds) => { for (let frame = 0; frame < seconds * 30; frame++) {
       C.update(1 / 30);
       const claims = new Set();
@@ -35096,28 +35096,24 @@ scene("hub", { label: "lab work rotation", query: "status=clankin&islandworld=0"
         if (e.motion.labWork && e.lab.arrived) used.add(e.lab.station);
       }
       allClaimed ||= regular.every(i => claims.has(i));
-      premature ||= !workers[6].active && claims.has(middle);
       beakerWorked ||= lab.equipment.some(item => item.kind === "beaker" && item.holder?.lab.stage === "inspect");
       dieRolled ||= lab.equipment.some(item => item.kind === "die" && item.rolling);
     } };
     step(40);
-    const six = { used: regular.every(i => used.has(i)), allClaimed, premature };
+    const six = { used: regular.every(i => used.has(i)), allClaimed };
+    // A seventh finds every station taken: it comes in and takes its turn inside the room, sharing no station.
     prepare(workers.slice(6));
     step(30);
-    // Exercise the scene's real ownership-to-display update after the isolated
-    // companion simulation; the screens must switch without rebuilding text.
-    B.advance(1 / 60, 1 / 60);
-    const code = !display.node.visible && display.work.node.visible;
-    const before = display.work.strips[0].position.y;
-    lab.updateScreens(0.25, 1 << middle, 1 << middle);
-    const scroll = display.work.strips[0].position.y !== before;
-    const seventh = workers.find(e => e.lab.station === middle);
+    const seventh = workers[6], seventhIn = seventh.active && seventh.motion.lab && seventh.phase === "work";
+    // A worked computer's code scrolls without rebuilding its text.
+    const before = display.strips[0].position.y;
+    lab.updateScreens(0.25, 1 << desk);
+    const scroll = display.strips[0].position.y !== before;
     // Let the crew perform the sleep transition and claim its bed; assigning
     // the settled state directly leaves a sleeping Ooga with no bedroll.
-    if (seventh) seventh.owner.override = "sleeping";
+    seventh.owner.override = "sleeping";
     B.crew.refreshStates();
     C.update(1 / 30); B.advance(1 / 60, 1 / 60);
-    const restored = display.node.visible && !display.work.node.visible;
     const next = C.sites.findIndex((value, i) => i !== site && value.mirrorRoom);
     // The seventh's Ooga sleeps: its gorilla walks out to bed by itself, and is not one of the coworkers leaving.
     const departing = workers.filter(e => e.active && e.site === site && e.mode !== "sleeping");
@@ -35171,14 +35167,14 @@ scene("hub", { label: "lab work rotation", query: "status=clankin&islandworld=0"
     }
     const bunchRecoveries = bunch.reduce((sum, e) => sum + e.stuck.recoveries, 0) - recoveries;
     return { actors: group.length, seconds, strokes: high.map((value, i) => value - low[i]), outside, duplicate,
-      regular: regular.length, used: [...used], six, shared, overflowWorked: used.has(middle), code, scroll, restored,
+      regular: regular.length, used: [...used], six, shared, seventhIn, scroll,
       released, searched, departures: departing.length, left: left.size, beakerWorked, dieRolled,
       turnedAt, soloLeft, bunchLeft: cleared.size, bunchRecoveries };
   })()`);
-  record("lab work: exclusive regular and overflow jobs animate correctly, and passive coworkers walk straight out together, without a route search or a doorway stall",
+  record("lab work: exclusive jobs animate correctly, a seventh takes its turn inside, and passive coworkers walk straight out together, without a route search or a doorway stall",
     state.actors === 2 && state.seconds.every(value => value > 2) && state.strokes.every(value => value > 0.03)
-    && !state.outside && !state.duplicate && state.regular === 6 && state.six.used && state.six.allClaimed && !state.six.premature
-    && !state.shared && state.overflowWorked && state.code && state.scroll && state.restored
+    && !state.outside && !state.duplicate && state.regular === 6 && state.six.used && state.six.allClaimed
+    && !state.shared && state.seventhIn && state.scroll
     && state.released && !state.searched && state.departures === 6 && state.left === state.departures
     && state.beakerWorked && state.dieRolled && state.turnedAt < 0.75 && state.soloLeft
     && state.bunchLeft === 3 && !state.bunchRecoveries, JSON.stringify(state));

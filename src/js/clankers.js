@@ -1333,20 +1333,10 @@
         const at = Math.floor(e.random() * (i + 1)), value = labStationOrder[i];
         labStationOrder[i] = labStationOrder[at]; labStationOrder[at] = value;
       }
-      // All six regular claims precede the middle computer. A current regular
-      // worker keeps its station rather than manufacturing an overflow shift.
-      let full = previous < 0 || labStations[previous].overflow;
-      for (let i = 0; i < labStations.length && full; i++) {
-        if (labStations[i].enabled === false || labStations[i].overflow) continue;
-        let claimed = false;
-        for (const other of list) if (other.active && other.site === labSite && other.lab.station === i) { claimed = true; break; }
-        if (!claimed) full = false;
-      }
       let chosen = -1, chosenPickup = -1;
-      for (let i = 0; i < labStations.length * 2; i++) {
-        const index = labStationOrder[i % labStations.length], station = labStations[index];
+      for (let i = 0; i < labStations.length; i++) {
+        const index = labStationOrder[i], station = labStations[index];
         if (station.enabled === false) continue;
-        if (i < labStations.length ? station.overflow : !station.overflow || !full) continue;
         if (moving && (index === previous || Math.hypot(station.x - p.x, station.z - p.z) < 0.65)) continue;
         let claimed = false;
         for (let j = 0; j < list.length; j++) {
@@ -6710,7 +6700,7 @@
         if (!next || other.lab.waitSince < next.lab.waitSince) next = other;
       }
       if (!next) return false;
-      // Fill an unused regular/overflow station before interrupting anyone.
+      // Fill an unused station before interrupting anyone.
       if (reserveLab(next, false)) { setGoal(next, next.slotX, next.slotY, next.slotZ); return false; }
       if (!reserveFloor(e)) return false;
       e.lab.time = 3; e.lab.cycles++; e.workCycle++;

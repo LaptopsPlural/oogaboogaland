@@ -56,8 +56,10 @@
   // in the world (x, z, sr, cr of its turn, and `plane`, how far along it the door's plane stands from there); `sign` is
   // the way through (-1 going in along -z, +1 going out); `prepare()` readies what lies beyond (a promise or null) and
   // `onThrough(crossing)` is the switch to the other scene. With `shut` that switch comes as soon as the view is in the
-  // Ooga's eyes, these doors never opening: the other scene needs its own copy of this side of them.
-  const walk = ({ door, frame: F, sign, pilot, crew, camera, prepare, onThrough, onState = () => {}, followMin = 3, shut = false }) => {
+  // Ooga's eyes, these doors never opening: the other scene needs its own copy of this side of them. `half` is the
+  // doorway's half-width, for doors other than the arcade's (lab-doors.js).
+  const walk = ({ door, frame: F, sign, pilot, crew, camera, prepare, onThrough, onState = () => {}, followMin = 3, shut = false, half = AM.DOOR.half }) => {
+    const walkHalf = half - 0.4;
     const state = { phase: "idle", wanted: false, x: 0, z: 0, seen: false, t: 0, cave: null, ready: false, failed: false, busy: false, settle: false, yaw: 0, dist: 4.5,
       lens: null, glide: 1, heading: 0, focused: false, returnView: null, from: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, to: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, fromFov: 0, pitch: 0, head: null };
     const set = (phase) => { if (state.phase !== phase) { state.phase = phase; onState(phase); } };
@@ -185,14 +187,14 @@
         return;
       }
       if (state.phase === "through") { door.update(dt, !shut); return; }
-      const near = d > -0.4 && d < FAR && Math.abs(across) < AM.DOOR.half + 0.7;
+      const near = d > -0.4 && d < FAR && Math.abs(across) < half + 0.7;
       const moved = state.seen ? Math.hypot(p.x - state.x, p.z - state.z) : 0, inward = state.seen && moved < Math.max(0.5, dt * 12) ? ((-sign * ((state.x - F.x) * F.sr + (state.z - F.z) * F.cr - F.plane)) - d) / Math.max(dt, 1e-3) : 0;
       state.x = p.x; state.z = p.z; state.seen = true;
       if (near && !state.ready && !state.busy && !state.failed) load();
       const atDoor = near && d < TOUCH;
       // Walking into doors still readying is asking to go through: stopped against them nothing else would say so.
       if (state.busy && atDoor && inward > 0.2) state.wanted = true;
-      if (state.ready && near && Math.abs(across) < WALK_HALF && (state.wanted || atDoor && inward > 0.2) && Math.abs(p.y - player.baseY - (F.floor || 0)) < 0.3) {
+      if (state.ready && near && Math.abs(across) < walkHalf && (state.wanted || atDoor && inward > 0.2) && Math.abs(p.y - player.baseY - (F.floor || 0)) < 0.3) {
         state.wanted = false;
         state.t = 0; state.cave = player; state.dist = pilot.orbit.dist; state.pitch = 0; state.heading = Math.atan2(sign * F.sr, sign * F.cr);
         state.focused = pilot.captureControl({}).focused;

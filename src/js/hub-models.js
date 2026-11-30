@@ -591,23 +591,13 @@
     labScreenRect(geometry, 0, 0, 1, 1, 0, color, 1);
     return geometry;
   });
-  const labIdentityScreen = cached(() => {
-    const geometry = { verts: [], faces: [], lines: [], castShadow: false };
-    labScreenRect(geometry, -0.55, 1.47, 1.1, 0.62, -0.123, 0, 0);
-    geometry.faces[0].color = [0, 0, 0];
-    // Preserve the supplied JPEG and its aspect ratio; the narrow side bars
-    // remain black. Both renderers share one lazily decoded source image.
-    const width = 0.62 * BL.labWallpaper.width / BL.labWallpaper.height;
-    geometry.imageSurface = { asset: BL.labWallpaper, rect: [-width / 2, 1.47, width, 0.62] };
-    return geometry;
-  });
   const createLabScreen = (parent, station, kind, codeGeometry) => {
     const { createNode, addChild } = BL.scene;
-    const node = createNode({ geometry: codeGeometry ? labScreenContent(kind) : labIdentityScreen(), position: { ...parent.position },
-      rotation: { ...parent.rotation }, sightHidden: true, matrixNative: !codeGeometry });
+    const node = createNode({ geometry: labScreenContent(kind), position: { ...parent.position },
+      rotation: { ...parent.rotation }, sightHidden: true });
     const markers = [], strips = [], touch = kind === 1, z = touch ? 0.031 : -0.121;
     const span = LAB_CODE.length * 0.088, clock = station * 3.37 * 0.088 / LAB_SCROLL_SPEED;
-    if (codeGeometry) for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 2; i++) {
       const strip = createNode({ geometry: codeGeometry, position: { x: 0,
         y: (touch ? 2.59 : 2.04) + clock * LAB_SCROLL_SPEED % span - i * span, z } });
       addChild(node, strip); strips.push(strip);
@@ -616,18 +606,20 @@
       const part = createNode({ geometry: labScreenMarker(color), position: { x, y, z }, scale: { x: w, y: h, z: 1 } });
       addChild(node, part); markers.push(part);
     };
-    if (codeGeometry) {
-      marker(touch ? -0.254 : -0.049, touch ? 2.0 : 1.532, 0.009, touch ? 0.031 : 0.038, 5);
-      if (touch) for (let i = 0; i < 3; i++) marker(0.16 + i * 0.165, 2.0, 0.09, 0.15 + i * 0.085, i === 1 ? 5 : 6);
-      else marker(-0.49, 1.49, 0.16, 0.008, 6);
-    }
+    marker(touch ? -0.254 : -0.049, touch ? 2.0 : 1.532, 0.009, touch ? 0.031 : 0.038, 5);
+    if (touch) for (let i = 0; i < 3; i++) marker(0.16 + i * 0.165, 2.0, 0.09, 0.15 + i * 0.085, i === 1 ? 5 : 6);
+    else marker(-0.49, 1.49, 0.16, 0.008, 6);
     return { station, node, markers, strips, kind, clock, phase: -1 };
   };
   // Cached furniture geometry; each visit owns its graph, solid registrations
-  // and local work destinations. The center stays open from the original arch.
+  // and local work destinations. The center stays open from the original arch down to the clean room's doors, which
+  // fill the back wall (lab-doors.js): the two computers stand against the side walls past the touchscreens, facing
+  // in as they do.
   const entropyLab = (room, floorY = 0) => {
     const { createNode, addChild } = BL.scene, node = createNode(), solids = [], stations = [], equipment = [], displays = [];
-    const half = room.w / 2, back = -room.to + 0.28, rearWork = back + 1.60;
+    const half = room.w / 2;
+    // Midway between a touchscreen's far edge and the doors' portal, and as far from its wall as a desk's back reaches.
+    const deskZ = (-3.875 - room.to + BL.labDoors.DOOR.inset + BL.labDoors.DOOR.depth / 2) / 2, DESK_BACK = 0.28, DESK_WORK = 1.6;
     // Both renderers already clip geometry by world height. Two shared strips
     // slide through each fixed screen aperture; wrapping never rebuilds text.
     const codeGeometry = [0, 1].map(kind => ({ ...labCodeStrip(kind),
@@ -636,16 +628,13 @@
       const item = createNode({ geometry, position: { x, y: 0, z }, rotation: { x: 0, y: heading, z: 0 } });
       addChild(node, item); solids.push(item); return item;
     };
-    for (const x of [-half + 1.17, 0, half - 1.17]) {
-      const desk = place(labDesk(), x, back), display = createLabScreen(desk, stations.length, 0, x ? codeGeometry[0] : null);
-      if (!x) {
-        display.work = createLabScreen(desk, stations.length, 0, codeGeometry[0]);
-        display.work.node.visible = false;
-        addChild(node, display.work.node);
-      }
+    for (const side of [-1, 1]) {
+      const desk = place(labDesk(), side * (half - DESK_BACK), deskZ, -side * Math.PI / 2), display = createLabScreen(desk, stations.length, 0, codeGeometry[0]);
       addChild(node, display.node); displays.push(display);
-      stations.push({ x, y: 0, z: rearWork, heading: Math.PI, kind: "type", overflow: x === 0 });
+      stations.push({ x: side * (half - DESK_BACK - DESK_WORK), y: 0, z: deskZ, heading: side * Math.PI / 2, kind: "type" });
     }
+    // The stations in order: a computer a side, a touchscreen a side, then a carrying job a side.
+    const CARRY = stations.length + 2;
     const sideZ = -Math.max(room.from + 1.4, 2.17);
     for (const side of [-1, 1]) {
       const facing = -side * Math.PI / 2;
@@ -664,7 +653,7 @@
         BL.models.attachGlassShell(item);
         addChild(node, item);
         equipment.push({ node: item, parent: node, bench, home, homeRotation: { x: 0, y: facing, z: 0 }, homeScale: { x: 1, y: 1, z: 1 },
-          station: i === 2 ? side < 0 ? 5 : 6 : stations.length, kind, rolling: false,
+          station: i === 2 ? side < 0 ? CARRY : CARRY + 1 : stations.length, kind, rolling: false,
           roll: { time: 0, age: 0, cx: 0, cy: 0, cz: 0, vx: 0, vy: 0, vz: 0,
             wx: 0, wy: 0, wz: 0, tx: 0, ty: 0, tz: 0, bounces: 0 },
           // Keep every roll in the front play area, away from the glassware
@@ -676,17 +665,10 @@
       stations.push({ x: side * (half - 1.78), y: 0, z: -3.1, heading: side * Math.PI / 2, kind: "touch", side, contact: screen });
     }
     for (const side of [-1, 1]) stations.push({ x: side * (half - 0.44 - 1.213094), y: 0, z: (side > 0 ? -1.38 : -1.68) + side * 0.572893, heading: side * Math.PI / 2, kind: "carry", side });
-    const updateScreens = (dt, activeMask, claimedMask = activeMask) => {
+    const updateScreens = (dt, activeMask) => {
       let changed = false;
       for (let i = 0; i < displays.length; i++) {
-        let display = displays[i];
-        if (display.work) {
-          const occupied = !!(claimedMask & (1 << display.station));
-          if (display.work.node.visible !== occupied) {
-            display.work.node.visible = occupied; display.node.visible = !occupied; changed = true;
-          }
-          display = display.work;
-        }
+        const display = displays[i];
         if (!(dt > 0) || !display.strips.length || !(activeMask & (1 << display.station))) continue;
         const span = LAB_CODE.length * 0.088;
         display.clock = (display.clock + dt) % (span / LAB_SCROLL_SPEED);
