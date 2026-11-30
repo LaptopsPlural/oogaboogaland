@@ -12806,7 +12806,7 @@
       const x = mouth.x - Math.sin(mouth.ry) * 4.8, z = mouth.z - Math.cos(mouth.ry) * 4.8;
       const y = island.surfaceAt(x, z);
       if (!Number.isFinite(y)) continue;
-      const roof = { x, y, z, angle: mouth.ry };
+      const roof = { x, y, z, angle: mouth.ry, floor: mouth.floorY };
       climbRoofs.push(roof);
       if (slot.status === "open" || slot.status === "mirror") descentWalls.push({
         x: mouth.x, z: mouth.z, sr, cr, half: room.w / 2 + 2,

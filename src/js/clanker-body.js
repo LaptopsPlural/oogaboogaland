@@ -206,7 +206,7 @@
     const socket = (name) => { let s = sockets[name]; if (!s) { s = sockets[name] = createNode(); s.quaternion = [0, 0, 0, 1]; addChild(root, s); } return s; };
     // One rig a form, made as the form is first shown.
     const rigs = {};
-    let rig = null, form = null, pose = null, nodes = null, sleeveAt = 0, retargetK = 0, fistLift = 0;
+    let rig = null, form = null, pose = null, nodes = null, sleeveAt = 0, retargetK = 0, fistLift = 0, leaning = false;
     let onRig = null;
     // A change of move eases from the pose last shown (`from`) over a fifth of a second.
     let move = -1, fade = 1;
@@ -393,8 +393,14 @@
           worldOf(bone.parent, r, qp); qinv(qc, qp); qmul(qa, qc, qb);
           qlerp(bone.quaternion, bone.quaternion, qa, retargetK);
           if (lower && r[lower]) qlerp(r[lower].quaternion, r[lower].quaternion, rest[lowerLocal], retargetK); }
+        // Leaning back on its hands, the driver's hips are down on the ground while the new rig is still at its
+        // standing height with its legs folded out in front of it: the body is let down until its seat and legs
+        // rest on the ground (and back up as it rises, while the lean eases out), before the arms reach.
+        if (acting()) leaning = true;
+        if (leaning) { updateWorld(tilt, IDENT); const low = lowestOf(rig); if (low < Infinity) tilt.position.y -= low - supportY; }
         // and each fist brought to where the driver's hand is, the elbow bending to reach it
         updateWorld(tilt, IDENT); reach(r.armR, r.foreR, dparts.armR, retargetK); reach(r.armL, r.foreL, dparts.armL, retargetK); }
+      else leaning = false;
       // What it wears (clanker-dress.js): the elbows a held thing bends, the outfit's side of a veil in the same pose, and
       // each worn piece where it goes.
       if (dress) dress.after(rig, rigs, dtSync, pose[nodes.length * FIELDS] > 0.5, pose[nodes.length * FIELDS + 1] | 0);
@@ -469,6 +475,15 @@
       FP[0] += n.position.x; FP[1] += n.position.y; FP[2] += n.position.z; if (n === r.root) break; }
     FP[0] *= K; FP[1] *= K; FP[2] *= K; rotate(FP, tilt.quaternion);
     return droot.position.y + (droot.scale.y || 1) * (tilt.position.y + FP[1]) - FIST_HALF; };
+  // The lowest drawn point of a rig's trunk and legs in the body root's frame, their world matrices up to date: what
+  // a body with no feet under it rests on. The arms are left out, since they reach for the ground from wherever it is.
+  const RESTS_ON = ["torso", "legR", "legL"];
+  const lowestOf = (e) => { let low = Infinity;
+    for (let k = 0; k < RESTS_ON.length; k++) { const part = e.regions[RESTS_ON[k]];
+      for (let i = 0; i < part.length; i++) { const n = part[i], g = n.geometry; if (!g || n.visible === false) continue;
+        const v = g.verts, w = n.world, a = w[1], b = w[5], c = w[9], d = w[13];
+        for (let j = 0; j + 2 < v.length; j += 3) { const y = a * v[j] + b * v[j + 1] + c * v[j + 2] + d; if (y < low) low = y; } } }
+    return low; };
   // A swapped mesh (the chest's weld, the belly's) keeps whatever look is painted over it: a geometry painted on (the NPC
   // ghost's twin) carries `restyle`, which gives the same look of the next one.
   const swap = (node, src) => { const g = node.geometry; node.geometry = g && g !== src && g.restyle ? g.restyle(src) : src; };

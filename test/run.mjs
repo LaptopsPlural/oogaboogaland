@@ -27470,7 +27470,9 @@ const hubGorillaPopulation = { name: "gorilla population restoration", why: "reg
         C.update(1 / 30);
         for (const t of track) {
           const e = t.e, q = e.root.position;
-          t.maxStep = Math.max(t.maxStep, Math.hypot(q.x - t.last.x, q.z - t.last.z)); t.last.x = q.x; t.last.z = q.z;
+          // The beam up a wall that is not climbed (clankers.js updateRoofBeam) is the one relocation a walk to a lounge may make.
+          if (!e.roam.beam) t.maxStep = Math.max(t.maxStep, Math.hypot(q.x - t.last.x, q.z - t.last.z));
+          t.last.x = q.x; t.last.z = q.z;
           if (!t.pile && e.route === "pile" && Math.hypot(e.goalX - q.x, e.goalZ - q.z) <= 0.5) { t.pile = { x: e.goalX, z: e.goalZ }; t.pileAt = f; }
           if (t.pile && t.leftAt < 0 && Math.hypot(q.x - t.pile.x, q.z - t.pile.z) > away) t.leftAt = f;
           if (t.leftAt >= 0 && t.loungeAt < 0 && e.phase === "chill" && e.lounge && e.roam.arrived) t.loungeAt = f;
@@ -27597,7 +27599,7 @@ const hubGorillaPopulation = { name: "gorilla population restoration", why: "reg
   record("gorilla population: island game mode hides companions and its exit immediately restores current working, chilling and sleeping gorillas; repeated exit keeps their beds", r.hidden && r.restored && r.stableExit, JSON.stringify(r));
   record("gorilla population: a passive working gorilla switched to chilling walks out by its authored exit, reaches its Ooga's pile slot and only then heads for a lounge, without relocating, and a later sleep still takes it at once",
     r.chillWalk && r.chillInterrupted, JSON.stringify(r));
-  record("gorilla population: after clanking to chilling, passive gorillas sharing one cave and spread over every cave leave their Ooga's pile slot and walk on to settle at a lounge, on their real rigs and terrain, with no relocation or stall recovery",
+  record("gorilla population: after clanking to chilling, passive gorillas sharing one cave and spread over every cave leave their Ooga's pile slot and walk on to settle at a lounge, on their real rigs and terrain, with no relocation but the beam up a wall that is not climbed, and no stall recovery",
     r.chillToLounge, JSON.stringify({ worker: r.workerLounge, sharedCave: r.sharedCave, spreadCaves: r.spreadCaves }));
   record("gorilla sleep beam: a passive companion caught in either legacy transfer stage settles straight into its reserved bed with no glyphs; possession keeps it there undisplaced, and remote takeover or population reset releases it", r.beamPossession && r.beamArrivalPossession && r.beamRemote && r.beamReset && r.beamSuspend, JSON.stringify(r));
   record("gorilla sleep recovery: ten passive sleepers stalled mid-walk on real rigs are placed into their reserved beds on the next update, with no queue and no legacy beam", r.boundedRecovery, JSON.stringify(r));
