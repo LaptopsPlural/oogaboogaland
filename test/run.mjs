@@ -21290,6 +21290,107 @@ if (!ONLY || onlyMatches(signedInArrival.name)) tasks.push({ name: "hub signed-i
       [[signedInRouted.name, signedInRouted.run]], { initScript: `(${signedInArrivalWire.toString()})("sleeping", false)` });
   } finally { await new Promise(resolve => server.close(resolve)); }
 } });
+// The dressed HQ room (#801, basement room 6, door 3D3C7381): readied as its visitor nears it, drawn, moved and
+// watched only while in view, over the room's own unchanged bed, collision and sleep routes. `__den` reads the page:
+// `stand(x, z, inward)` puts portlandhodl at (x, z) in the room's frame (z toward its window) facing in or out.
+const DEN_PAGE = `(() => {
+  const B = __ooga, H = B.headquarters, site = H.denSite, room = site.room, yaw = Math.PI - room.angle, s = Math.sin(yaw), c = Math.cos(yaw);
+  const at = (x, z) => ({ x: room.x + c * x + s * z, z: room.z - s * x + c * z });
+  window.__den = {
+    state: () => { const d = site.den; return { phase: site.ready.phase, near: site.near, built: !!d, shown: !!d && d.shown, visible: !!d && d.group.visible, watching: !!BL.headquartersDen && BL.headquartersDen.watching, fan: d ? d.fan.rotation.x : 0, block: !!d && d.found.visible, idle: !!d && d.screen.visible, words: d ? d.found.geometry.words : "", loaded: !!BL.headquartersDen }; },
+    // The pilot's \`yaw\` here looks out of the room; half a turn more looks in.
+    stand: (x, z, inward) => { const a = B.cavemen.get("portlandhodl"), p = at(x, z); if (B.crew.player !== a) B.pilot.possess(a); B.pilot.navigate({ position: { x: p.x, y: room.floor, z: p.z }, yaw: inward ? yaw + Math.PI : yaw, pitch: 0.25, dist: 4 }); B.advance(0.1, 1 / 60); },
+    where: () => { const p = B.pilot.player.root.position, dx = p.x - room.x, dz = p.z - room.z; return { x: c * dx - s * dz, z: s * dx + c * dz, feet: p.y - B.pilot.player.baseY - room.floor }; },
+    // Everything the room is that a body meets: its bed, collision and support across its floor, corridor and door,
+    // and the crew's route to its bed and back out.
+    structure: () => {
+      const bed = H.mattresses.find((m) => m.basement === !!room.basement && m.roomIndex === room.index), S = H.solids, cells = [];
+      for (let z = -10; z <= 2.5; z += 0.5) for (let x = -3; x <= 3; x += 0.5) {
+        const p = at(x, z), q = at(x + 0.5, z + 0.5);
+        cells.push(+S.props.segmentClear(p.x, room.floor + 0.05, p.z, q.x, room.floor + 0.05, q.z, 0.3, 1.5), S.props.supportAt(p.x, p.z, room.floor + 1), +B.island.clearAt(p.x, room.floor + 0.3, p.z, 0.3, 1.2), B.island.supportAt(p.x, p.z, room.floor + 1, 0.3));
+      }
+      const ramp = B.island.headquarters.ramps[0], apron = B.island.mouths.find((m) => m.id === ramp.id).apron;
+      const to = H.sleepNavigation.route(apron.x, 0, apron.z, bed, true, apron.x, apron.z), back = H.sleepNavigation.route(bed.walkAt.x, room.floor, bed.walkAt.z, bed, false, apron.x, apron.z);
+      return { bed: [bed.x, bed.y, bed.z, bed.walkAt.x, bed.walkAt.z, ...bed.collisionBoxes], cells: cells.join(","), to: JSON.stringify(to), back: JSON.stringify(back), solids: S.props.stats.nodes };
+    }
+  };
+})()`;
+// From the basement's middle, 16 m out before the room's corridor and looking away, as a visitor coming down: near
+// enough to ready it, too far round to see into it.
+const DEN_AWAY = [0, -16];
+const hubDenReady = { name: "hq den readied on approach", why: "rule: the dressed room is readied in slices as its visitor nears it, so walking in builds nothing, and the bed, collision and crew routes it stands over do not change", run: async (b) => {
+  await b.evaluate(DEN_PAGE);
+  const before = await b.evaluate(`({ state: __den.state(), structure: __den.structure() })`);
+  // An Ooga walking at 7.75 m/s from DEN_NEAR (30 m) reaches the room's curtain (3.9 m from its middle) in 200 frames at
+  // 60 fps, building only DEN_SLICE ms a frame on the way: the room must be up and uploaded by then.
+  // On a hosted page its code is fetched first, while the visitor is still out here.
+  await b.evaluate(`__den.stand(${DEN_AWAY}, false)`);
+  for (let i = 0; i < 200 && !(await b.evaluate(`BL.deferred.present("hq-den")`)); i++) { await b.evaluate(`__ooga.advance(0.02, 1 / 60)`); await b.sleep(25); }
+  const readied = await b.evaluate(`(() => { let frames = 0; while (!__ooga.headquarters.denSite.den && frames < 600) { __ooga.advance(1 / 60, 1 / 60); frames++; }
+    const d = __ooga.headquarters.denSite.den, records = new Set(__ooga.renderer.geometryRecords()), meshes = []; const stack = d ? [d.group] : [];
+    while (stack.length) { const n = stack.pop(); if (n.geometry) meshes.push(n.geometry); stack.push(...n.children); }
+    return { frames, state: __den.state(), meshes: meshes.length, uploaded: meshes.filter((g) => records.has(g)).length }; })()`);
+  const after = await b.evaluate(`__den.structure()`);
+  record("hq den: away from the room nothing of it is built; down in the HQ near it the room is built and uploaded, still hidden, in slices before a walking visitor could reach its door", !before.state.built && before.state.phase === "idle" && !before.state.near
+    && readied.state.built && readied.state.phase === "ready" && !readied.state.shown && !readied.state.visible && readied.frames <= 200 && readied.meshes > 20 && readied.uploaded === readied.meshes, JSON.stringify({ before: before.state, readied }));
+  record("hq den: the dressed room keeps the plain room's bed slot, collision and support across its floor, corridor and door, solid count and the crew's sleep routes to and from its bed", before.structure.bed.join() === after.bed.join() && before.structure.cells === after.cells && before.structure.to === after.to && before.structure.back === after.back && before.structure.solids === after.solids && before.structure.to !== "null",
+    JSON.stringify({ bed: [before.structure.bed, after.bed], solids: [before.structure.solids, after.solids], routes: [before.structure.to.length, after.to.length] }));
+} };
+const hubDenView = { name: "hq den in view only", why: "rule: proximity alone keeps no hidden work running: the room is drawn, animated and its live board watched only while it is in view", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    const look = () => { const f = __den.state().fan; __ooga.advance(1, 1 / 60); const s = __den.state(); return { ...s, moved: s.fan !== f }; };
+    __den.stand(${DEN_AWAY}, false); const away = look();
+    // Far enough down the corridor that the view behind the Ooga stays out past the curtain.
+    __den.stand(0, -8.5, false); const corridorOut = look();
+    __den.stand(0, 0.5, true); const inside = look();
+    __den.stand(0, -6, true); const corridorIn = look();
+    __den.stand(${DEN_AWAY}, false); const left = look();
+    return { away, corridorOut, inside, corridorIn, left };
+  })()`);
+  const idle = (s) => s.built && !s.shown && !s.visible && !s.watching && !s.moved, live = (s) => s.shown && s.visible && s.watching && s.moved;
+  record("hq den: near but out of view (before the corridor or in it looking out) the room is not drawn, moves nothing and watches no board; in it, or looking in down its corridor, it is drawn, moves and watches; leaving stops it again",
+    idle(r.away) && idle(r.corridorOut) && live(r.inside) && live(r.corridorIn) && idle(r.left), JSON.stringify(r));
+} };
+const hubDenBlock = { name: "hq den new block", why: "rule: the decorative miner names a block the network found as NEW BLOCK, never as one it found itself, from the island's own block event", run: async (b) => {
+  const r = await b.evaluate(`(() => {
+    __den.stand(0, 0.5, true); __ooga.advance(0.2, 1 / 60); const quiet = __den.state();
+    BL.mempool.emit({ type: "block", height: 900801 }); __ooga.advance(0.2, 1 / 60); const block = __den.state();
+    __ooga.advance(10.5, 1 / 30); const after = __den.state();
+    return { quiet, block, after, idleWords: BL.headquartersDen.SCREEN.idle };
+  })()`);
+  record("hq den: a block on the island's feed turns the miner's screen from its hash rate to NEW BLOCK for ten seconds, then back",
+    r.quiet.idle && !r.quiet.block && r.block.block && !r.block.idle && r.block.words === "NEW BLOCK" && r.after.idle && !r.after.block, JSON.stringify(r));
+} };
+// The dressed room on the hosted page a visitor gets, its code fetched as it is neared, then the round trip with it up.
+const hubHostedDenRoom = { name: "hub hosted den room", label: "den room", why: "rule: the dressed room on the hosted page is fetched and readied on approach, unchanged in structure, run only in view and names blocks NEW BLOCK; contract: the island left and entered again with it up", run: async (b, site) => {
+  for (const step of [hubDenReady, hubDenView, hubDenBlock, trip("hub")]) await step.run(b);
+  record("hub hosted den room: the room's code is fetched once, as it was neared", site.fetched.filter(chunkOf("hq-den")).length === 1, JSON.stringify(site.fetched));
+} };
+// The dressed room's code refused from the first request, as offline or mid-deploy.
+const hubHostedDen = { name: "hub hosted den", label: "den", refuse: "/js/hq-den-", why: "rule: the island's first load carries none of the dressed room, nearing it asks for its code before the visitor arrives, and a refused download leaves the plain room walkable until walking in asks again and dresses it", run: async (b, site) => {
+  await b.evaluate(DEN_PAGE);
+  const asked = () => site.fetched.filter(chunkOf("hq-den")).length;
+  const cold = { ...await b.evaluate(`__den.state()`), asked: asked() };
+  await b.evaluate(`__den.stand(${DEN_AWAY}, false)`);
+  // Nearing only prefetches: a refusal backs it off, so two more seconds near the room ask nothing more.
+  for (let i = 0; i < 100 && !asked(); i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(50); }
+  for (let i = 0; i < 40; i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(50); }
+  const refused = { ...await b.evaluate(`__den.state()`), asked: asked() };
+  // The plain room is walked into from its corridor as ever.
+  await b.evaluate(`__den.stand(0, -6, true)`);
+  await walkToward(b, ...await b.evaluate(`(() => { const r = __ooga.headquarters.denSite.room; return [Math.sin(r.angle), -Math.cos(r.angle)]; })()`), 1.2);
+  const walked = { ...await b.evaluate(`({ ...__den.where(), ...__den.state() })`), asked: asked() };
+  site.refused.length = 0;
+  dropRefusals(b);
+  await b.evaluate(`__den.stand(0, -12, true)`);
+  await b.evaluate(`__den.stand(0, 0.5, true)`);
+  for (let i = 0; i < 200 && !(await b.evaluate(`__den.state().shown`)); i++) { await b.evaluate(`__ooga.advance(0.05, 1 / 60)`); await b.sleep(25); }
+  const dressed = { ...await b.evaluate(`__den.state()`), asked: asked() };
+  record("hub hosted: the first load fetches nothing of the dressed room, nearing it asks once before arrival, a refusal leaves the plain room walkable, asking again only once each time the visitor walks in, and once it answers the room is dressed",
+    !cold.loaded && !cold.built && cold.asked === 0 && refused.asked === 1 && refused.phase === "idle" && !refused.built
+      && walked.z > -2.5 && walked.z < 2.5 && Math.abs(walked.feet) < 0.1 && !walked.built && walked.asked === 2 && dressed.loaded && dressed.shown && dressed.asked === 3,
+    JSON.stringify({ cold, refused, walked, dressed, fetched: site.fetched }));
+} };
 // The hosted page as `npm run build:site` stages it: each `data-defer` group leaves the built page for its own same-origin
 // file, served here behind a switch (`refused`, path prefixes) that answers 503, as a deploy mid-flight can, and the page's
 // own script, jumbotron snapshot and stylesheet follow (`--page-assets`). The source and portable pages keep every group
@@ -21416,9 +21517,9 @@ const orbitHostedDeploy = { name: "orbit hosted deploy", gone: "/js/drop", why: 
       && payment.text === "Your on-chain tip confirmed · 1,000 sats" && payment.shown && payment.separate && heads >= 1 && heads <= 2 && probes >= 1,
     JSON.stringify({ offered, toast, payment, heads, probes, fetched: site.fetched }));
 } };
-for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"]]) {
+for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hubHostedDen, "/"], ["hub", hubHostedDenRoom, "/"], ["orbit", orbitHosted, "/oogaorbit"], ["orbit", orbitHostedDeploy, "/oogaorbit"], ["arcade", arcadeHostedDrop, "/oogaarcade"], ["factory", factoryHostedShield, "/"]]) {
   if (ONLY && !onlyMatches(step.name)) continue;
-  tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}`, scene: id, perf: false, run: async () => {
+  tasks.push({ name: `${id} hosted${step.gone ? " deploy" : ""}${step.label ? ` ${step.label}` : ""}`, scene: id, perf: false, run: async () => {
     const site = await hostedSite();
     if (step.refuse) site.refused.push(step.refuse);
     if (step.gone) site.gone.push(step.gone);
@@ -36927,15 +37028,19 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         if (P.session.paused) P.action("pause");
         P.calm = true;
         P.select(I); P.action("auto", false); P.action("bots"); P.action("bots"); P.action("start"); sync();
-        // The fold: the folder's arms move and the tossed pair leaves its card backs, every other figure as it was; done by 0.75 s.
+        // The fold, once the hole cards have landed: the folder's arms move and its own two cards (the dealer's pool,
+        // poker-deal.js) leave its seat for the burn pile, no other seat's with them and no tossed copy shown, every other
+        // figure as it was; done by 0.75 s.
+        for (let g = 0; g < 600 && view.deal.dealing; g++) B.advance(1 / 30, 1 / 30);
         const base = view.actors.map(a => a && JSON.stringify(look(a)));
         const j1 = turn();
         t.act(t.snapshot().seats[j1].id, "fold"); sync(); B.advance(0.1, 1 / 30);
-        const foldMid = { kind: P.tells.kind[I * 9 + j1], arms: look(actor(j1)), toss: !!view.toss && view.toss.visible, from: view.toss ? nearest(view.toss, view.backs) : -1,
+        const foldMid = { kind: P.tells.kind[I * 9 + j1], arms: look(actor(j1)), from: view.deal.foldSeat, cards: view.deal.foldCards, left: view.backs[j1].visible, toss: !!view.toss && view.toss.visible,
           others: view.actors.every((a, j) => !a || j === j1 || JSON.stringify(look(a)) === base[j]) };
         B.advance(0.65, 1 / 30);
-        const foldEnd = { arms: look(actor(j1)), toss: !!view.toss && view.toss.visible };
-        out.fold = { j1, foldMid, foldEnd, ok: foldMid.kind === TELL.TOSS && !sitting(foldMid.arms) && foldMid.toss && foldMid.from === j1 && foldMid.others && sitting(foldEnd.arms) && !foldEnd.toss };
+        const foldEnd = { arms: look(actor(j1)), flying: view.deal.foldCards, left: view.backs[j1].visible, toss: !!view.toss && view.toss.visible };
+        out.fold = { j1, foldMid, foldEnd, ok: foldMid.kind === TELL.TOSS && !sitting(foldMid.arms) && foldMid.from === j1 && foldMid.cards === 2 && !foldMid.left && !foldMid.toss && foldMid.others
+          && sitting(foldEnd.arms) && foldEnd.flying === 0 && !foldEnd.left && !foldEnd.toss };
         // The all in: both arms sweep and the stack leaves its chip pile; done by 1.1 s (the beat restarted at 0.6 s).
         sync();
         const j2 = turn(), id2 = t.snapshot().seats[j2].id;
@@ -36978,7 +37083,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
       } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; }
       return out;
     })()`);
-    record("rule: a bot's fold moves its arms and tosses its cards from its own seat alone, and it settles to sitting", events.fold.ok, JSON.stringify(events.fold));
+    record("rule: a bot's fold moves its arms and sends its own two cards from its seat alone to the burn pile, and it settles to sitting", events.fold.ok, JSON.stringify(events.fold));
     record("rule: a bot's all in sweeps its arms and pushes a stack from its own chip pile, and it settles to sitting", events.push.ok, JSON.stringify(events.push));
     record("rule: a hand's winner cheers and the seat it busts slumps, each once for the one result, each ending seated plainly", events.result.ok, JSON.stringify(events.result));
     // The visitor: sweat on turn, the bot hold measured on the scene's clock, an emote over a running tell, and standing
@@ -36996,10 +37101,10 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         P.select(I); P.action("join"); P.action("auto", false); P.action("bots"); P.action("start");
         const seat = heroSeat(), k = I * 9 + seat;
         // An action by the visitor through the panel: the hold the next seat's bot would take (from the public view the
-        // tells hold), whether that seat is a bot, the sweat a frame later, and the scene time until the table changes.
+        // tells hold), whether that seat is a bot (free to act: one waits while the dealer deals a street), the sweat a frame later, and the scene time until the table changes.
         const act = (name, value) => {
           P.action(name, value);
-          const s = t.snapshot(), next = s.turn >= 0 ? s.seats[s.turn] : null, r = { hold: T.botHold(P.tellViews[I]), bot: !!next && next.bot }, after = t.version;
+          const s = t.snapshot(), next = s.turn >= 0 ? s.seats[s.turn] : null, r = { hold: T.botHold(P.tellViews[I]), bot: !!next && next.bot && !view.deal.dealing }, after = t.version;
           let gap = 1 / 60; B.advance(1 / 60, 1 / 60);
           r.sweat = P.tells.sweat[k]; r.shown = !!bead(seat) && bead(seat).visible;
           while (t.version === after && gap < 4) { B.advance(1 / 60, 1 / 60); gap += 1 / 60; }
@@ -37034,16 +37139,19 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         }
         out.hold = { quiet, big, ok: !!quiet && !!big && Math.abs(quiet.gap - 0.8) < 0.1 && Math.abs(big.gap - quiet.gap - T.BOT_HOLD) < 0.1 };
         // An emote chosen mid-toss: the clap poses the Ooga (hands meeting, head level), the toss runs on unseen, and
-        // after both it sits plainly.
+        // after both it sits plainly. The fold (once the hole cards have landed) sends the visitor's own two cards from its
+        // seat to the burn pile.
         out.emote = { ok: false };
         if (toMyTurn()) {
+          // Let a preceding bot's folded cards land too, so the only ones in flight are the visitor's.
+          for (let g = 0; g < 600 && (view.deal.dealing || view.deal.foldCards); g++) B.advance(1 / 30, 1 / 30);
           P.action("fold"); B.advance(0.15, 1 / 30);
-          const tossing = { kind: P.tells.kind[k], arms: look(cave), toss: !!view.toss && view.toss.visible, from: view.toss ? nearest(view.toss, view.backs) : -1 };
+          const tossing = { kind: P.tells.kind[k], arms: look(cave), from: view.deal.foldSeat, cards: view.deal.foldCards };
           P.react(0, "👏"); B.advance(0.2, 1 / 30);
           const clapping = { kind: P.tells.kind[k], arms: look(cave) };
           B.advance(BL.pokerEmotes.GESTURE_TIME + 0.2, 1 / 30);
           const after = look(cave);
-          out.emote = { tossing, clapping, after, ok: tossing.kind === TELL.TOSS && tossing.arms.ry > 0 && tossing.arms.ly === 0 && tossing.toss && tossing.from === seat
+          out.emote = { tossing, clapping, after, ok: tossing.kind === TELL.TOSS && tossing.arms.ry > 0 && tossing.arms.ly === 0 && tossing.from === seat && tossing.cards === 2
             && clapping.kind === TELL.TOSS && clapping.arms.ry > 0 && clapping.arms.ly === -clapping.arms.ry && clapping.arms.hx === 0 && clapping.arms.hy === 0 && sitting(after) };
         }
         // Standing up mid-toss: the Ooga stands with no arm turned, its chair forgets the toss and the pair is gone; once
@@ -37076,7 +37184,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
     record("rule: an emote chosen mid-tell poses the Ooga instead of the tell, and after both it sits plainly", visitor.emote.ok, JSON.stringify(visitor.emote));
     record("rule: standing up mid-tell leaves no arm turned and no tossed pair, and choosing another table after keeps it so", visitor.stood.ok && visitor.clean, JSON.stringify({ stood: visitor.stood, clean: visitor.clean }));
     // Reduced motion, as the scene passes it on: with `calm` on, 12 s of play at every playing table shows no fidget at any
-    // of the 90 chairs (a fold still tossed under it, above); with it off the same play fidgets within 12 s (a seat's gap
+    // of the 90 chairs (a fold's tell and its cards' flight to the burn pile still play under it, above); with it off the same play fidgets within 12 s (a seat's gap
     // is at most FIDGET_GAP_MAX, 11 s), so the 12 s could have shown one. The minute's rule itself is the unit tier's.
     // Coarse 0.2 s steps: a fidget runs 1.2 s, so no sample misses one.
     const calmRun = await b.evaluate(`(() => {
@@ -37092,7 +37200,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
       } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; }
       return { calmMax, at, ok: calmMax === 0 && at > 0 };
     })()`);
-    record("rule: with reduced motion the scene's play shows no fidget while a fold still tosses; without it the same play fidgets", calmRun.ok && events.fold.ok, JSON.stringify({ calmRun, fold: events.fold.ok }));
+    record("rule: with reduced motion the scene's play shows no fidget while a fold still moves the folder and its cards; without it the same play fidgets", calmRun.ok && events.fold.ok, JSON.stringify({ calmRun, fold: events.fold.ok }));
   } finally {
     await b.evaluate(`(() => {
       const D = BL.scenes.poker.debug, P = D.poker;
@@ -40917,8 +41025,9 @@ const pokerMarbleHallChecks = (BL) => {
         } finally { for (const tb of dealerRoom.tables) tb.agent.dispose(); }
         const ratio = { tall, seat: seat / tall, crest: crest / tall, rail: rail / tall, counter: counter / tall, dealer: dealer / tall, card: Math.max(...cardSize) / tall, chip: Math.max(...chipSize) / tall };
         const shinRise = cave.modelled && !tr.slim ? (BL.heroBody.SHIN ?? 0) * tr.height / 16 : 0;
-        record("regression: Banana Club's chair, table rail and bar counter are sized for an Ooga, each chair's front is at the rail (under its edge when pushed in, empty), and the dealer is no taller than 1.25 Oogas",
-          tall > 1.6 + shinRise && tall < 1.65 + shinRise && ratio.dealer <= 1.25 && ratio.dealer >= 0.9 && ratio.seat >= 0.25 && ratio.seat <= 0.35 && ratio.crest >= 0.55 && ratio.crest <= 0.75 && ratio.rail >= 0.5 && ratio.rail <= 0.62 &&
+        // (the dealer full-sized since #955, as tall as an island clanker: about one and a half Oogas)
+        record("regression: Banana Club's chair, table rail and bar counter are sized for an Ooga, each chair's front is at the rail (under its edge when pushed in, empty), and the dealer stands full-sized",
+          tall > 1.6 + shinRise && tall < 1.65 + shinRise && ratio.dealer <= 1.6 && ratio.dealer >= 1.3 && ratio.seat >= 0.25 && ratio.seat <= 0.35 && ratio.crest >= 0.55 && ratio.crest <= 0.75 && ratio.rail >= 0.5 && ratio.rail <= 0.62 &&
           ratio.counter >= 0.52 && ratio.counter <= 0.64 && Math.abs(rail - P.RAIL_TOP) < 1e-9 && Math.abs(seat - P.SEAT_TOP) < 1e-9 && gaps.every(d => d > 0 && d <= 0.3) && tucked.every(d => d < 0 && d >= -0.1),
           JSON.stringify({ ratio: Object.fromEntries(Object.entries(ratio).map(([k, v]) => [k, +v.toFixed(3)])), seat, crest, rail, counter, dealer, gaps: gaps.map(d => +d.toFixed(3)), tucked: tucked.map(d => +d.toFixed(3)) }));
         // Regression (the owner's second walk): with the Oogas at the game's scale the tables were still built in plan for
@@ -41029,7 +41138,7 @@ const pokerMarbleHallChecks = (BL) => {
             // Regression guard (the owner's two walks of the room, which found the poker furniture at giant scale): the
             // roulette table's rail top and the craps table's outer rail 0.5 to 0.62 of a middle-height Ooga's standing
             // height, as the poker tables' rail is, measured from their built meshes (the roulette rail away from the wheel's
-            // bowl, the craps rail along its long sides between the gold corner mounts); the croupiers no taller than 1.25 Oogas.
+            // bowl, the craps rail along its long sides between the gold corner mounts); the croupiers full-sized (#955).
             const R = Gm.ROULETTE, C = Gm.CRAPS, C1 = BL.compactGeometry, faceAt = (geo, n) => C1?.storageOf(geo) ? C1.copyFace(geo, n) : geo.faces[n];
             // The highest point of the faces whose middles lie where `keep` says, on a body's mesh.
             const topOf = (geo, keep) => {
@@ -41047,8 +41156,8 @@ const pokerMarbleHallChecks = (BL) => {
             S.updateWorld(groom.root, null);
             for (const t of T) { let top = -Infinity; S.traverseVisible(t.agent.root, n => { const v = n.geometry && vertsOf(n.geometry); if (!v) return; const m = n.world; for (let i = 0; i < v.length; i += 3) top = Math.max(top, m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13]); }); staff = Math.max(staff, top / tall); }
             const gr = { roulette: rRail / tall, craps: cRail / tall, staff };
-            record("regression: the gaming tables stand at an Ooga's scale: the roulette rail and the craps rail 0.5 to 0.62 of a middle-height Ooga's height, their staff no taller than 1.25 Oogas",
-              gr.roulette >= 0.5 && gr.roulette <= 0.62 && gr.craps >= 0.5 && gr.craps <= 0.62 && Math.abs(rRail - R.RAIL_TOP) < 1e-6 && Math.abs(cRail - C.RAIL_TOP) < 1e-6 && staff >= 0.9 && staff <= 1.25,
+            record("regression: the gaming tables stand at an Ooga's scale: the roulette rail and the craps rail 0.5 to 0.62 of a middle-height Ooga's height, their staff full-sized",
+              gr.roulette >= 0.5 && gr.roulette <= 0.62 && gr.craps >= 0.5 && gr.craps <= 0.62 && Math.abs(rRail - R.RAIL_TOP) < 1e-6 && Math.abs(cRail - C.RAIL_TOP) < 1e-6 && staff >= 1.3 && staff <= 1.6,
               JSON.stringify({ rRail, cRail, ratio: Object.fromEntries(Object.entries(gr).map(([k, v]) => [k, +v.toFixed(3)])) }));
             // A stand-in crowd with one guest at every table, which takes every cue and counts what each table cued.
             const log = [];
@@ -41132,7 +41241,11 @@ const pokerMarbleHallChecks = (BL) => {
                 BL.models = new Proxy(stub, { get: (t, k) => t[k] || geo });
                 BL.pokerMarble = { GOLD: "#c8a45f", WHITE: "#ece8e1", SHADE: "#cbc4b8" }; BL.pokerThemes = { club: { felt: "#317459" } };
                 BL.hubModels = { SIGN_GLYPHS: new Proxy({}, { get: () => ["000", "000", "000", "000", "000"] }) }; BL.poolModels = { carve: () => ({ geometry: geo(), width: 0.1 }) };
-                BL.agent = { create: () => ({ root: S.createNode(), parts: { torso: S.createNode(), armR: S.createNode(), armL: S.createNode() }, poseManaged() {}, liveGeometry() {}, dispose() {} }) };
+                // (the driver's hips, chest and arms as agent.js stands them, which the croupiers' arm aim reads)
+                BL.agent = { create: () => { const root = S.createNode(), hips = S.createNode({ position: { x: 0, y: 0.688, z: 0 } }), chest = S.createNode({ rotation: { x: 0.16, y: 0, z: 0 } });
+                  const armR = S.createNode({ position: { x: -0.516, y: 0.946, z: 0.043 } }), armL = S.createNode({ position: { x: 0.516, y: 0.946, z: 0.043 } });
+                  S.addChild(root, hips); S.addChild(hips, chest); S.addChild(chest, armR, armL);
+                  return { root, hips, chest, parts: { torso: S.createNode(), armR, armL }, poseManaged() {}, liveGeometry() {}, dispose() {} }; } };
               })()`, fresh);
               runInNewContext(read("poker-games.js"), fresh);
               const FRAMES = 54000, own = fresh.window.BL.pokerGames.build(P.GAMES, {});
@@ -52758,6 +52871,272 @@ const pokerAquariumChecks = BL => {
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }
 };
+// The Ember Den's dealer (poker-deal.js, #955): its deal order against the rules' own, the cards' count, the landings and
+// the dealer's hands, measured through the modules' own functions.
+const pokerDealChecks = (BL) => {
+  const P = BL.pokerModels, D = BL.pokerDeal, R = BL.pokerRules, S = BL.scene, K = D.KIND;
+  const room = P.build();
+  try {
+    const view = room.tables[0], deal = view.deal;
+    // A sealed table (its deck the positions 0 to 51, which `plan` gives back as the cursor order the rules dealt in) of
+    // five, the button on seat 2, seat 6 short: the first to act folds, the next goes all in, seat 6 calls all in, the rest
+    // fold, so the hand runs out to the river.
+    const seats = new Array(R.SEATS).fill(null);
+    for (const [j, stack] of [[0, 1000], [1, 1000], [3, 1000], [4, 1000], [6, 300]]) seats[j] = { id: "p" + j, name: "P" + j, stack };
+    const table = R.createSealed({ seats, dealer: 2, hand: 0, version: 0 });
+    let was = null;
+    const feed = () => { const s = table.snapshot(); deal.sync(s, was, false); was = s; return s; };
+    feed();
+    table.start();
+    let s = feed(), acted = 0, caller = -1;
+    while (["preflop", "flop", "turn", "river"].includes(s.phase) && s.turn >= 0) {
+      const p = s.seats[s.turn], l = table.snapshot(p.id).legal;
+      if (acted === 1) table.act(p.id, "raise", l.max);
+      else if (acted >= 2 && caller < 0 && l.call > 0) { caller = s.turn; table.act(p.id, "call"); }
+      else table.act(p.id, l.check ? "check" : "fold");
+      acted++; s = feed();
+    }
+    const plan = table.plan();
+    if (plan.reveal) { const open = []; for (const h of plan.holes) if (h && !h.folded) for (const c of h.positions) open.push([c, c]); for (const c of plan.board) open.push([c, c]); table.open(open); table.resolve(); s = feed(); }
+    // The engine's order: each cursor position dealt to a seat, the board, or burnt between them.
+    const want = [];
+    const top = Math.max(...plan.board, ...plan.holes.filter(Boolean).flatMap(h => h.positions));
+    for (let c = 0; c <= top; c++) {
+      const j = plan.holes.findIndex(h => h && h.positions.includes(c)), b = plan.board.indexOf(c);
+      want.push(j >= 0 ? `hole ${j}.${plan.holes[j].positions.indexOf(c)}` : b >= 0 ? `board ${b}` : "burn");
+    }
+    const events = deal.events(), name = e => e.kind === K.HOLE ? `hole ${e.a}.${e.b}` : e.kind === K.BOARD ? `board ${e.a}` : e.kind === K.BURN ? "burn" : e.kind === K.FOLD ? `fold ${e.a}` : e.kind === K.REVEAL ? `reveal ${e.a}` : ["", "", "", "", "", "", "hold", "collect", "shuffle", "gesture"][e.kind];
+    const drawn = events.filter(e => e.kind === K.HOLE || e.kind === K.BOARD || e.kind === K.BURN).map(name);
+    const folded = s.seats.map((p, j) => p && p.folded ? j : -1).filter(j => j >= 0), folds = events.filter(e => e.kind === K.FOLD).map(e => e.a);
+    const tail = events.slice(-3).map(name).join();
+    const order = drawn.join() === want.join() && want.filter(w => w === "burn").length === 3 && plan.board.length === 5 && folds.slice().sort().join() === folded.join() && folded.length === 3 && tail === "hold,collect,shuffle" && !!s.result;
+    record("poker deal (#955): the dealer deals from its deck in the rules' own order, hole cards one at a time from left of the button round twice, a burn before the flop, turn and river of an all-in runout, each fold to the burn pile, then holds, collects and shuffles",
+      order, JSON.stringify({ drawn: drawn.join(" "), want: want.join(" "), folds, folded, tail }));
+    // Played out at 60 frames a second: the cards always make 52 (deck, felt, flight and pile, never one twice), the pile
+    // stays in its zone with each card over the ones it lies on, and only once collected and shuffled is the table ready.
+    let bad = 0, readyEarly = false, maxPile = 0, frames = 0;
+    const pileOk = [];
+    const inBurn = n => { const b = P.ZONES.burn, c = Math.abs(Math.cos(n.rotation.y)), sn = Math.abs(Math.sin(n.rotation.y)); const hx = c * P.CARD_W / 2 + sn * P.CARD_L / 2, hz = sn * P.CARD_W / 2 + c * P.CARD_L / 2; return Math.abs(n.position.x - b.x) + hx <= b.hw + 1e-6 && Math.abs(n.position.z - b.z) + hz <= b.hd + 1e-6; };
+    while (frames < 60 * 30 && (deal.events().length || !deal.ready)) {
+      deal.update(1 / 60, false); frames++;
+      const t = deal.tally();
+      if (t.total !== 52) bad++;
+      if (deal.ready && deal.events().length) readyEarly = true;
+      if (t.pile > maxPile) { maxPile = t.pile; const resting = deal.nodes.filter(n => n.visible && n.geometry === P.geometry().back && n.position.y >= P.FELT_Y + 0.01 && inBurn(n)); pileOk.push(resting.length >= t.pile); }
+    }
+    const end = deal.tally();
+    record("poker deal (#955): through the hand the cards on the felt, in flight, on the burn pile and in the deck always make 52, the pile's every card lies in its zone, and the table is ready only after the collect and the shuffle, with the whole deck back",
+      bad === 0 && !readyEarly && deal.ready && end.deck === 52 && end.felt === 0 && end.pile === 0 && maxPile === 9 && pileOk.every(Boolean) && frames < 60 * 30,
+      JSON.stringify({ bad, readyEarly, end, maxPile, pileOk, seconds: frames / 60 }));
+    // Every card lands where the felt's own card is drawn, so nothing pops: a practice hand dealt and played at 240 frames
+    // a second, each seat's hole card and each board card, as it appears, standing where the pool card flying to it was
+    // drawn the frame before (to 2 mm and its angle), and a hand turned over at showdown likewise.
+    const t2 = room.tables[1], d2 = t2.deal, live = R.create();
+    for (const j of [0, 2, 5, 7]) live.join("b" + j, "B" + j, true, j);
+    let w2 = null;
+    const feed2 = () => { const s2 = live.snapshot(); d2.sync(s2, w2, false); w2 = s2; return s2; };
+    feed2(); live.start(); feed2();
+    const last = d2.nodes.map(() => [0, 0, 0, 0, false]), worst = { hole: 0, board: 0, yaw: 0, landed: 0 };
+    const seen = new Set(), wp = new Float64Array(3);
+    const at = n => { S.updateWorld(room.root, null); return [n.world[12], n.world[13], n.world[14]]; };
+    const showing = () => { const out = []; t2.backs.forEach((g, j) => g.children.forEach((c, k) => { if (g.visible && c.visible) out.push({ key: "h" + j + k, n: c, yaw: g.rotation.y }); })); t2.board.forEach((b, k) => { if (b.visible) out.push({ key: "b" + k, n: b, yaw: b.rotation.y }); }); return out; };
+    let steps = 0;
+    for (; steps < 240 * 40; steps++) {
+      S.updateWorld(room.root, null);
+      d2.nodes.forEach((n, i) => { last[i][0] = n.world[12]; last[i][1] = n.world[13]; last[i][2] = n.world[14]; last[i][3] = n.rotation.y; last[i][4] = n.visible; });
+      const before = new Set(showing().map(o => o.key));
+      d2.update(1 / 240, false);
+      // Between deals the bots act once the cards have landed, as the scene's beat lets them.
+      const s2 = w2;
+      if (s2.turn >= 0 && !d2.dealing && steps % 60 === 0) { R.botAction(live, s2.seats[s2.turn].id); if (live.version !== s2.version) feed2(); }
+      for (const o of showing()) {
+        if (before.has(o.key)) continue;
+        const p = at(o.n);
+        let best = Infinity, yaw = 0;
+        d2.nodes.forEach((n, i) => { if (last[i][4] && !n.visible) { const dd = Math.hypot(last[i][0] - p[0], last[i][1] - p[1], last[i][2] - p[2]); if (dd < best) { best = dd; yaw = Math.abs(Math.atan2(Math.sin(last[i][3] - o.yaw), Math.cos(last[i][3] - o.yaw))); } } });
+        worst[o.key[0] === "h" ? "hole" : "board"] = Math.max(worst[o.key[0] === "h" ? "hole" : "board"], best); worst.yaw = Math.max(worst.yaw, yaw); worst.landed++; seen.add(o.key);
+      }
+      if (w2.result && d2.ready) break;
+    }
+    record("poker deal (#955): every hole card and board card dealt lands exactly where the felt's card is drawn, at its resting angle, with no pop",
+      worst.landed >= 8 && worst.hole < 0.002 && worst.board < 0.002 && worst.yaw < 0.01 && seen.size >= 8 && !!w2.result && d2.ready,
+      JSON.stringify({ worst, seen: seen.size, result: !!w2.result, seconds: steps / 240 }));
+    // Regression (#973 review): each queued hand keeps its own faces. A practice hand N is played to a contested
+    // showdown in one snapshot; while its hold is still playing (its collect and shuffle queued), one snapshot of hand
+    // N+1 already at its showdown arrives, as after a reconnect. N's board must keep N's faces until it is collected,
+    // and N+1's board cards and revealed hands must land as N+1's own faces, never N's and never backs.
+    {
+      const t4 = room.tables[4], d4 = t4.deal, g4 = R.create(), back = P.geometry().back;
+      for (const j of [1, 4, 7]) g4.join("r" + j, "R" + j, true, j);
+      const playOut = () => { while (g4.playing) { const st = g4.snapshot(), id = st.seats[st.turn].id, l = g4.snapshot(id).legal; g4.act(id, l.check ? "check" : "call"); } return g4.snapshot(); };
+      let w4 = g4.snapshot(); d4.sync(w4, null, false);
+      g4.start(); let s4 = g4.snapshot(); d4.sync(s4, w4, false); w4 = s4;
+      s4 = playOut(); d4.sync(s4, w4, false); w4 = s4;
+      const boardN = s4.board.slice();
+      for (let f = 0; f < 60 * 30 && d4.events()[0]?.kind !== K.HOLD; f++) d4.update(1 / 60, false);
+      d4.update(1 / 60, false);
+      g4.start(); const s5 = playOut(); d4.sync(s5, w4, false);
+      const keptN = boardN.every((c, k) => t4.board[k].visible && t4.board[k].geometry === P.card(c));
+      let cleared = false, boardSeen = 0, boardBad = 0, faceSeen = 0, faceBad = 0, f = 0;
+      const vis = [false, false, false, false, false];
+      for (; f < 60 * 40 && !(cleared && d4.ready); f++) {
+        d4.update(1 / 60, false);
+        if (!cleared && t4.board.every(b => !b.visible) && t4.backs.every(gr => !gr.visible)) cleared = true;
+        if (!cleared) continue;
+        t4.board.forEach((b, k) => { if (b.visible && !vis[k]) { boardSeen++; if (b.geometry !== P.card(s5.board[k])) boardBad++; } vis[k] = b.visible; });
+        t4.backs.forEach((gr, j) => gr.children.forEach((c, k) => { if (gr.visible && c.visible && c.geometry !== back) { faceSeen++; if (c.geometry !== P.card(s5.seats[j].cards[k])) faceBad++; } }));
+      }
+      record("poker deal (#955): a snapshot of the next hand past its flop arriving while the last hand's collect is queued leaves the last board's faces alone, and the next hand's board and revealed hands land as its own faces",
+        keptN && s5.result?.revealed && boardSeen === 5 && boardBad === 0 && faceSeen > 0 && faceBad === 0 && d4.ready,
+        JSON.stringify({ keptN, revealed: s5.result?.revealed, boardSeen, boardBad, faceSeen, faceBad, ready: d4.ready, seconds: f / 60 }));
+    }
+    // Regression (#973 review): a first look, a reconnect or a late viewer takes the table up at its current phase. A hand
+    // is played by a table that saw all of it; whoever looks late must find the same phase and play only what is left.
+    {
+      const back = P.geometry().back, t5 = room.tables[5], t6 = room.tables[6], vet = t5.deal, late = t6.deal;
+      const tail = d => d.events().map(e => e.kind).join(), ends = [K.HOLD, K.COLLECT, K.SHUFFLE].join();
+      const shown = t => ({ board: t.board.map(b => b.visible ? b.geometry : null), hands: t.backs.map(gr => gr.children.map(c => gr.visible && c.visible ? c.geometry : null)) });
+      const game = seats => { const g = R.create(); for (const j of seats) g.join("v" + j, "V" + j, true, j); return g; };
+      const act = (g, pick) => { const st = g.snapshot(), id = st.seats[st.turn].id; pick(g, id, g.snapshot(id).legal); };
+      const call = (g, id, l) => g.act(id, l.check ? "check" : "call"), fold = (g, id) => g.act(id, "fold"), shove = (g, id, l) => l.canRaise ? g.act(id, "raise", l.max) : call(g, id, l);
+      // A showdown's first look with no timing: the public showdown, held, then collected and shuffled, nothing again.
+      const g5 = game([0, 3, 6]); g5.start(); while (g5.playing) act(g5, call);
+      const s5 = g5.snapshot(); late.sync(s5, null, true);
+      const look = shown(t6), tl = late.tally();
+      const held = look.board.every((b, k) => b === P.card(s5.board[k])) && [0, 3, 6].every(j => look.hands[j].every((h, k) => h === P.card(s5.seats[j].cards[k]))) &&
+        tl.total === 52 && tl.felt === 11 && tl.pile === 3 && tail(late) === ends;
+      for (let f = 0; f < 60 * 12 && !late.ready; f++) late.update(1 / 60, false);
+      const won = game([0, 3, 6]); won.start(); while (won.playing) act(won, fold);
+      const sw = won.snapshot(); late.sync(sw, null, true);
+      const hid = shown(t6), th = late.tally(), quiet = tail(late) === ends && hid.hands.flat().every(h => !h || h === back) && th.felt === 2 && th.pile === 4 && th.total === 52;
+      record("poker deal (#955): a first look or a reconnect at a hand's end shows its public showdown while it is held, then its collect and shuffle, and turns no hand over, deals no card and opens no folded hand again",
+        held && late.ready === false && quiet, JSON.stringify({ held, quiet, tl, th, tail: tail(late) }));
+      // An all-in runout in one snapshot, looked at late every tenth of a second, the time left known: the same phase.
+      const g6 = game([1, 4, 7]); let w5 = g6.snapshot(); vet.sync(w5, null, true); g6.start();
+      while (g6.playing) act(g6, shove);
+      const s6 = g6.snapshot(); vet.sync(s6, w5, false);
+      const kinds = new Set(), wrong = []; let looks = 0;
+      for (let f = 0; f < 60 * 40; f++) {
+        const left = vet.restTime();
+        if (f % 6 === 0) {
+          late.sync(s6, null, true, left); late.update(0, false); vet.update(0, false); looks++;
+          const a = vet.events(), b = late.events(), at = vet.tally(), bt = late.tally(), va = shown(t5), vb = shown(t6);
+          if (a.length) kinds.add(a[0].kind);
+          // (a card still in the air where it was all seen has landed here, except one being gathered)
+          const gone = a[0]?.kind === K.COLLECT, cards = va.board.every((c, k) => !c || c === vb.board[k]) && va.hands.every((h, j) => h.every((c, k) => !c || c === vb.hands[j][k])) && vb.board.every((c, k) => !c || va.board[k] === c || at.flying > 0 && !gone);
+          const same = JSON.stringify(a) === JSON.stringify(b) && Math.abs(left - late.restTime()) < 0.02 && bt.total === 52 && cards && (!gone || at.flying === bt.flying && at.deck === bt.deck) &&
+            (a[0]?.kind !== K.SHUFFLE || Math.abs(vet.deck.position.x - late.deck.position.x) + Math.abs(vet.deck.position.y - late.deck.position.y) < 0.02);
+          if (!same) wrong.push({ f, a: a.map(e => e.kind).join(), b: b.map(e => e.kind).join(), left, got: late.restTime(), at, bt, cards });
+        }
+        if (vet.ready) break;
+        vet.update(1 / 60, false);
+      }
+      late.sync(s6, null, true, vet.restTime());
+      const done = late.ready && vet.ready, phases = [K.HOLE, K.BURN, K.BOARD, K.REVEAL, K.HOLD, K.COLLECT, K.SHUFFLE].every(k => kinds.has(k));
+      record("poker deal (#955): a viewer late to an all-in runout, its showdown's hold, its collect or its shuffle starts at the phase the table is in, with what has run out of time in place and never played again",
+        done && phases && looks > 100 && !wrong.length, JSON.stringify({ done, kinds: [...kinds], looks, wrong: wrong.length, first: wrong[0] }));
+      // Two players and a spectator are given the same events, no player's own cards in them.
+      const g7 = game([1, 4]), views = ["v1", "v4", null]; g7.start(); act(g7, call); while (g7.playing) act(g7, call);
+      const seenBy = views.map(v => { late.sync(g7.snapshot(v), null, true, 60); return JSON.stringify(late.events()); });
+      const g8 = game([1, 4]); g8.start();
+      const before = views.map(v => { late.sync(g8.snapshot(v), null, true); const l = shown(t6); return JSON.stringify(late.events()) + late.tally().felt + l.hands.flat().every(h => !h || h === back); });
+      // Snapshots held up: a table given two whole hands at once, over LAG behind, is put at the second's showdown.
+      const g9 = game([0, 2, 5]); let w9 = g9.snapshot(); late.sync(w9, null, true);
+      for (let h = 0; h < 2; h++) { for (const p of g9.snapshot().seats) if (p && p.stack === 0) g9.refill(p.id); g9.start(); while (g9.playing) act(g9, call); const s9 = g9.snapshot(); late.sync(s9, w9, false); w9 = s9; }
+      const over = shown(t6), snapped = tail(late) === ends && late.events().every(e => e.hand === w9.hand) && over.board.every((b, k) => b === P.card(w9.board[k]));
+      record("poker deal (#955): two players and a spectator are shown the same events, and a table whose snapshots came too late is put at the newest hand's current phase instead of playing the expired ones",
+        new Set(seenBy).size === 1 && seenBy[0].length > 2 && new Set(before).size === 1 && before[0] === "[]4true" && snapped, JSON.stringify({ seen: new Set(seenBy).size, before, snapped, tail: tail(late) }));
+      // Rule (#957): the dealer's hand goes with the chips as they move, whatever its cards are doing, and the cards' own
+      // time is none the longer for it.
+      const g10 = game([1, 4, 7]), w10 = g10.snapshot(); late.sync(w10, null, true); g10.start(); late.sync(g10.snapshot(), w10, false); late.update(0.05, false);
+      const perf = globalThis.performance, now1 = perf.now; let clock = now1.call(perf); perf.now = () => clock;
+      let push = Infinity, sweep = Infinity, idle = false, went = false, over1 = false, time = 0, bad = null;
+      try {
+        S.updateWorld(room.root, null);
+        const base = P.TABLES[6], g = new Float32Array(3), to = { x: -0.3, z: -1.65 }, rest = late.restTime(), n = late.events().length, go = () => { late.update(1 / 60, false); clock += 1000 / 60; S.updateWorld(room.root, null); };
+        // Regression: a room only built (₿IFRÖST's picture of it) holds no live deal; the scene that plays it registers them.
+        idle = room.tables.every((t, i) => D.chipGesture(i, "push", 4, base.x + to.x, base.z + to.z, 0.85) === false); late.register?.();
+        went = D.chipGesture(6, "push", 4, base.x + to.x, base.z + to.z, 0.85) && late.restTime() === rest && late.events().length === n && late.action !== 3; go(); went &&= late.action === 3;
+        const from = () => { t6.agent.grip("armR", g); return Math.hypot(g[0] - base.x - to.x, g[2] - base.z - to.z); };
+        for (let f = 1; f < 51; f++) { push = Math.min(push, from()); go(); }
+        go(); over1 = late.action !== 3; time = rest - late.restTime();
+        D.chipGesture(6, "sweep", -1, base.x + to.x, base.z + to.z, 0.85); for (let f = 0; f < 45; f++) { go(); sweep = Math.min(sweep, from()); }
+        bad = [D.chipGesture(99, "push", 0, 0, 0, 1), D.chipGesture(-1, "push", 0, 0, 0, 1), D.chipGesture(6, "wave", 0, 0, 0, 1), D.chipGesture(6, "push", 0, 0, 0, 0)];
+        late.dispose(); bad.push(D.chipGesture(6, "push", 4, 0, 0, 1));
+      } finally { perf.now = now1; }
+      record("poker deal (#957): chipGesture starts a table's dealer's hand at once on a sweep to the pot or a push to a seat, for the chips' own time, over its cards' work and adding nothing to it, and does nothing at a table with no deal or a room no scene plays",
+        idle && went && over1 && push < 0.08 && sweep < 0.08 && Math.abs(time - 52 / 60) < 0.02 && bad.every(b => b === false), JSON.stringify({ idle, went, over1, push, sweep, time, bad }));
+    }
+    // The dealer at full size leans over its rail, its belly clear of the rail's outer edge and its feet on the floor, the
+    // deck in its left hand wholly over its zone of the felt, the fist under the deck's near edge, and the right fist
+    // resting on the rail (the new body's clock run by hand, so its arms settle as they do over a second of frames).
+    const perf = globalThis.performance, now0 = perf.now;
+    let clock = now0.call(perf);
+    perf.now = () => clock;
+    try {
+      const t3 = room.tables[3], ag = t3.agent, base = P.TABLES[3], g = new Float32Array(3), vertsOf = geo => geo.verts || BL.compactGeometry?.storageOf(geo)?.verts;
+      for (let f = 0; f < 90; f++) { t3.deal.update(1 / 60, false); clock += 1000 / 60; S.updateWorld(room.root, null); }
+      ag.grip("armL", g); const left = Math.hypot(g[0] - base.x - D.GRIP.x, g[1] - D.GRIP.y, g[2] - base.z - D.GRIP.z);
+      ag.grip("armR", g); const right = Math.hypot(g[0] - base.x - D.REST_R.x, g[1] - D.REST_R.y, g[2] - base.z - D.REST_R.z);
+      let low = Infinity, belly = -Infinity;
+      for (const reg of ["torso", "head", "legR", "legL"]) for (const n of ag.body ? ag.body.region(reg) : []) { const v = n.geometry && vertsOf(n.geometry); if (!v || !n.visible) continue; const m = n.world; for (let i = 0; i < v.length; i += 3) { const y = m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13], z = m[2] * v[i] + m[6] * v[i + 1] + m[10] * v[i + 2] + m[14] - base.z; low = Math.min(low, y); if (y > 0.7 && y < P.RAIL_TOP) belly = Math.max(belly, z); } }
+      const dk = t3.deal.deck, zd = P.ZONES.deck, c = Math.abs(Math.cos(dk.rotation.y)), sn = Math.abs(Math.sin(dk.rotation.y));
+      const deckIn = dk.visible && Math.abs(dk.position.x - zd.x) + c * P.CARD_W / 2 + sn * P.CARD_L / 2 <= zd.hw + 1e-9 && Math.abs(dk.position.z - zd.z) + sn * P.CARD_W / 2 + c * P.CARD_L / 2 <= zd.hd + 1e-9 && dk.position.y > P.FELT_Y + 0.1;
+      const full = ag.hips.parent.scale.x === 1 && room.games.tables.every(t => t.agent.hips.parent.scale.x === 1) && P.DEALER_SCALE === 1;
+      record("poker deal (#955): the full-sized dealer leans over its rail clear of it, the deck held out over its zone of the felt in its left fist and its right fist resting on the rail",
+        !!ag.body && full && left < 0.01 && right < 0.01 && belly < -P.EDGE_B && Math.abs(low) < 0.03 && deckIn && D.GRIP.z < dk.position.z - P.CARD_W / 2,
+        JSON.stringify({ full, left: +left.toFixed(4), right: +right.toFixed(4), belly: +belly.toFixed(3), edge: -P.EDGE_B, low: +low.toFixed(3), deckIn }));
+    } finally { perf.now = now0; }
+  } finally { for (const t of room.tables) t.agent.dispose(); room.games.dispose(); }
+  // Rule: a table's deal grows no heap a frame. One deal made in a context of its own (math.js, scene.js, poker-games.js
+  // and poker-deal.js over stand-in models and a stand-in dealer rig, the way the gaming tables' check runs) plays ninety
+  // practice hands' snapshots, made beforehand, as the scene feeds them: a new hand once the table is ready, a turn once
+  // no card is in the air. In the quietest window it adds under 8 bytes a frame to new space (a fraction boxed each frame
+  // would add 16 or more): only the deals' own launches, a card at a time.
+  {
+    const own = { window: { BL: {} } }, read = f => readFileSync(new URL("../src/js/" + f, import.meta.url), "utf8");
+    runInNewContext(read("math.js"), own); runInNewContext(read("scene.js"), own);
+    own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY }; own.window.BL.pokerCards = { STACK: BL.pokerCards.STACK, LEVELS: BL.pokerCards.LEVELS };
+    own.PM = {}; for (const k of ["ZONES", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
+    runInNewContext(`(() => { const BL = window.BL, geo = () => ({ verts: [], faces: [], castShadow: true }), turn = { x: 0, y: 0, z: 0 };
+      const stub = { scopedMap: () => new Map(), track: () => ({ use() {} }), dieRotationFor: () => turn, geometry: geo,
+        pushVert: (g, x, y, z) => { g.verts.push(x, y, z); return g.verts.length / 3 - 1; }, face: (g, i, color) => g.faces.push({ i, color }), cached: f => { let v; return () => v || (v = f()); } };
+      BL.models = new Proxy(stub, { get: (t, k) => t[k] || geo });
+      BL.pokerMarble = { GOLD: "#c8a45f", WHITE: "#ece8e1", SHADE: "#cbc4b8" }; BL.pokerThemes = { club: { felt: "#317459" } };
+      BL.hubModels = { SIGN_GLYPHS: new Proxy({}, { get: () => ["000", "000", "000", "000", "000"] }) }; BL.poolModels = { carve: () => ({ geometry: geo(), width: 0.1 }) };
+      const back = geo(), faces = Array.from({ length: 52 }, geo);
+      BL.pokerModels = Object.assign({ geometry: () => ({ back }), card: c => faces[c] }, PM);
+    })()`, own);
+    runInNewContext(read("poker-games.js"), own); runInNewContext(read("poker-deal.js"), own);
+    const stand = runInNewContext(`(() => { const S = window.BL.scene, root = S.createNode(), droot = S.createNode({ position: { x: 0, y: 0, z: PM.DEALER_Z } });
+      const hips = S.createNode({ position: { x: 0, y: 0.688, z: 0 } }), chest = S.createNode({ rotation: { x: 0.16, y: 0, z: 0 } });
+      const armR = S.createNode({ position: { x: -0.516, y: 0.946, z: 0.043 } }), armL = S.createNode({ position: { x: 0.516, y: 0.946, z: 0.043 } });
+      S.addChild(droot, hips); S.addChild(hips, chest); S.addChild(chest, armR, armL); S.addChild(root, droot);
+      const backs = [], board = [];
+      for (let j = 0; j < 9; j++) { const g = S.createNode(); S.addChild(g, S.createNode(), S.createNode()); backs.push(g); S.addChild(root, g); }
+      for (let k = 0; k < 5; k++) { const b = S.createNode(); board.push(b); S.addChild(root, b); }
+      return { index: 5, root, backs, board, agent: { root: droot, hips, chest, parts: { armR, armL } } };
+    })()`, own);
+    const deal = own.window.BL.pokerDeal.create(stand), t = R.create();
+    for (const j of [0, 2, 4, 6, 8]) t.join("b" + j, "B" + j, true, j);
+    const snaps = [t.snapshot()];
+    for (let h = 0; h < 90; h++) {
+      for (const p of t.snapshot().seats) if (p && p.stack === 0) t.refill(p.id);
+      t.start(); snaps.push(t.snapshot());
+      while (t.playing) { const st = t.snapshot(); R.botAction(t, st.seats[st.turn].id); snaps.push(t.snapshot()); }
+    }
+    let k = 1, was = snaps[0];
+    deal.sync(was, null, false);
+    const DT = 1 / 60, frame = () => { if (k < snaps.length) { const st = snaps[k]; if (st.hand !== was.hand ? deal.ready : !deal.dealing) { deal.sync(st, was, false); was = st; k++; } } deal.update(DT, false); };
+    const newSpace = () => { for (const sp of v8.getHeapSpaceStatistics()) if (sp.space_name === "new_space") return sp.space_used_size; return NaN; };
+    for (let f = 0; f < 20000; f++) frame();
+    const windows = [];
+    for (let w = 0; w < 5; w++) { const profiler = new v8.GCProfiler(), before = newSpace(); profiler.start(); for (let f = 0; f < 6000; f++) frame(); windows.push({ gcs: profiler.stop().statistics.length, bytes: newSpace() - before }); }
+    const quiet = windows.filter(w => w.gcs === 0).map(w => w.bytes), least = quiet.length ? Math.min(...quiet) : NaN;
+    record("poker deal (#955): a table's deal, its cards, deck, shuffle and the dealer's hands, adds under 8 bytes a frame to new space through ninety hands",
+      least < 8 * 6000 && k > snaps.length / 2, JSON.stringify({ least, perFrame: +(least / 6000).toFixed(2), windows, played: k, of: snaps.length }));
+  }
+};
 const pokerUnitChecks = async BL => {
   pokerChecks(BL);
   await pokerSmokeChecks(BL);
@@ -52781,6 +53160,7 @@ const pokerUnitChecks = async BL => {
   pokerEmoteChecks();
   pokerCarryChecks(BL);
   pokerSeatingChecks(BL);
+  pokerDealChecks(BL);
   pokerTellChecks();
   pokerAudioChecks(BL);
   await pokerPlaylistChecks(BL);

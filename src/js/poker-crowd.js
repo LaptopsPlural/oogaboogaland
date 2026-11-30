@@ -7,6 +7,9 @@
   const BL = window.BL, S = BL.scene;
   const CELL = 0.5, X0 = -23, Z0 = -35.5, GW = 92, GH = 142, GN = GW * GH, NEAR = 3, WAYPOINTS = 24;
   const PROBE = { bodyRadius: 0.7 }, LEG = { bodyRadius: 0.4 };
+  // The staff are full-sized gorillas (clankers.js's scale, 1), which step and give way at GORILLA's radius: the 0.4 they
+  // kept at nine tenths of that size, grown with them.
+  const GORILLA_SCALE = 1, GORILLA = { bodyRadius: 0.45 }, GORILLA_SAY_Y = 2.33;
   const DI = [1, -1, 0, 0, 1, 1, -1, -1], DJ = [0, 0, 1, -1, 1, -1, 1, -1], DC = [1, 1, 1, 1, Math.SQRT2, Math.SQRT2, Math.SQRT2, Math.SQRT2];
   const cellX = c => X0 + (c % GW + 0.5) * CELL, cellZ = c => Z0 + (Math.floor(c / GW) + 0.5) * CELL;
 
@@ -502,11 +505,13 @@
       }
       standAt(m,s);
     };
+    // A gorilla's own steps, at its radius.
+    const gorillaWalkable = (ax, az, bx, bz, y, height) => walkable(ax, az, bx, bz, y, height, GORILLA);
     const build = m => {
       const s = freeStroll(m);
       if (m.rig === "gorilla") {
-        m.agent = BL.agent.create({ groundAt: ground, walkable, form: "ape", x: s.x, z: s.z, heading: s.yaw, scale: 0.9 });
-        m.root = m.agent.root; m.parts = m.agent.parts;
+        m.agent = BL.agent.create({ groundAt: ground, walkable: gorillaWalkable, form: "ape", x: s.x, z: s.z, heading: s.yaw, scale: GORILLA_SCALE });
+        m.root = m.agent.root; m.parts = m.agent.parts; m.bodyRadius = GORILLA.bodyRadius;
         dressStaff(m);
       } else {
         dressed(m, m.traits);
@@ -766,7 +771,7 @@
     // A line from the member's type, only while fewer than two crowd bubbles are up and its own is down.
     const sayLine = (m, line) => {
       if (bubbles >= BUBBLES || m.talk > 0 || !withinEarshot(m)) return false;
-      if (m.agent) fx.sayAt(m.x, 2.1, m.z, line, SAY); else fx.say(m, line, SAY);
+      if (m.agent) fx.sayAt(m.x, GORILLA_SAY_Y, m.z, line, SAY); else fx.say(m, line, SAY);
       m.talk = TALK; bubbles++;
       return true;
     };

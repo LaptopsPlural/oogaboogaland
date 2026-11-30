@@ -303,7 +303,14 @@ seated Ooga's shoulder. Each chair's front is about 0.15 m from the rail, so a
 seated Ooga is at the table. The table lamps hang 0.6 m lower than before, as
 the tables came down 0.6 m, and closer together over the smaller felt. Guests gather in threes with their drinks in the open aisles, and each
 table has two rings of watchers' places. The dealer
-gorilla stands about as tall as a standing guest. Bar stools are 0.62 m at a
+gorilla stands full-sized, as every clanker in the room does (the island's
+size), leaning over its rail with its hands at the table's edge: the deck held
+out over the felt in its left hand, the right taking each card off it. Every
+card is dealt in the rules' own order and flies to where it rests (the hole
+cards one at a time from left of the button, a burn before each street, the
+folded hands and burns to a messy pile by the dealer), and between hands the
+dealer collects every card face down and shuffles before the next deal
+(`poker-deal.js`). Bar stools are 0.62 m at a
 0.95 m counter whose marble is set back under the top; the cashier's counter is
 0.95 m; the lounges' sofas and armchairs seat at 0.40 m with backs at 0.85 m;
 the low tables are 0.38 m and the rope posts 0.9 m. Everyone seated, at a table,
@@ -586,7 +593,7 @@ flat-colour layout: pass lines, field, come box, the place numbers and a
 proposition box. Its dice are 0.08 m cubes (real dice are about 0.016 m; at that
 size they vanish from standing height), the shared die mesh with pips.
 
-Each table is run by a gorilla in the dealers' jacket, at the dealers' scale:
+Each table is run by a full-sized gorilla in the dealers' jacket:
 the croupier stands behind the roulette wheel, the stickman at the middle of the
 craps table's far long side with his curved stick. Guests are the room's own
 crowd: six places round each roulette layout and seven along the craps rails

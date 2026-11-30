@@ -9,6 +9,13 @@
   // TABLES is the one count of the Ember Den's poker tables: the room lays out that many (poker-models.js), the live
   // floor keeps that many snapshots (poker-live.js) and every host serves that many (server/poker, poker-match.js).
   const TABLES = 8, SEATS = 9, BUY_IN = 1000, SMALL = 5, BIG = 10;
+  // A hand's public presentation sequence (#955): what the table shows, in the order the engine did it, as flat triples
+  // `kind, a, b` in the snapshot's `sequence` (its index over three is the event's place in the hand, and with `hand`
+  // its id). HOLE seat round, one card at a time from left of the button round twice; FOLD seat; BURN; BOARD slot (the
+  // board's 0 to 4); REVEAL seat, each hand turned over at a contested showdown, from left of the button round; RESULT
+  // revealed (1 at a contested showdown, 0 for a win by folds); CANCEL, a sealed hand refunded. No event carries a
+  // card: a face comes from the snapshot's own public `board` and showdown `cards`, so every viewer gets the same list.
+  const PLAY = Object.freeze({ HOLE: 1, BURN: 2, BOARD: 3, FOLD: 4, REVEAL: 5, RESULT: 6, CANCEL: 7 });
   const LABELS = ["High card", "Pair", "Two pair", "Three of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"];
   const word = new Uint32Array(1);
   const randomInt = (bound) => {
@@ -82,7 +89,7 @@
     const seats = new Array(SEATS).fill(null);
     let deck = [], cursor = 0, board = [], phase = "waiting", turn = -1, dealer = -1;
     let currentBet = 0, lastRaise = BIG, hand = 0, version = 0, lastPot = 0, result = null, history = [], smallBlind = -1, bigBlind = -1;
-    let known = new Map(), before = null, beforeDealer = -1;
+    let known = new Map(), before = null, beforeDealer = -1, sequence = [];
     if (initial) {
       if (!sealed || !Array.isArray(initial.seats) || initial.seats.length !== SEATS || !Number.isInteger(initial.dealer) || initial.dealer < -1 || initial.dealer >= SEATS || !Number.isSafeInteger(initial.hand) || initial.hand < 0 || !Number.isSafeInteger(initial.version) || initial.version < 0) throw new Error("Invalid table checkpoint");
       const ids = new Set();
@@ -105,6 +112,8 @@
     const finish = () => {
       if (sealed && contenders().length > 1 && (board.some(c => !known.has(c)) || contenders().some(s => s.cards.some(c => !known.has(c))))) { phase = "reveal"; turn = -1; version++; return; }
       lastPot = pot();
+      if (contenders().length > 1) for (let n = 1; n <= SEATS; n++) { const i = (dealer + n) % SEATS, s = seats[i]; if (s && s.inHand && !s.folded) sequence.push(PLAY.REVEAL, i, 0); }
+      sequence.push(PLAY.RESULT, contenders().length > 1 ? 1 : 0, 0);
       if (contenders().length === 1) {
         const winner = seats.indexOf(contenders()[0]), awards = new Array(SEATS).fill(0); awards[winner] = lastPot;
         result = { awards, pots: [{ amount: lastPot, winners: [winner], refund: false }], revealed: false };
@@ -118,8 +127,9 @@
     const street = () => {
       if (phase === "river") { finish(); return; }
       cursor++; // Burn one card on every street, including an all-in runout.
+      sequence.push(PLAY.BURN, 0, 0);
       const count = phase === "preflop" ? 3 : 1;
-      for (let i = 0; i < count; i++) board.push(deck[cursor++]);
+      for (let i = 0; i < count; i++) { sequence.push(PLAY.BOARD, board.length, 0); board.push(deck[cursor++]); }
       phase = phase === "preflop" ? "flop" : phase === "flop" ? "turn" : "river";
       currentBet = 0; lastRaise = BIG;
       for (const s of seats) if (s) { s.roundBet = 0; s.acted = false; s.lastActedBet = 0; if (!s.folded && s.stack > 0) s.lastAction = ""; }
@@ -163,12 +173,12 @@
       if (seats.filter(s => s && s.stack > 0).length < 2) throw new Error("At least two funded players are needed");
       const fresh = sealed ? Array.from({ length: 52 }, (_, i) => i) : shuffledDeck(); // Fail before mutating any hand or balance.
       before = seats.map(s => s?.stack ?? null); beforeDealer = dealer; known = new Map();
-      deck = fresh; cursor = 0; board = []; result = null; lastPot = 0; hand++; phase = "preflop";
+      deck = fresh; cursor = 0; board = []; sequence = []; result = null; lastPot = 0; hand++; phase = "preflop";
       currentBet = BIG; lastRaise = BIG;
       for (const s of seats) if (s) { s.cards = []; s.inHand = s.stack > 0; s.folded = false; s.roundBet = s.totalBet = 0; s.acted = false; s.lastActedBet = 0; s.lastAction = ""; }
       dealer = next(dealer, s => s.inHand);
       let at = dealer;
-      for (let round = 0; round < 2; round++) for (let n = 0; n < contenders().length; n++) { at = next(at, s => s.inHand); seats[at].cards.push(deck[cursor++]); }
+      for (let round = 0; round < 2; round++) for (let n = 0; n < contenders().length; n++) { at = next(at, s => s.inHand); seats[at].cards.push(deck[cursor++]); sequence.push(PLAY.HOLE, at, round); }
       const sb = contenders().length === 2 ? dealer : next(dealer, s => s.inHand), bb = next(sb, s => s.inHand);
       pay(seats[sb], SMALL); pay(seats[bb], BIG);
       smallBlind = sb; bigBlind = bb; seats[sb].lastAction = "Small blind"; seats[bb].lastAction = "Big blind";
@@ -185,7 +195,7 @@
     const act = (id, action, amount) => {
       const l = legal(id); if (!l) throw new Error("Wait for your turn");
       const s = seats[turn], from = turn;
-      if (action === "fold") { s.folded = true; s.lastAction = "Fold"; log(`${s.name} folds`); }
+      if (action === "fold") { s.folded = true; s.lastAction = "Fold"; sequence.push(PLAY.FOLD, from, 0); log(`${s.name} folds`); }
       else if (action === "check" || action === "call") {
         if (action === "check" && l.call) throw new Error("You must call or fold");
         pay(s, l.call); s.lastAction = s.stack === 0 ? "All in" : l.call ? "Call" : "Check"; log(`${s.name} ${l.call ? `calls ${l.call}` : "checks"}`);
@@ -200,7 +210,7 @@
       s.acted = true; s.lastActedBet = currentBet; advance(from);
     };
     const snapshot = (viewer = null) => ({
-      phase, turn, dealer, smallBlind, bigBlind, currentBet, hand, version, pot: pot(), lastPot, board: sealed ? board.map(c => known.get(c) ?? null) : board.slice(), history: history.slice(),
+      phase, turn, dealer, smallBlind, bigBlind, currentBet, hand, version, pot: pot(), lastPot, board: sealed ? board.map(c => known.get(c) ?? null) : board.slice(), history: history.slice(), sequence: sequence.slice(),
       result: result ? { revealed: result.revealed, names: result.names.slice(), awards: result.awards.slice(), pots: result.pots.map(p => ({ ...p, winners: p.winners.slice() })) } : null,
       seats: seats.map(s => s ? { id: s.id, name: s.name, bot: s.bot, stack: s.stack, inHand: s.inHand, folded: s.folded, roundBet: s.roundBet, totalBet: s.totalBet, lastAction: s.lastAction,
         cards: s.id === viewer || phase === "showdown" && result?.revealed && s.inHand && !s.folded ? s.cards.map(c => sealed ? known.get(c) ?? null : c) : s.cards.map(() => null) } : null),
@@ -226,7 +236,7 @@
       abort: () => {
         if (!playing() || !before) throw new Error("No hand to refund");
         seats.forEach((s, i) => { if (s) { s.stack = before[i]; s.roundBet = s.totalBet = 0; s.cards = []; s.inHand = false; s.folded = false; s.lastAction = ""; } });
-        dealer = beforeDealer; phase = "waiting"; turn = -1; deck = []; board = []; known.clear(); result = null; lastPot = 0; smallBlind = bigBlind = -1; log("Hand canceled · all play chips refunded");
+        dealer = beforeDealer; phase = "waiting"; turn = -1; deck = []; sequence.push(PLAY.CANCEL, 0, 0); board = []; known.clear(); result = null; lastPot = 0; smallBlind = bigBlind = -1; log("Hand canceled · all play chips refunded");
       }
     });
     return api;
@@ -240,5 +250,5 @@
     else if (l.call && !strong && roll < (l.call > own.stack / 3 ? 65 : 18)) table.act(id, "fold");
     else table.act(id, l.check ? "check" : "call");
   };
-  BL.pokerRules = { TABLES, SEATS, BUY_IN, SMALL, BIG, randomInt, shuffledDeck, evaluate, settle, create: () => create(), createSealed: initial => create(true, initial), botAction, cardName };
+  BL.pokerRules = { TABLES, SEATS, PLAY, BUY_IN, SMALL, BIG, randomInt, shuffledDeck, evaluate, settle, create: () => create(), createSealed: initial => create(true, initial), botAction, cardName };
 })();

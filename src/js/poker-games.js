@@ -24,10 +24,14 @@
   const CRAPS = Object.freeze({ L: 3.8, W: 1.6, RAIL_TOP: 0.95, FELT: 0.75, LEDGE: 0.89, WALL: 0.2, DIE: 0.08, STICK: 1.5, STICKMAN_X: 0.35 });
   // Each kind's walk block in its own frame, half-extents along its length (x) and across (z).
   const FOOT = Object.freeze({ roulette: Object.freeze({ hx: ROULETTE.L / 2, hz: ROULETTE.W / 2 }), craps: Object.freeze({ hx: CRAPS.L / 2, hz: CRAPS.W / 2 }) });
-  // Where the croupier and the stickman stand in their table's frame (facing +z, the table's middle), 0.42 m off the
-  // edge as the guests are.
-  const STAFF_DEPTH = .24;
-  const STAFF = Object.freeze({ roulette: Object.freeze({ x: ROULETTE.WHEEL_X, z: -(ROULETTE.W / 2 + 0.42) }), craps: Object.freeze({ x: CRAPS.STICKMAN_X, z: -(CRAPS.W / 2 + 0.42) }) });
+  // Where the croupier and the stickman stand in their table's frame (facing +z, the table's middle): full-sized gorillas
+  // (clankers.js's scale, 1), STAFF_OFF off the edge so the belly clears the rail, each a walk block STAFF_HALF either
+  // side and STAFF_DEPTH before and behind (its back 0.25 m behind its feet).
+  const STAFF_OFF = 0.5, STAFF_DEPTH = .3, STAFF_HALF = .45;
+  const STAFF = Object.freeze({ roulette: Object.freeze({ x: ROULETTE.WHEEL_X, z: -(ROULETTE.W / 2 + STAFF_OFF) }), craps: Object.freeze({ x: CRAPS.STICKMAN_X, z: -(CRAPS.W / 2 + STAFF_OFF) }) });
+  // A full-sized gorilla's shoulders stand SHOULDER_X either side of it, SHOULDER_Y up and SHOULDER_Z ahead of its feet;
+  // its fists reach REACH from them. A hand target past that is held at it.
+  const SHOULDER_X = 0.488, SHOULDER_Y = 1.72, SHOULDER_Z = 0.043, REACH = 1.06;
   // The guests' places in the table's frame, 0.42 m off its edge and at least 1 m apart (the crowd counts a place
   // taken when anyone stands within 1 m of it): six round the roulette layout end, seven along the craps rails and
   // the shooter at the end the dice are thrown from.
@@ -323,9 +327,41 @@
   const QUAT = BL.math.quat, SPIN_Q = QUAT.create();
   // The crowd's cues (poker-crowd.js `gameCue`), by number.
   const GAME = Object.freeze({ BET: 1, LEAN: 2, SPLIT: 3, CHEER: 4, GROAN: 5, SHAKE: 6, TOSS: 7 });
+  // ---- the arm aim ----
+  // How far over the bottom of a driver arm its hand is (clanker-body.js `HAND_UP`: the new fist is carried there).
+  const HAND_UP = 0.08;
+  const AIM_CLAMP = v => v < -1 ? -1 : v > 1 ? 1 : v;
+  /**
+   * Points `agent`'s driver arm `side` ("armL" or "armR") at the hand target `v[o]`, `v[o + 1]`, `v[o + 2]` (a typed array,
+   * so no fraction is boxed across the call), in the frame the agent's root stands in, and stretches it to reach exactly
+   * there, so the new body's fist comes to that point, its elbow bending to reach it (inside the new arm's reach).
+   * Without the new body the old arm only points. Allocates nothing. The croupiers here and the poker dealers
+   * (poker-deal.js) are posed with it.
+   */
+  const aim = (agent, side, v, o) => {
+    const S = BL.scene, arm = agent.parts[side], hips = agent.hips, root = hips.parent, s = root.scale.x || 1, chest = agent.chest;
+    let lx = (v[o] - root.position.x) / s, ly = (v[o + 1] - root.position.y) / s, lz = (v[o + 2] - root.position.z) / s;
+    const h = root.rotation.y;
+    if (h) { const c = Math.cos(h), sn = Math.sin(h), rx = c * lx - sn * lz; lz = sn * lx + c * lz; lx = rx; }
+    lx -= hips.position.x; ly -= hips.position.y; lz -= hips.position.z;
+    const p = chest.rotation.x, cp = Math.cos(p), sp = Math.sin(p), cy = ly * cp + lz * sp, cz = -ly * sp + lz * cp;
+    const dx = lx - arm.position.x, dy = cy - arm.position.y, dz = cz - arm.position.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+    arm.rotation.x = Math.atan2(-dz, -dy); arm.rotation.y = 0; arm.rotation.z = Math.asin(AIM_CLAMP(dx / d));
+    arm.scale.y = agent.body ? d / -(S.boundsOf(arm.geometry).min[1] + HAND_UP) : 1;
+  };
   // A table's point (lx, y, lz) in its own frame to the room, into `out`.
   const toRoom = (t, lx, lz, out) => { const c = Math.cos(t.yaw), s = Math.sin(t.yaw); out.x = t.x + lx * c + lz * s; out.z = t.z - lx * s + lz * c; return out; };
   const AT = { x: 0, z: 0 };
+  // Points the staff's arm `side` at HAND (x, y, z in its table's frame, written first), held inside its reach.
+  const HAND = new Float64Array(3);
+  const reachFor = (t, side) => {
+    const st = STAFF[t.kind], sx = st.x + (side === "armL" ? SHOULDER_X : -SHOULDER_X), sy = SHOULDER_Y, sz = st.z + SHOULDER_Z;
+    let dx = HAND[0] - sx, dy = HAND[1] - sy, dz = HAND[2] - sz;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (d > REACH) { const k = REACH / d; dx *= k; dy *= k; dz *= k; }
+    HAND[0] = sx + dx; HAND[1] = sy + dy; HAND[2] = sz + dz;
+    aim(t.agent, side, HAND, 0);
+  };
   /**
    * Builds the gaming tables for `layout` (`{ kind, x, z, yaw }` each) on the set `lite` picks, the staff dressed in
    * `dress` (`{ jacket, sleeve, cuff }`, the poker dealers' meshes) at `scale`. Returns the handle the scene ticks.
@@ -468,9 +504,20 @@
       }
       if (crossed(prev, now, RT.CLEARED)) { for (let c = 0; c < R_CHIPS; c++) t.chips[c].visible = false; t.chipCount = 0; t.marker.visible = false; }
       if (!t.far) {
-        const a = t.agent.parts;
-        a.armL.rotation.x = -0.5 - 1.1 * bump(now, RT.CALL, RT.CALL + 0.9);
-        a.armR.rotation.x = -0.45 - 0.75 * bump(now, RT.SPIN - 0.4, RT.SPIN + 0.3) - 0.6 * bump(now, DROP + 0.2, DROP + 1.2) - (now > RT.CLEAR && now < RT.CLEARED ? 0.45 + 0.25 * Math.sin((now - RT.CLEAR) * 6) : 0);
+        // Both hands rest on the rail beside the wheel; the left waves over the layout at the call, the right flicks the
+        // ball at the wheel's rim, sets the marker toward its number and sweeps the layout clear.
+        const R = ROULETTE, st = STAFF.roulette, rail = R.RAIL_TOP + 0.09, edge = -R.W / 2 + 0.04;
+        // (each move's weight, `bump` written out, so a frame here hands no fraction over a call)
+        const call = now > RT.CALL && now < RT.CALL + 0.9 ? Math.sin(Math.PI * (now - RT.CALL) / 0.9) : 0;
+        const spin = now > RT.SPIN - 0.4 && now < RT.SPIN + 0.3 ? Math.sin(Math.PI * (now - RT.SPIN + 0.4) / 0.7) : 0;
+        const mark = now > DROP + 0.2 && now < DROP + 1.2 ? Math.sin(Math.PI * (now - DROP - 0.2)) : 0;
+        const clear = now > RT.CLEAR && now < RT.CLEARED ? Math.sin(Math.PI * (now - RT.CLEAR) / (RT.CLEARED - RT.CLEAR)) : 0, n = t.number < 0 ? 0 : t.number;
+        HAND[0] = st.x + 0.34 + 0.51 * call; HAND[1] = rail + 0.03 * call; HAND[2] = edge + 0.36 * call; reachFor(t, "armL");
+        let x = st.x - 0.34, y = rail, z = edge;
+        x += (R.WHEEL_X - 0.25 - x) * spin; y += (R.TRACK_Y + 0.1 - y) * spin; z += (-0.32 - z) * spin;
+        x += (CELL[n * 2] - x) * mark; y += (R.TOP + 0.12 - y) * mark; z += (CELL[n * 2 + 1] - z) * mark;
+        x += (st.x + 0.75 + 0.25 * Math.sin((now - RT.CLEAR) * 6) - x) * clear; y += (R.TOP + 0.1 - y) * clear; z += (-0.2 - z) * clear;
+        HAND[0] = x; HAND[1] = y; HAND[2] = z; reachFor(t, "armR");
       }
     };
 
@@ -530,7 +577,8 @@
     // The stick: its tip at (tx, tz) on the felt, its butt in the stickman's hands, held level at his hands' height
     // while the tip is out at the stick's reach; nearer in, the butt comes back at most `HOLD_BACK` behind his hands and
     // rises instead, so the stick stands steeper and never pokes out behind him. His arms follow its reach.
-    const STICK_HAND_Y = 1.02, HAND_X = CRAPS.STICKMAN_X - 0.05, HAND_Z = -CRAPS.W / 2 - 0.1, HOLD_BACK = 0.2;
+    // (his hands over the rail's edge, clear of a full-sized gorilla's belly, which the butt never comes back into)
+    const STICK_HAND_Y = 1.1, HAND_X = CRAPS.STICKMAN_X - 0.05, HAND_Z = -CRAPS.W / 2 + 0.02, HOLD_BACK = 0.04;
     const STICK_FLAT = Math.sqrt(CRAPS.STICK * CRAPS.STICK - (STICK_HAND_Y - CRAPS.FELT - 0.03) ** 2);
     const poseStick = t => {
       const C = CRAPS, n = t.stick, tx = t.tipX, tz = t.tipZ, ty = C.FELT + 0.03, dx = tx - HAND_X, dz = tz - HAND_Z, flatD = Math.sqrt(dx * dx + dz * dz) || 1e-6, ux = dx / flatD, uz = dz / flatD;
@@ -539,8 +587,10 @@
       if (flatD + HOLD_BACK < STICK_FLAT) { back = flatD + HOLD_BACK; by = ty + Math.sqrt(C.STICK * C.STICK - back * back); }
       n.position.x = tx - ux * back; n.position.y = by; n.position.z = tz - uz * back;
       n.rotation.y = Math.atan2(dx, dz); n.rotation.x = Math.atan2(by - ty, back);
-      const reach = Math.min(1, Math.max(0, flatD - 0.4) / 1.6), a = t.agent.parts;
-      a.armR.rotation.x = -0.55 - 0.55 * reach; a.armL.rotation.x = -0.6 - 0.3 * reach;
+      // Both fists on the stick: the right at its butt, the left a third of a metre along it toward the tip.
+      const bx = n.position.x, bz = n.position.z, sx = (tx - bx) / C.STICK, sy = (ty - by) / C.STICK, sz = (tz - bz) / C.STICK;
+      HAND[0] = bx + sx * 0.06; HAND[1] = by + sy * 0.06; HAND[2] = bz + sz * 0.06; reachFor(t, "armR");
+      HAND[0] = bx + sx * 0.36; HAND[1] = by + sy * 0.36; HAND[2] = bz + sz * 0.36; reachFor(t, "armL");
     };
     const IDLE_TIP_X = CRAPS.STICKMAN_X - 0.1, IDLE_TIP_Z = -CRAPS.W / 2 + CRAPS.WALL + 0.3;
     // A stack on the pass line before each guest at the rails, from the pool, as a come-out roll is pushed out.
@@ -697,6 +747,6 @@
     return Object.freeze({ x: L.x + s.x * c + s.z * sn, z: L.z - s.x * sn + s.z * c, yaw: Math.atan2(fx, fz) + L.yaw, role: s.role });
   });
 
-  BL.pokerGames = Object.freeze({ ROULETTE, CRAPS, FOOT, STAFF, STAFF_DEPTH, SPOTS, CYCLE, RT, CT, GAME, POCKETS, IS_RED, POCKET_ANGLE, CELL, NUMBERS, R_CHIPS, C_CHIPS, PATH, STEP, FAR, HEAR, LINES, TOOLTIP, WATCH_ONLY,
+  BL.pokerGames = Object.freeze({ aim, ROULETTE, CRAPS, FOOT, STAFF, STAFF_DEPTH, STAFF_HALF, SPOTS, CYCLE, RT, CT, GAME, POCKETS, IS_RED, POCKET_ANGLE, CELL, NUMBERS, R_CHIPS, C_CHIPS, PATH, STEP, FAR, HEAR, LINES, TOOLTIP, WATCH_ONLY,
     drawPocket, drawDice, crapsOutcome, spotsFor, build, geometry: (liteSet = false) => geo(liteSet) });
 })();
