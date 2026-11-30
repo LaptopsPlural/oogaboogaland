@@ -75,15 +75,14 @@
   // Event kinds.
   const HOLE = 1, BURN = 2, BOARD = 3, FOLD = 4, REVEAL = 5, HOLD = 6, COLLECT = 7, SHUFFLE = 8, GESTURE = 9;
   const KIND = Object.freeze({ HOLE, BURN, BOARD, FOLD, REVEAL, HOLD, COLLECT, SHUFFLE, GESTURE });
-  // Timings (s, at rate 1): the free hand's reach to the deck before a card leaves it (TAKE), the beat from one card to
-  // the next after it leaves (BEAT_*), a flight's time (FLY + FLY_M a metre), a fold's slide, a hand turned over, the
-  // showdown's hold (SHOW, after a fold win FOLD_WIN), the collect's beat between cards and its flight, and the shuffle.
-  const TAKE = 0.12, BEAT_HOLE = 0.12, BEAT_BURN = 0.22, BEAT_BOARD = 0.16, FLY = 0.2, FLY_M = 0.1;
-  const SLIDE = 0.45, BEAT_FOLD = 0.12, TURN = 0.35, BEAT_REVEAL = 0.22, SHOW = 2.2, FOLD_WIN = 1.1, PICK = 0.045, BACK = 0.4;
-  // The shuffle's stages, each the end of its time: gather into both hands, then twice split, riffle, bridge and square,
-  // then a cut (lift the top half aside, set the rest on it, back to the middle), then the deck back to the left hand.
-  const SH_GATHER = 0.35, SH_SPLIT = 0.22, SH_RIFFLE = 0.45, SH_BRIDGE = 0.32, SH_SQUARE = 0.2, SH_ROUND = SH_SPLIT + SH_RIFFLE + SH_BRIDGE + SH_SQUARE;
-  const SH_CUT = 0.6, SH_HOME = 0.3, SH_TIME = SH_GATHER + 2 * SH_ROUND + SH_CUT + SH_HOME;
+  // Timings (s, at rate 1): the dealer's pace the server times its clocks by too (poker-rules.js `DEAL`), and the page's
+  // own a fold's slide and a hand turned over. The shuffle's stages are each the end of its time: gather into both hands,
+  // then twice split, riffle, bridge and square, then a cut (lift the top half aside, set the rest on it, back to the
+  // middle), then the deck back to the left hand.
+  const { TAKE, BEAT_HOLE, BEAT_BURN, BEAT_BOARD, FLY, FLY_M, BEAT_FOLD, BEAT_REVEAL, SHOW, FOLD_WIN, PICK, BACK } = BL.pokerRules.DEAL;
+  const SLIDE = 0.45, TURN = 0.35;
+  const { GATHER: SH_GATHER, SPLIT: SH_SPLIT, RIFFLE: SH_RIFFLE, BRIDGE: SH_BRIDGE, SQUARE: SH_SQUARE, CUT: SH_CUT, HOME: SH_HOME } = BL.pokerRules.DEAL;
+  const SH_ROUND = SH_SPLIT + SH_RIFFLE + SH_BRIDGE + SH_SQUARE, SH_TIME = SH_GATHER + 2 * SH_ROUND + SH_CUT + SH_HOME;
   // A queue more than LAG seconds behind snaps; behind by more than CATCH it plays up to MAX_RATE times as fast.
   const LAG = 9, CATCH = 1.2, MAX_RATE = 4;
   // An event's whole time, added up here once (a sum made as an event starts would be a new heap number each time).

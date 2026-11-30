@@ -677,7 +677,7 @@ leaving the room stops it.
   a full raise. No betting into an uncontested dry side pot.
 - Refills are free between hands when below 1,000. A table holds at most 20,000
   chips (`TABLE_MAX`): a join or refill adds only the room left under it, and
-  winnings are never cut. A practice table makes the room first, so a refill or a
+  winnings are never cut. A practice table (and a hosted one, with an account's kept chips) makes the room first, so a refill or a
   seat there is always a whole 1,000: the richest bot cashes out down to 1,000
   until none holds more, then the visitor, if they hold the rest, racks just what
   is still short. Racked chips stay theirs (shown beside their balance, outside
@@ -710,7 +710,7 @@ statistical tests cannot prove a particular hand was honestly shuffled.
 
 | Method | Meaning |
 | --- | --- |
-| `join(id, name, bot, seatIndex)` | Take a free seat between hands with 1,000 (a sealed table: at most the room left under `TABLE_MAX`); default index selects the first free seat. |
+| `join(id, name, bot, seatIndex, style, stack)` | Take a free seat between hands with 1,000 (a sealed table: at most the room left under `TABLE_MAX`); default index selects the first free seat. `style` is the seat's chip style. `stack` seats a player with chips of their own instead (a hosted table's kept chips), never cut: with racks, what does not fit under `TABLE_MAX` goes on their rack; without, the join is refused unless it fits. |
 | `leave(id)` | Stand between hands; rejects mid-hand removal. |
 | `refill(id)` | Refill to 1,000 between hands, from the player's own rack first, then free (a sealed table: within the room left under `TABLE_MAX`, and no racks). |
 | `start()` | Deal with at least two funded seats; reject overlapping hands. |

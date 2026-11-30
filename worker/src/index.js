@@ -20,13 +20,14 @@ import { handleHighscores } from "./highscores.js";
 import { handleArcadePlays } from "./arcade-plays.js";
 import { handleCloudHopperReplays } from "./cloud-hopper-replays.js";
 import { pruneCloudHopperReplays } from "./cloud-hopper-replay-store.js";
-import { allowed, asPlayer, fromSite, getSessionForRemoval, readBody, serviceSession, text } from "./http.js";
+import { allowed, asPlayer, asWatcher, clientIp, fromSite, getSessionForRemoval, readBody, serviceSession, text } from "./http.js";
 import { handlePoker } from "./poker.js";
 import { handleTess, pruneTess } from "./tess.js";
 import { handleWorld, handleWorldLive } from "./world.js";
 import { handleTotems } from "./totems.js";
 import { handleRepoTotems } from "./repo-totems.js";
-import { gameName } from "./games.js";
+import { GAME_KINDS, gameName } from "./games.js";
+import { handleGameSummaries } from "./game-summaries.js";
 import { handleInspect } from "./inspect.js";
 import { handleKeepMusic, handleLectureAudio } from "./lecture-audio.js";
 import { handleArt } from "./art-assets.js";
@@ -62,7 +63,8 @@ const handleRoom = async (request, env, ctx) => {
 
 // A hosted game's socket, `/game/<kind>/<venue>` (game-host.js): only a game and venue the registry names (games.js)
 // reaches an object, so no page makes one; who the player is is decided here, as for the room. An object is made where
-// `GAME_LOCATION_HINT` says (a region such as "enam"), else near whoever first connects, and stays there.
+// `GAME_LOCATION_HINT` says (a region such as "enam"), else near whoever first connects, and stays there. A kind anyone
+// may watch (`watchers`: Ember Den's tables) takes a page with no session as a watcher, limited by its address.
 const handleGame = async (request, env, url, ctx) => {
   if (request.headers.get("upgrade") !== "websocket") return text("Expected WebSocket", 426);
   if (!fromSite(request, env.SITE_ORIGIN)) return text("Forbidden", 403);
@@ -71,13 +73,17 @@ const handleGame = async (request, env, url, ctx) => {
   if (!name || !env.GAMES) return text("No such game", 404);
   const found = await serviceSession(request, env);
   if (found instanceof Response) return found;
-  if (!found) return text("Sign in first", 401);
+  const hint = env.GAME_LOCATION_HINT, object = () => env.GAMES.get(env.GAMES.idFromName(name), hint ? { locationHint: hint } : undefined);
+  if (!found) {
+    if (!GAME_KINDS.get(kind).watchers) return text("Sign in first", 401);
+    if (!(await allowed(env.GAME_LIMITER, `ip:${clientIp(request)}`))) return text("Too many reconnects", 429);
+    return object().fetch(asWatcher(request, name));
+  }
   if (!(await allowed(env.GAME_LIMITER, String(found.player.id)))) {
     inspectEdge(env, ctx, "limited", found.player, { which: "game" });
     return text("Too many reconnects", 429);
   }
-  const hint = env.GAME_LOCATION_HINT;
-  return env.GAMES.get(env.GAMES.idFromName(name), hint ? { locationHint: hint } : undefined).fetch(asPlayer(request, found, { "x-game-name": name }));
+  return object().fetch(asPlayer(request, found, { "x-game-name": name }));
 };
 
 // A voice call's body: a session description, however many tracks it carries.
@@ -129,6 +135,7 @@ export default {
     if (url.pathname === "/api/world") return handleWorld(request, env, ctx);
     if (url.pathname === "/api/world/live") return handleWorldLive(request, env);
     if (url.pathname === "/api/chats" || url.pathname.startsWith("/api/chats/")) return handleChats(request, env, url);
+    if (url.pathname.startsWith("/api/games/")) return handleGameSummaries(request, env, url, ctx);
     if (url.pathname.startsWith("/api/")) return handleApi(request, env, url);
     if (url.pathname === "/room") return handleRoom(request, env, ctx);
     if (url.pathname.startsWith("/game/")) return handleGame(request, env, url, ctx);

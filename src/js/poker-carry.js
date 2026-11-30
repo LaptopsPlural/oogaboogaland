@@ -10,7 +10,9 @@
 // seed; nothing allocates once the caller's objects exist. Loads in Node beside math.js; touches no scene or DOM.
 (() => {
   "use strict";
-  const BL = window.BL, Q = BL.math.quat;
+  // Also read by the Worker's hosted tables (worker/src/games/poker.js: the NPC seats and the table count).
+  const scope = typeof window === "undefined" ? globalThis : window;
+  const BL = scope.BL, Q = BL.math.quat;
   const TAU = Math.PI * 2, UP = -Math.PI;
   // Timings, seconds: the lift from the chair to overhead (the hands grip at GRIP_AT of it, the figure leaves the
   // chair from HOIST_FROM), the wind-up and the release (the figure leaves the hands at RELEASE_AT of it).

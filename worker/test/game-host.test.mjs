@@ -68,7 +68,7 @@ const harness = ({ stored = new Map(), env = {}, late = () => 0 } = {}) => {
   runInNewContext(source, context);
   let ready = null;
   const alarm = { at: null };
-  const storage = { get: async (k) => stored.get(k), put: async (k, v) => { stored.set(k, structuredClone(v)); }, delete: async (k) => { stored.delete(k); },
+  const storage = { list: async ({ prefix }) => new Map([...stored].filter(([k]) => k.startsWith(prefix))), get: async (k) => stored.get(k), put: async (k, v) => { stored.set(k, structuredClone(v)); }, delete: async (k) => { stored.delete(k); },
     getAlarm: async () => alarm.at, setAlarm: async (at) => { alarm.at = at; } };
   const ctx = { setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => (ready = fn()), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed && ws.store), storage };

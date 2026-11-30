@@ -53679,7 +53679,7 @@ const pokerDealChecks = (BL) => {
   {
     const own = { window: { BL: {} } }, read = f => readFileSync(new URL("../src/js/" + f, import.meta.url), "utf8");
     runInNewContext(read("math.js"), own); runInNewContext(read("scene.js"), own);
-    own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY }; own.window.BL.pokerCards = { STACK: BL.pokerCards.STACK, LEVELS: BL.pokerCards.LEVELS };
+    own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY, DEAL: R.DEAL }; own.window.BL.pokerCards = { STACK: BL.pokerCards.STACK, LEVELS: BL.pokerCards.LEVELS };
     own.PM = {}; for (const k of ["ZONES", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
     runInNewContext(`(() => { const BL = window.BL, geo = () => ({ verts: [], faces: [], castShadow: true }), turn = { x: 0, y: 0, z: 0 };
       const stub = { scopedMap: () => new Map(), track: () => ({ use() {} }), dieRotationFor: () => turn, geometry: geo,

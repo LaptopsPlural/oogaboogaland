@@ -43,9 +43,10 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
     catalogFor: () => catalog || ({ read: async () => ({ revision: "fixture", generation: 0, rows: cast }), fresh: () => true }),
     createOwnedCharacterLookup: (rows) => createOwnedCharacterLookup(rows, lookup) }, ["contributorFor", "contributorForEnv", "contributorDecision"]);
   const http = load("http", { ...cookies, ...db, ...access, oogatron }, ["json", "text", "redirect", "fromSite", "safeNext",
-    "clientIp", "allowed", "sessionToken", "getSessionFromRequest", "getSessionForRemoval", "readBody", "serviceSession", "asPlayer"]);
+    "clientIp", "allowed", "sessionToken", "getSessionFromRequest", "getSessionForRemoval", "readBody", "serviceSession", "asPlayer", "asWatcher"]);
   const auth = load("auth", { ...cookies, ...crypto, ...db, ...http, ...access, oogatron, revokeChats, fetch: fetcher }, ["handleAuth"]);
-  const api = load("api", { ...cookies, ...db, ...http, ...equipmentModel, turnConfigured, GAME_KINDS, revokeChats }, ["handleApi"]);
+  const summaries = load("game-summaries", { ...http, GAME_KINDS, gameName }, ["handleGameSummaries", "createGameSummaries", "forgetGameAccounts", "SUMMARY_MAX_AGE"]);
+  const api = load("api", { ...cookies, ...db, ...http, ...equipmentModel, turnConfigured, GAME_KINDS, revokeChats, ...summaries }, ["handleApi"]);
   const equipment = load("equipment", { ...http, ...crypto, ...equipmentModel, equipmentHatArchive, equipmentHats, equipmentWardrobe }, ["handleEquipment", "handleEquipmentCatalog", "handleEquipmentHat", "handleWardrobeCatalog", "createEquipmentHandler"]);
   const donations = load("donations", http, ["handleDonations"]);
   const tess = load("tess", { ...http, Anthropic: anthropic, FACTS: facts, RULES }, ["handleTess", "pruneTess", "ask", "RESERVE"]);
@@ -58,6 +59,6 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
   const worldReport = load("world-report", {}, ["WORLD_NAME", "worldReporter"]);
   const world = load("world", { ...http, ...inspectReport, ...cpuModel, ...worldReport }, ["handleWorld", "createWorldHandler", "handleWorldLive", "createWorldLiveHandler",
     "answerFor", "REFRESH_MS", "LIVE_MS", "EMPTY_MS", "RETRY_S"]);
-  const main = load("index", { ...http, ...db, ...auth, ...api, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...inspect, ...world, inspectEdge: inspectReport.inspectEdge, gameName }, ["worker"]);
-  return { ...http, ...auth, ...api, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...inspect, ...worldReport, ...world, ...main };
+  const main = load("index", { ...http, ...db, ...auth, ...api, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...inspect, ...world, ...summaries, inspectEdge: inspectReport.inspectEdge, gameName, GAME_KINDS }, ["worker"]);
+  return { ...http, ...summaries, ...auth, ...api, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...inspect, ...worldReport, ...world, ...main };
 };

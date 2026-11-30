@@ -97,10 +97,20 @@ export const serviceSession = async (request, env) => {
   }
 };
 
+// A hosted game's socket for a page nobody signed in on (a kind with `watchers`, game-host.js): no identity at all, only
+// the game's name and that it watches, and nothing a client sent of its own.
+export const asWatcher = (request, name) => {
+  const headers = new Headers(request.headers);
+  for (const key of [...headers.keys()]) if (key.startsWith("x-player-") || key.startsWith("x-game-")) headers.delete(key);
+  headers.set("x-game-name", name);
+  headers.set("x-game-watcher", "1");
+  return new Request(request, { headers });
+};
+
 // The request passed on to a socket's object, with the player as the session says and nothing a client sent of its own.
 export const asPlayer = (request, found, extra = null) => {
   const headers = new Headers(request.headers);
-  for (const name of [...headers.keys()]) if (name.startsWith("x-player-") || name === "x-game-name") headers.delete(name);
+  for (const name of [...headers.keys()]) if (name.startsWith("x-player-") || name.startsWith("x-game-")) headers.delete(name);
   headers.set("x-player-id", String(found.player.id));
   headers.set("x-player-login", found.player.login);
   headers.set("x-player-display", found.player.display || found.player.login);

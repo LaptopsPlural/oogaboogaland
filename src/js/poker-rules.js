@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   // Loadable as a classic script on the page and in Node, and as a module import in a Worker (no `window` there): a
-  // host for the tables, such as the Durable Object poker host, imports this file and reads `BL.pokerRules.TABLES`.
+  // host for the tables (worker/src/games/poker.js) imports this file and reads `BL.pokerRules.TABLES`.
   const scope = typeof window === "undefined" ? globalThis : window;
   const BL = scope.BL = scope.BL || {};
   // TABLES is the one count of the Ember Den's poker tables: the room lays out that many (poker-models.js), the live
@@ -21,6 +21,15 @@
   // revealed (1 at a contested showdown, 0 for a win by folds); CANCEL, a sealed hand refunded. No event carries a
   // card: a face comes from the snapshot's own public `board` and showdown `cards`, so every viewer gets the same list.
   const PLAY = Object.freeze({ HOLE: 1, BURN: 2, BOARD: 3, FOLD: 4, REVEAL: 5, RESULT: 6, CANCEL: 7 });
+  // The dealer's pace, s: the page's dealer plays the sequence at these (poker-deal.js) and a hosted table's server times
+  // its clocks by them (worker/src/games/poker-play.js), so the two never drift. The free hand's reach to the deck before a
+  // card leaves it (TAKE), the beat from one card to the next after it leaves (BEAT_*), a flight's time (FLY + FLY_M a
+  // metre), the fold's and a hand turned over's beats, the showdown's hold (SHOW, after a fold win FOLD_WIN), the
+  // collect's beat between cards and its flight (PICK, BACK), and the shuffle's stages, each its own time: gather into
+  // both hands, then twice split, riffle, bridge and square, then a cut, then the deck back to the left hand.
+  const DEAL = Object.freeze({ TAKE: 0.12, BEAT_HOLE: 0.12, BEAT_BURN: 0.22, BEAT_BOARD: 0.16, FLY: 0.2, FLY_M: 0.1, BEAT_FOLD: 0.12,
+    BEAT_REVEAL: 0.22, SHOW: 2.2, FOLD_WIN: 1.1, PICK: 0.045, BACK: 0.4,
+    GATHER: 0.35, SPLIT: 0.22, RIFFLE: 0.45, BRIDGE: 0.32, SQUARE: 0.2, CUT: 0.6, HOME: 0.3 });
   const LABELS = ["High card", "Pair", "Two pair", "Three of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"];
   const word = new Uint32Array(1);
   // A seat's chip stacking style (poker-chips.js lays the stacks out by it): STYLES of them, 0 to STYLES - 1. A seat
@@ -166,12 +175,13 @@
       if (turn < 0) { street(); if (playing() && phase !== "reveal") advance(dealer); }
     };
     // The chips a join or refill may add: the room left under TABLE_MAX.
-    // A table made with `racks` (the practice ones) gives each player a rack: chips of their own put by off the felt,
-    // outside the table's total. Any other (a hosted table keeps only stacks) never moves a person's chips.
+    // A table made with `racks` (the practice ones, and the Worker's hosted ones) gives each player a rack: chips of their
+    // own put by off the felt, outside the table's total. Any other (a sealed table) never moves a person's chips.
     const room = () => TABLE_MAX - seats.reduce((n, s) => n + (s ? s.stack + s.totalBet : 0), 0);
-    // A practice table short of room for `need` chips (at most a buy-in) makes it, between hands: its richest computer
-    // opponent cashes out down to a buy-in, until none holds more; then, with racks, its richest player racks what is still short,
-    // never below a buy-in. A player's chips are never taken: stack and rack together stay what they were.
+    // A table short of room for `need` chips (a buy-in, or the chips a hosted player brings) makes it, between hands: its
+    // richest computer opponent cashes out down to a buy-in, until none holds more; then, with racks, its richest player
+    // racks what is still short, never below a buy-in. A player's chips are never taken: stack and rack together stay
+    // what they were.
     const makeRoom = need => {
       if (sealed) return;
       let short;
@@ -184,13 +194,23 @@
         rich.stack -= put; rich.rack += put; log(`${rich.name} racks ${put} · still theirs`);
       }
     };
-    const join = (id, name, bot = false, index = -1, style) => {
+    // `stack` seats a player with the chips their account kept at a hosted table (worker/src/games/poker.js); null takes
+    // a buy-in, as a practice seat does.
+    const join = (id, name, bot = false, index = -1, style, stack = null) => {
       if (playing()) throw new Error("Take a seat between hands");
       if (typeof id !== "string" || !id.length || seats.some(s => s && s.id === id)) throw new Error("Player already seated or invalid");
+      if (stack !== null && (!Number.isSafeInteger(stack) || stack < 1 || stack > 1000000000)) throw new Error("Invalid stack");
       if (index === -1) index = seats.indexOf(null);
       if (!Number.isInteger(index) || index < 0 || index >= SEATS || seats[index]) throw new Error("No free seat");
-      makeRoom(BUY_IN);
-      seats[index] = { id, name: String(name).slice(0, 32), bot: !!bot, style: 0, rack: 0, stack: Math.min(BUY_IN, room()), cards: [], inHand: false, folded: false, roundBet: 0, totalBet: 0, acted: false, lastActedBet: 0, lastAction: "" };
+      // Chips a player brings (`stack`) are their own and never cut. A table with racks (practice, and the hosted ones)
+      // makes room for at least a buy-in of them and puts what still does not fit on the player's own rack, off the felt;
+      // any other makes room for them all, or refuses the join with the table unchanged but for computer opponents
+      // cashed out.
+      let felt, rack = 0;
+      if (stack === null) { makeRoom(BUY_IN); felt = Math.min(BUY_IN, room()); }
+      else if (racks) { makeRoom(Math.min(stack, BUY_IN)); felt = Math.min(stack, room()); rack = stack - felt; }
+      else { makeRoom(stack); if (stack > room()) throw new Error("No room at this table for your chips"); felt = stack; }
+      seats[index] = { id, name: String(name).slice(0, 32), bot: !!bot, style: 0, rack, stack: felt, cards: [], inHand: false, folded: false, roundBet: 0, totalBet: 0, acted: false, lastActedBet: 0, lastAction: "" };
       seats[index].style = chipStyle(style, id, seats[index].name);
       log(`${seats[index].name} takes seat ${index + 1}`); return index;
     };
@@ -267,6 +287,17 @@
       legal: legal(viewer)
     });
     const api = { join, leave, refill, restyle, start, act, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
+    // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
+    if (!sealed) Object.assign(api, {
+      dump: () => JSON.parse(JSON.stringify({ seats, deck, cursor, board, phase, turn, dealer, currentBet, lastRaise, hand, version, lastPot, result, history, smallBlind, bigBlind, sequence })),
+      load: d => {
+        const c = JSON.parse(JSON.stringify(d));
+        for (let i = 0; i < SEATS; i++) seats[i] = c.seats[i] || null;
+        ({ deck, cursor, board, phase, turn, dealer, currentBet, lastRaise, hand, version, lastPot, result, history, smallBlind, bigBlind } = c);
+        sequence = Array.isArray(c.sequence) ? c.sequence : [];
+      }
+    });
     if (sealed) Object.assign(api, {
       checkpoint: () => ({ seats: seats.map(s => s && ({ id: s.id, name: s.name, style: s.style, stack: s.stack })), dealer, hand, version }),
       plan: () => ({ holes: seats.map(s => s?.inHand ? { id: s.id, positions: s.cards.slice(), folded: s.folded } : null), board: board.slice(), reveal: phase === "reveal" }),
@@ -300,5 +331,5 @@
     else if (l.call && !strong && roll < (l.call > own.stack / 3 ? 65 : 18)) table.act(id, "fold");
     else table.act(id, l.check ? "check" : "call");
   };
-  BL.pokerRules = { TABLES, SEATS, PLAY, BUY_IN, TABLE_MAX, SMALL, BIG, STYLES, chipStyle, randomInt, shuffledDeck, evaluate, settle, create: ({ racks = false } = {}) => create(false, null, racks), createSealed: initial => create(true, initial), botAction, cardName };
+  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, BUY_IN, TABLE_MAX, SMALL, BIG, STYLES, chipStyle, randomInt, shuffledDeck, evaluate, settle, create: ({ racks = false } = {}) => create(false, null, racks), createSealed: initial => create(true, initial), botAction, cardName };
 })();

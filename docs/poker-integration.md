@@ -6,6 +6,17 @@ deck protocol and a redesigned lobby, table view and action dock. The shuffle
 protocol is unchanged. Banana chips remain free, disposable and unredeemable.
 See [poker-interface.md](poker-interface.md) for the interface review.
 
+## Hosted tables (#962)
+
+The tables can also be hosted by the Worker itself, as the `poker` kind on the
+game host (one Durable Object a table, the server dealing, each player sent only
+their own hole cards): see [game-host.md](game-host.md#ember-dens-tables-poker).
+That path needs no separate service, secret or setting: it rides the existing
+`GAMES` binding and `GameHost` class, `GAME_LIMITER` and the routes already in
+`run_worker_first` (`/game/*`, `/api/*`). Pages follow it only with
+`?pokerHosted=1` until it replaces the service below; the encrypted-deck code
+and the `/poker/*` gateway stay until then.
+
 ## Deployment boundary
 
 Live poker is **disabled until both settings below are configured**. The Worker
