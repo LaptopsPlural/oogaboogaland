@@ -52,13 +52,14 @@
     const r = room || ROOM, mouth = DOOR_Z + r.to - D.inset;
     return { w: r.w, h: r.h, back: DOOR_Z - D.inset, mouth, wide: mouth - r.from, view: mouth + 0.5, mouthW: 5, mouthH: 3 };
   };
-  // The floor's bays, one for each of EntropyLab's tools in the order of the app's tabs, round the hall from the
-  // airlock's door and back to it: [id, number, name, the app's own name for it, centre x, centre z, half width, half
-  // depth]. The first stands in the hall's middle, before whoever comes out of the air shower.
+  // The floor's bays, one for each of EntropyLab's tools in the order of the app's tabs: [id, number, name, the app's
+  // own name for it, centre x, centre z, half width, half depth]. The first stands in the hall's middle, before
+  // whoever comes out of the air shower; the rest run in order round the hall, so the numbers along an aisle never
+  // double back: 02 to 06 down the right wing from the front wall, 07 across the far end, 08 to 12 back up the left.
   const BAYS = [
     ["entropy", "01", "BRING YOUR OWN ENTROPY", "Dice rolls · Cards · Number bases", 0, -15, 5, 5.5],
-    ["seed", "02", "SEED PHRASE", "Seed phrase · Passphrase · Fingerprint", 13.6, 0, 7.6, 4.2],
-    ["privkey", "03", "PRIVATE KEY", "Private key · Secure entry · Scan QR", 13.6, 10.2, 7.6, 4.2],
+    ["seed", "02", "SEED PHRASE", "Seed phrase · Passphrase · Fingerprint", 13.6, 10.2, 7.6, 4.2],
+    ["privkey", "03", "PRIVATE KEY", "Private key · Secure entry · Scan QR", 13.6, 0, 7.6, 4.2],
     ["keys", "04", "KEY STATION", "Create. Derive. Verify.", 13.6, -10, 7.6, 4.2],
     ["multisig", "05", "MS STATION", "Build a watch-only multisig", 13.6, -20, 7.6, 4.2],
     ["psbt", "06", "PSBT STATIONS", "Inspector · Editor · Nonce Inspector", 13.6, -30, 7.6, 4.2],
@@ -447,29 +448,102 @@
       flat: merge(...parts), glow: noShadow(merge(...glow)), lecterns,
       // The plates: back to the island over the doors, and the hall's name and rule either side of them.
       exit: picture(3.4, 0.5, 200, SIGN("ISLAND · ENTROPYLAB CAVE", "")),
-      name: picture(6.4, 1.5, 150, SIGN("ENTROPYLAB CLEAN ROOM", "A FULLY OFFLINE, AIR-GAPPED BITCOIN KEY AND WALLET CALCULATOR", INK.orange)),
+      name: picture(6.4, 1.5, 150, SIGN("ENTROPYLAB", "A FULLY OFFLINE, AIR-GAPPED BITCOIN KEY AND WALLET CALCULATOR", INK.orange)),
       rule: picture(6.4, 1.5, 150, SIGN("RUN OFFLINE", "BRING YOUR OWN ENTROPY · NOTHING LEAVES THIS PAGE", INK.green))
     };
   });
 
-  // ---- the bays ---------------------------------------------------------------------------------------------------
-  // Each bay's mark on the floor: a border in the hall's green walkway paint with its corners in EntropyLab's orange and
-  // its number before its near edge, and a totem at that edge with the tool's name as the app has it.
-  const bayMarks = cached(() => {
-    const g = flat(), line = 0.12;
-    for (const b of BAYS) {
-      const x0 = b.x - b.hw, x1 = b.x + b.hw, z0 = b.z - b.hd, z1 = b.z + b.hd;
-      for (const [a, c, d, e] of [[x0, x1, z0, z0 + line], [x0, x1, z1 - line, z1], [x0, x0 + line, z0, z1], [x1 - line, x1, z0, z1]]) up(g, a, c, d, e, 0.006, INK.steelLt);
-      for (const sx of [0, 1]) for (const sz of [0, 1]) {
-        const cx = sx ? x1 : x0, cz = sz ? z1 : z0, dx = sx ? -1 : 1, dz = sz ? -1 : 1;
-        up(g, Math.min(cx, cx + dx * 0.9), Math.max(cx, cx + dx * 0.9), Math.min(cz, cz + dz * line * 1.6), Math.max(cz, cz + dz * line * 1.6), 0.008, INK.orange);
-        up(g, Math.min(cx, cx + dx * line * 1.6), Math.max(cx, cx + dx * line * 1.6), Math.min(cz, cz + dz * 0.9), Math.max(cz, cz + dz * 0.9), 0.008, INK.orange);
-      }
+  // ---- the floor's markings -----------------------------------------------------------------------------------------
+  // The lab floor is marked the way a working plant's is (the 5S colours, and OSHA's guidance for aisles). An aisle is
+  // the clear floor between two yellow edge lines, each `line` wide and `aisle` apart (four feet, the least a walkway
+  // is given), and nothing stands in one. A main aisle runs down each side of the hall's middle, between the middle
+  // bays and the wings, from the plant room's wall to the far deck's columns; cross aisles run out between the wings'
+  // bays as far as the side decks' columns, and across the middle before the air shower's door and between the two
+  // middle bays. Lines turn square corners and stop at an aisle's mouth. Before the air shower's door, the only way
+  // out, the floor round its mat is hatched red and white (keep clear), `keep` either side and `deep` out from the
+  // wall. Each bay's number is stencilled in the aisle before it. `AISLES` are the clear floors ([x0, x1, z0, z1],
+  // the keep-clear box last), which cleanroom-stations.js holds its equipment out of as it builds.
+  const MARK = { line: 0.1, aisle: 1.2, in: 5.15, out: HALL.x1 - DECK.w - 0.4, near: DECK.lobby - 0.1, far: HALL.z0 + DECK.w + 0.4, keep: 1.4, deep: 1.6, y: 0.006, digit: 0.8 };
+  const PLAN = (() => {
+    const M = MARK, wing = BAYS.filter((b) => b.x > 0).sort((a, b) => b.z - a.z), first = BAYS.find((b) => b.x === 0), last = BAYS.filter((b) => b.x === 0).pop();
+    // Where the wings' cross aisles run (the middle of each gap between two bays), and the middle's two: [z0, z1].
+    const cross = wing.slice(1).map((b, i) => (wing[i].z - wing[i].hd + b.z + b.hd) / 2);
+    const door = [LOCK.z0 - M.deep - M.aisle, LOCK.z0 - M.deep], mid = (first.z - first.hd + last.z + last.hd) / 2, between = [mid - M.aisle / 2, mid + M.aisle / 2];
+    const aisles = [], outer = M.in + M.aisle;
+    for (const s of [-1, 1]) {
+      aisles.push([Math.min(s * M.in, s * outer), Math.max(s * M.in, s * outer), M.far, M.near]);
+      for (const zc of cross) aisles.push([Math.min(s * outer, s * M.out), Math.max(s * outer, s * M.out), zc - M.aisle / 2, zc + M.aisle / 2]);
     }
-    // The walkway down the hall from the air shower's door, and across to each wing's aisle.
-    const S = LOCK.shower;
-    for (const x of [-1.25, 1.25]) up(g, x - 0.06, x + 0.06, HALL.z0 + DECK.w + 1.2, S.z0 - 1.4, 0.006, INK.green);
-    for (const s of [-1, 1]) for (const x of [s * 5.1, s * 5.5]) up(g, x - 0.05, x + 0.05, HALL.z0 + DECK.w + 1.2, DECK.lobby - 1, 0.006, INK.green);
+    aisles.push([-M.in, M.in, door[0], door[1]], [-M.in, M.in, between[0], between[1]], [-M.keep, M.keep, door[1], LOCK.z0]);
+    return { cross, door, between, aisles, outer, first, last };
+  })();
+  const AISLES = PLAN.aisles;
+  // A face of any number of corners, level, from its corners [x, z] in `up`'s order.
+  const poly = (g, pts, y, color) => { const i = g.verts.length / 3; for (const [x, z] of pts) g.verts.push(x, y, z); g.faces.push({ i: pts.map((_, k) => i + k), color: typeof color === "string" ? rgb(color) : color, emissive: 0 }); };
+  // What of a polygon lies where nx * x + nz * z is at least c.
+  const clipped = (pts, nx, nz, c) => {
+    const out = [];
+    for (let k = 0; k < pts.length; k++) {
+      const a = pts[k], b = pts[(k + 1) % pts.length], da = nx * a[0] + nz * a[1] - c, db = nx * b[0] + nz * b[1] - c;
+      if (da >= 0) out.push(a);
+      if (da >= 0 !== db >= 0) { const t = da / (da - db); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    }
+    return out;
+  };
+  // A box of floor in stripes at 45 degrees, `wide` across and two colours by turns, in step with every other box's.
+  const hatch = (g, x0, x1, z0, z1, y, a, b, wide = 0.14) => {
+    const step = wide * Math.SQRT2;
+    for (let k = Math.floor((x0 + z0) / step); k * step < x1 + z1; k++) {
+      const p = clipped(clipped([[x0, z0], [x0, z1], [x1, z1], [x1, z0]], 1, 1, k * step), -1, -1, -(k + 1) * step);
+      if (p.length > 2) poly(g, p, y, k & 1 ? a : b);
+    }
+  };
+  // A number stencilled on the floor, `h` tall about (cx, cz), read along (ux, uz) with its tops toward (uz, -ux):
+  // seven bars a digit, the level ones whole and the upright ones a bridge short of them, as a stencil cuts them.
+  const BARS = { 0: "abcdef", 1: "bc", 2: "abdeg", 3: "abcdg", 4: "bcfg", 5: "acdfg", 6: "acdefg", 7: "abc", 8: "abcdefg", 9: "abcdfg" };
+  const stencil = (g, text, cx, cz, ux, uz, h, y, color) => {
+    const w = h * 0.56, t = h * 0.17, gap = h * 0.045, space = h * 0.24, total = text.length * w + (text.length - 1) * space, top = h / 2;
+    const bar = (s0, s1, t0, t1) => {
+      const ax = cx + ux * s0 + uz * t0, az = cz + uz * s0 - ux * t0, bx = cx + ux * s1 + uz * t1, bz = cz + uz * s1 - ux * t1;
+      up(g, Math.min(ax, bx), Math.max(ax, bx), Math.min(az, bz), Math.max(az, bz), y, color);
+    };
+    [...text].forEach((ch, i) => {
+      const s = -total / 2 + i * (w + space), on = BARS[ch], has = (k) => on.includes(k);
+      if (has("a")) bar(s, s + w, top - t, top);
+      if (has("g")) bar(s, s + w, -t / 2, t / 2);
+      if (has("d")) bar(s, s + w, -top, -top + t);
+      const hi = [has("g") ? t / 2 + gap : 0, has("a") ? top - t - gap : top], lo = [has("d") ? -top + t + gap : -top, has("g") ? -t / 2 - gap : 0];
+      if (has("f")) bar(s, s + t, hi[0], hi[1]);
+      if (has("b")) bar(s + w - t, s + w, hi[0], hi[1]);
+      if (has("e")) bar(s, s + t, lo[0], lo[1]);
+      if (has("c")) bar(s + w - t, s + w, lo[0], lo[1]);
+    });
+  };
+  const floorMarks = cached(() => {
+    const g = flat(), M = MARK, P = PLAN, o = P.outer;
+    const line = (x0, x1, z0, z1) => up(g, Math.min(x0, x1), Math.max(x0, x1), Math.min(z0, z1), Math.max(z0, z1), M.y, INK.yellow);
+    for (const s of [-1, 1]) {
+      // A main aisle's inner line, between the middle's cross aisles; its outer line, between the wing's; and each of
+      // the wing's cross aisles, whose two lines take the corners.
+      for (const [z0, z1] of [[P.door[1] + M.line, M.near], [P.between[1] + M.line, P.door[0] - M.line], [M.far, P.between[0] - M.line]]) line(s * (M.in - M.line), s * M.in, z0, z1);
+      const ends = [M.near, ...P.cross.flatMap((zc) => [zc + M.aisle / 2 + M.line, zc - M.aisle / 2 - M.line]), M.far];
+      for (let i = 0; i < ends.length; i += 2) line(s * o, s * (o + M.line), ends[i + 1], ends[i]);
+      for (const zc of P.cross) for (const e of [1, -1]) line(s * o, s * M.out, zc + e * M.aisle / 2, zc + e * (M.aisle / 2 + M.line));
+    }
+    // The middle's cross aisles: the one before the air shower's door, its near line parted by the keep-clear box, and
+    // the one between the two middle bays.
+    for (const s of [-1, 1]) line(s * M.keep, s * M.in, P.door[1], P.door[1] + M.line);
+    line(-M.in, M.in, P.door[0] - M.line, P.door[0]);
+    line(-M.in, M.in, P.between[1], P.between[1] + M.line); line(-M.in, M.in, P.between[0] - M.line, P.between[0]);
+    // Keep clear before the way out: red and white round the door's mat (airlock's `mat`), which lies in its middle.
+    const S = LOCK.shower, mat = [-0.95, 0.95, S.z0 - 1.35, S.z0 - 0.25], wall = LOCK.z0 - 0.05;
+    for (const [x0, x1, z0, z1] of [[-M.keep, mat[0], P.door[1], wall], [mat[1], M.keep, P.door[1], wall], [mat[0], mat[1], P.door[1], mat[2]]]) hatch(g, x0, x1, z0, z1, M.y, INK.red, INK.fascia);
+    // Each bay's number in the aisle before it: a wing's in its main aisle, read facing the bay; a middle bay's in the
+    // cross aisle before it, read walking down the hall.
+    for (const b of BAYS) {
+      if (b.x) stencil(g, b.number, Math.sign(b.x) * (M.in + M.aisle / 2), b.z, 0, Math.sign(b.x), M.digit, M.y, INK.graphite);
+      else { const at = b === P.first ? P.door : P.between; stencil(g, b.number, 0, (at[0] + at[1]) / 2, 1, 0, M.digit, M.y, INK.graphite); }
+    }
     return noShadow(g);
   });
   // A bay's totem: a slim white pylon with a lit cap, its face a plate with the bay's number, name and the app's own
@@ -552,7 +626,12 @@
     for (const [x, z] of lobby().lecterns) block(x - 0.8, x + 0.8, z - 0.5, z + 0.5, K.y - 1, K.y + 1.4);
     for (const x of [-19, -14.5, -10, 10, 14.5, 19]) block(x - 0.95, x + 0.95, H.z1 - 0.8, H.z1, K.y - 1, K.y + 1.6);
     for (const x of [-7, 7]) block(x - 1.35, x + 1.35, H.z1 - 1.1, H.z1, K.y - 1, K.y + 1.1);
-    for (const b of BAYS) { const t = totemAt(b), wide = t.turn ? 0.25 : 0.8, deep = t.turn ? 0.8 : 0.25; block(t.x - wide, t.x + wide, t.z - deep, t.z + deep, -1, 2.8); }
+    for (const b of BAYS) {
+      const t = totemAt(b), wide = t.turn ? 0.25 : 0.8, deep = t.turn ? 0.8 : 0.25;
+      // A totem stands inside its bay's lines, never in an aisle.
+      for (const k of AISLES) if (t.x - wide < k[1] && t.x + wide > k[0] && t.z - deep < k[3] && t.z + deep > k[2]) throw new Error(`cleanroom-models: bay ${b.number}'s totem stands in an aisle`);
+      block(t.x - wide, t.x + wide, t.z - deep, t.z + deep, -1, 2.8);
+    }
     for (const b of FURNITURE) boxes.push(b[0], b[1], b[2], b[3], b[4], b[5]);
     return { rects: new Float32Array(rects), boxes: new Float32Array(boxes), C };
   };
@@ -568,6 +647,8 @@
     blind(H.x0, -STAIR.half, 0, under, K.lobby, H.z1); blind(STAIR.half, H.x1, 0, under, K.lobby, H.z1); blind(-STAIR.half, STAIR.half, 0, K.y, STAIR.z1 + 0.6, H.z1);
     blind(-S.half - S.wall, S.half + S.wall, S.h, L.h, S.z0, S.z1);
     for (const s of [-1, 1]) { blind(s * (L.half - 0.75), s * L.half, 0, 2.2, B.z + 0.95, L.z1 - 0.45); blind(s * (L.half - 0.75), s * L.half, 0, 2.2, S.z1 + 0.25, B.z - 0.85); }
+    // The front wall round the doors to the island, so a view on one side of it sees the other only through them.
+    for (const [x0, x1, y0] of [[H.x0, -D.half, K.y - 1], [D.half, H.x1, K.y - 1], [-D.half, D.half, K.y + D.top]]) blind(x0, x1, y0, H.h, H.z1 - 0.1, DOOR_Z + 0.3);
     return new Float32Array(out);
   })();
   const sight = (ax, ay, az, bx, by, bz) => {
@@ -586,7 +667,7 @@
     return best;
   };
   // Where a bay's totem stands and the way it faces: at the edge nearest the walkway its visitors come by.
-  const totemAt = (b) => b.x === 0 ? { x: b.x - b.hw + 1.1, z: b.z + b.hd - 0.5, turn: 0 } : { x: b.x - Math.sign(b.x) * (b.hw - 0.5), z: b.z + b.hd - 1.1, turn: -Math.sign(b.x) * Math.PI / 2 };
+  const totemAt = (b) => b.x === 0 ? { x: b.x - b.hw + 1.1, z: b.z + b.hd - 0.5, turn: 0 } : { x: b.x - Math.sign(b.x) * (b.hw - 0.85), z: b.z + b.hd - 1.1, turn: -Math.sign(b.x) * Math.PI / 2 };
   // What else stands in walkers' way: the stations' equipment (cleanroom-stations.js), [x0, x1, z0, z1, from, to] each.
   let FURNITURE = [];
   const furnish = (boxes) => { FURNITURE = boxes; FLOOR = null; };
@@ -648,5 +729,5 @@
   const cleanSide = (x, z, feet) => feet < DECK.y - 1 && !(z > LOCK.bench.z && Math.abs(x) < LOCK.half + 0.3);
 
   BL.cleanroomModels = { LAYOUT, INK, FONT, SERIF, STEP, GATES, setGate, furnish, floorOf, supportAt, clearAt, walkable, cleanSide, RING, ringNear, ringSide, ringAt, BLINDS, sight, totemAt, TOTEM,
-    shell, deck, stair, airlock, lockDoor, lockLamp, archRing, copyRoom, meadow, lobby, bayMarks, totem, totemFace, slab, flat, up, down, faceX, faceZ, quad };
+    shell, deck, stair, airlock, lockDoor, lockLamp, archRing, copyRoom, meadow, lobby, floorMarks, MARK, AISLES, hatch, totem, totemFace, slab, flat, up, down, faceX, faceZ, quad };
 })();

@@ -37128,13 +37128,18 @@ const hangarShuffleSafety = { name: "hangar shuffle safety", why: "rule: the Jet
       && r.held.kind === null && r.held.rest && r.rider.kind === null && r.rider.rest, JSON.stringify(r));
 } };
 scene("hangar", { query: "character=portlandhodl", opts: { motion: true }, steps: [hangarWalking, hangarDoor, hangarFire, hangarAnomalies, hangarShuffleSafety, trip("hangar")] });
-// The EntropyLab clean room, behind the island lab's sliding doors. It is still being built (`wip`), so its pages opt
-// in. Bitcoin-Bill wears a hat and a belt and keeps a pet, which is everything the suit and the deck have rules for.
-const CLEAN_OOGA = "Bitcoin-Bill", CLEAN_QUERY = `wip=cleanroom&character=${CLEAN_OOGA}`;
+// EntropyLab's hall (the scene `cleanroom`), behind the island lab's sliding doors. Bitcoin-Bill wears a hat and a
+// belt and keeps a pet, which is everything the suit and the deck have rules for.
+const CLEAN_OOGA = "Bitcoin-Bill", CLEAN_QUERY = `character=${CLEAN_OOGA}`;
 const cleanroomWalking = { name: "cleanroom walking", why: "rule: W A S D walk the visitor's Ooga their way on screen on the clean room's lab floor, where it carries no weapon", run: async (b) => {
   const ooga = await walkKeys(b, CLEAN_OOGA, 9, -5, [0, 2.2], 0.5);
   record("cleanroom walking: W A S D walk the visitor's Ooga away, left, back and right on screen on the lab floor from two camera angles", allWalk(ooga), JSON.stringify(ooga));
   record("cleanroom walking: the clean room leaves the Ooga with no weapon in hand, on its body or as a button", await b.evaluate(unarmedInPage("__ooga.pilot.player")));
+  // The hall's sound: started by those keys with no cue to start it, and one made with the sound off starts as it comes back on.
+  const sound = await b.evaluate(`(() => { const A = __ooga.cleanroom.audio, was = BL.sound.muted;
+    BL.sound.setMuted(true); const made = BL.cleanroomAudio.create(), off = made.open; BL.sound.setMuted(false); const on = made.open; made.dispose(); BL.sound.setMuted(was);
+    return { keys: A.open, off, on, can: typeof AudioContext !== "undefined" && (!navigator.userActivation || navigator.userActivation.hasBeenActive) }; })()`);
+  record("cleanroom walking: the hall's sound bed has started by the visitor's first keys with no cue to start it, and one made with the sound off starts as the sound is turned back on", sound.can && sound.keys && !sound.off && sound.on, JSON.stringify(sound));
 } };
 const cleanroomAirlock = { name: "cleanroom airlock", why: "playthrough: an Ooga comes down from the viewing deck, suits up under the gowning arch, is let through the air shower onto the lab floor and takes the suit off on its way back up, its pet keeping to the deck throughout", run: async (b) => {
   // Where the Ooga stands and what it wears: its suit, what the suit has taken out of sight, the air shower and its pet.
@@ -37147,6 +37152,10 @@ const cleanroomAirlock = { name: "cleanroom airlock", why: "playthrough: an Ooga
   // Its pet may be anywhere round the deck from the step before: it is given time to come round.
   const deck = await stand(0, L.deck, L.lobby, 14);
   record("cleanroom airlock: on the viewing deck the Ooga wears its own clothes, and its pet heels beside it", deck.level === 0 && deck.painted === 0 && deck.stripped === 0 && deck.worn > 0 && !!deck.pet && !deck.pet.held && Math.abs(deck.pet.feet - L.deck) < 0.05 && deck.pet.away < 2.5, JSON.stringify(deck));
+  // In the lobby with the doors shut, the view turned to trail the Ooga toward them: it stays this side of them.
+  const view = await b.evaluate(`(() => { const B = __ooga, L = BL.cleanroomModels.LAYOUT; B.pilot.navigate({ position: { x: 0.2, y: L.DECK.y, z: L.DOOR_Z - 2.65 }, yaw: 0, pitch: 0.2, dist: 4 }); B.advance(0.6, 1 / 60);
+    const eye = B.camera.position, a = B.pilot.player.root.position; return { eye: +eye.z.toFixed(2), ooga: +a.z.toFixed(2), doors: B.cleanroom.doors.k, doorZ: L.DOOR_Z, wall: L.HALL.z1 }; })()`);
+  record("cleanroom airlock: with the doors shut the view never stands behind them: turned to trail an Ooga in the lobby toward the doors, it is held inside the hall", view.doors === 0 && view.ooga < view.wall && view.eye < view.wall && view.eye > view.ooga, JSON.stringify(view));
   const ante = await stand(0, 0, L.bench + 3, 1);
   const shut = await stand(0, 0, L.in + 0.5, 1.2);
   record("cleanroom airlock: down the stair nothing is put on before the bench, the pet stays up on the deck, and the air shower stays shut to an Ooga without a suit",
@@ -37218,7 +37227,7 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     more.rack = S.state().privacy;
     // End Session, at the journal's console: every station is wiped.
     const ended = one1("journal", "END SESSION");
-    return { stand, acts, used, one, grounded, lessons, more, ended, after: S.state(), furnished: S.furnished, bays: CM.LAYOUT.BAYS.map((x) => x.id) }; })()`);
+    return { stand, acts, used, one, grounded, lessons, more, ended, after: S.state(), furnished: S.furnished, bays: CM.LAYOUT.BAYS.map((x) => x.id), heard: { ...B.cleanroom.audio.heard } }; })()`);
   const sum = (a) => a.reduce((x, y) => x + y, 0);
   record("cleanroom stations: every spot to press is a place to stand, and at the entropy bay's console the act button says ROLL", r.stand.length > 0 && r.stand.every(Boolean) && r.acts.entropy === "ROLL", JSON.stringify({ stand: r.stand, acts: r.acts }));
   record("cleanroom stations: twelve presses roll twelve dice, a press sets the passphrase, a press derives the next script type's twenty addresses, and the second co-signer's key opens the valve the first could not",
@@ -37231,27 +37240,47 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
   record("cleanroom stations: every bay's lesson and the lobby's two open in the board dialog with four pages, and End Session at the journal's console wipes every station",
     r.bays.every((id) => r.lessons[id] === 4) && r.lessons.offline === 4 && r.lessons.verify === 4 && r.ended.ended === 1 && r.after.entropy.rolls === 0 && r.after.seed.pass === false && r.after.keys.type === 84 && r.after.multisig.signed.every((x) => !x)
     && r.after.psbt.runs === 0 && r.after.bip85.index === -1 && r.after.privacy.sent === 0 && r.after.vanity.found === 0 && r.after.privkey.secure === false, JSON.stringify({ lessons: r.lessons, ended: r.ended, after: r.after }));
+  record("cleanroom stations: each demonstration is heard where it happens: dice rattle, keys turn, the valve opens, the inspector passes one and warns of the next, the robot's servo runs, parcels land and the autoclave lets off steam",
+    r.heard.roll === 12 && r.heard.key === 2 && r.heard.valve === 1 && r.heard.warn === 1 && r.heard.pass >= 6 && r.heard.servo === 2 && r.heard.drop >= 4 && r.heard.steam === 1 && r.heard.beep >= 8, JSON.stringify(r.heard));
 } };
-const cleanroomDoors = { name: "cleanroom doors", why: "playthrough: the island lab's sliding doors walk the same Ooga through into the clean room's lobby, and the clean room's walk it back out into the lab", run: async (b) => {
+const cleanroomStaff = { name: "cleanroom staff", why: "rule: the lab's staff pace their own posts in the suit, never through equipment or out of their bays, each a body the visitor's Ooga meets where it stands", run: async (b) => {
+  const r = await b.evaluate(`(() => { const B = __ooga, C = B.cleanroom, CM = BL.cleanroomModels, staff = C.scene.staff, actors = C.scene.staffActors, out = { n: staff.length, moved: 0, strayed: 0, inside: 0, off: 0, suited: 0 };
+    B.pilot.navigate({ position: { x: 0, y: CM.LAYOUT.DECK.y, z: CM.LAYOUT.HALL.z1 - 4 }, yaw: 0, pitch: 0.3, dist: 5 }); B.advance(0.3, 1 / 30);
+    const from = staff.map((a) => ({ x: a.root.position.x, z: a.root.position.z }));
+    for (let t = 0; t < 24; t += 0.5) { B.advance(0.5, 1 / 30);
+      staff.forEach((a, i) => { const p = a.root.position, post = actors[i].post; if (Math.hypot(p.x - post.x, p.z - post.z) > post.reach + 0.45) out.strayed++; if (!CM.clearAt(p.x, p.z, 0, 0.3)) out.inside++; if (Math.abs(p.y) > 0.6 || CM.supportAt(p.x, p.z, 0) !== 0) out.off++; }); }
+    staff.forEach((a, i) => { if (Math.hypot(a.root.position.x - from[i].x, a.root.position.z - from[i].z) > 0.3) out.moved++; if (a.wear && a.wear.fitted) out.suited++; });
+    // Each is a body for the driven Ooga to meet, where it stands now.
+    out.actors = actors.every((x, i) => x.radius > 0 && x.height > 1 && Math.hypot(x.x - staff[i].root.position.x, x.z - staff[i].root.position.z) < 0.01);
+    return out; })()`);
+  record("cleanroom staff: eight suited gorillas pace their posts for twenty-four seconds, each keeping to its own bay's post, on the lab floor and out of the equipment",
+    r.n === 8 && r.moved >= 6 && r.strayed === 0 && r.inside === 0 && r.off === 0 && r.suited === r.n && r.actors, JSON.stringify(r));
+} };
+const cleanroomDoors = { name: "cleanroom doors", why: "playthrough: the island lab's sliding doors walk the same Ooga through into the clean room's lobby, and the clean room's walk it back out into the lab, a visitor in third person keeping that view both ways", run: async (b) => {
   const asked = await b.evaluate(`(() => { const B = __ooga, d = BL.scenes.hub.debug.labDoor, m = B.island.mouths.find((q) => q.id === "c11"), sr = Math.sin(m.ry), cr = Math.cos(m.ry), along = d.doorZ + 2.2;
     // The visitor's own body, which the island keeps apart from its Ooga's working one.
     ${DRIVEN_OF} const own = B.cavemen.get("${CLEAN_OOGA}"); if (!drivenOf(B, own)) B.pilot.possess(own);
     B.pilot.navigate({ position: { x: m.x + sr * along, y: m.floorY, z: m.z + cr * along }, yaw: m.ry, pitch: 0.2, dist: 4 }); B.advance(0.5, 1 / 60);
     const a = drivenOf(B, own), p = a.root.position, near = d.nearby(p.x, p.y - a.baseY + 1.1, p.z); d.walk.ask(); return { near, shut: d.door.k === 0 }; })()`);
   const inside = await untilPage(b, 'B.scene === "cleanroom" && !B.transitioning', 20000);
-  const lobby = inside && await b.evaluate(`(() => { __ooga.advance(4, 1 / 60); const B = __ooga, a = B.pilot.player, p = a.root.position, L = BL.cleanroomModels.LAYOUT;
-    return { name: a.traits.name, feet: +(p.y - a.baseY).toFixed(2), z: +p.z.toFixed(2), walk: B.cleanroom.walk.phase, k: B.cleanroom.doors.k, on: p.z < L.DOOR_Z - 1 && p.z > L.DECK.lobby && Math.abs(p.y - a.baseY - L.DECK.y) < 0.05, suit: B.cleanroom.suitLevel }; })()`);
+  // How the view stands to the Ooga being walked: its distance from the head, and whether it has been taken into the eyes.
+  const VIEW_OF = `const viewOf = (B, walk, camera) => { const a = B.pilot.player, p = a.root.position, c = camera.position; return { phase: walk.phase, gap: +Math.hypot(c.x - p.x, c.y - (p.y - a.baseY + a.headOffset), c.z - p.z).toFixed(2), eyes: walk.state.lens === "eyes", head: !!a.parts.head.cameraHidden }; };`;
+  const lobby = inside && await b.evaluate(`(() => { ${VIEW_OF} const B = __ooga, mid = viewOf(B, B.cleanroom.walk, BL.scenes.cleanroom.camera); __ooga.advance(4, 1 / 60); const a = B.pilot.player, p = a.root.position, L = BL.cleanroomModels.LAYOUT;
+    return { name: a.traits.name, feet: +(p.y - a.baseY).toFixed(2), z: +p.z.toFixed(2), walk: B.cleanroom.walk.phase, k: B.cleanroom.doors.k, on: p.z < L.DOOR_Z - 1 && p.z > L.DECK.lobby && Math.abs(p.y - a.baseY - L.DECK.y) < 0.05, suit: B.cleanroom.suitLevel, mid, view: B.pilot.view }; })()`);
+  // Going in, the far side still has the walk; coming out it hands over only once the Ooga and the view are both past
+  // the doors, so the island may have let go already.
+  const third = (r, walking) => !!r && (!walking || r.mid.phase === "arriving") && r.mid.gap > 2 && !r.mid.eyes && !r.mid.head && r.view === "orbit";
   // Asked while the clean room is still being readied behind the doors, the walk starts as soon as it is.
-  record("cleanroom doors: Space at the lab's shut doors walks the same Ooga through them into the clean room's lobby, where the walk lets it go with the doors shut behind it and no suit on",
-    !!asked.near && asked.near.kind === "lab-door" && (asked.near.state === "enter" || asked.near.state === "loading") && asked.shut && !!lobby && lobby.name === CLEAN_OOGA && lobby.on && lobby.walk === "idle" && lobby.k === 0 && lobby.suit === 0, JSON.stringify({ asked, lobby }));
+  record("cleanroom doors: Space at the lab's shut doors walks the same Ooga through them into the clean room's lobby in the third-person view it had, never through its own eyes, where the walk lets it go with the doors shut behind it and no suit on",
+    !!asked.near && asked.near.kind === "lab-door" && (asked.near.state === "enter" || asked.near.state === "loading") && asked.shut && !!lobby && lobby.name === CLEAN_OOGA && lobby.on && lobby.walk === "idle" && lobby.k === 0 && lobby.suit === 0 && third(lobby, true), JSON.stringify({ asked, lobby }));
   // Back out: turned to the doors and walked into them.
   await b.evaluate(`(() => { const B = __ooga, L = BL.cleanroomModels.LAYOUT; B.pilot.navigate({ position: { x: 0, y: L.DECK.y, z: L.DOOR_Z - 1.7 }, yaw: Math.PI, pitch: 0.2, dist: 4 }); B.advance(0.3, 1 / 60); })()`);
   await walkToward(b, 0, 1, 3);
   const out = await untilPage(b, 'B.scene === "hub" && !B.transitioning', 20000);
-  const lab = out && await b.evaluate(`(() => { __ooga.advance(6, 1 / 60); const B = __ooga, d = BL.scenes.hub.debug.labDoor, m = B.island.mouths.find((q) => q.id === "c11"), a = B.pilot.player, p = a.root.position, sr = Math.sin(m.ry), cr = Math.cos(m.ry);
-    return { name: a.traits.name, past: +((p.x - m.x) * sr + (p.z - m.z) * cr - d.doorZ).toFixed(2), across: +((p.x - m.x) * cr - (p.z - m.z) * sr).toFixed(2), walk: d.walk.phase, k: d.door.k }; })()`);
-  record("cleanroom doors: walking into the clean room's doors walks the same Ooga back out into the island's lab, on from the doors to where it is let go with them shut behind it",
-    !!lab && lab.name === CLEAN_OOGA && lab.past > 2 && lab.past < 6.2 && Math.abs(lab.across) < 1.6 && lab.walk === "idle" && lab.k === 0, JSON.stringify(lab));
+  const lab = out && await b.evaluate(`(() => { ${VIEW_OF} const B = __ooga, d = BL.scenes.hub.debug.labDoor, mid = viewOf(B, d.walk, BL.scenes.hub.camera); __ooga.advance(6, 1 / 60); const m = B.island.mouths.find((q) => q.id === "c11"), a = B.pilot.player, p = a.root.position, sr = Math.sin(m.ry), cr = Math.cos(m.ry);
+    return { name: a.traits.name, past: +((p.x - m.x) * sr + (p.z - m.z) * cr - d.doorZ).toFixed(2), across: +((p.x - m.x) * cr - (p.z - m.z) * sr).toFixed(2), walk: d.walk.phase, k: d.door.k, mid, view: B.pilot.view }; })()`);
+  record("cleanroom doors: walking into the clean room's doors walks the same Ooga back out into the island's lab in the third-person view it had, on from the doors to where it is let go with them shut behind it",
+    !!lab && lab.name === CLEAN_OOGA && lab.past > 2 && lab.past < 6.2 && Math.abs(lab.across) < 1.6 && lab.walk === "idle" && lab.k === 0 && third(lab, false), JSON.stringify(lab));
 } };
 const cleanroomCanvas = { name: "cleanroom canvas2d", why: "contract: the Canvas 2D fallback boots and draws the clean room, suit and all", run: async (b) => {
   const r = await b.evaluate(`(() => { const B = window.__ooga, c = document.getElementById("scene"), t = document.createElement("canvas"); t.width = t.height = 8; const x = t.getContext("2d", { willReadFrequently: true });
@@ -37260,8 +37289,8 @@ const cleanroomCanvas = { name: "cleanroom canvas2d", why: "contract: the Canvas
     return { kind: B.renderer.kind, scene: B.scene, colours: seen.size, suit: B.cleanroom.suitLevel, painted: B.cleanroom.suit.stats().painted }; })()`);
   record("cleanroom canvas2d: with WebGL2 unavailable the clean room still boots and paints, the Ooga suited on its floor", r.kind === "canvas2d" && r.scene === "cleanroom" && r.colours >= 4 && r.suit === 1 && r.painted === 9, JSON.stringify(r));
 } };
-scene("cleanroom", { query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomWalking, cleanroomAirlock, cleanroomSealed, cleanroomStations, trip("cleanroom")] });
-scene("cleanroom", { label: "doors", url: hubPage(src, `wip=1&solo=1&character=${CLEAN_OOGA}&pos=0`), opts: { motion: true }, steps: [cleanroomDoors] });
+scene("cleanroom", { query: CLEAN_QUERY, opts: { motion: true }, steps: [cleanroomWalking, cleanroomAirlock, cleanroomSealed, cleanroomStations, cleanroomStaff, trip("cleanroom")] });
+scene("cleanroom", { label: "doors", url: hubPage(src, `solo=1&character=${CLEAN_OOGA}&pos=0`), opts: { motion: true }, steps: [cleanroomDoors] });
 scene("cleanroom", { label: "canvas2d", query: `canvas2d=1&${CLEAN_QUERY}`, steps: [cleanroomCanvas] });
 scene("factory", { label: "canvas2d", query: "canvas2d=1&character=portlandhodl", steps: [factoryCanvas, factoryGreeter] });
 const caveDirectory = (mobile = false) => ({ name: "cave directory", why: "rule: browsing connected projects loads no external code, holds movement, closes safely and disposes on travel; external travel sends no OBL payload or referrer", run: async (b) => {

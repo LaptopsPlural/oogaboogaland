@@ -218,7 +218,7 @@
 
     const bind = (v) => {
       visit = v;
-      walk = BL.arcadeDoors.walk({ door, frame, sign: -1, pilot: v.pilot, crew: v.crew, camera: v.camera, prepare, onThrough, followMin: v.followMin, shut: true, half: DOOR.half });
+      walk = BL.arcadeDoors.walk({ door, frame, sign: -1, pilot: v.pilot, crew: v.crew, camera: v.camera, prepare, onThrough, followMin: v.followMin, shut: true, half: DOOR.half, keepView: true });
       door.set(false);
       door.light(0);
       setBarrier(true);

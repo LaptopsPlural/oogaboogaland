@@ -46,7 +46,7 @@
   // hallway, half by half. Nowhere, and anything unknown, has no way.
   const PARENTS = {
     between: ROOT, lab: ROOT, bca: ROOT, mirror: ROOT, hq: ROOT, factory: ROOT, arcade: ROOT, sphere: ROOT, rainforest: ROOT, bifrost: ROOT, repos: ROOT,
-    "hq-basement": "hq", "rainforest-under": "rainforest", "lab.hall": "lab", "factory.hall": "factory", "factory.hangar": "factory.hall", "arcade.hall": "arcade",
+    "hq-basement": "hq", "rainforest-under": "rainforest", "lab.hall": "lab", "lab.cleanroom": "lab", "factory.hall": "factory", "factory.hangar": "factory.hall", "arcade.hall": "arcade",
     "arcade.haunt": "arcade.hall", "ghost-arena.haunt": "arcade.haunt", "ghost-arena": "ghost-arena.haunt", "arcade-hunt": "ghost-arena", "arcade.arena": "ghost-arena",
     "bifrost.chamber": "bifrost", emberden: "bifrost.chamber", "ember-den": "emberden", "byzantine-keep": "bifrost.chamber", "byzantine-keep.halls": "byzantine-keep", "dsb-outside": "bifrost.chamber", "dsb-transit": "bifrost.chamber"
   };

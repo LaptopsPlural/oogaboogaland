@@ -4,7 +4,8 @@
 // while what lies beyond readies, with the visitor still driving outside them, swoops the view into the Ooga's own eyes
 // and hands over to the other scene from that same eye, whose own rig walks the Ooga on and closes the doors behind it
 // before gliding the view back out. Going in from the island it hands over with the doors still shut (`shut`), so the
-// hall opens them itself and all that comes into view through them is the real hall. Allocates nothing a frame.
+// hall opens them itself and all that comes into view through them is the real hall. A walk made with `keepView` (the
+// lab's doors) leaves a visitor who is not in first person in the view they have. Allocates nothing a frame.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
@@ -15,6 +16,9 @@
   // open for the view (`VIEW_CLEAR`, the doors' swing), how far short of them the eye hands over, the swoop's seconds and
   // how long a walk may run before it lets go.
   const OPEN = 1.55, OPEN_S = 0.85, FAR = 3.4, TOUCH = 1.25, GRACE = 0.5, ARRIVE = 2.4, SPEED = 0.55, AHEAD = 1.6, LIMIT = 9, VIEW_CLEAR = 1.2, HAND = 0.15, GLIDE = 0.45, LET_GO_PITCH = 0.12, CLEAR_BACK = 0.7;
+  // A view kept behind its Ooga (`keepView`): how far past open doors the Ooga and that view each come before the other
+  // scene takes over, and the farthest the Ooga goes for a view too far back to follow it through.
+  const BODY_THROUGH = 0.4, VIEW_THROUGH = 0.6, DEEP = 4.6;
   const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)");
   const smooth = (t) => t * t * (3 - 2 * t);
   // How far off the middle a walk may start: inside the doorway, the widest Ooga's shoulders clear of its posts.
@@ -58,9 +62,14 @@
   // `onThrough(crossing)` is the switch to the other scene. With `shut` that switch comes as soon as the view is in the
   // Ooga's eyes, these doors never opening: the other scene needs its own copy of this side of them. `half` is the
   // doorway's half-width, for doors other than the arcade's (lab-doors.js).
-  const walk = ({ door, frame: F, sign, pilot, crew, camera, prepare, onThrough, onState = () => {}, followMin = 3, shut = false, half = AM.DOOR.half }) => {
+  //
+  // With `keepView` (the lab's doors, both sides) a visitor who is not in first person keeps the view they have: nothing
+  // swoops into the Ooga's eyes. The Ooga is walked through as before while their own camera follows it, the other
+  // scene gives that same view back as it takes over, and through open doors it takes over only once the Ooga and
+  // the view are both past them, which needs the far side's room copied beyond these doors as far as `DEEP`.
+  const walk = ({ door, frame: F, sign, pilot, crew, camera, prepare, onThrough, onState = () => {}, followMin = 3, shut = false, half = AM.DOOR.half, keepView = false }) => {
     const walkHalf = half - 0.4;
-    const state = { phase: "idle", wanted: false, x: 0, z: 0, seen: false, t: 0, cave: null, ready: false, failed: false, busy: false, settle: false, yaw: 0, dist: 4.5,
+    const state = { phase: "idle", wanted: false, x: 0, z: 0, seen: false, t: 0, cave: null, ready: false, failed: false, busy: false, settle: false, yaw: 0, dist: 4.5, third: false,
       lens: null, glide: 1, heading: 0, focused: false, returnView: null, from: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, to: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, fromFov: 0, pitch: 0, head: null };
     const set = (phase) => { if (state.phase !== phase) { state.phase = phase; onState(phase); } };
     const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -94,6 +103,14 @@
       crew.steer(0, 0, 0, 0, 0);
       hideHead(cave, false);
       pilot.setExternalControl(false);
+      // A view that was kept is the visitor's own already: only the controls come back.
+      if (state.third) {
+        state.third = false; state.lens = null; state.returnView = null;
+        if (state.focused && pilot.player === cave) pilot.focusAim();
+        state.focused = false;
+        pilot.controls.takeMovement();
+        return;
+      }
       lens("back");
       if (pilot.player !== cave) { state.returnView = null; state.focused = false; return; }
       const p = cave.root.position;
@@ -152,7 +169,7 @@
         // The doors stay open until the view has come through them, and the walk until it has too. Handed over with
         // them shut, the Ooga waits at them until they have begun to part.
         const viewPast = -sign * eyeAlong;
-        door.update(dt, viewPast < VIEW_CLEAR);
+        door.update(dt, viewPast < VIEW_CLEAR || state.third && d < VIEW_CLEAR);
         if (door.k < GRACE && d < 0 && d > -TOUCH) { crew.steer(0, 0, 0, 0, 0); return; }
         const to = -sign * (state.stopAt + AHEAD) + F.plane;
         const dx = F.x + F.sr * to + F.cr * across * 0.5 - p.x, dz = F.z + F.cr * to - F.sr * across * 0.5 - p.z, m = Math.hypot(dx, dz) || 1;
@@ -182,8 +199,9 @@
         const to = F.plane + sign * AHEAD + along, side = across * 0.4;
         const dx = F.x + F.sr * to + F.cr * side - p.x, dz = F.z + F.cr * to - F.sr * side - p.z, m = Math.hypot(dx, dz) || 1;
         crew.steer(dx / m, dz / m, 0, 1, 0, SPEED);
-        // The other scene takes over from this eye just before it reaches the doors.
-        if (state.glide >= 1 && -sign * eyeAlong <= HAND) handOver(player, across, d);
+        // The other scene takes over from this eye just before it reaches the doors; from a view that was kept, once
+        // the Ooga and that view have both come through them.
+        if (state.third ? d <= -BODY_THROUGH && (-sign * eyeAlong <= -VIEW_THROUGH || d <= -DEEP) : state.glide >= 1 && -sign * eyeAlong <= HAND) handOver(player, across, d);
         return;
       }
       if (state.phase === "through") { door.update(dt, !shut); return; }
@@ -201,8 +219,9 @@
         state.returnView = pilot.viewState();
         if (state.returnView) state.returnView.relYaw += player.root.rotation.y - state.heading;
         door.away(sign);
-        pilot.setExternalControl(true);
-        lens("eyes");
+        state.third = keepView && !!state.returnView && state.returnView.view !== "first-person";
+        if (state.third) { state.lens = null; state.glide = 1; pilot.setExternalControl(true, null, true); }
+        else { pilot.setExternalControl(true); lens("eyes"); }
         set("opening");
       } else if (!near) state.wanted = state.failed = false;
       door.update(dt, false);
@@ -211,17 +230,24 @@
     const arrive = (crossing, player, yaw) => {
       player.root.rotation.y = yaw + Math.PI;
       // Far enough on that the view handed back, at its nearest behind the Ooga, stands clear of the doors.
-      const kept = crossing.view, distance = kept && kept.view !== "first-person" ? kept.distance : followMin;
-      Object.assign(state, { t: 0, cave: player, yaw, heading: yaw + Math.PI, focused: !!crossing.focused, returnView: kept ? { ...kept } : null, ready: true, seen: false, dist: crossing.dist, pitch: crossing.pitch, lens: "eyes", glide: 1, fromFov: 0, stopAt: Math.max(ARRIVE, distance * Math.cos(kept ? kept.pitch : LET_GO_PITCH) + CLEAR_BACK) });
+      const kept = crossing.view, distance = kept && kept.view !== "first-person" ? kept.distance : followMin, third = keepView && !!kept && kept.view !== "first-person";
+      Object.assign(state, { t: 0, cave: player, yaw, heading: yaw + Math.PI, focused: !!crossing.focused, returnView: kept ? { ...kept } : null, ready: true, seen: false, dist: crossing.dist, pitch: crossing.pitch, lens: third ? null : "eyes", glide: 1, fromFov: 0, third,
+        stopAt: Math.max(ARRIVE, distance * Math.cos(kept ? kept.pitch : LET_GO_PITCH) + CLEAR_BACK) });
       door.set(false);
       door.away(-sign);
       if (!crossing.shut) door.set(true);
-      pilot.setExternalControl(true);
-      hideHead(player, true);
+      if (third) {
+        // The view the visitor had on the other side, as it stood to those doors, following the Ooga on from here.
+        pilot.adopt(state.returnView, false);
+        pilot.setExternalControl(true, null, true);
+      } else {
+        pilot.setExternalControl(true);
+        hideHead(player, true);
+      }
       set("arriving");
     };
     const reset = () => {
-      state.wanted = state.seen = state.settle = false; state.busy = false; state.lens = null; state.returnView = null;
+      state.wanted = state.seen = state.settle = state.third = false; state.busy = false; state.lens = null; state.returnView = null;
       if (state.cave) { hideHead(state.cave, false); pilot.setExternalControl(false); }
       set("idle");
     };

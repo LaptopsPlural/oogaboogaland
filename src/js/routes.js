@@ -67,6 +67,8 @@
         description: "A firelit card room through ₿IFRÖST's window: eight tables of Ooga poker round a fountain." },
       { path: "entropylab", scene: "hub", place: "lab", zone: "outside", image: "entropylab", title: "EntropyLab",
         description: "The EntropyLab cave, where donated bananas feed the voxel cavemen who stand for its contributors." },
+      { path: "entropylab-lab", scene: "cleanroom", zone: "lab.cleanroom", title: "EntropyLab · The Lab",
+        description: "Through the sliding doors at the back of the EntropyLab cave: a viewing deck round a bright hall, a gowning airlock where an Ooga suits up, and a station for each of EntropyLab's Bitcoin key and wallet tools that shows what it does and how to use it." },
       { path: "bca", scene: "hub", place: "bca", zone: "outside", title: "B.C.A.",
         description: "Banana Certified Accounting: two suited gorillas at walnut desks count every banana on abacuses. Count bananas. Keep receipts. Build in public." },
       { path: "hq", scene: "hub", place: "underground", zone: "hq", title: "HQ",

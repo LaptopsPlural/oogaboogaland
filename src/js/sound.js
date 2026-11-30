@@ -13,7 +13,7 @@
   const NAMES = [
     ["footsteps", "Footsteps"], ["rain", "Rain"], ["wind", "Wind"], ["thunder", "Thunder"], ["surf", "Waves"],
     ["pets", "Pets"], ["horn", "Heimdall's horn"], ["pile", "Banana pile"], ["bifrost", "₿IFRÖST chamber"],
-    ["factory", "Lightning Factory"], ["hangar", "Jet Hangar"], ["arcade", "Arcade"],
+    ["factory", "Lightning Factory"], ["hangar", "Jet Hangar"], ["lab", "EntropyLab"], ["arcade", "Arcade"],
     ["music", "Music"], ["hunt", "Ghost hunt"], ["hopper", "Cloud Hopper"],
     ["block", "Block Frenzy"], ["drop", "Ooga Drop"], ["mine", "Ooga Mine"], ["race", "Ooga Rally"], ["orbit", "Ooga Orbit"], ["raid", "Ooga Raid"],
     ["poker", "Poker table"], ["room", "Room hum"], ["temple", "Temple bells"], ["newblock", "New block chime"],

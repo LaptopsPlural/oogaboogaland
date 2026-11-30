@@ -6,10 +6,10 @@
 //
 // Names, addresses and lists come from the game's own data, read in a vm as the page builds them: the zones
 // (zone-map.js), the routes, the caves, the Timechain Sphere's rooms, ₿IFRÖST's windows and its directory, DSB Land's
-// venues and the Arcade's cabinets. How one place leads to another is not data anywhere, so it is written here, keyed
-// by place. `check` fails the build when a zone the game names is neither on the map nor dropped by name, when a place
-// stands under a parent its zone does not have, or when a route is missing: a new place shows up as a failure here
-// until it is placed.
+// venues, the Arcade's cabinets and EntropyLab's stations (the lessons' numbers and names). How one place leads to
+// another is not data anywhere, so it is written here, keyed by place. `check` fails the build when a zone the game
+// names is neither on the map nor dropped by name, when a place stands under a parent its zone does not have, or when
+// a route is missing: a new place shows up as a failure here until it is placed.
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { dirname, join } from "node:path";
@@ -40,6 +40,11 @@ const WINDOW_PLACES = {
 const CARNIVAL = ["Thro-ball", "Hoop Shot", "Coconut Toss", "Claw Machine", "Air Hockey", "Pool", "Darts", "Pinball", "Kiddie rides"];
 // The Lightning Jet Hangar's rooms on its catwalks and front wall (scene-hangar.js), each behind a door keypad.
 const HANGAR_ROOMS = ["Control room", "Crew room 1", "Crew room 2", "Crew room 3", "Command & Observation"];
+// EntropyLab's hall behind the lab's sliding doors (scene-cleanroom.js), in the order a visitor walks it: [name, how it
+// is reached, what it is]. Its stations are the lessons' own list.
+const LAB_PARTS = [["Lobby and viewing deck", "inside the doors", "A glazed deck round the hall's walls, looking down on the lab floor. No suit needed, and pets wait here."],
+  ["Gowning airlock", "stair", "Down the stair from the lobby: a step-over bench, the arch where an Ooga suits up, and the air shower."],
+  ["Lab floor", "air shower", "Twelve bays, a station in each for one of EntropyLab's tools, with a console to work it by and a lesson."]];
 // A zone the game makes up as it goes (zone-map.js's wildcards), and the place a player in one stands at.
 export const PREFIXES = Object.freeze([["scene-", "arcade-hall"], ["cave-", "island"], ["dsb-", "dsb"], ["sphere-", "sphere"]]);
 
@@ -48,7 +53,7 @@ export const PREFIXES = Object.freeze([["scene-", "arcade-hall"], ["cave-", "isl
 export const load = () => {
   const plain = { window: { BL: {} }, URL };
   plain.globalThis = plain.window;
-  for (const name of ["zone-map", "routes", "caves", "timechain-rooms", "voice-blend", "cave-directory", "arcade-cabinets"]) runInNewContext(source(name), plain);
+  for (const name of ["zone-map", "routes", "caves", "timechain-rooms", "voice-blend", "cave-directory", "arcade-cabinets", "cleanroom-lessons"]) runInNewContext(source(name), plain);
   const BL = plain.window.BL;
   if (!BL.arcadeCabinets) BL.arcadeCabinets = plain.BL ? plain.BL.arcadeCabinets : null;
   const stub = () => {
@@ -68,7 +73,7 @@ const node = (id, name, fields = {}) => ({ id, name, kind: "place", land: "islan
   blurb: "", items: [], objects: [], open: false, ...fields, children: fields.children || [] });
 
 export const buildTree = (BL = load()) => {
-  const { zoneMap, routes, caves, timechainRooms, bifrostModels, dsbInteriors, arcadeModels, arcadeCabinets, caveDirectory } = BL;
+  const { zoneMap, routes, caves, timechainRooms, bifrostModels, dsbInteriors, arcadeModels, arcadeCabinets, caveDirectory, cleanroomLessons } = BL;
   const route = (path) => {
     const entry = routes.list.find((r) => r.path === path);
     if (!entry) throw new Error(`World Map: no route /${path}`);
@@ -165,7 +170,10 @@ export const buildTree = (BL = load()) => {
       node("repos", zoneMap.landOf("repos"), { land: "repos", via: "stone bridge", where: "off the south stairs", zones: ["repos"], ...at("repos") }),
       node("sphere", route("sphere").title, { land: "sphere", via: "bridge", where: "off the southwest rim", zones: ["sphere"], ...at("sphere"), children: rooms }),
       node("bca", bca.name, { land: "bca", via: "veil", where: clock(bca.clock), zones: ["bca"], ...at("bca") }),
-      node("lab", lab.name, { land: "lab", via: "cave mouth", where: clock(lab.clock), zones: ["lab"], ...at("entropylab") }),
+      node("lab", lab.name, { land: "lab", via: "cave mouth", where: clock(lab.clock), zones: ["lab"], ...at("entropylab"),
+        children: [node("lab-hall", "The Lab", { land: "lab", via: "sliding doors", zones: ["lab.cleanroom"], ...at("entropylab-lab"),
+          children: LAB_PARTS.map(([name, via, blurb], i) => node(`lab-part-${i}`, name, { kind: "room", land: "lab", via, blurb,
+            items: i < 2 ? [] : Object.values(cleanroomLessons.LESSONS).filter((l) => /^(0[1-9]|1[0-2])$/.test(l.number)).map((l) => ({ name: `${l.number} ${l.name}`, href: null, note: null })) })) })] }),
       node("library", "Library nook", { land: "island", via: "stair terrace", blurb: "Shelves of books beside the Timechain stairs: Learn Me A Bitcoin, Bitcoin.org and the whitepaper." })
     ]
   });

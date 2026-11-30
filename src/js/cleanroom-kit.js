@@ -1,7 +1,9 @@
 // The EntropyLab clean room's equipment kit: the lab machines its stations are furnished from, each built about its
 // own middle on the floor, facing +z, in metres. A station gathers them in a `bag` (flat-shaded parts, turned ones,
 // lit ones, glass, and the floor each piece keeps walkers off) through a `piece` that stands whatever is built with
-// it at a place and a turn in the station's bay; `close` merges a bag into the few meshes the scene draws.
+// it at a place and a turn in the station's bay; `close` merges a bag into the few meshes the scene draws. A piece
+// also paints the floor under it (`paint`): an operator's mat before a console (`mat`), and white corners round
+// where something on wheels is kept (`park`), as a tidy plant marks its floor.
 //
 // The pieces are a modern bioprocess suite's, drawn in stainless, white panel and glass, with EntropyLab's orange for
 // what is in the vessels (the liquid in its beaker): tanks on legs, single-use bioreactors, a glove-box isolator, a
@@ -11,12 +13,12 @@
   "use strict";
   const BL = window.BL = window.BL || {};
   const { models } = BL, { box, bevelBox, merge, moved, turnedY, turnedX, lathe, turn, shaded, beam, along, noShadow, torus } = models;
-  const INK = BL.cleanroomModels.INK;
-  const TONE = { steel: INK.steel, dark: INK.steelDk, light: INK.steelLt, white: "#eef1f3", shade: "#dfe4e8", graphite: INK.graphite, rubber: "#1c2026", media: "#ff9d1c", mediaDk: "#e07f00", glass: INK.glass,
+  const CM = BL.cleanroomModels, INK = CM.INK;
+  const TONE = { steel: INK.steel, dark: INK.steelDk, light: INK.steelLt, white: "#eef1f3", shade: "#dfe4e8", graphite: INK.graphite, rubber: "#1c2026", mat: "#333b44", mark: INK.fascia, media: "#ff9d1c", mediaDk: "#e07f00", glass: INK.glass,
     screen: "#0b1016", blue: "#2f6fd6", wfi: "#2fa46a", steam: "#f5c518", cip: "#3b9eff", gas: "#8a5cf0" };
 
   /** A station's gathering of parts, in a bay turned `turn` about (x, z): what is built through its pieces lands there. */
-  const bag = (x = 0, z = 0, turnBy = 0) => ({ x, z, turn: turnBy, flat: [], round: [], glow: [], glass: [], liquid: [], blocks: [] });
+  const bag = (x = 0, z = 0, turnBy = 0) => ({ x, z, turn: turnBy, flat: [], round: [], glow: [], glass: [], liquid: [], blocks: [], floor: CM.flat() });
   // A point of the bay's own frame in the hall's.
   const world = (B, lx, lz, out) => { const c = Math.cos(B.turn), s = Math.sin(B.turn); out.x = B.x + lx * c + lz * s; out.z = B.z - lx * s + lz * c; return out; };
   const AT = { x: 0, z: 0 };
@@ -52,21 +54,42 @@
         B.blocks.push([x0, x1, z0, z1, -1, top]);
         return P;
       },
+      // Paint on the floor under this piece: a box `hw` by `hd` about (ox, oz) of its own frame, `y` up.
+      paint: (hw, hd, ox, oz, color, y = 0.007) => {
+        const p = [], c = Math.cos(turnBy), s = Math.sin(turnBy);
+        for (const [sx, sz] of [[-1, -1], [-1, 1], [1, 1], [1, -1]]) { const lx = ox + sx * hw, lz = oz + sz * hd; world(B, x + lx * c + lz * s, z - lx * s + lz * c, AT); p.push(AT.x, y, AT.z); }
+        CM.quad(B.floor, p, color);
+        return P;
+      },
       // Where a point of this piece stands in the hall, for a node the scene moves.
       point: (ox, oy, oz, out) => { const c = Math.cos(turnBy), s = Math.sin(turnBy); world(B, x + ox * c + oz * s, z - ox * s + oz * c, out); out.y = y + oy; out.turn = a; return out; }
     };
     return P;
   };
-  /** A bag's meshes: `body` (everything opaque, the turned parts smooth), `glow`, `glass` and `liquid`; null where empty. */
+  /** A bag's meshes: `body` (everything opaque, the turned parts smooth), `glow`, `glass`, `liquid` and the paint on its `floor`; null where empty. */
   const close = (B) => {
     const body = B.round.length ? shaded(B.round, B.flat) : B.flat.length ? merge(...B.flat) : null;
     const glow = B.glow.length ? noShadow(merge(...B.glow)) : null, liquid = B.liquid.length ? noShadow(merge(...B.liquid)) : null;
     let glass = null;
     if (B.glass.length) { glass = noShadow(merge(...B.glass)); glass.glass = 0.1; }
-    return { body, glow, glass, liquid, blocks: B.blocks };
+    return { body, glow, glass, liquid, blocks: B.blocks, floor: B.floor.faces.length ? noShadow(B.floor) : null };
   };
 
   // ---- the pieces ---------------------------------------------------------------------------------------------
+  // Where something on wheels is kept: a white corner at each corner of its place on the floor, `hw` by `hd`.
+  const park = (P, hw, hd, ox = 0, oz = 0, leg = 0.24, wide = 0.05) => {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      P.paint(leg / 2, wide / 2, ox + sx * (hw - leg / 2), oz + sz * (hd - wide / 2), TONE.mark);
+      P.paint(wide / 2, (leg - wide) / 2, ox + sx * (hw - wide / 2), oz + sz * (hd - wide - (leg - wide) / 2), TONE.mark);
+    }
+    return P;
+  };
+  // An operator's mat: dark ribbed rubber on the floor where whoever works a console stands.
+  const mat = (P, ox = 0, oz = 0, hw = 0.45, hd = 0.26) => {
+    P.paint(hw, hd, ox, oz, TONE.mat, 0.009);
+    for (let i = -2; i <= 2; i++) P.paint(hw - 0.05, 0.012, ox, oz + i * 0.09, TONE.rubber, 0.011);
+    return P;
+  };
   const ring = (P, r, y, color, ox = 0, oz = 0, t = 0.035, hgt = 0.07) => P.lathe([[r, 0], [r + t, 0], [r + t, hgt], [r, hgt]], color, ox, y, oz, 16);
   const casters = (P, hw, hd, ox = 0, oz = 0) => { for (const sx of [-1, 1]) for (const sz of [-1, 1]) P.cyl(0.05, 0.08, TONE.rubber, ox + sx * hw, 0, oz + sz * hd, 8); };
   // A stack light on a post: red, amber and green, the one that is lit named by `on` (0 red, 1 amber, 2 green).
@@ -99,6 +122,7 @@
     const y0 = 0.42;
     P.bev(r * 2 + 0.26, 0.26, r * 2 + 0.26, TONE.light, ox, 0.1, oz, 0.05);
     casters(P, r + 0.04, r + 0.04, ox, oz);
+    if (tower) park(P, r + 0.5, r + 0.22, ox + 0.28, oz); else park(P, r + 0.22, r + 0.22, ox, oz);
     for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; P.cyl(0.03, h + 0.12, TONE.steel, ox + Math.sin(a) * (r + 0.05), y0 - 0.06, oz + Math.cos(a) * (r + 0.05), 6); }
     ring(P, r + 0.02, y0 - 0.04, TONE.steel, ox, oz, 0.05, 0.05); ring(P, r + 0.02, y0 + h, TONE.steel, ox, oz, 0.05, 0.05);
     P.glassCyl(r, h, ox, y0, oz).liquid([[0, 0], [r - 0.03, 0], [r - 0.03, h * level], [0, h * level]], ox, y0, oz);
@@ -245,7 +269,7 @@
   const cart = (P, { ox = 0, oz = 0 } = {}) => {
     for (const y of [0.2, 0.84]) P.bev(0.9, 0.035, 0.55, TONE.steel, ox, y, oz, 0.01);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) P.cyl(0.018, 0.95, TONE.steel, ox + sx * 0.42, 0.08, oz + sz * 0.25, 6);
-    casters(P, 0.42, 0.25, ox, oz);
+    casters(P, 0.42, 0.25, ox, oz); park(P, 0.56, 0.38, ox, oz);
     return P.rod(ox + 0.45, 1.03, oz - 0.25, ox + 0.45, 1.03, oz + 0.25, 0.018, TONE.steel, 6);
   };
   const drum = (P, ox, oz, color = INK.blue, r = 0.24, h = 0.72) => { P.cyl(r, h, TONE.white, ox, 0, oz, 12).cyl(r + 0.015, 0.06, color, ox, h, oz, 12); return ring(P, r, h * 0.45, TONE.shade, ox, oz, 0.012, 0.03); };
@@ -289,5 +313,5 @@
   };
 
   BL.cleanroomKit = { TONE, bag, piece, close, world,
-    K: { ring, casters, beacon, tank, bioreactor, bench, bottles, tubes, flask, balance, scope, isolator, cabinet, freezer, dewar, incubator, centrifuge, handler, conveyor, autoclave, hatch, cart, drum, stool, gases, drop, pipe, console: console_, store } };
+    K: { park, mat, ring, casters, beacon, tank, bioreactor, bench, bottles, tubes, flask, balance, scope, isolator, cabinet, freezer, dewar, incubator, centrifuge, handler, conveyor, autoclave, hatch, cart, drum, stool, gases, drop, pipe, console: console_, store } };
 })();
