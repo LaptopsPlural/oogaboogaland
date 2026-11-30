@@ -70,7 +70,9 @@ const NONE = -2, ANY = -1;
 /** A page's message as a table reads it: false for one that is not a message at all, null for one to ignore. */
 const parse = (m) => {
   if (!m || typeof m !== "object" || Array.isArray(m) || typeof m.t !== "string") return false;
-  if (m.t === "sit") return { t: "sit", seat: Number.isInteger(m.seat) && m.seat >= 0 && m.seat < SEATS ? m.seat : ANY };
+  // A sit may say whether to post the big blind or wait for it (poker-rules.js `PLANS`); `plan` changes that while waiting.
+  if (m.t === "sit") return { t: "sit", seat: Number.isInteger(m.seat) && m.seat >= 0 && m.seat < SEATS ? m.seat : ANY, plan: m.plan === "wait" ? "wait" : "post" };
+  if (m.t === "plan") return m.plan === "post" || m.plan === "wait" ? { t: "plan", plan: m.plan } : null;
   if (m.t === "stand" || m.t === "refill") return { t: m.t };
   if (m.t === "act") {
     if (!ACTIONS.has(m.a) || !Number.isSafeInteger(m.h) || m.h < 1 || !Number.isSafeInteger(m.v) || m.v < 0) return null;
@@ -85,7 +87,7 @@ const keptStack = (kept) => kept && Number.isSafeInteger(kept.stack) && kept.sta
 const draw = (range) => range[0] + Math.random() * (range[1] - range[0]);
 /** A person's name in the rules and wherever a signed-out page looks: their seat's label. */
 const label = (at) => `Player ${at + 1}`;
-const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack"];
+const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan"];
 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
@@ -124,7 +126,7 @@ const create = (now, env, name = "") => {
     if (at < 0) { const bot = seats.findIndex((s) => s && s.bot); if (bot >= 0 && CARRY.freeSeat(rules, bot)) at = bot; }
     if (at < 0) return false;
     const stack = q.stack > 0 ? q.stack : BUY_IN;
-    rules.join(q.seatId, label(at), false, at, undefined, stack);
+    rules.join(q.seatId, label(at), false, at, undefined, stack, q.plan === "wait" ? "wait" : "post");
     q.stack = stack; q.pending = NONE; q.standing = false;
     keep(q, stack);
     return true;
@@ -144,6 +146,8 @@ const create = (now, env, name = "") => {
       else if (!seated && q.pending !== NONE && q.connected) sitDown(q, q.pending);
       if ((q.forgotten || !q.connected) && seatOf(q) < 0) people.delete(q.id);
     }
+    // A post or wait chosen during the last hand, applied before this one is dealt.
+    for (const q of people.values()) if (q.plan && seatOf(q) >= 0) rules.choose(q.seatId, q.plan);
     CARRY.preseat(rules, index);
     for (const s of rules.snapshot(null).seats) if (s && s.bot && s.stack === 0) rules.refill(s.id);
     try { rules.start(); live = true; } catch { nextHandAt = now + HAND_GAP_MS; }
@@ -242,7 +246,7 @@ const create = (now, env, name = "") => {
       if (p.watcher) return;
       let q = people.get(p.id);
       if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), connected: false, awayAt: 0,
-        stack: keptStack(kept), bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1 });
+        stack: keptStack(kept), bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post" });
       q.connected = true; q.awayAt = 0;
     },
     leave(p, at) {
@@ -269,8 +273,18 @@ const create = (now, env, name = "") => {
           if (turn.id === q.seatId) turn.dueAt = Math.max(at, turn.actionAt);
           return true;
         }
+        q.plan = m.plan;
         if (rules.playing) { q.pending = m.seat; return true; }
         return sitDown(q, m.seat);
+      }
+      // Post or wait for the big blind: kept with the person and applied between hands (here, or as the next hand
+      // starts), never during one, where a change to the rules' version would restart the turn's clock.
+      if (m.t === "plan") {
+        const changed = q.plan !== m.plan;
+        q.plan = m.plan;
+        if (!seated || rules.playing) return changed;
+        rules.choose(q.seatId, m.plan);
+        return true;
       }
       if (m.t === "stand") {
         if (!seated) { const asked = q.pending !== NONE; q.pending = NONE; return asked; }

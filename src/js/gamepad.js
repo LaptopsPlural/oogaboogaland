@@ -40,18 +40,21 @@
   const pause = (label = "Pause") => ({ id: "pause", label, note: "always Menu", defaults: ["menu"], key: "Escape", fixed: true });
   // `pauseKey`: what a lost controller presses in that context, so a game stops rather than running on. `stickKeys`:
   // the left stick also presses the d-pad's places, for games that read only arrow keys.
+  const FOOT = [
+    stick("move", "Move", "click to run", 0), stick("look", "Look and aim", "", 1),
+    native("act", "Jump · use · climb", "Space", ["a"]), native("fire", "Fire · swing", "hold to charge", ["rt"]),
+    native("aim", "Aim down sights", "", ["lt"]), native("bash", "Strike with rifle", "combat", ["b"]),
+    native("back", "Not now · back", "lobbies", ["b"]),
+    native("reload", "Swap magazine", "", ["x"]), native("swapWeapon", "Switch weapon", "", ["y"]),
+    native("sprint", "Run", "", ["ls"]), native("view", "Carry · combat", "", ["view"]),
+    native("descend", "Climb down · descend", "", ["down"]), key("actor", "Switch Ooga · gorilla", "", ["lb"], "t"),
+    key("resetView", "Reset camera", "", ["rs"], "0"), key("jetpack", "Jetpack on · off", "", ["up"], "j"),
+    key("club", "Club", "", ["left"], "1"), key("rifle", "Rifle", "", ["right"], "2"),
+    key("twirl", "Twirl · face north", "", ["rb"], "n"), pause("Map · let go · back")];
   const CONTEXTS = {
-    foot: { label: "On foot", note: "The island, the caves, the arcade hall, the Mempool, the Factory, ₿IFRÖST, DSB Land", entries: [
-      stick("move", "Move", "click to run", 0), stick("look", "Look and aim", "", 1),
-      native("act", "Jump · use · climb", "Space", ["a"]), native("fire", "Fire · swing", "hold to charge", ["rt"]),
-      native("aim", "Aim down sights", "", ["lt"]), native("bash", "Strike with rifle", "combat", ["b"]),
-      native("back", "Not now · back", "lobbies", ["b"]),
-      native("reload", "Swap magazine", "", ["x"]), native("swapWeapon", "Switch weapon", "", ["y"]),
-      native("sprint", "Run", "", ["ls"]), native("view", "Carry · combat", "", ["view"]),
-      native("descend", "Climb down · descend", "", ["down"]), key("actor", "Switch Ooga · gorilla", "", ["lb"], "t"),
-      key("resetView", "Reset camera", "", ["rs"], "0"), key("jetpack", "Jetpack on · off", "", ["up"], "j"),
-      key("club", "Club", "", ["left"], "1"), key("rifle", "Rifle", "", ["right"], "2"),
-      key("twirl", "Twirl · face north", "", ["rb"], "n"), pause("Map · let go · back")] },
+    foot: { label: "On foot", note: "The island, the caves, the arcade hall, the Mempool, the Factory, ₿IFRÖST, DSB Land", entries: FOOT },
+    // The Ember Den walks as on foot (it carries no weapons), and Y sits in the chair faced or opens the table stood at.
+    poker: { label: "The Ember Den", note: "On foot round the poker tables", entries: FOOT.map(e => e.id === "swapWeapon" ? key("sit", "Sit down · open the table", "facing a chair", ["y"], "y") : e) },
     race: { label: "Ooga Rally", note: "", pauseKey: "Escape", entries: [
       stick("move", "Steer · throttle", "", 0), stick("look", "Look round", "", 1),
       key("throttle", "Accelerate", "", ["rt"], "w"), key("brake", "Brake · reverse", "", ["lt"], "s"),

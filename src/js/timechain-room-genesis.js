@@ -134,7 +134,7 @@
       close() { if (ctx) ctx.close().catch(() => {}); ctx = null; }
     };
   })();
-  // NEW BLOCK's sound, once a block as the words appear: one gentle ring of the Temple's bell (timechain-room-temple.js
+  // BLOCK FOUND's sound, once a block as the words appear: one gentle ring of the Temple's bell (timechain-room-temple.js
   // `VOICES.bell`: its partials, each with a twin a hair sharp so it shimmers, and the blow's thud), quieter and
   // shorter than in the Temple. Played through the page's mute and its own row in the sound panel (`newblock`), held
   // only while the room is open; a context only once the page has had a gesture, never in a test or a render
@@ -1479,7 +1479,7 @@
   // chain as a spiral of holographic blocks from genesis out to the rim; a stream of dots from the clusters across
   // the map, up the wall and over the dome into the ₿, which fills dim to bright through each block interval and
   // drops a block into the chain on each real block (mempool.js's feed) or, with the feeds off, on a shared
-  // ten-minute timer, announced first (`MINED`): NEW BLOCK turning round the middle, an orange bloom under the
+  // ten-minute timer, announced first (`MINED`): BLOCK FOUND turning round the middle, an orange bloom under the
   // whitepaper, then the ₿'s two-second lock and the fall, and a wave of firings crossing the map as it lands.
   // A scripted road of history (48 s on the shared clock: the stream round the plinths 1974 to 2009, the turn in,
   // the dots bursting out under the whitepaper, the wave across the map, the dome's net) runs over it. Everything is soft additive light (the renderer's blended
@@ -1489,14 +1489,14 @@
   // glancing view only `grazing` as much as glass does (as the Block Party's floors), so the sheen shows there.
   const POC = { glassY: 0, gloss: 0.55, sheenLift: 0.001, grazing: 0.35, roadY: -0.5, chainY: -1.6, pitY: -2.3, cycle: 48, stream: 20, turn: 3, burst: 2, charge: 3, net: 6, fade: 4, atoms: 40, spacing: 0.32, glass: 0.08, spokes: 0, seams: 0, pulses: 48, motes: 24, netDots: 24, chain: 96, chainR0: 2.2, chainR1: 11.8 };
   // A block's arrival, in seconds from the block (the drop `lead` after it, so the room says so before the block
-  // falls): NEW BLOCK round the middle for `text` (`NEWS`), turning `spin` radians a second; the orange bloom under
+  // falls): BLOCK FOUND round the middle for `text` (`NEWS`), turning `spin` radians a second; the orange bloom under
   // the whitepaper from `glow`, swelling over `rise` and fading over `fade`; then the ₿'s two-second lock, the fall
   // and the height in stars.
   const MINED = { lead: 5.5, text: 2.8, spin: 0.9, glow: 2, rise: 1, fade: 1.5 };
-  // NEW BLOCK on a ring round the drum and the hologram's foot, facing out, its pixel letters in Bitcoin orange a
+  // BLOCK FOUND on a ring round the drum and the hologram's foot, facing out, its pixel letters in Bitcoin orange a
   // dot to each lit pixel (`dot` of a pixel's pitch across), the words `repeat` times round so they read from
   // anywhere on the ring; its faces face out alone, so the far side never shows through backwards.
-  const NEWS = { word: "NEW BLOCK  ", repeat: 3, r: MID_R + 0.3, y: MID_TOP + 0.4, dot: 0.78 };
+  const NEWS = { word: "BLOCK FOUND  ", repeat: 3, r: MID_R + 0.3, y: MID_TOP + 0.4, dot: 0.78 };
   // Soft additive light: a radial gradient on a quad the renderer blends after the glass (its "add" pictures), so
   // every dot under the floor, and the ₿'s glow above, is light with no edge. `peak` is the middle's alpha.
   const rgba = (hex, al) => { const c = BL.math.hexToRgb(hex); return `rgba(${c[0]},${c[1]},${c[2]},${al})`; };
@@ -1722,7 +1722,7 @@
     const blockGeo = own(() => noShadow(BL.models.merge(box({ w: 0.6, h: 0.6, d: 0.6, color: "#3b2608" }), box({ w: 0.56, h: 0.56, d: 0.62, color: C.btc, emissive: 0.8 }), box({ w: 0.62, h: 0.56, d: 0.56, color: C.btc, emissive: 0.8 }))));
     const bar = own(() => noShadow(box({ w: 1, h: 0.04, d: 0.04, color: C.amber, emissive: 0.9, offset: { x: 0.5 } })));
     const ring = own(() => { const g = RM.helpers.blank(), n = 28, r0 = 0.55, r1 = 0.8; for (let k = 0; k < n; k++) { const a = TAU * k / n, b = TAU * (k + 1) / n; RM.helpers.face(g, [[r0 * Math.sin(a), 0, -r0 * Math.cos(a)], [r1 * Math.sin(a), 0, -r1 * Math.cos(a)], [r1 * Math.sin(b), 0, -r1 * Math.cos(b)], [r0 * Math.sin(b), 0, -r0 * Math.cos(b)]], C.btc, 1, [0, 1, 0]); } return noShadow(g); });
-    // NEW BLOCK's ring (`NEWS`): a dot to each lit pixel, or on Canvas 2D a bar to each lit run in a row, far fewer faces.
+    // BLOCK FOUND's ring (`NEWS`): a dot to each lit pixel, or on Canvas 2D a bar to each lit run in a row, far fewer faces.
     const newsGeo = (dots) => {
       const T = BL.jumbotron.text, geo = RM.helpers.blank(), w = NEWS.word, cw = T.GLYPH_W + T.TRACKING, span = w.length * cw, cols = span * NEWS.repeat;
       const step = TAU / cols, px = step * NEWS.r, m = dots ? px * (1 - NEWS.dot) / 2 : 0, pt = (a, y) => [NEWS.r * Math.sin(a), y, NEWS.r * Math.cos(a)];
@@ -1929,7 +1929,7 @@
           else { const r = tb * 9, a = i / atoms.length * TAU + tb * 2, sc = tb < T.burst ? 1.2 * (1 - tb / T.burst) : 0.001; for (let k = 0; k < 2; k++) { const n = pair[k], lag = BURST_LAG[k], rr = Math.max(0, r - lag * 9); n.position.x = Math.sin(a - lag * 2) * rr; n.position.z = -Math.cos(a - lag * 2) * rr; n.position.y = T.roadY; setScale(n, sc); } }
         }
         for (let i = 0; i < rings.length; i++) { const reached = head - cum[i]; let s = 0.001; if (bursting) s = i === rings.length - 1 ? 0.001 : Math.max(0.001, 0.6 * after); else if (reached > 0) s = reached < 1.5 ? 0.3 + 0.9 * reached / 1.5 : Math.max(0.6, 1.2 - (reached - 1.5) * 0.08); setScale(rings[i], s); }
-        // A block's arrival (`MINED`, from the block): NEW BLOCK turning round the middle, then the bloom under the
+        // A block's arrival (`MINED`, from the block): BLOCK FOUND turning round the middle, then the bloom under the
         // whitepaper, once a block (the history road's own burst keeps its dots alone). Reduced motion holds the
         // words still and only fades them.
         const sb = td + MINED.lead, kn = sb >= 0 && sb < MINED.text ? Math.min(1, sb / 0.3, (MINED.text - sb) / 0.4) : 0;

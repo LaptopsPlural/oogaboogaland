@@ -7,11 +7,12 @@
   // in that direction inside the topmost layer, A presses it, B is the layer's own Escape, the bumpers page its tabs or
   // board, and View opens the controller screen. A range slider takes left and right as its own steps. Focus shows
   // with `.pad-focus`. The gamepad calls `verb` on a press and `open` as it polls, which only looks again after a change.
+  // Seated at an Ember Den table in 3D (poker-seated.js) the pad drives that HUD: its actions, peek and views.
   // The ghost hunt's round cards take no input (hunters walk and shoot behind them), so they never take the pad.
   const LAYERS = ["dialog:modal", ".dsb-menu-engaged", "[data-intro]:not([hidden])", "#mine-intro:not([hidden])",
     "#ghost-lobby:not([hidden])", ".race-results:not([hidden]):not(.ghost-intro)", ".race-pause:not([hidden])", "#prize-panel:not([hidden])",
     "#garage:not([hidden])", "#drop-board:not([hidden])", "#orbit-build:not([hidden])", "#mine-card:not([hidden])", "#hangar-sound:not([hidden])", "#sound-mixer:not([hidden])",
-    ".voice-handoff:not([hidden])",
+    ".voice-handoff:not([hidden])", ".poker-seated:not([hidden])",
     ".hc-pop:not([hidden])", ".hc-invite:not([hidden])"].join(",");
   const FOCUSABLE = "button, [href], input, select, textarea, summary, [tabindex]:not([tabindex='-1'])";
   // A layer's main button, in this order: where focus starts and what A presses before anything has focus.

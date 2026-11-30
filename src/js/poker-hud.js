@@ -25,6 +25,16 @@
     out[2] = pot > 0 ? Math.min(8, Math.floor(pot / 1600)) : 0;
     return out;
   };
+  // A pre-action (`{ kind, hand, phase, bet }`, the bet as it stood when ticked) against the table now: "void" when the
+  // hand or street moved on, when the bet changed for Check or Call Any (Check/Fold never puts a chip in, so it keeps),
+  // or when Check comes to a turn facing a bet; "keep" until the visitor's turn; else what to send: "fold", or "call",
+  // which checks when nothing is owed.
+  const preDecision = (pre, s) => {
+    if (s.hand !== pre.hand || s.phase !== pre.phase || pre.kind !== "checkFold" && s.currentBet !== pre.bet) return "void";
+    if (!s.legal) return "keep";
+    if (pre.kind === "check") return s.legal.check ? "call" : "void";
+    return pre.kind === "checkFold" && !s.legal.check ? "fold" : "call";
+  };
   // The chip stacking style's key: the four styles before #957's three were kept under OLD_CHIP_KEY, dropped unread, so
   // an old choice falls back to the default.
   const CHIP_KEY = "ooga-poker-chip-style", OLD_CHIP_KEY = "ooga-poker-chips";
@@ -79,6 +89,8 @@
     const board = by("board"), hand = by("hand"), status = by("status"), notice = by("notice");
     const amount = by("amount"), slider = by("slider"), controls = by("controls"), raiseButton = by("raise");
     const presets = Array.from(el.querySelectorAll("[data-poker-size]"));
+    const seatPlan = by("seat-plan"), planNote = by("plan-note"), planPost = by("plan-post"), planWait = by("plan-wait"), planBack = by("plan-back");
+    const preRoot = by("pre"), preButtons = Array.from(preRoot.querySelectorAll("[data-pre]"));
     const auto = el.querySelector('[data-poker-option="auto"]'), sound = el.querySelector('[data-poker-option="sound"]');
     // The visitor's chip stacking style (poker-chips.js), kept in this browser; the scene seats the visitor with it.
     const chipPicks = Array.from(el.querySelectorAll("[data-poker-chips]"));
@@ -154,13 +166,17 @@
       // On a computer opponent's seat the card asks it to move: this line says so.
       const ask = make("small", "poker-ask", b); ask.hidden = true;
       // The seat's decision clock keeps a fixed corner of the plaque, empty (and unseen) until a clock is written there.
-      const clock = make("span", "poker-seat-clock", b); clock.setAttribute("aria-hidden", "true");
+      const clockSlot = make("span", "poker-seat-clock", b); clockSlot.setAttribute("aria-hidden", "true");
       const plus = make("span", "poker-seat-plus", b); plus.setAttribute("aria-hidden", "true"); plus.textContent = "+";
       const cards = make("div", "poker-seat-cards", wrapper), bet = make("span", "poker-bet", wrapper);
       const handName = make("small", "poker-seat-hand-name", wrapper);
       // An emote the seat's player sent, over the face; the scene times it and clears it.
       const emoteNode = make("span", "poker-seat-emote", wrapper); emoteNode.setAttribute("aria-hidden", "true"); emoteNode.hidden = true;
-      seats.push({ wrapper, b, face, faceKey: "", badge, name, stack, last, ask, clock, npc: 0, cards, bet, handName, emote: emoteNode, emoji: "" });
+      // The decision clock on the acting seat's plaque: a bar draining green to yellow to red, then the time bank in its
+      // own colour, with the seconds as a number for the action clock's last five and all through the bank.
+      const clock = make("span", "poker-clock", wrapper), clockBar = make("i", "", clock), clockNum = make("b", "", clock);
+      clock.hidden = true; clock.setAttribute("aria-hidden", "true");
+      seats.push({ wrapper, b, face, faceKey: "", badge, name, stack, last, ask, npc: 0, cards, bet, handName, emote: emoteNode, emoji: "", clock, clockBar, clockNum });
     }
     // The emote menu is static markup, so its ten buttons are built on the page's first visit and kept.
     const emoteButtons = Array.from(el.querySelectorAll('[data-poker="emote"]')), emoteMenu = by("emote-menu");
@@ -235,7 +251,7 @@
       if (!sound.checked || !audio || audio.state !== "running") return;
       // Short local synthesis: no media downloads or always-running nodes.
       const oscillator = audio.createOscillator(), gain = audio.createGain(), now = audio.currentTime;
-      oscillator.type = "sine"; oscillator.frequency.setValueAtTime(kind === "turn" ? 660 : kind === "win" ? 880 : 260, now);
+      oscillator.type = "sine"; oscillator.frequency.setValueAtTime(kind === "alert" ? 990 : kind === "turn" ? 660 : kind === "win" ? 880 : 260, now);
       oscillator.frequency.exponentialRampToValueAtTime(kind === "win" ? 1174 : 220, now + 0.11);
       gain.gain.setValueAtTime(0.0001, now); gain.gain.exponentialRampToValueAtTime(0.035, now + 0.008); gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
       oscillator.connect(gain); gain.connect(soundChannel.node(audio)); oscillator.start(now); oscillator.stop(now + 0.15);
@@ -341,6 +357,7 @@
       } else if (b.dataset.seat !== undefined && (phone.matches || !seats[Number(b.dataset.seat)].available)) openSheet("seat", Number(b.dataset.seat));
       else if (b.dataset.poker === "emote") { pressOnEmote = false; if (!closeEmoteMenu()) openEmoteMenu(); }
       else if (b.dataset.emote) pickEmote(b.dataset.emote);
+      else if (b.dataset.pre) action("pre", b.dataset.pre);
       else if (b.dataset.seat !== undefined) action(b.dataset.npc ? "ask" : "seat", Number(b.dataset.seat));
       else if (b.dataset.pokerSize) setAmount(betAmount(snapshot, b.dataset.pokerSize), b.dataset.pokerSize);
       else if (b.dataset.pokerAction) { noticeText(""); const version = sheetKind === "bet" ? sheetVersion : snapshot?.version; if (sheetKind === "bet" || ["quick", "connect", "practice", "forget"].includes(b.dataset.pokerAction)) closeSheet(); action(b.dataset.pokerAction, Number(amount.value), version); }
@@ -445,7 +462,8 @@
           node.wrapper.classList.toggle("npc", !!npc);
           if (npc) node.b.dataset.npc = String(npc); else delete node.b.dataset.npc;
         }
-        node.available = npc ? npc !== 2 && !blocked : !p && !viewer && idle && !paused && !blocked;
+        // A practice seat can be taken mid-hand (it waits out the hand); a live one between hands.
+        node.available = npc ? npc !== 2 && !blocked : !p && !viewer && (idle || !live) && !paused && !blocked;
         node.b.disabled = !p && !node.available;
         node.b.setAttribute("aria-label", phone.matches ? `Seat ${i+1} · ${p?.name || "Open"} · Details` : npc ? `Ask ${p ? p.name : "the guest at seat " + (i + 1)} to move${npc === 2 ? ", after this hand" : ""}` : p ? `${p.name}, ${chips(p.stack)} chips${i === s.turn ? ", acting now" : ""}${p.lastAction ? ", " + p.lastAction : ""}` : `Take seat ${i + 1}`);
         cards(node.cards, p?.inHand ? p.folded ? [null, null] : p.cards : [], false, fresh);
@@ -454,7 +472,7 @@
         node.handName.textContent = s.result?.revealed ? revealedHand ? R.evaluate(p.cards.concat(s.board)).name : "" : i === ownIndex ? (winner ? "WINNER · " : "") + by("hand-name").textContent : "";
         node.bet.textContent = p?.roundBet ? chips(p.roundBet) : ""; node.bet.hidden = !p?.roundBet;
       }
-      by("join").hidden = !!viewer; by("join").disabled = !idle || s.seats.every(Boolean) || paused || blocked;
+      by("join").hidden = !!viewer; by("join").disabled = !idle && !!live || s.seats.every(Boolean) || paused || blocked;
       by("bots").disabled = !idle || s.seats.every(Boolean) || s.seats.filter(p => p?.bot).length >= BL.pokerCarry.NPC_MAX || paused || blocked;
       by("start").hidden = !own && !!live;
       by("start").disabled = !idle || s.seats.filter(p => p && (p.stack > 0 || p.bot && !live)).length < 2 || paused || blocked || !!live && !own;
@@ -465,6 +483,18 @@
       by("stand").textContent = pendingStand ? "Leaving after hand" : idle ? "Leave seat" : live ? "Leave between hands" : "Leave after this hand";
       by("setup").hidden = !idle;
       controls.hidden = !legal || pendingStand || paused;
+      // How a new seat joins (post or wait for the big blind), or the way back from sitting out.
+      const state = own ? own.state ?? "playing" : "playing", planning = state === "waiting" || state === "postBB" || state === "waitBB";
+      seatPlan.hidden = !(planning || state === "sittingOut") || pendingStand;
+      if (!seatPlan.hidden) {
+        const note = state === "sittingOut" ? "Sitting out after two timeouts in a row" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? "You post the big blind and play the next hand" : "You play from the hand the big blind reaches you";
+        if (planNote.textContent !== note) planNote.textContent = note;
+        planPost.hidden = planWait.hidden = !planning; planBack.hidden = planning;
+        planPost.setAttribute("aria-pressed", String(own.plan === "post")); planWait.setAttribute("aria-pressed", String(own.plan === "wait"));
+        planPost.disabled = planWait.disabled = planBack.disabled = blocked || paused;
+      }
+      // Pre-actions, while the visitor is in the hand and waiting for their turn.
+      preRoot.hidden = !own || !own.inHand || own.folded || !own.stack || !!legal || idle || pendingStand || paused || blocked || state === "sittingOut";
       const key = legal ? `${index}:${s.hand}:${s.phase}:${s.version}` : "";
       if (legal) {
         by("fold").disabled = by("call").disabled = blocked;
@@ -477,7 +507,8 @@
         if (legal.canRaise && key !== turnKey) setAmount(betAmount(s, "min"), "min");
         if (!legal.canRaise) { raiseButton.textContent = "Raise unavailable"; amount.value = slider.value = String(legal.max); by("bet-help").textContent = "You can call or fold. Raising is not available for this action."; }
       }
-      const turnText = paused ? "Demo paused · resume when ready" : pendingStand ? "Walking · your remaining turns check or fold" : legal ? `Your turn · ${legal.check ? "check for free or bet" : chips(legal.call) + " to call"}` : idle ? own?.stack === 0 ? "Out of chips? Your refill is free." : s.result ? "Hand complete" : "Take a seat, add bots, deal a hand" : own?.folded ? "You folded · watching the hand" : own?.inHand && !own.stack ? "You’re all in · waiting for the result" : `${s.seats[s.turn]?.name || "Dealer"} to act`;
+      const seatText = own && !pendingStand ? { waiting: "Seated · waiting for this hand to end", waitBB: "Seated · waiting for the big blind", postBB: "Seated · posting the big blind next hand", sittingOut: "Sitting out · press I’m back to play" }[own.state] : "";
+      const turnText = paused ? "Demo paused · resume when ready" : seatText && !legal ? seatText : pendingStand ? "Walking · your remaining turns check or fold" : legal ? `Your turn · ${legal.check ? "check for free or bet" : chips(legal.call) + " to call"}` : idle ? own?.stack === 0 ? "Out of chips? Your refill is free." : s.result ? "Hand complete" : "Take a seat, add bots, deal a hand" : own?.folded ? "You folded · watching the hand" : own?.inHand && !own.stack ? "You’re all in · waiting for the result" : `${s.seats[s.turn]?.name || "Dealer"} to act`;
       const turnLabel = blocked ? live?.connection === "failed" ? "Connection stopped" : live?.connection === "reconnecting" ? "Reconnecting to your table…" : live?.busy ? "Sending your move…" : "Connecting to live tables…" : live && !["idle", "complete", "betting"].includes(s.fairPhase) ? fairName[s.fairPhase] || "Preparing the hand" : live && idle && !s.result ? own ? "Ready when you are" : "There’s a seat for you" : turnText;
       if (by("turn").textContent !== turnLabel) by("turn").textContent = turnLabel;
       if (by("sheet-turn-label").textContent !== turnLabel) by("sheet-turn-label").textContent = turnLabel;
@@ -507,6 +538,28 @@
       }
       turnKey = key; lastHand = s.hand; lastIndex = index; lastClock = null;
     };
+    // The decision clock on the acting seat's plaque, each frame the table view shows: `c` the snapshot's `clock` (or
+    // null), `now` the table clock it is kept in, `mine` whether the visitor holds a seat at this table, `held` whether
+    // the clock stands still (practice paused). Writes the bar only when its step (1%), stage or number changes.
+    let clockSeat = -1, clockEnd = -1, clockStep = -1, clockStage = "", clockNumber = -2, alerted = false;
+    const clock = (c, now, mine, held) => {
+      const at = c ? c.seat : -1;
+      if (at !== clockSeat || c && c.actEnd !== clockEnd) {
+        if (clockSeat >= 0) seats[clockSeat].clock.hidden = true;
+        clockSeat = at; clockEnd = c ? c.actEnd : -1; clockStep = -1; clockStage = ""; clockNumber = -2; alerted = false;
+        if (at >= 0) seats[at].clock.hidden = false;
+      }
+      if (at < 0) return;
+      const n = seats[at], left = Math.max(0, c.actEnd - now), bank = now >= c.actEnd && c.bankEnd > c.actEnd;
+      const fraction = bank ? Math.max(0, c.bankEnd - now) / (c.bankEnd - c.actEnd) : Math.min(1, left / R.ACT_TIME);
+      const step = Math.round(fraction * 100), stage = bank ? "bank" : fraction > 0.5 ? "green" : fraction > 0.25 ? "yellow" : "red";
+      const number = bank ? Math.ceil(Math.max(0, c.bankEnd - now)) : left <= 5 ? Math.ceil(left) : -1;
+      if (step !== clockStep) { clockStep = step; n.clockBar.style.transform = "scaleX(" + step / 100 + ")"; }
+      if (stage !== clockStage) { clockStage = stage; n.clock.dataset.stage = stage; }
+      if (number !== clockNumber) { clockNumber = number; n.clockNum.textContent = number < 0 ? "" : String(number); }
+      if (mine && !alerted && !held && left <= 5 && snapshot?.seats[at]?.id === viewerId) { alerted = true; cue("alert"); }
+    };
+    const setPre = kind => { for (const b of preButtons) b.setAttribute("aria-pressed", String(b.dataset.pre === kind)); };
     const countdown = (seconds, enabled) => {
       const text = live ? seconds < 0 ? "" : seconds === 0 ? "Waiting for table update" : `Table timer · ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : paused ? "Practice paused" : enabled && snapshot?.result ? `Next hand in ${seconds}s` : "";
       if (text !== lastClock) {
@@ -558,13 +611,14 @@
     const nowPlaying = text => { nowLine.hidden = text === null; if (text !== null && nowLine.textContent !== text) nowLine.textContent = text; };
     // The dealer's face, painted once a visit from the room's own gorilla (every table's dealer looks the same).
     const setDealer = agent => BL.hud.renderFaceIcon(by("dealer-face"), null, agent, 144);
-    return { get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+    return { get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);
       delete el.dataset.pokerEra;
       carry(null); nowPlaying(null);
       clearTimeout(dealTimer); endDeal();
+      if (clockSeat >= 0) seats[clockSeat].clock.hidden = true; clockSeat = -1; seatPlan.hidden = preRoot.hidden = true; setPre("");
       closeEmoteMenu(); for (let i = 0; i < seats.length; i++) showEmote(i, "");
       emoteOn = false; emoteLabel(false); for (const b of emoteButtons) b.hidden = true;
       if (hud) window.removeEventListener("pointerdown", notePress, true);
@@ -617,5 +671,5 @@
     paintCredit(b); b.version = 1;
     return b;
   };
-  BL.pokerHud = { create, betAmount, potChips, position, resultText, winningCards, creditsBoard, CREDIT_NOTE };
+  BL.pokerHud = { create, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE };
 })();

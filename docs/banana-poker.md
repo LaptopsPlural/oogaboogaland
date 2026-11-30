@@ -777,6 +777,37 @@ aisle (their Ooga eases into the chair already in the sitting pose); cast
 members' held items against the rail now that seated arms reach forward; and
 the sitting pose by eye.
 
+## Playing from the seat
+
+Walk up to an empty chair and press Y (the Action button on a touch screen) to
+sit. A seat taken during a hand is not dealt in. When that hand ends it either
+posts a live big blind and plays the next hand, or waits for the big blind to
+reach it: **Post the big blind** or **Wait for the big blind**, remembered on
+this device. A new seat between the button and the small blind waits until the
+button has passed it. While the table has no button yet, or fewer than two
+funded players, a new seat plays the next hand with no post. Computer
+opponents always play. **Sit out** (O) keeps the seat out of the next hands
+until **I'm back**, and two timeouts in a row sit a player out too (`sitOut`,
+`back` and `choose` in `poker-rules.js`).
+
+Every decision has a 15 s action clock and, behind it, a time bank that starts
+at 30 s, carries between hands and gets 5 s back every 10 hands the seat is
+dealt, up to 30 s. A decision past the action clock draws the bank down; when
+both run out the player checks if they can, else folds. The acting seat's
+plaque shows the clock: a bar draining green, then yellow, then red, then the
+bank's colour, with the seconds shown for the last five of the action clock and
+all through the bank. Check/Fold, Check and Call Any can be picked ahead of the
+turn (`pokerHud.preDecision`). These clocks run at practice tables only; a
+hosted table keeps its own (#967).
+
+Seated, the visitor plays from their Ooga's own view (`poker-seated.js`):
+first person from the chair or third person over its shoulder (V), with Peek to
+look at the hole cards, the betting actions (F, C, R) on their turn, and a
+turn marker over the acting seat at the tables near the view. **Table panel**
+(T) opens the 2D panel, and **Back to 3D** returns from it. The view chosen
+last is used at the next sit (`ooga-poker-seat-view`). Anyone can watch a
+table from the floor without sitting.
+
 ## Table emotes
 
 A player in the table view can send one of ten emotes from the Emote button

@@ -7,13 +7,19 @@
 // `pokerEmotes.gesture` does: it writes only the arms' x and y and the head's x and y, and at `t <= 0` or `t >= 1` writes
 // exactly the sitting pose's arms (x -0.9, y 0) and a level head; the first pose after a tell or fidget stops, cut short
 // or run out, settles to that pose, and with nothing running it writes nothing. `botHold(view)` is the extra wait a
-// practice bot takes facing a big bet, from the bet's public size alone. Allocates nothing past `create` and `makeView`.
+// practice bot takes facing a big bet, from the bet's public size alone. Think times: `thinkKind(view, action, allIn)`
+// sorts a decision already made into its spot (THINK.EASY a check or fold, THINK.CALL a call, THINK.BIG a raise, an all
+// in, the river or a big bet faced), `tempo(name)` is a player's own pace hashed from its name (0.75 to 1.3), and
+// `think(kind, name, u, tank, tankU, actLeft, bankLeft)` the seconds a decision takes from three draws in [0, 1): the
+// spot's range (easy 1 to 3 s, call 2 to 5, big 4 to 10) times the tempo, and now and then (TANK_CHANCE) a tank on a big
+// spot of TANK_MIN to TANK_MAX s; always THINK_MARGIN inside the action clock left, a tank alone dipping up to DIP_MAX s
+// into the time bank, so a computer opponent never times out. Allocates nothing past `create` and `makeView`.
 // Loads in Node; depends on no other module.
 (() => {
   "use strict";
   const BL = window.BL;
   const TELL = Object.freeze({ NONE: 0, GULP: 1, TOSS: 2, PUSH: 3, CHEER: 4, SLUMP: 5 });
-  const FIDGET = Object.freeze({ NONE: 0, RIFFLE: 1, DRUM: 2, LOOK: 3 });
+  const FIDGET = Object.freeze({ NONE: 0, RIFFLE: 1, DRUM: 2, LOOK: 3, PEEK: 4 });
   const SWEAT_AT = 5, SWEAT_MORE = 10, BIG_BET = 0.5, BOT_HOLD = 1.0;
   const GULP_TIME = 0.9, TOSS_TIME = 0.7, PUSH_TIME = 1.0, CHEER_TIME = 1.6, SLUMP_TIME = 2.4, FIDGET_TIME = 1.2;
   const FIDGET_GAP_MIN = 4, FIDGET_GAP_MAX = 11;
@@ -100,6 +106,20 @@
     return false;
   };
   const botHold = v => v.turn >= 0 && v.seats[v.turn].bot && facesBigBet(v) ? BOT_HOLD : 0;
+  const THINK = Object.freeze({ EASY: 0, CALL: 1, BIG: 2 });
+  const THINK_RANGE = [1, 3, 2, 5, 4, 10], TANK_CHANCE = 0.08, TANK_MIN = 10, TANK_MAX = 16, DIP_MAX = 2.5, THINK_MARGIN = 0.3;
+  const tempo = name => {
+    let h = 0x811c9dc5;
+    for (let i = 0; i < name.length; i++) { h ^= name.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+    return 0.75 + 0.55 * ((h >>> 0) / 4294967296);
+  };
+  const thinkKind = (v, action, allIn) => action === "raise" || allIn || v.phase === "river" || facesBigBet(v) ? THINK.BIG : action === "call" ? THINK.CALL : THINK.EASY;
+  const think = (kind, name, u, tank, tankU, actLeft, bankLeft) => {
+    const lo = THINK_RANGE[kind * 2], hi = THINK_RANGE[kind * 2 + 1];
+    let t = (lo + (hi - lo) * u) * tempo(name), limit = actLeft - THINK_MARGIN;
+    if (kind === THINK.BIG && tank < TANK_CHANCE) { t = TANK_MIN + (TANK_MAX - TANK_MIN) * tankU; limit += Math.min(DIP_MAX, Math.max(0, bankLeft - THINK_MARGIN)); }
+    return Math.max(0, Math.min(t, limit));
+  };
 
   const step = (state, table, v, dt, rand, calm) => {
     const n = state.seats, base = table * n, turn = v.turn, ended = v.ended ? 1 : 0;
@@ -158,7 +178,7 @@
       else if (turn >= 0 && seat.inHand) {
         if (state.gap[k] < 0) state.gap[k] = FIDGET_GAP_MIN + rand() * (FIDGET_GAP_MAX - FIDGET_GAP_MIN);
         else if ((state.gap[k] -= dt) <= 0) {
-          state.fidget[k] = seat.folded ? FIDGET.LOOK : 1 + Math.min(2, Math.floor(rand() * 3));
+          state.fidget[k] = seat.folded ? FIDGET.LOOK : 1 + Math.min(3, Math.floor(rand() * 4));
           state.fidgetT[k] = 0;
           state.gap[k] = FIDGET_GAP_MIN + rand() * (FIDGET_GAP_MAX - FIDGET_GAP_MIN);
         }
@@ -171,6 +191,23 @@
   // The sitting pose's arms and a level head; +x on the head bows it, -x on an arm brings it forward and up, +y turns
   // the right arm (at -x) toward the middle and -y the left, and +y on the head turns it to the figure's left.
   const SIT_ARMS = -0.9, TAU = Math.PI * 2, LOOK_MAX = 1.0;
+  const PEEK_REACH = 0.62, PEEK_CUP = 0.3, PEEK_BOW = 0.45;
+  // The same peek held at `e` (0 to 1) over the sitting pose: the visitor's own Ooga while they peek, and another
+  // player's Ooga on this page while its pose carries the peek flag. Writes only the arms' x and y and the head's x.
+  const peek = (cave, e) => {
+    const p = cave.parts, x = SIT_ARMS - PEEK_REACH * e, y = PEEK_CUP * e;
+    if (p.armL) { p.armL.rotation.x = x; p.armL.rotation.y = -y; }
+    if (p.armR) { p.armR.rotation.x = x; p.armR.rotation.y = y; }
+    if (p.head) p.head.rotation.x = PEEK_BOW * e;
+  };
+  // How far a chair's running peek fidget has its pair lifted (0 when it runs no peek), on the pose's own curve.
+  const peekLift = (state, chair) => {
+    if (state.fidget[chair] !== FIDGET.PEEK || state.kind[chair]) return 0;
+    const t = state.fidgetT[chair];
+    if (!(t > 0 && t < 1)) return 0;
+    const u = t < 0.2 ? t / 0.2 : t > 0.8 ? (1 - t) / 0.2 : 1;
+    return u * u * (3 - 2 * u);
+  };
   const turnPart = (part, x, y) => { if (part) { part.rotation.x = x; part.rotation.y = y; } };
   const settle = cave => { const p = cave.parts; turnPart(p.armL, SIT_ARMS, 0); turnPart(p.armR, SIT_ARMS, 0); turnPart(p.head, 0, 0); };
   // A running tell wins over a fidget; the scene leaves a chair to its chosen emote's gesture instead of calling this.
@@ -209,6 +246,9 @@
       lx = SIT_ARMS - e * 0.12 * (0.5 - 0.5 * Math.cos(TAU * 5 * t)); ly = -0.1 * e;
     } else if (fidget === FIDGET.LOOK) {
       hy = e * (lookYaw > LOOK_MAX ? LOOK_MAX : lookYaw < -LOOK_MAX ? -LOOK_MAX : lookYaw);
+    } else if (fidget === FIDGET.PEEK) {
+      // A peek at its own hand (#959): both hands reach in and cup the pair, the head tipped down to look.
+      rx = lx = SIT_ARMS - PEEK_REACH * e; ry = PEEK_CUP * e; ly = -ry; hx = PEEK_BOW * e;
     }
     const p = cave.parts;
     if (p.armL) { p.armL.rotation.x = lx; p.armL.rotation.y = ly; }
@@ -217,6 +257,7 @@
   };
   BL.pokerTells = Object.freeze({
     TELL, FIDGET, SWEAT_AT, SWEAT_MORE, BIG_BET, GULP_TIME, TOSS_TIME, PUSH_TIME, CHEER_TIME, SLUMP_TIME, FIDGET_TIME,
-    FIDGET_GAP_MIN, FIDGET_GAP_MAX, BOT_HOLD, makeView, view, create, step, pose, settle, botHold, reset, forget
+    FIDGET_GAP_MIN, FIDGET_GAP_MAX, BOT_HOLD, makeView, view, create, step, pose, settle, botHold, reset, forget, peek, peekLift,
+    THINK, THINK_RANGE, TANK_CHANCE, TANK_MIN, TANK_MAX, DIP_MAX, THINK_MARGIN, tempo, thinkKind, think
   });
 })();

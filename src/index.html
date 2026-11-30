@@ -1201,8 +1201,8 @@
       </div>
       <section class="block-watch" id="block-watch" hidden aria-label="Watch deck" aria-live="polite">
         <span id="block-watch-line"></span>
-        <button type="button" data-action="block-live-reg" id="block-watch-reg">Join next round</button>
-        <button type="button" data-action="block-board">Main menu</button>
+        <button type="button" class="foot-button foot-primary" data-action="block-live-reg" id="block-watch-reg">Join next round</button>
+        <button type="button" class="foot-button" data-action="block-board">Main menu</button>
       </section>
       <div class="block-viewer-board" id="block-viewer-board" hidden aria-live="off"><div class="block-board-side" data-side="blue"><span>Blue</span><b id="block-viewer-blue">0</b></div><div class="block-board-mid"><small id="block-viewer-goal"></small><small id="block-viewer-clock"></small></div><div class="block-board-side" data-side="red"><span>Red</span><b id="block-viewer-red">0</b></div><table class="block-board-stats" id="block-viewer-captures" hidden></table></div>
       <div class="race-center" id="block-center" hidden>GO!</div>
@@ -1998,7 +1998,7 @@
       <button type="button" class="poker-return" data-poker="return" data-poker-action="return" hidden><span data-poker="return-label">Back to your table</span><small data-poker="floor-turn"></small></button>
       <div class="poker-carry" data-poker="approach" role="group" aria-labelledby="poker-approach-title" hidden>
         <p class="poker-carry-hint" id="poker-approach-title"></p>
-        <div class="poker-carry-actions"><button type="button" class="poker-primary" data-poker-action="open-nearby" aria-keyshortcuts="Y">Open table<span class="poker-open-key"> (Y)</span></button><button type="button" data-poker-action="pass-table">Keep walking</button></div>
+        <div class="poker-carry-actions"><button type="button" class="poker-primary" data-poker-action="sit-chair" aria-keyshortcuts="Y" hidden>Sit down<span class="poker-open-key"> (Y)</span></button><button type="button" class="poker-primary" data-poker-action="open-nearby">Open table<span class="poker-open-key"> (Y)</span></button><button type="button" data-poker-action="pass-table">Keep walking</button></div>
       </div>
       <div class="poker-carry" data-poker="carry" role="group" aria-label="Carrying a guest" hidden>
         <p class="poker-carry-hint" data-poker="carry-hint" role="status" aria-live="polite"></p>
@@ -2006,11 +2006,23 @@
         <div class="poker-carry-actions"><button type="button" class="poker-primary" data-poker-action="throw">Throw</button><button type="button" data-poker-action="put-down">Put down</button></div>
       </div>
       <button type="button" class="poker-now" data-poker="now-playing" data-poker-action="credits" aria-label="Now playing. Open the music credits" hidden></button>
+      <section class="poker-seated" data-seated="root" aria-label="Seated at the table" hidden>
+        <div class="poker-seated-info"><p class="poker-seated-head"><span data-seated="table">Table 1</span> · <span data-seated="street">Between hands</span></p><p data-seated="blinds">Blinds 5 / 10</p><p class="poker-seated-turn" data-seated="turn" role="status" aria-live="polite"></p></div>
+        <div class="poker-seated-corner">
+          <div class="poker-seated-views" role="group" aria-label="View"><button type="button" data-seated-view="first" aria-pressed="true">First person</button><button type="button" data-seated-view="third" aria-pressed="false">Third person</button><button type="button" data-seated-view="2d" aria-pressed="false">Table panel</button><button type="button" data-seated-act="stand">Stand up</button></div>
+          <div class="poker-seated-tools" role="group" aria-label="Table options"><button type="button" data-seated-act="peek" aria-pressed="false">Peek</button><button type="button" data-seated-act="auto" aria-pressed="false">Auto deal</button><button type="button" data-seated-act="sitout" aria-pressed="false">Sit out</button><button type="button" data-seated-act="emote" aria-expanded="false">Emote</button><div class="poker-seated-emotes" data-seated="emotes" role="group" aria-label="Emotes" hidden></div></div>
+        </div>
+        <div class="poker-seated-own"><div class="poker-seated-hand" data-seated="hand" aria-label="Your hand" hidden></div><dl><div><dt>Stack</dt><dd data-seated="stack">—</dd></div><div><dt>Pot</dt><dd data-seated="pot">0</dd></div><div><dt>To call</dt><dd data-seated="call">—</dd></div></dl><p class="poker-seated-result" data-seated="result" role="status"></p><div class="poker-seated-plan" data-seated="plan" role="group" aria-label="How you join the next hand" hidden><p data-seated="plan-note"></p><div><button type="button" data-seated-act="post" aria-pressed="false">Post the big blind</button><button type="button" data-seated-act="wait" aria-pressed="false">Wait for the big blind</button><button type="button" class="poker-primary" data-seated-act="back" hidden>I’m back</button></div></div></div>
+        <div class="poker-seated-actions" data-seated="actions" role="group" aria-label="Your turn" hidden>
+          <div class="poker-seated-size"><div class="poker-seated-presets"><button type="button" data-seated-size="min">Min</button><button type="button" data-seated-size="half">½ pot</button><button type="button" data-seated-size="pot">Pot</button><button type="button" data-seated-size="all">All in</button></div><label><input type="range" data-seated="slider" min="0" max="1000" step="1" aria-label="Bet total for this round"><output data-seated="amount">0</output></label></div>
+          <div class="poker-seated-buttons"><button type="button" data-seated-act="fold">Fold (F)</button><button type="button" data-seated-act="call">Check (C)</button><button type="button" class="poker-primary" data-seated-act="raise">Raise (R)</button></div>
+        </div>
+      </section>
       <section class="poker-focus" data-poker="focus" hidden aria-label="Poker table">
         <header class="poker-table-head">
           <canvas class="poker-crest" width="96" height="96" aria-hidden="true"></canvas>
           <div><p class="poker-kicker">THE EMBER DEN <span aria-hidden="true">/</span> <span data-poker="edition">Banana Club</span></p><div class="poker-table-title"><h3 data-poker="title" tabindex="-1">Table 01</h3><span class="poker-mode-badge" data-poker="mode-badge">PRACTICE</span></div><p data-poker="status">No-limit Hold’em · blinds 5 / 10</p></div>
-          <div class="poker-table-tools"><button type="button" data-poker="tools" aria-haspopup="dialog">Table tools</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden>Emote</button><button type="button" data-poker-action="walk">Walk the floor</button><div class="poker-emote-menu" data-poker="emote-menu" role="group" aria-label="Emotes" hidden></div></div>
+          <div class="poker-table-tools"><button type="button" data-poker="tools" aria-haspopup="dialog">Table tools</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden>Emote</button><button type="button" data-poker-action="seat-3d" hidden>Back to 3D</button><button type="button" data-poker-action="walk">Walk the floor</button><div class="poker-emote-menu" data-poker="emote-menu" role="group" aria-label="Emotes" hidden></div></div>
         </header>
         <div class="poker-status-strip"><button type="button" data-poker="chair-view" aria-pressed="false" hidden>Chair view</button><span class="poker-connection" data-poker="connection">Practice · on your device</span><span class="poker-timer idle" data-poker="countdown" aria-label="Hand timing"></span><button type="button" data-poker="reconnect" data-poker-action="reconnect" hidden>Reconnect</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden>Emote</button></div>
         <div class="poker-chair-look" data-poker="chair-look" role="group" tabindex="0" aria-label="Look around the table. Drag or use the arrow keys. Home faces the board." hidden>
@@ -2039,6 +2051,8 @@
                   <div class="poker-sizing"><div class="poker-presets" role="group" aria-label="Choose a bet size"><button type="button" data-poker-size="min">Min</button><button type="button" data-poker-size="third">⅓ pot</button><button type="button" data-poker-size="half">½ pot</button><button type="button" data-poker-size="all">All in</button></div><label class="poker-amount"><span data-poker="range">Raise to</span><input data-poker="amount" type="number" min="0" step="1" inputmode="numeric" aria-describedby="poker-bet-help"></label><input data-poker="slider" type="range" min="0" max="1000" step="1" aria-label="Bet total for this round" aria-describedby="poker-bet-help"></div>
                   <p class="poker-bet-help" id="poker-bet-help" data-poker="bet-help">Choose a size, then press Bet or Raise to send it.</p>
                 </div>
+                <div class="poker-pre" data-poker="pre" role="group" aria-label="Act in turn: taken the moment your turn comes" hidden><button type="button" data-pre="checkFold" aria-pressed="false">Check/Fold</button><button type="button" data-pre="check" aria-pressed="false">Check</button><button type="button" data-pre="callAny" aria-pressed="false">Call Any</button></div>
+                <div class="poker-seat-plan" data-poker="seat-plan" role="group" aria-label="How you join the next hand" hidden><p class="poker-plan-note" data-poker="plan-note"></p><div class="poker-buttons"><button type="button" data-poker="plan-post" data-poker-action="post" aria-pressed="false">Post the big blind</button><button type="button" data-poker="plan-wait" data-poker-action="wait" aria-pressed="false">Wait for the big blind</button><button type="button" class="poker-primary" data-poker="plan-back" data-poker-action="back" hidden>I’m back</button></div></div>
                 <div class="poker-setup" data-poker="setup"><div class="poker-buttons"><button type="button" data-sheet="history">Hand history</button><button class="poker-primary" type="button" data-poker="join" data-poker-action="join">Take a seat</button><button class="poker-primary" type="button" data-poker="start" data-poker-action="start">Deal hand</button><button type="button" data-poker="bots" data-poker-action="bots">Add 3 bots</button><button type="button" data-poker="refill" data-poker-action="refill" hidden>Get 1,000 free chips</button></div></div>
                 <p class="poker-notice" data-poker="notice" role="status" aria-live="polite"></p>
               </div>
@@ -3063,6 +3077,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-table-art.js" data-defer="poker"></script>
   <script src="js/poker-table-hud.js" data-defer="poker"></script>
   <script src="js/poker-hud.js" data-defer="poker"></script>
+  <script src="js/poker-seated.js" data-defer="poker"></script>
   <script src="js/lounge-track-lobby.js" data-defer="lounge-track-lobby"></script>
   <script src="js/lounge-track-cool.js" data-defer="lounge-track-cool"></script>
   <script src="js/lounge-track-venus.js" data-defer="lounge-track-venus"></script>

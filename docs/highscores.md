@@ -17,7 +17,7 @@ them. Every duplicate has its own record.
 
 | Game | IDs / records | Comparison |
 |---|---|---|
-| Cloud Hopper | One board per level, `cloud-hopper-l1` to `cloud-hopper-l4` (each its own game and machine); fastest distinct runs, with repeated GitHub usernames allowed in the top ten | Lowest completion time, integer milliseconds; levels never compared |
+| Cloud Hopper | One board per level, `cloud-hopper-l1` to `cloud-hopper-l5` (each its own game and machine; Level 5's from migration `0015_cloud_hopper_level_5.sql`); fastest distinct runs, with repeated GitHub usernames allowed in the top ten | Lowest completion time, integer milliseconds; levels never compared |
 | Cloud Hopper, before levels | `cloud-hopper` / `cloud-hopper-1`, retired: read, never written | As above |
 | Ooga Rally | One cabinet; `race-1-{bay,gorge,peak}[-m]-{lap,race}` | Lowest time, integer milliseconds; each track, mirror and metric separate |
 | Ooga Drop | `drop-1` | Highest eligible landing score |
@@ -255,7 +255,7 @@ browser networking; they do not replace a two-player staging smoke test or CI at
 
 The existing migration directory and deploy workflows apply `0004_highscore_notifications.sql` and
 `0005_cloud_hopper_levels.sql`, `0006_cloud_hopper_replays.sql`, `0007_cloud_hopper_runs.sql`,
-`0008_cabinet_runs.sql` and `0010_cabinet_plays.sql`
+`0008_cabinet_runs.sql`, `0010_cabinet_plays.sql` and `0015_cloud_hopper_level_5.sql`
 before the Worker. These add the level rows, replay registry and bounded run history. No
 `d1 create`, new database binding, secret, Durable Object or scheduled job is needed.
 The configs add limiter namespaces `2006` on staging and `1006` in production; the local
@@ -274,6 +274,29 @@ boards and other duplicate machines, Cloud Hopper's username/times, and account 
 Then use **Deploy Cloudflare production** from `rock`. Merging alone does not deploy.
 The migration is additive; rolling back the Worker code can leave this table and its
 identity-cleanup triggers in place without changing existing account/session columns.
+
+### Level 5's board (`0015_cloud_hopper_level_5.sql`)
+
+Cloud Hopper's fifth level gets its own board, `cloud-hopper-l5`. The migration adds the board's
+`game_highscores` row and rebuilds `cloud_hopper_runs`, `cloud_hopper_replay_objects` and
+`cloud_hopper_replay_winners` row for row, because SQLite cannot alter a CHECK in place: their checks
+then list `cloud-hopper-l1` to `cloud-hopper-l5` and no more. Every Level 1–4 row, run, replay object,
+current winner pointer, index and trigger is kept as it stood; the replay tickets table has no level check
+and is not touched. A later level needs its own migration.
+
+Order:
+
+1. The migration lands with the Worker and page changes that name `cloud-hopper-l5`, in the same PR.
+2. Each merge to `rock` runs **Deploy Cloudflare staging**, which applies D1 migrations (`0015`) and only then
+   deploys the Worker, so the schema is ready before any Worker accepts a Level 5 score or replay. Verify there:
+   Levels 1–4 boards and replays read as before, and once the level itself is merged a signed-in Level 5 finish
+   is saved and read back and its replay publishes where replays are bound.
+3. **Deploy Cloudflare production**, by hand from `rock`, does the same in the same order. Merging alone never
+   deploys production.
+
+A Worker from before `0015` never names Level 5, so it runs unchanged on the rebuilt tables; rolling the Worker
+back leaves the board row and any Level 5 runs stored but unserved. A Worker that accepts Level 5 on a database
+without `0015` would refuse those writes at the CHECK, which is why the migration goes first.
 
 `worker/test/highscores.test.mjs` exercises the actual migration and SQL against SQLite,
 including public reads, authentication, invalid values, machine isolation, concurrent

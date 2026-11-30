@@ -39,7 +39,9 @@
         const s = msg.s;
         if (!s || s.v !== 1 || s.table !== i) return;
         if (pending >= 0 && (s.game.version !== pending || s.you && s.you.ack === pending)) pending = -1;
-        last = s; snapshots[i] = { ...s.game, fairPhase: fairOf(s.game.phase) }; revisions[i]++; changed();
+        // The server keeps the turn's clocks itself (`s.clock`); the rules' own practice clock, which it never ticks, is
+        // left out, so the panel draws no clock that stands still.
+        last = s; snapshots[i] = { ...s.game, clock: null, fairPhase: fairOf(s.game.phase) }; revisions[i]++; changed();
       } });
       changed();
     };
@@ -68,8 +70,10 @@
       },
       action(name, value, expectedVersion) {
         if (name === "watch") { if (Number.isInteger(value) && value >= 0 && value < count && value !== selected) follow(value); return; }
-        if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1 });
-        else if (name === "join" || name === "quick") send({ t: "sit" });
+        const plan = value && value.plan === "wait" ? "wait" : "post";
+        if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan });
+        else if (name === "join" || name === "quick") send({ t: "sit", plan });
+        else if (name === "post" || name === "wait") send({ t: "plan", plan: name });
         else if (name === "depart" || name === "stand") send({ t: "stand" });
         else if (name === "refill") send({ t: "refill" });
         else if (name === "fold") act("fold", expectedVersion);
@@ -88,6 +92,8 @@
       // The open turn's clocks and the hand's timed events (worker/src/games/poker-play.js), on the server's clock.
       get clock() { return last ? last.clock : null; }, get play() { return last ? last.play || [] : []; },
       get connected() { return !!link && link.state === "live" && !failed; },
+      // A seat may post or wait for the big blind here (the external tables take no such choice).
+      plans: true,
       disconnect(message) { failed = true; if (link) link.close(); changed(); notice(message); },
       dispose() { clearInterval(summaryTimer); if (link) link.close(); link = null; } };
   };
@@ -132,8 +138,10 @@
           if (p.tables.some(t => t.state.seats.reduce((n, seat) => n + (seat ? seat.stack + seat.totalBet : 0), 0) > BL.pokerRules.TABLE_MAX)) {
             failed = true; connection = "failed"; fairness = { ...fairness, phase: "failed" }; changed(); notice("Live table sent more chips than a table holds. Reconnect to recover your seat."); return;
           }
+          // A host that keeps no per-seat clock or seat states yet sends neither: no clock, and every seat reads as
+          // playing (the panel reads a seat's missing `state` as "playing").
           for (let i = 0; i < TABLES; i++) {
-            snapshots[i] = { ...p.tables[i].state, fairPhase: p.tables[i].phase }; phases[i] = p.tables[i].phase;
+            snapshots[i] = { clock: null, ...p.tables[i].state, fairPhase: p.tables[i].phase }; phases[i] = p.tables[i].phase;
             // A seat's stacking style crosses here from the host: one that is not a style takes the seat's hashed one.
             for (const seat of snapshots[i].seats) if (seat) seat.style = BL.pokerRules.chipStyle(seat.style, seat.id, seat.name);
           }
