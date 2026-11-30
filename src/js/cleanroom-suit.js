@@ -32,7 +32,7 @@
   const VISOR = 0.92, TRUNK = 2, HEAD = ORDER.length, ROOT = ORDER.length + 1;
   // How much of a part's own height each band takes: from its foot, a leg's sole and boot cover and a forearm's cuff;
   // from its top, where an arm's band lies.
-  const SOLE = 0.05, BOOT = 0.2, CUFF = 0.2, BAND = [0.2, 0.42];
+  const SOLE = 0.05, BOOT = 0.2, CUFF = 0.2, BAND = [0.22, 0.44];
   // A face's colour by where its middle lies on its part: `t` up the part (0 its foot, 1 its top), `x` and `z` in its
   // own frame as shares of its half-width and half-depth.
   const RULES = {
@@ -42,25 +42,80 @@
     fore: (t) => t < CUFF ? TONE.cuff : TONE.coat,
     hand: () => TONE.glove
   };
-  // A mesh's faces coloured by a region's rule, in place.
-  const tint = (g, region) => {
-    const b = boundsOf(g), v = g.verts, rule = RULES[region];
+  // The heights up each part (shares of its own height) where its colour changes. A part's faces are cut along them
+  // before they are coloured, so a band's edge runs level all round the part: a sleeve's facets round the shoulder
+  // lie at different heights front, side and back, and coloured whole they stepped the band up at the front.
+  const CUTS = { leg: [SOLE, BOOT], torso: [0.2], arm: [1 - BAND[1], 1 - BAND[0]], fore: [CUFF], hand: [] };
+  // An Ooga's upper arms rest swung this far forward of straight down (crew.js `resetPose`), so a sleeve's band is
+  // cut level for an arm at rest, not square to the sleeve: on a standing Ooga its front, sides and back are at one
+  // height. A part's height is taken along this lean about the part's own middle (`rise`, its rise per metre forward).
+  const LEAN = { arm: Math.tan(0.2) };
+  const EPS = 1e-6;
+  // Cuts every face of `g` that crosses the height `y` in two along it, in place (a point's height is its own plus
+  // `rise` for every metre it stands forward of `cz`). The point where an edge crosses is worked out from its lower
+  // end, so two faces that share an edge are cut at the very same point; `normals`, where the mesh has its own, gets
+  // one for each new point.
+  const slice = (g, y, normals, rise = 0, cz = 0) => {
+    const v = g.verts, made = new Map(), out = [], high = (i) => v[i * 3 + 1] + rise * (v[i * 3 + 2] - cz);
+    const cross = (a, b) => {
+      if (high(a) > high(b)) { const t = a; a = b; b = t; }
+      const key = a * 4194304 + b;
+      let i = made.get(key);
+      if (i !== undefined) return i;
+      const k = (y - high(a)) / (high(b) - high(a));
+      i = v.length / 3;
+      v.push(v[a * 3] + (v[b * 3] - v[a * 3]) * k, v[a * 3 + 1] + (v[b * 3 + 1] - v[a * 3 + 1]) * k, v[a * 3 + 2] + (v[b * 3 + 2] - v[a * 3 + 2]) * k);
+      if (normals) {
+        // (between two of its own; where either end has none, zeros, the new point has none)
+        const set = Math.hypot(normals[a * 3], normals[a * 3 + 1], normals[a * 3 + 2]) > 1e-9 && Math.hypot(normals[b * 3], normals[b * 3 + 1], normals[b * 3 + 2]) > 1e-9;
+        const nx = normals[a * 3] + (normals[b * 3] - normals[a * 3]) * k, ny = normals[a * 3 + 1] + (normals[b * 3 + 1] - normals[a * 3 + 1]) * k, nz = normals[a * 3 + 2] + (normals[b * 3 + 2] - normals[a * 3 + 2]) * k, l = Math.hypot(nx, ny, nz);
+        if (set && l > 1e-9) normals.push(nx / l, ny / l, nz / l); else normals.push(0, 0, 0);
+      }
+      made.set(key, i);
+      return i;
+    };
+    for (const face of g.faces) {
+      const idx = face.i;
+      let under = false, over = false;
+      for (const i of idx) { const d = high(i) - y; if (d < -EPS) under = true; else if (d > EPS) over = true; }
+      if (!under || !over) { out.push(face); continue; }
+      const below = [], above = [];
+      for (let k = 0; k < idx.length; k++) {
+        const a = idx[k], b = idx[(k + 1) % idx.length], da = high(a) - y, db = high(b) - y;
+        if (da <= EPS) below.push(a);
+        if (da >= -EPS) above.push(a);
+        if (da < -EPS && db > EPS || da > EPS && db < -EPS) { const m = cross(a, b); below.push(m); above.push(m); }
+      }
+      if (below.length >= 3) out.push({ ...face, i: below });
+      if (above.length >= 3) out.push({ ...face, i: above });
+    }
+    g.faces = out;
+  };
+  // A mesh's faces coloured by a region's rule, in place: cut along the region's lines first (`normals`, the mesh's
+  // own where it has them, as `slice` takes them).
+  const tint = (g, region, normals = null) => {
+    const b = boundsOf(g), rule = RULES[region];
     const y0 = b.min[1], h = Math.max(1e-6, b.max[1] - b.min[1]), cx = (b.min[0] + b.max[0]) / 2, hw = Math.max(1e-6, (b.max[0] - b.min[0]) / 2), cz = (b.min[2] + b.max[2]) / 2, hd = Math.max(1e-6, (b.max[2] - b.min[2]) / 2);
+    const rise = Array.isArray(g.verts) ? LEAN[region] || 0 : 0;
+    if (Array.isArray(g.verts)) for (const t of CUTS[region]) slice(g, y0 + h * t, normals, rise, cz);
+    const v = g.verts;
     for (const face of g.faces) {
       let x = 0, y = 0, z = 0;
       for (const i of face.i) { x += v[i * 3]; y += v[i * 3 + 1]; z += v[i * 3 + 2]; }
       const n = face.i.length;
-      face.color = rule((y / n - y0) / h, (x / n - cx) / hw, (z / n - cz) / hd);
+      // (a face's height is taken as its cuts were, along the part's lean)
+      face.color = rule((y / n + rise * (z / n - cz) - y0) / h, (x / n - cx) / hw, (z / n - cz) / hd);
       face.emissive = 0;
     }
     return g;
   };
   // A body's own mesh painted as the suit: a copy, so the body keeps its own.
   const twinOf = (source, region) => {
-    const g = tint(BL.models.merge(source), region);
+    // (its own normals, where it has them, grow with the points its bands' edges are cut at)
+    const normals = source.normals ? Array.from(source.normals) : null, g = tint(BL.models.merge(source), region, normals);
     g.lines.length = 0;
     g.smooth = source.smooth;
-    if (source.normals) g.normals = source.normals;
+    if (normals) g.normals = normals;
     g.characterPart = true;
     return g;
   };

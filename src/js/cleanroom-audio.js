@@ -15,6 +15,7 @@
   // that glides (`t`: from, to, seconds, level, shape), or several of either, each after a delay (the last number).
   const CUES = {
     door: [["n", 500, 1900, 0.55, 0.5, 0]],
+    zap: [["n", 6200, 1400, 0.16, 0.5, 0], ["t", 1900, 260, 0.2, 0.2, "sawtooth", 0], ["n", 4200, 900, 0.12, 0.34, 0.2], ["t", 1500, 220, 0.16, 0.14, "sawtooth", 0.2]],
     seal: [["t", 110, 70, 0.14, 0.7, "sine", 0], ["n", 1800, 900, 0.05, 0.4, 0]],
     suit: [["n", 1800, 4200, 0.5, 0.35, 0], ["t", 320, 760, 0.5, 0.12, "triangle", 0]],
     ready: [["t", 880, 880, 0.12, 0.3, "sine", 0], ["t", 1320, 1320, 0.2, 0.3, "sine", 0.12]],

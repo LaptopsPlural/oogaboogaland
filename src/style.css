@@ -7438,6 +7438,53 @@ body.tess-touring #joy-look {
 .board-expanded .board-note,
 .board-expanded .help { margin: 0; }
 
+/* A board whose page says its own note (a lesson's) gives the page the room: the note is kept for a screen reader
+   and left out of sight, the links share one row, and the page takes nearly the whole window's height. */
+.board-modal.board-expanded.board-plain[open] {
+  width: min(1560px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  gap: 6px;
+  padding-bottom: 12px;
+}
+.board-expanded.board-plain .board-screen {
+  width: min(100%, calc(max(120px, 100dvh - 200px) * var(--board-ratio, 1)));
+}
+.board-expanded.board-plain .board-note {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.board-expanded.board-plain .board-dots { margin-top: 2px; }
+.board-expanded.board-plain .board-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 18px;
+  margin: 0;
+}
+.board-expanded.board-plain .board-links .board-link { margin: 0; }
+.board-expanded.board-plain .help { padding: 3px 12px; text-align: center; }
+/* On a short, wide window (a phone on its side) the page stands beside its controls. */
+@media (max-height: 520px) and (min-width: 640px) {
+  .board-modal.board-expanded.board-plain[open] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 190px;
+    grid-template-rows: auto auto auto auto 1fr;
+    grid-template-areas: "head head" "screen nav" "screen dots" "screen links" "screen help";
+    column-gap: 12px;
+    align-items: start;
+  }
+  .board-expanded.board-plain .panel-head { grid-area: head; }
+  .board-expanded.board-plain .board-screen { grid-area: screen; justify-self: center; width: min(100%, calc(max(120px, 100dvh - 84px) * var(--board-ratio, 1))); }
+  .board-expanded.board-plain .board-nav { grid-area: nav; }
+  .board-expanded.board-plain .board-dots { grid-area: dots; }
+  .board-expanded.board-plain .board-links { grid-area: links; }
+  .board-expanded.board-plain .help { grid-area: help; }
+}
+
 .recipe-actions {
   grid-template-columns: 1fr;
 }
