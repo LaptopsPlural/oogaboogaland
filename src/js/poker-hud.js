@@ -26,12 +26,14 @@
     return out;
   };
   // A pre-action (`{ kind, hand, phase, bet }`, the bet as it stood when ticked) against the table now: "void" when the
-  // hand or street moved on, when the bet changed for Check or Call Any (Check/Fold never puts a chip in, so it keeps),
-  // or when Check comes to a turn facing a bet; "keep" until the visitor's turn; else what to send: "fold", or "call",
-  // which checks when nothing is owed.
+  // hand or street moved on, when the bet changed for Check, Call Any or a raise (Check/Fold never puts a chip in, so it
+  // keeps), or when Check comes to a turn facing a bet; "keep" until the visitor's turn; else what to send: "fold", or
+  // "call", which checks when nothing is owed, or "raise" for a raise (`amount`, the street total chosen ahead in the
+  // seated 3D view), void when the turn does not allow that amount.
   const preDecision = (pre, s) => {
     if (s.hand !== pre.hand || s.phase !== pre.phase || pre.kind !== "checkFold" && s.currentBet !== pre.bet) return "void";
     if (!s.legal) return "keep";
+    if (pre.kind === "raise") return s.legal.canRaise && pre.amount >= Math.min(s.legal.min, s.legal.max) && pre.amount <= s.legal.max ? "raise" : "void";
     if (pre.kind === "check") return s.legal.check ? "call" : "void";
     return pre.kind === "checkFold" && !s.legal.check ? "fold" : "call";
   };
@@ -437,7 +439,11 @@
       emphasize(board, highlights?.board || 0, !!highlights?.board);
       by("street").textContent = streetName[s.phase];
       by("balance").textContent = own ? `${chips(own.stack)} chips${own.rack ? ` · ${chips(own.rack)} racked` : ""}` : "You’re spectating";
-      by("hand-name").textContent = own?.cards.length === 2 && own.cards.every(Number.isInteger) && s.board.length >= 3 && s.board.every(Number.isInteger) ? `${own.folded ? "Folded · " : ""}${R.evaluate(own.cards.concat(s.board)).name}` : own ? "Your private cards" : "Take a seat to play";
+      // What the visitor holds, by name: from the flop on their best hand with the board, before it the two cards alone
+      // (a pair, or a high card).
+      const held = own?.cards.length === 2 && own.cards.every(Number.isInteger);
+      by("hand-name").textContent = held && s.board.length >= 3 && s.board.every(Number.isInteger) ? `${own.folded ? "Folded · " : ""}${R.evaluate(own.cards.concat(s.board)).name}`
+        : held && s.board.length < 3 ? `${own.folded ? "Folded · " : ""}${own.cards[0] % 13 === own.cards[1] % 13 ? "Pair" : "High card"}` : own ? "Your private cards" : "Take a seat to play";
       for (let i = 0; i < R.SEATS; i++) {
         const p = s.seats[i], node = seats[i], winner = !!p?.inHand && !!s.result?.pots.some(pot => !pot.refund && pot.winners.includes(i));
         node.wrapper.dataset.position = position(i, ownIndex);

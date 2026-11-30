@@ -802,8 +802,36 @@ hosted table keeps its own (#967).
 
 Seated, the visitor plays from their Ooga's own view (`poker-seated.js`):
 first person from the chair or third person over its shoulder (V), with Peek to
-look at the hole cards, the betting actions (F, C, R) on their turn, and a
-turn marker over the acting seat at the tables near the view. **Table panel**
+look at the hole cards (only while they hold cards: dealt in, not folded, the
+hand not over), a drag that looks the way it goes in first person, their
+Ooga turned in its chair to face the middle of the table in first person (the
+chairs stand square to the rail, up to 18 degrees off it; a peek turns it back
+square to its cards), the betting actions (F, C, R) on their turn, and a
+turn marker over the acting seat at the tables near the view. While they wait
+to act in a hand the same betting panel stays up with "Choose now: it plays
+when your turn comes": Fold (Check/Fold while nothing is owed), Check or Call
+of the bet as it stands, or a raise to the amount chosen, each a toggle taken
+the moment the turn arrives and dropped if the bet or the street changes first
+(the 2D panel's pre-actions, plus the raise). Between hands a card in the
+middle of the view says who took the pot, with what hand where the hands were
+shown, and how long until the next deal; it comes up only once the dealer has
+shown the result.
+
+An all in called with cards still to come is run out at the dealer's pace, not
+all at once: the flop, then 1.6 seconds before the turn and again before the
+river, then a beat before the hands are turned over. Until the dealer shows the
+result, the table panel and the seated view show the hand as it lies on the
+felt: the board dealt so far, the pot still in the middle, every stack as it
+was, nobody's cards but the visitor's own, and no winner; cheers and slumps
+wait for it too. While a table waits for its next deal the dealer keeps
+shuffling (not under reduced motion), and during the betting it looks at
+whoever's turn it is. In the table panel the visitor's hand is named from the
+start: before the flop "Pair" or "High card", then their best hand with the
+board. Their own two
+cards also show in 2D in the bottom left corner in both views, and pointing at
+the board on the felt (or, on a touch screen, pressing and holding it) shows
+the board's turned cards in 2D in the middle of the screen for as long as the
+pointer stays there, never a card the dealer has not turned yet. **Table panel**
 (T) opens the 2D panel, and **Back to 3D** returns from it. The view chosen
 last is used at the next sit (`ooga-poker-seat-view`). Anyone can watch a
 table from the floor without sitting.
@@ -818,7 +846,7 @@ acts out over about a second and a half:
 
 | Emote | Emoji | Gesture |
 |---|---|---|
-| Nice hand | 👍 | knocks the table twice |
+| Nice hand | 👍 | none |
 | Good game | 🤝 | none |
 | Wow | 😮 | both arms up |
 | Phew | 😅 | none |
@@ -863,7 +891,7 @@ first and leaves the table view only on the next press.
 Still to play-test: two real accounts trading emotes at a live table; each
 gesture by eye and on a wide-headed or hatted Ooga (so far only
 Groan, Salute and Wow have been looked at, on one Ooga); the
-knock, the slow clap and the shrug; the phone menu on a small phone; and a burst
+slow clap and the shrug; the phone menu on a small phone; and a burst
 at the room's limit.
 
 ## Tells and fidgets
@@ -878,6 +906,7 @@ hand without anyone choosing it (`poker-tells.js`):
 | Gulp | the turn reaches a seat facing a bet of half the pot or more | a short head dip and shoulder hunch |
 | Fold toss | the seat's last action becomes Fold | the right hand flicks; its two card backs slide to the middle, shrinking away |
 | All-in push | the seat's last action becomes All in | both arms sweep forward, pushing the seat's own chips to its bet (no extra chips) |
+| Check knock | the seat's last action becomes Check | the right hand raps the table twice; nothing else at the table raps it, so two raps always mean a check |
 | Cheer | the hand's result names the seat a winner | both arms up |
 | Slump | the hand's result shows the seat in the hand with no chips left | head down, arms dropped |
 
@@ -888,10 +917,22 @@ page from when it sees the turn reach the seat, so on a live table a bead may
 appear a moment apart on two screens.
 
 While a seat is in the hand and another seat is acting, it fidgets now and
-then: riffling its chips, drumming the rail, or, once folded, only turning its
-head toward the seat on turn. Fidgets come every 4 to 11 seconds, chosen at
+then: riffling its chips or turning its head toward the seat on turn (once
+folded, only the latter). Fidgets come every 4 to 11 seconds, chosen at
 random on each page, so they do not match across pages. Reduced motion turns
 fidgets off and keeps the tells; it is read once, when the room is entered.
+
+A look at its own cards is separate from both. A computer opponent or a
+stand-in takes one only when the action reaches it, at most once a betting
+round: about half the time before the flop and about one time in seven on a
+later street, never while the hand is still being dealt, and never under
+reduced motion. It lasts 2 seconds and is let go the moment the seat acts. The
+visitor and signed-in players peek only when they choose to (Peek, or Space
+held). Whoever peeks, both fists go to the pair where it bends and the near
+half of each card curls up toward its player, face down: the faces are printed
+under the curled half on the visitor's own cards only, so every other page and
+every other seat sees paper there. In first person the view ducks in over the
+rail to read them.
 
 A chosen emote always wins over a tell; under it the fold toss, all-in push,
 cheer and slump come first, then the gulp, then fidgets. Sweat is a mark, not a

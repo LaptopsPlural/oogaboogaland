@@ -188,6 +188,105 @@
     for (const f of paper.faces) f.layer = 0;
     return meshes[key] = M.merge(paper, print);
   };
+  // A hole card bent for a peek, face down: the far half lies flat on the felt and the near half (toward -z, its
+  // player's side) curls up from a line BEND_AT ahead of the card's middle, round BEND_R, by BEND_MAX at step BENDS
+  // (step 1 to BENDS; a flat card is `geometry`). The back is printed on top all along, the inside of the curl; under
+  // the curled half, which faces the player, `c`'s face is printed the right way up for them, or with `c` null
+  // nothing is, so anyone else's bent card shows paper there. The curl is BEND_SEGS flat strips, every printed shape cut
+  // at their edges, so each face stays flat. One mesh a card a step, made when first drawn and kept (53 by BENDS).
+  const BENDS = 10, BEND_AT = 0.02, BEND_R = 0.13, BEND_MAX = 1.75, BEND_SEGS = 8, bends = new Array(53 * (BENDS + 1));
+  const bendAngle = step => BEND_MAX * step / BENDS;
+  // The paper's outline, as `geometry` draws it.
+  const OUTLINE = [];
+  for (let corner = 0; corner < 4; corner++) {
+    const x = corner === 0 || corner === 3 ? 0.266 : -0.266, z = corner < 2 ? 0.386 : -0.386;
+    for (let step = 0; step <= 4; step++) { const a = corner * Math.PI / 2 + step * Math.PI / 8; OUTLINE.push([x + Math.cos(a) * 0.034, z + Math.sin(a) * 0.034]); }
+  }
+  const cut = (points, z, keepAbove) => {
+    const out = [];
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i], b = points[(i + 1) % points.length], ia = keepAbove ? a[1] >= z : a[1] <= z, ib = keepAbove ? b[1] >= z : b[1] <= z;
+      if (ia) out.push(a);
+      if (ia !== ib) { const t = (z - a[1]) / (b[1] - a[1]); out.push([a[0] + (b[0] - a[0]) * t, z]); }
+    }
+    return out;
+  };
+  const bent = (c, step) => {
+    const key = (c === null ? 52 : c) * (BENDS + 1) + step;
+    if (bends[key]) return bends[key];
+    const geo = M.geometry(), angle = bendAngle(step), arc = BEND_R * angle;
+    // The strips' edges as distances along the card from the bend's line toward its near edge, and the angle each
+    // strip stands at: the flat half, the curl's strips, then the straight run to the near edge.
+    const edge = [-1], lean = [0];
+    for (let i = 0; i <= BEND_SEGS; i++) { edge.push(arc * i / BEND_SEGS); lean.push(angle * (i + 0.5) / BEND_SEGS); }
+    lean[lean.length - 1] = angle; edge.push(1);
+    // A point `s` along the card from the bend's line and `d` off its paper's middle toward the back: on the curl itself
+    // at the strips' edges, and straight between them.
+    const on = (s, d, out) => {
+      if (s <= 0) { out[1] = d; out[2] = BEND_AT - s; return; }
+      const a = s < arc ? s / BEND_R : angle, past = s < arc ? 0 : s - arc;
+      out[1] = BEND_R - (BEND_R - d) * Math.cos(a) + past * Math.sin(a); out[2] = BEND_AT - (BEND_R - d) * Math.sin(a) - past * Math.cos(a);
+    };
+    const A = [0, 0, 0], B = [0, 0, 0];
+    const place = (x, z, d, strip) => {
+      const s = BEND_AT - z;
+      if (strip === 0 || strip === edge.length - 2) on(s, d, A);
+      else { const s0 = edge[strip], s1 = edge[strip + 1], t = (s - s0) / (s1 - s0); on(s0, d, A); on(s1, d, B); A[1] += (B[1] - A[1]) * t; A[2] += (B[2] - A[2]) * t; }
+      return M.pushVert(geo, x, A[1], A[2]);
+    };
+    // A face whose outside is (nx, ny, nz), wound to face it.
+    const faceOut = (indices, rgb, layer, nx, ny, nz) => {
+      let x = 0, y = 0, z = 0;
+      for (let i = 0; i < indices.length; i++) {
+        const p = indices[i] * 3, q = indices[(i + 1) % indices.length] * 3, v = geo.verts;
+        x += (v[p + 1] - v[q + 1]) * (v[p + 2] + v[q + 2]); y += (v[p + 2] - v[q + 2]) * (v[p] + v[q]); z += (v[p] - v[q]) * (v[p + 1] + v[q + 1]);
+      }
+      if (x * nx + y * ny + z * nz < 0) indices.reverse();
+      M.face(geo, indices, rgb); geo.faces[geo.faces.length - 1].layer = layer;
+    };
+    // A flat shape of the card, `d` off the paper's middle, cut into the strips from `first` on; `side` 1 faces the
+    // back's way and -1 the face's.
+    const lay = (points, d, side, rgb, layer, first) => {
+      for (let strip = first; strip < edge.length - 1; strip++) {
+        let piece = strip ? cut(points, BEND_AT - edge[strip], false) : points;
+        if (strip < edge.length - 2) piece = cut(piece, BEND_AT - edge[strip + 1], true);
+        if (piece.length < 3) continue;
+        let area = 0;
+        for (let i = 0; i < piece.length; i++) { const a = piece[i], b = piece[(i + 1) % piece.length]; area += a[0] * b[1] - a[1] * b[0]; }
+        if (Math.abs(area) < 1e-9) continue;
+        faceOut(piece.map(p => place(p[0], p[1], d, strip)), rgb, layer, 0, side * Math.cos(lean[strip]), side * Math.sin(lean[strip]));
+      }
+    };
+    const print = (shapes, level, side, mirror, first) => {
+      for (let s = 0; s < shapes.length; s++) {
+        const shape = shapes[s];
+        lay(shape.points.map(p => [mirror * (p[0] - 50) * 0.006, (p[1] - 70) * 0.006]), side * (HALF + level[s] * STEP), side, BL.math.hexToRgb(shape.color), level[s], first);
+      }
+    };
+    const paper = BL.math.hexToRgb(PAPER);
+    lay(OUTLINE, HALF, 1, paper, 0, 0); lay(OUTLINE, -HALF, -1, paper, 0, 0);
+    // The paper's edge, each side of the outline cut where it crosses a strip's edge.
+    for (let i = 0; i < OUTLINE.length; i++) {
+      const a = OUTLINE[i], b = OUTLINE[(i + 1) % OUTLINE.length], nx = b[1] - a[1], nz = a[0] - b[0];
+      for (let strip = 0; strip < edge.length - 1; strip++) {
+        const hi = strip ? BEND_AT - edge[strip] : Infinity, lo = strip < edge.length - 2 ? BEND_AT - edge[strip + 1] : -Infinity;
+        let t0 = 0, t1 = 1;
+        if (a[1] === b[1]) { if (a[1] > hi || a[1] < lo) continue; }
+        else {
+          const u = (hi - a[1]) / (b[1] - a[1]), w = (lo - a[1]) / (b[1] - a[1]);
+          t0 = Math.max(0, Math.min(u, w)); t1 = Math.min(1, Math.max(u, w));
+          if (t1 - t0 < 1e-7) continue;
+        }
+        const ax = a[0] + (b[0] - a[0]) * t0, az = a[1] + (b[1] - a[1]) * t0, bx = a[0] + (b[0] - a[0]) * t1, bz = a[1] + (b[1] - a[1]) * t1;
+        faceOut([place(ax, az, -HALF, strip), place(ax, az, HALF, strip), place(bx, bz, HALF, strip), place(bx, bz, -HALF, strip)], paper, 0,
+          nx, -nz * Math.sin(lean[strip]), nz * Math.cos(lean[strip]));
+      }
+    }
+    const back = design(null);
+    print(back, levels(null, back), 1, 1, 0);
+    if (c !== null) { const face = design(c); print(face, levels(c, face), -1, -1, 1); }
+    return bends[key] = geo;
+  };
   const svg = (c, fontRanks = false) => {
     const root = document.createElementNS(NS, "svg");
     root.setAttribute("viewBox", "0 0 100 140"); root.setAttribute("aria-hidden", "true"); root.setAttribute("focusable", "false");
@@ -209,5 +308,5 @@
     return root;
   };
   const label = c => c === null ? "Face-down card" : ["Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Jack", "Queen", "King", "Ace"][c % 13] + " of " + ["clubs", "diamonds", "hearts", "spades"][Math.floor(c / 13)];
-  BL.pokerCards = { geometry, svg, label, STEP, LEVELS, STACK };
+  BL.pokerCards = { geometry, bent, bendAngle, BENDS, svg, label, STEP, LEVELS, STACK };
 })();

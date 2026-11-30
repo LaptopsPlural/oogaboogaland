@@ -201,6 +201,26 @@
   const box = (w, h, d, color, x = 0, y = 0, z = 0) => M.bevelBox({ w, h, d, color, offset: { x, y, z } });
   const disk = (radius, bottom, top, color, segments = 48) => M.lathe({ segments, profile: [[0, bottom], [radius, bottom], [radius, top], [0, top]], color });
   const node = (geo, x = 0, y = 0, z = 0) => S.createNode({ geometry: geo, position: { x, y, z } });
+  // The dealer button's "D", centred on its top (`top`, the disk's own height) and standing a little proud of it: a stem
+  // and a bowl of flat pieces, its head toward +z and its right toward -x, so it reads upright from the seat the button
+  // is turned to (the scene turns the button to its seat's facing line).
+  const dealerMark = top => {
+    const geo = M.geometry(), ink = BL.math.hexToRgb("#1d2a33"), y = top + 0.004, X0 = -0.052, X1 = -0.02, H = 0.088, N = 10;
+    const piece = points => {
+      let area = 0;
+      for (let i = 0; i < points.length; i++) { const a = points[i], b = points[(i + 1) % points.length]; area += a[0] * b[1] - a[1] * b[0]; }
+      const indices = points.map(p => M.pushVert(geo, -p[0], y, p[1]));
+      // With the letter's right at -x, a shape drawn counter-clockwise faces up as it stands.
+      if (area < 0) indices.reverse();
+      M.face(geo, indices, ink);
+    };
+    piece([[X0, -H], [X1, -H], [X1, H], [X0, H]]);
+    for (let i = 0; i < N; i++) {
+      const a = -Math.PI / 2 + Math.PI * i / N, b = -Math.PI / 2 + Math.PI * (i + 1) / N;
+      piece([[X1 + 0.05 * Math.cos(a), 0.05 * Math.sin(a)], [X1 + H * Math.cos(a), H * Math.sin(a)], [X1 + H * Math.cos(b), H * Math.sin(b)], [X1 + 0.05 * Math.cos(b), 0.05 * Math.sin(b)]]);
+    }
+    return geo;
+  };
   // A card, chip or button laid on the felt: at CARD_K of its size every way.
   const onFelt = (geo, x = 0, y = 0, z = 0) => { const n = node(geo, x, y, z); n.scale.x = n.scale.y = n.scale.z = CARD_K; return n; };
   // Two cards fanned on the felt, the second lying on the first: STACK over it (poker-cards.js), and on Canvas 2D sorted
@@ -525,7 +545,7 @@
       cuff: box(0.41, 0.12, 0.44, "#e6e1ce", 0, -0.73, 0.025),
       base: pedestal(), stone: stoneTop(), rim: rail(), felt: disk(1, FELT_Y - 0.02, FELT_Y, T.felt), pinstripe: inlay(),
       back: BL.pokerCards.geometry(null), chip: disk(0.17, 0, 0.055, "#e2b43c"),
-      button: disk(0.16, 0, 0.055, "#ece3c7"),
+      button: M.merge(disk(0.16, 0, 0.055, "#ece3c7"), dealerMark(0.055)),
       vaultSign: BL.pokerIce.sign(lite),
       title: BL.pokerIce.line("GENESIS VAULT", 0.213, "#e0f4ff", lite),
       stool: stool(), tealStool: stool("#28615c"), sofa: sofa(), armchair: armchair(), lowTable: lowTable(),

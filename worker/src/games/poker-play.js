@@ -14,6 +14,10 @@ const D = globalThis.BL.pokerRules.DEAL, ms = (s) => Math.round(s * 1000);
 const TAKE = ms(D.TAKE), BEAT_HOLE = ms(D.BEAT_HOLE), BEAT_BURN = ms(D.BEAT_BURN), BEAT_BOARD = ms(D.BEAT_BOARD), FLY = ms(D.FLY), FLY_M = ms(D.FLY_M), FLY_REACH = 3.6;
 const BEAT_FOLD = ms(D.BEAT_FOLD), BEAT_REVEAL = ms(D.BEAT_REVEAL), SHOW = ms(D.SHOW), FOLD_WIN = ms(D.FOLD_WIN), PICK = ms(D.PICK), BACK = ms(D.BACK);
 const SHUFFLE = ms(D.GATHER + 2 * (D.SPLIT + D.RIFFLE + D.BRIDGE + D.SQUARE) + D.CUT + D.HOME);
+// An all in's runout, as the page's dealer plays it (poker-deal.js `PAUSE`): its streets come in one read, and the
+// dealer waits RUNOUT before each street after the first of them and half of it after the last, before the hands are
+// turned over or the result shown.
+const RUNOUT = ms(D.RUNOUT);
 export const CARD_MS = Object.freeze({ [PLAY.HOLE]: TAKE + BEAT_HOLE, [PLAY.BURN]: TAKE + BEAT_BURN, [PLAY.BOARD]: TAKE + BEAT_BOARD });
 /** From a card event's start until its card lies on the felt, at most. */
 export const LAND_MS = TAKE + FLY + FLY_M * FLY_REACH;
@@ -21,7 +25,7 @@ export const LAND_MS = TAKE + FLY + FLY_M * FLY_REACH;
 export const createPlay = () => {
   // `last`: the hand as last read ({ hand, read: how many of its sequence's numbers are timed, over }). `next`: when the
   // dealer is free for another event; `down`: when the last hole or board card lies on the felt.
-  let events = [], next = 0, down = 0, n = 0, last = { hand: 0, read: 0, over: true };
+  let events = [], next = 0, down = 0, n = 0, last = { hand: 0, read: 0, over: true }, paused = 0;
   const push = (hand, kind, a, b, ms, at) => {
     // As the page's dealer, a fold, a reveal and the collect wait for the cards before them to land.
     const from = Math.max(at, next, kind > PLAY.BOARD ? down : 0);
@@ -39,10 +43,17 @@ export const createPlay = () => {
         n = 0;
         last = { hand: s.hand, read: 0, over: false };
       }
+      paused = 0;
       if (last.over) return;
       const seq = s.sequence;
+      let street = false, ran = false;
       for (; last.read < seq.length; last.read += 3) {
         const kind = seq[last.read], a = seq[last.read + 1];
+        let wait = 0;
+        if (kind === PLAY.BURN && street) { wait = RUNOUT; ran = true; }
+        else if (ran && (kind === PLAY.REVEAL || kind === PLAY.RESULT)) { wait = RUNOUT / 2; ran = false; }
+        if (wait) { next = Math.max(at, next) + wait; paused += wait; }
+        if (kind === PLAY.BOARD) street = true;
         push(s.hand, kind, a, seq[last.read + 2], lasts(kind, a), at);
         if (kind !== PLAY.RESULT) continue;
         last.over = true;
@@ -57,6 +68,8 @@ export const createPlay = () => {
     /** When the last card dealt lies on the felt: a decision's clock opens no sooner. */
     get down() { return down; },
     get events() { return events; },
+    /** How long the last read's runout waits added up to (0 for none): the next hand waits that much longer. */
+    get paused() { return paused; },
     /** Moves everything on by d ms (a table that slept mid-hand). */
     shift(d) { next += d; down += d; for (const e of events) { e[5] += d; e[6] += d; } },
     dump: () => structuredClone({ events, next, down, n, last }),

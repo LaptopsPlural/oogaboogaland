@@ -223,12 +223,12 @@ test("a whole hand with NPCs: they act on their own think times inside the clock
   assert.equal(totalChips(end.game), chips, "no chip made or lost");
   assert.ok(hand2, "and the next hand came");
   assert.ok(all.every((s) => !s.clock || s.clock.actionAt - s.clock.startAt === ACTION_MS), "every turn has its action clock");
-  // An NPC's turn ends when the next opens: always after a think of a second or more, and inside its action clock.
+  // An NPC's turn ends when the next opens: always after a think of 0.4 s or more, and inside its action clock.
   const npcs = new Set(start.seats.map((s, i) => s && s.bot ? i : -1).filter((i) => i >= 0));
   let thought = 0;
   for (let i = 0; i + 1 < moves.length; i++) if (npcs.has(moves[i].seat) && moves[i + 1].hand === moves[i].hand) {
     const took = moves[i + 1].opened - moves[i].at;
-    assert.ok(took >= 1000 && took <= ACTION_MS, `an NPC thought ${took} ms`);
+    assert.ok(took >= 400 && took <= ACTION_MS, `an NPC thought ${took} ms`);
     thought++;
   }
   assert.ok(thought > 5, "NPC turns were timed");
@@ -810,8 +810,14 @@ test("an all-in runout, its showdown, collect and shuffle are one ordered timeli
   assert.ok(ev.every((e, i) => !i || e[5] >= ev[i - 1][6]), "in order, none overlapping");
   assert.deepEqual(t.g.stateFor(w).play, ev, "the spectator's is the same");
   assert.equal(tail.at(-1)[6] - tail.at(-1)[5], 3630, "poker-deal.js's shuffle");
-  // The deal is announced at the gap; its cards, and so its first clock, wait for the shuffle.
+  // The dealer waits before the turn and the river and, half as long, before the hands are turned over: the reveals
+  // start that much after the eight cards' own beats, and the next hand waits that much longer than the gap.
+  const waits = 2.5 * globalThis.BL.pokerRules.DEAL.RUNOUT * 1000, cards = 3 * CARD_MS[BURN] + 5 * CARD_MS[BOARD];
+  assert.equal(tail.find((e) => e[2] === REVEAL)[5] - tail[0][5], cards + waits, "the runout's streets each get their wait");
   t.g.step(ended + HAND_GAP_MS);
+  assert.equal(t.state().game.hand, 1, "the gap alone would deal before the result is shown");
+  // The deal is announced at the gap past those waits; its cards, and so its first clock, wait for the shuffle.
+  t.g.step(ended + HAND_GAP_MS + waits);
   const next = t.state();
   assert.equal(next.game.hand, 2);
   const holes = next.play.filter((e) => e[0] === 2 && e[2] === PLAY.HOLE), shuffle = next.play.find((e) => e[0] === 1 && e[2] === SHUFFLE);

@@ -1,5 +1,6 @@
 // The Ember Den's table emotes: the ten a player sends from the table view, each one emoji over the room's existing
-// reaction message, and the six gestures a seated Ooga acts out for them. `byEmoji` tells a received reaction that is
+// reaction message, and the five gestures a seated Ooga acts out for them (none raps the table: that is a check's alone,
+// poker-tells.js). `byEmoji` tells a received reaction that is
 // one of the ten from any other, ignoring a skin tone. `gesture(cave, kind, t)` poses a seated caveman for gesture
 // `kind` at `t` (0 to 1) of its run over the sitting pose applied this frame: it writes only the arms' x and y and, for
 // the gestures that move it, the head's x, and at `t <= 0` or `t >= 1` writes exactly the sitting pose's arms (x -0.9,
@@ -8,11 +9,11 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  const GESTURES = Object.freeze(["", "knock", "armsUp", "headInHands", "clap", "shrug", "salute"]);
-  const KNOCK = 1, ARMS_UP = 2, HEAD_IN_HANDS = 3, CLAP = 4, SHRUG = 5, SALUTE = 6;
+  const GESTURES = Object.freeze(["", "armsUp", "headInHands", "clap", "shrug", "salute"]);
+  const ARMS_UP = 1, HEAD_IN_HANDS = 2, CLAP = 3, SHRUG = 4, SALUTE = 5;
   const entry = (id, emoji, name, gesture) => Object.freeze({ id, emoji, name, gesture });
   const EMOTES = Object.freeze([
-    entry("nice", "👍", "Nice hand", KNOCK), entry("gg", "🤝", "Good game", 0), entry("wow", "😮", "Wow", ARMS_UP),
+    entry("nice", "👍", "Nice hand", 0), entry("gg", "🤝", "Good game", 0), entry("wow", "😮", "Wow", ARMS_UP),
     entry("phew", "😅", "Phew", 0), entry("laugh", "😂", "Laugh", 0), entry("groan", "😩", "Groan", HEAD_IN_HANDS),
     entry("clap", "👏", "Slow clap", CLAP), entry("think", "🤔", "Thinking", 0), entry("shrug", "🤷", "Shrug", SHRUG),
     entry("salute", "🫡", "Salute", SALUTE)
@@ -34,11 +35,7 @@
     }
     // In over the first fifth and out over the last, smoothstepped.
     const u = t < 0.2 ? t / 0.2 : t > 0.8 ? (1 - t) / 0.2 : 1, e = u * u * (3 - 2 * u);
-    if (kind === KNOCK) {
-      // The right hand lifts and raps the rail twice; the left stays put.
-      const beat = 0.5 - 0.5 * Math.cos(TAU * 2 * t);
-      pose(p.armR, SIT_ARMS - e * (0.15 + 0.35 * beat), 0.25 * e); pose(p.armL, SIT_ARMS, 0);
-    } else if (kind === ARMS_UP) {
+    if (kind === ARMS_UP) {
       const wave = 0.25 * Math.sin(TAU * 3 * t);
       pose(p.armR, SIT_ARMS + e * (-1.7 + wave), 0); pose(p.armL, SIT_ARMS + e * (-1.7 - wave), 0);
       nod(p.head, -0.15 * e);

@@ -255,8 +255,10 @@ fall within the result's.
 hands and gets 5 s back every five hands, drawn on only if the player's page is connected when the action clock runs
 out (one that goes while drawing on it is played at once). A clock that runs out checks if it may, else folds. An
 NPC decides at its turn's start with the rules' `botAction` (which reads only its own seat's view) and acts after a
-think time drawn for the spot: 1 to 3 s for a fold or a check, 2 to 5 s for a call, 4 to 10 s for a raise, an all in
-or a river call, now and then a tank of up to 14.5 s; never past its clock. Hands come 6 s apart.
+think time drawn for the spot: 0.4 to 1.2 s for a fold or a check, 0.8 to 2 s for a call, 1.6 to 4 s for a raise, an all
+in or a river call, now and then a tank of up to 5.8 s; never past its clock. Hands come 6 s apart, and after an all in
+whose streets are run out in one go, longer by the dealer's waits between them (1.6 s before each street after the
+first, 0.8 s after the last), which `poker-play.js` times as the page's dealer plays them.
 
 **Running only while followed.** `running` is true while any page follows the table, seated or watching; the table then
 plays on, NPC hands included. The tick is the host's own, asked for as each clock or the next deal comes due

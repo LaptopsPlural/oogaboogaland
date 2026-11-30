@@ -62,7 +62,7 @@ export const TICK_MS = 500, ACTION_MS = 15000, BANK_MS = 30000, BANK_REFILL_MS =
 export const HAND_GAP_MS = 6000, FIRST_DEAL_MS = 2000, AWAY_MS = 30000;
 // An NPC's think time by the spot, ms (#959): an easy fold or check, a call, and a raise, an all in or a river call;
 // now and then a tank on a big spot. Every range ends inside ACTION_MS, so no NPC ever times out.
-const THINK_EASY = [1000, 3000], THINK_CALL = [2000, 5000], THINK_BIG = [4000, 10000], TANK = [10000, 14500], TANK_CHANCE = 0.08;
+const THINK_EASY = [400, 1200], THINK_CALL = [800, 2000], THINK_BIG = [1600, 4000], TANK = [4000, 5800], TANK_CHANCE = 0.08;
 const ACTIONS = new Set(["fold", "check", "call", "raise"]);
 // No seat asked for (`pending`), and any seat.
 const NONE = -2, ANY = -1;
@@ -154,7 +154,8 @@ const create = (now, env, name = "") => {
   };
   const handEnded = (now) => {
     live = false;
-    nextHandAt = now + HAND_GAP_MS;
+    // (a runout's waits come before the result is shown, so the gap is counted past them: the result gets its time)
+    nextHandAt = now + HAND_GAP_MS + shown.paused;
     for (const q of people.values()) {
       if (seatOf(q) < 0) continue;
       if (++q.hands % BANK_EVERY === 0) q.bank = Math.min(BANK_MS, q.bank + BANK_REFILL_MS);

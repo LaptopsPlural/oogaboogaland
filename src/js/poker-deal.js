@@ -13,12 +13,18 @@
 //   flying from the deck's top to that seat's first or second hole place (`ZONES.seats[j].hole`);
 // - a fold (`FOLD`): the seat's two cards pushed face down onto the burn pile;
 // - each street: a burn (`BURN`, the rules' `cursor++`) onto the burn pile, then the flop's three, the turn or the
-//   river (`BOARD`), each to its own board slot, turned face up on the way; an all-in runout burns each street the same;
+//   river (`BOARD`), each to its own board slot, turned face up on the way; an all-in runout burns each street the same,
+//   and since the rules run its streets out in one go, the dealer waits RUNOUT (`PAUSE`) before each street after the
+//   first of them, so the flop, the turn and the river each get their moment;
 // - the result: at a contested showdown each live hand turned face up where it lies (`REVEAL`, the engine's public
 //   reveal: every hand not folded), then (`RESULT`) a hold, the collect (the board, the hands at the seats and the burn pile, each card flying
 //   face down back onto the deck) and the shuffle (two riffles in the hands, each closed by a bridge and a square, then
 //   a cut), after which the table is `ready` for its next hand. `restTime()` is how long that still takes, which the
 //   scene's next-hand countdown waits out.
+// - the wait before a deal: while the scene says a hand is awaited (`expect`), with the felt clear and the deck whole,
+//   the dealer goes on shuffling, riffle after riffle, instead of standing with the deck; the moment something is
+//   queued, a chip gesture starts or the hand is no longer awaited, the riffle under way is hurried to its end
+//   (IDLE_OUT times as fast) and the deck goes home to the left hand before the next event plays.
 // A card flies straight from where it is to where it rests, turning to its resting angle and turning over on the way,
 // and lands exactly where the card left on the felt is drawn: a hole card on its seat's back (`table.backs[j]`'s two
 // children), a board card on its slot (`table.board[k]`), a burn or a folded card as a pool card at its own spot on the
@@ -40,6 +46,8 @@
 // its target by `pokerGames.aim`. `gesture(kind, x, z, seconds)` queues a reach of the
 // free hand over the felt for others to use: "sweep" from (x, z) in to the pot, "push" from the pot out to (x, z).
 // `chipGesture` is the chips' own (poker-chips.js): it starts at once, over the cards' work, for as long as they move.
+// `look(seat)` turns the dealer's head to the seat whose turn it is (-1: back to its work), eased, and only while its
+// hands are not dealing, gathering or shuffling, when it watches the cards.
 (() => {
   "use strict";
   const BL = window.BL, S = BL.scene, M = BL.models, P = BL.pokerModels, Z = P.ZONES;
@@ -73,8 +81,11 @@
   // inside it. The hands ease to their targets at EASE a second.
   const SHOULDER_X = 0.488, SHOULDER_Y = 1.7, SHOULDER_Z = P.DEALER_Z + 0.21, REACH = 1.06, EASE = 24;
   // Event kinds.
-  const HOLE = 1, BURN = 2, BOARD = 3, FOLD = 4, REVEAL = 5, HOLD = 6, COLLECT = 7, SHUFFLE = 8, GESTURE = 9;
-  const KIND = Object.freeze({ HOLE, BURN, BOARD, FOLD, REVEAL, HOLD, COLLECT, SHUFFLE, GESTURE });
+  const HOLE = 1, BURN = 2, BOARD = 3, FOLD = 4, REVEAL = 5, HOLD = 6, COLLECT = 7, SHUFFLE = 8, GESTURE = 9, PAUSE = 10;
+  const KIND = Object.freeze({ HOLE, BURN, BOARD, FOLD, REVEAL, HOLD, COLLECT, SHUFFLE, GESTURE, PAUSE });
+  // The wait before each further street of a runout (s), the rules' own (`DEAL.RUNOUT`), which a hosted table's server
+  // times its next hand by too (worker/src/games/poker-play.js).
+  const RUNOUT = BL.pokerRules.DEAL.RUNOUT;
   // Timings (s, at rate 1): the dealer's pace the server times its clocks by too (poker-rules.js `DEAL`), and the page's
   // own a fold's slide and a hand turned over. The shuffle's stages are each the end of its time: gather into both hands,
   // then twice split, riffle, bridge and square, then a cut (lift the top half aside, set the rest on it, back to the
@@ -85,12 +96,18 @@
   const SH_ROUND = SH_SPLIT + SH_RIFFLE + SH_BRIDGE + SH_SQUARE, SH_TIME = SH_GATHER + 2 * SH_ROUND + SH_CUT + SH_HOME;
   // A queue more than LAG seconds behind snaps; behind by more than CATCH it plays up to MAX_RATE times as fast.
   const LAG = 9, CATCH = 1.2, MAX_RATE = 4;
+  // The wait's shuffle is left IDLE_OUT times as fast as it plays. The dealer's head turns at most LOOK_MAX either way
+  // toward a seat, eased at LOOK_EASE a second; LOOK_FROM is how far ahead of its feet its head leans over the rail.
+  const IDLE_OUT = 3, LOOK_MAX = 1.25, LOOK_EASE = 6, LOOK_FROM = 0.25;
   // An event's whole time, added up here once (a sum made as an event starts would be a new heap number each time).
   const DUR_HOLE = TAKE + BEAT_HOLE, DUR_BURN = TAKE + BEAT_BURN, DUR_BOARD = TAKE + BEAT_BOARD;
   // Where the cards lie on the felt, flat: each seat's two hole cards and its bet and each board slot, x and z, and each seat's yaw.
   const HOLE_XZ = new Float64Array(SEATS * 4), SEAT_YAW = new Float64Array(SEATS), SLOT_XZ = new Float64Array(10), BET_XZ = new Float64Array(SEATS * 2);
   for (let j = 0; j < SEATS; j++) { BET_XZ[j * 2] = Z.seats[j].bet.x; BET_XZ[j * 2 + 1] = Z.seats[j].bet.z; SEAT_YAW[j] = Z.seats[j].cards.yaw; for (let k = 0; k < 2; k++) { HOLE_XZ[j * 4 + k * 2] = Z.seats[j].hole[k].x; HOLE_XZ[j * 4 + k * 2 + 1] = Z.seats[j].hole[k].z; } }
   for (let k = 0; k < 5; k++) { SLOT_XZ[k * 2] = Z.slots[k].x; SLOT_XZ[k * 2 + 1] = Z.slots[k].z; }
+  // The turn of the dealer's head toward each seat's sitter (+ to its left, the table's +x).
+  const SEAT_LOOK = new Float64Array(SEATS);
+  for (let j = 0; j < SEATS; j++) SEAT_LOOK[j] = Math.max(-LOOK_MAX, Math.min(LOOK_MAX, Math.atan2(P.SEATS[j].hipX, P.SEATS[j].hipZ - P.DEALER_Z - LOOK_FROM)));
   // Each table's live deal by the table's index (`chipGesture`), from the playing scene's `register` to its `dispose`.
   const live = new Array(BL.pokerRules.TABLES || 8).fill(null);
   const ACTION = { take: 1, follow: 2, chips: 3, rest: 0 };
@@ -249,8 +266,12 @@
     let head = 0, count = 0, fresh = 0, playing = false, launched = 0, evSource = 0;
     // The frame's fractions kept in a typed array, so none is boxed into a new heap number as it changes: the event's
     // time and length, the queue's rate, the shuffle's time (-1 while none), pending's answer; and a pose handed over a call.
-    const F = new Float64Array(7), EVT = 0, EVDUR = 1, RATE = 2, SHUFT = 3, PEND = 4, RISE = 5, LEFT = 6, POSE = new Float64Array(5);
-    F[RATE] = 1; F[SHUFT] = -1; F[RISE] = 1;
+    const F = new Float64Array(10), EVT = 0, EVDUR = 1, RATE = 2, SHUFT = 3, PEND = 4, RISE = 5, LEFT = 6, IDLE = 7, IDLE_END = 8, LOOK = 9, POSE = new Float64Array(5);
+    F[RATE] = 1; F[SHUFT] = -1; F[RISE] = 1; F[IDLE] = -1;
+    // The wait's shuffle: its clock in F[IDLE] (-1 while none), whether a hand is awaited (`expect`), and once it is
+    // being left, where its last riffle ends (F[IDLE_END]). The head: the turn asked for in F[LOOK].
+    let awaited = false, idleOut = false;
+    const head0 = agent.parts ? agent.parts.head : null;
     // The hands: where each fist is now and where it is going, the free hand's action, and a gesture's path.
     const hand = new Float32Array(6), want = new Float32Array(6), dest = new Float32Array(4);
     // The chips' gesture on the free hand: its time and length (0 for none), and its path's start and end, x and z.
@@ -346,7 +367,7 @@
         const i = (head + k) % Q, kind = qKind[i], on = playing && k === 0, sum = k >= skip;
         if (on) { if (sum && F[EVDUR] > F[EVT]) t += F[EVDUR] - F[EVT]; }
         else if (sum) t += kind === HOLE ? DUR_HOLE : kind === BURN ? DUR_BURN : kind === BOARD ? DUR_BOARD : kind === FOLD ? BEAT_FOLD : kind === REVEAL ? BEAT_REVEAL
-          : kind === HOLD || kind === GESTURE ? qT[i] : kind === COLLECT ? (out > 0 ? (out - 1) * PICK + BACK : 0) : kind === SHUFFLE ? SH_TIME : 0;
+          : kind === HOLD || kind === GESTURE || kind === PAUSE ? qT[i] : kind === COLLECT ? (out > 0 ? (out - 1) * PICK + BACK : 0) : kind === SHUFFLE ? SH_TIME : 0;
         if (kind === COLLECT) out = 0;
         else if ((kind === HOLE || kind === BURN || kind === BOARD) && !(on && launched)) out++;
       }
@@ -356,7 +377,7 @@
     // -- the snapshot --
     // Clears the felt and the queue at once: every card back in the deck, squared and shuffled.
     const clearAll = () => {
-      head = count = fresh = 0; playing = false; F[EVT] = F[EVDUR] = 0; F[SHUFT] = -1; chip[CDUR] = 0;
+      head = count = fresh = 0; playing = false; F[EVT] = F[EVDUR] = 0; F[SHUFT] = -1; F[IDLE] = -1; idleOut = false; chip[CDUR] = 0;
       clearFelt();
     };
     const clearFelt = () => {
@@ -461,12 +482,16 @@
         for (let n = 0; n < POOL; n++) if (state[n] === FLYING && land[n] === L_BOARD && landA[n] === k && flyHand[n] === s.hand && cardOf[n] < 0) { cardOf[n] = c; faceUp[n] |= 2; to[n * 5 + 4] = 0; }
         if (feltHand === s.hand && boardOn[k] && boardCard[k] < 0) { boardCard[k] = c; showBoard(k); }
       }
+      // A street that comes with an earlier one in the same reading is a runout's: nobody acted between them.
+      let street = false, ran = false;
       for (; qSeen + 3 <= seq.length; qSeen += 3) {
         const kind = seq[qSeen], a = seq[qSeen + 1], b = seq[qSeen + 2];
+        // A runout's last card lies half that wait before the hands are turned over or the result shown.
+        if (ran && (kind === PLAY.REVEAL || kind === PLAY.RESULT)) { ran = false; push(PAUSE, 0, 0, RUNOUT / 2); }
         if (kind === PLAY.HOLE) { push(HOLE, a, b); qClear = false; }
         else if (kind === PLAY.FOLD) push(FOLD, a);
-        else if (kind === PLAY.BURN) push(BURN);
-        else if (kind === PLAY.BOARD) push(BOARD, a, faceOf(s.board[a]));
+        else if (kind === PLAY.BURN) { if (street) { push(PAUSE, 0, 0, RUNOUT); ran = true; } push(BURN); }
+        else if (kind === PLAY.BOARD) { push(BOARD, a, faceOf(s.board[a])); street = true; }
         else if (kind === PLAY.REVEAL) { const p = s.seats[a], c0 = p ? faceOf(p.cards[0]) : -1, c1 = p ? faceOf(p.cards[1]) : -1; if (c0 >= 0 && c1 >= 0) push(REVEAL, a, c0, 0, c1); }
         else if (kind === PLAY.RESULT) { push(HOLD, 0, 0, a ? SHOW : FOLD_WIN); push(COLLECT, qDealer); push(SHUFFLE); qClear = true; }
         // A hand called off (the sealed table's refund): its cards collected, nothing settled.
@@ -533,7 +558,7 @@
           fd[n] = TURN; arc[n] = 0.08; fly(n, L_FACE, a, k, S_SEAT, a * 2 + k, 2);
         }
         showSeat(a);
-      } else if (kind === HOLD || kind === GESTURE) F[EVDUR] = qT[head];
+      } else if (kind === HOLD || kind === GESTURE || kind === PAUSE) F[EVDUR] = qT[head];
       else if (kind === COLLECT) {
         // The board from the river back, the hands left of the button round, then the burn pile from its top.
         srcN = 0;
@@ -612,10 +637,23 @@
         if (land[n] === L_PILE) glide(n);
         arrive(n);
       }
+      // The wait before a deal: the shuffle goes on while a hand is awaited and nothing else wants the hands; left, its
+      // riffle is hurried to its end and the deck taken home, and only then does the queue play on.
+      const wanted = awaited && !count && !far && chip[CDUR] <= 0;
+      if (F[IDLE] < 0 && wanted && !playing && deckN === 52 && toDeck === 0 && F[SHUFT] < 0) { F[IDLE] = 0; idleOut = false; }
+      if (F[IDLE] >= 0) {
+        let t = F[IDLE];
+        if (!idleOut && !wanted) { idleOut = true; F[IDLE_END] = t < SH_GATHER ? SH_GATHER : SH_GATHER + Math.ceil((t - SH_GATHER) / SH_ROUND - 1e-6) * SH_ROUND; }
+        if (!idleOut) t += dt;
+        else if (t < F[IDLE_END]) { t += dt * IDLE_OUT; if (t > F[IDLE_END]) t = F[IDLE_END]; }
+        else t += dt;
+        if (idleOut && t >= F[IDLE_END] + SH_HOME) { F[IDLE] = -1; F[SHUFT] = -1; halfA.visible = halfB.visible = false; showDeck(); }
+        else { F[IDLE] = t; F[SHUFT] = idleOut && t >= F[IDLE_END] ? SH_TIME - SH_HOME + (t - F[IDLE_END]) : t < SH_GATHER ? t : SH_GATHER + (t - SH_GATHER) % SH_ROUND; }
+      }
       // Events.
       let left = step;
       while (left > 0) {
-        if (!playing) { if (!count || !canStart()) break; start(); }
+        if (!playing) { if (!count || F[IDLE] >= 0 || !canStart()) break; start(); }
         const kind = qKind[head], use = Math.min(left, F[EVDUR] - F[EVT]);
         F[EVT] += use; left -= use;
         if (deckDraw(kind) && !launched && F[EVT] >= TAKE) launch();
@@ -669,6 +707,11 @@
           else if (u < 0.85) { const f = (u - 0.2) / 0.65, k = f * f * (3 - 2 * f); want[R] = ox + (tx - ox) * k; want[R + 1] = y; want[R + 2] = oz + (tz - oz) * k; }
           else { const f = u < 1 ? (u - 0.85) / 0.15 : 1, k = f * f * (3 - 2 * f); want[R] = tx + (REST_R.x - tx) * k; want[R + 1] = y + (REST_R.y - y) * k; want[R + 2] = tz + (REST_R.z - tz) * k; }
         } else if (kind === SHUFFLE) applyShuffle();
+      } else if (F[IDLE] >= 0) applyShuffle();
+      // The head: to the seat on turn while the hands are still, else back to the cards.
+      if (head0) {
+        const busy = F[SHUFT] >= 0 || playing && (deckDraw(qKind[head]) || qKind[head] === COLLECT), turn = busy ? 0 : F[LOOK];
+        head0.rotation.y = far ? turn : head0.rotation.y + (turn - head0.rotation.y) * (1 - Math.exp(-LOOK_EASE * dt));
       }
       // The chips' gesture over all of it, on its own time (never the queue's): out from where the hand is, along its
       // path as the chips move, and back to what the cards have it doing.
@@ -726,8 +769,14 @@
     const register = () => { live[index] = api; };
     /** The table's deal is gone with its room: no chip gesture reaches it any more. */
     const dispose = () => { if (live[index] === api) live[index] = null; };
+    /** Whether a hand is awaited at the table (the scene's, each frame): while it is, the dealer shuffles on through the wait. */
+    const expect = on => { awaited = !!on; };
+    /** Turns the dealer's head to seat `seat`'s sitter, the seat on turn (-1 for none). */
+    const look = seat => { F[LOOK] = seat >= 0 && seat < SEATS ? SEAT_LOOK[seat] : 0; };
     const api = {
-      root, deck, sync, update, gesture, chipGesture, register, dispose, rise, events, tally, nodes,
+      root, deck, sync, update, gesture, chipGesture, register, dispose, rise, events, tally, nodes, expect, look,
+      /** Whether the dealer is shuffling through the wait before a deal. */
+      get idling() { return F[IDLE] >= 0; },
       /** Whether the felt is clear, the deck whole and shuffled and nothing queued: the next hand may be dealt. */
       get ready() { return !count && !playing && deckN === 52; },
       /** Whether a card is being dealt or is queued to be (bots wait for it before acting). */
@@ -757,7 +806,7 @@
     if (!deal || kind !== "sweep" && kind !== "push") return false;
     return deal.chipGesture(kind, seat, x, z, seconds);
   };
-  BL.pokerDeal = Object.freeze({ create, aim, gesture, chipGesture, deckGeometry, KIND, POOL, PER, GAP, DECK, GRIP, REST_R, SHUF, LEAN, SH_TIME, SHOW, FOLD_WIN, TAKE, PICK, BACK,
+  BL.pokerDeal = Object.freeze({ create, aim, gesture, chipGesture, deckGeometry, KIND, POOL, PER, GAP, DECK, GRIP, REST_R, SHUF, LEAN, SH_TIME, SHOW, FOLD_WIN, TAKE, PICK, BACK, RUNOUT,
     // The longest a table waits after a contested showdown's result before its next deal may start: the reveal, the
     // hold, the collect and the shuffle (nine hands turned over, 42 cards gathered).
     BETWEEN: 9 * BEAT_REVEAL + TURN + SHOW + 42 * PICK + BACK + SH_TIME });

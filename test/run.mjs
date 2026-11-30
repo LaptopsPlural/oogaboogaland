@@ -38112,10 +38112,13 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           if (t.snapshot().result && won.length === 1 && bust.length === 1) hand = { won: won[0], bust: bust[0], attempt };
         }
         if (hand) {
-          // Four seconds frame by frame (a push of 1 s may run first, then a slump of 2.4 s): each tell starts once.
-          const kw = I * 9 + hand.won, kb = I * 9 + hand.bust, seen = { cheers: 0, slumps: 0, up: 0, bow: 0 };
+          // Frame by frame through the dealer's runout (the result's tells wait until it shows the result, up to some
+          // ten seconds for an all in before the flop) and four seconds on (a push of 1 s may run first, then a slump of
+          // 2.4 s): each tell starts once, and never before the dealer has shown the result.
+          const kw = I * 9 + hand.won, kb = I * 9 + hand.bust, seen = { cheers: 0, slumps: 0, up: 0, bow: 0, early: 0 };
           let lastW = P.tells.kind[kw], lastB = P.tells.kind[kb];
-          for (let f = 0; f < 120; f++) {
+          for (let f = 0, after = 0; f < 600 && after < 120; f++) {
+            if (view.deal.beforeResult) { if (P.tells.kind[kw] === TELL.CHEER || P.tells.kind[kb] === TELL.SLUMP) seen.early++; } else after++;
             B.advance(1 / 30, 1 / 30);
             const w = P.tells.kind[kw], u = P.tells.kind[kb];
             if (w === TELL.CHEER && lastW !== TELL.CHEER) seen.cheers++;
@@ -38124,14 +38127,14 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
             seen.up = Math.min(seen.up, look(actor(hand.won)).rx); seen.bow = Math.max(seen.bow, look(actor(hand.bust)).hx);
           }
           const ends = { won: look(actor(hand.won)), bust: look(actor(hand.bust)) };
-          out.result = { hand, seen, ends, ok: seen.cheers === 1 && seen.slumps === 1 && seen.up < -2 && seen.bow > 0.4 && sitting(ends.won) && sitting(ends.bust) };
+          out.result = { hand, seen, ends, ok: seen.cheers === 1 && seen.slumps === 1 && seen.early === 0 && seen.up < -2 && seen.bow > 0.4 && sitting(ends.won) && sitting(ends.bust) };
         } else out.result = { hand: null, ok: false };
       } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; }
       return out;
     })()`);
     record("rule: a bot's fold moves its arms and sends its own two cards from its seat alone to the burn pile, and it settles to sitting", events.fold.ok, JSON.stringify(events.fold));
     record("rule: a bot's all in sweeps its arms and pushes a stack from its own chip pile, and it settles to sitting", events.push.ok, JSON.stringify(events.push));
-    record("rule: a hand's winner cheers and the seat it busts slumps, each once for the one result, each ending seated plainly", events.result.ok, JSON.stringify(events.result));
+    record("rule: a hand's winner cheers and the seat it busts slumps, each once for the one result and never before the dealer shows it, each ending seated plainly", events.result.ok, JSON.stringify(events.result));
     // The visitor: sweat on turn, the bot hold measured on the scene's clock, an emote over a running tell, and standing
     // up mid-tell. Whatever happens, the visitor holds no seat after and the table's auto-deal and `calm` are put back.
     const visitor = await b.evaluate(`(() => {
@@ -38175,7 +38178,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           out.walked = { away, back, ok: away.held && !away.seated && !away.shown && back.seated && back.level === 0 && back.turnFor < 0.5 && !back.shown };
         }
         // Thinking: after a call the next bot takes a think time of its own, inside its action clock; after a raise of
-        // three pots a bot facing it thinks over a big spot (4 to 10 s at its tempo, or a tank dipping a little into its
+        // three pots a bot facing it thinks over a big spot (1.6 to 4 s at its tempo, or a tank dipping a little into its
         // bank). Turns that are not one of the two cases are played on.
         let quiet = first.hold === 0 && first.bot ? first : null, big = null;
         for (let g = 0; g < 12 && !(quiet && big); g++) {
@@ -38185,7 +38188,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           else { const r = act("call"); if (!quiet && r.hold === 0 && r.bot) quiet = r; }
         }
         const R = BL.pokerRules;
-        out.hold = { quiet, big, ok: !!quiet && !!big && quiet.gap >= 0.7 && quiet.gap <= R.ACT_TIME + T.DIP_MAX && big.gap >= 4 * 0.75 - 0.1 && big.gap <= R.ACT_TIME + T.DIP_MAX };
+        out.hold = { quiet, big, ok: !!quiet && !!big && quiet.gap >= 0.4 * 0.75 - 0.05 && quiet.gap <= R.ACT_TIME + T.DIP_MAX && big.gap >= 1.6 * 0.75 - 0.1 && big.gap <= R.ACT_TIME + T.DIP_MAX };
         // An emote chosen mid-toss: the clap poses the Ooga (hands meeting, head level), the toss runs on unseen, and
         // after both it sits plainly. The fold (once the hole cards have landed) sends the visitor's own two cards from its
         // seat to the burn pile.
@@ -39354,7 +39357,7 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
   record("rule: on Canvas 2D a fold runs its toss through the scene's prop calls", lite.ok, JSON.stringify(lite));
 } }] });
 // Seated in 3D (#959 parts 9 and 14): a first sit opens the Ooga's own first-person view in the chair, not the 2D panel;
-// a held Space peeks (the hands reach, the cards lift, the faces show on this page only and the pose carries the
+// a held Space peeks (the fists go to the cards, their near halves bend up, the faces show on this page only and the pose carries the
 // flag), the arrows look round without acting, C acts on the visitor's turn, the third person frames the chair from
 // behind with the hand's inset, the table panel opens from the 3D HUD and Back to 3D returns to the view left, and
 // Stand up leaves through the panel's own confirmation. The other seats' cards stay backs throughout, and a turn
@@ -39380,12 +39383,23 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   const turn = await b.evaluate(`(() => { ${kit}
     if (t.snapshot().seats.filter(Boolean).length < 3) P.action("bots");
     P.action("start");
+    // Waiting to act, the same choices are up as the move to make in turn: one press chooses it, a second clears it.
+    const A = document.querySelector('[data-seated="actions"]'), callB = A.querySelector('[data-seated-act="call"]');
+    let wait = null;
+    for (let g = 0; g < 900 && !mine() && !wait; g++) {
+      B.advance(1 / 30, 1 / 30);
+      const w = t.snapshot(HERO);
+      if (w.turn < 0 || w.turn === own() || A.hidden) continue;
+      wait = { mode: A.dataset.mode, note: !A.querySelector('[data-seated="wait"]').hidden };
+      callB.click(); wait.pressed = callB.getAttribute("aria-pressed") === "true";
+      callB.click(); wait.cleared = callB.getAttribute("aria-pressed") === "false"; wait.version = t.version === w.version;
+    }
     const reached = until(mine, 40); B.advance(1 / 30, 1 / 30);
     const s = t.snapshot(), m = P.seated.markers[0], M = BL.pokerModels, h = D.pilot.player.traits.height;
     const off = Math.hypot(m.position.x - (M.TABLES[0].x + M.SEATS[s.turn].hipX), m.position.z - (M.TABLES[0].z + M.SEATS[s.turn].hipZ));
-    return { reached, actions: !document.querySelector('[data-seated="actions"]').hidden, marker: m.visible, off: +off.toFixed(3), y: +m.position.y.toFixed(2), head: +(M.sitY(h) + h).toFixed(2), markerOver: off < 0.01 && m.position.y > M.sitY(h) + h };
+    return { reached, wait, waited: !!wait && wait.mode === "wait" && wait.note && wait.pressed && wait.cleared && wait.version, actions: !A.hidden && A.dataset.mode === "turn" && A.querySelector('[data-seated="wait"]').hidden, marker: m.visible, off: +off.toFixed(3), y: +m.position.y.toFixed(2), head: +(M.sitY(h) + h).toFixed(2), markerOver: off < 0.01 && m.position.y > M.sitY(h) + h };
   })()`);
-  record("poker seated: the turn reaches the visitor with the actions shown and a marker over the acting seat", turn.reached && turn.actions && turn.marker && turn.markerOver, JSON.stringify(turn));
+  record("poker seated: waiting to act the choices stay up to choose a move ahead, a press choosing and a second clearing it without acting; the turn reaches the visitor with the actions shown and a marker over the acting seat", turn.reached && turn.waited && turn.actions && turn.marker && turn.markerOver, JSON.stringify(turn));
   // Regressions: a short all-in raise the rules accept is offered; the emotes are named; a pre-action at a live table
   // carries the version it was taken at, which the live table asks for.
   const offered = await b.evaluate(`(() => { ${kit}
@@ -39406,18 +39420,19 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   const peek = await b.evaluate(`(() => { ${kit}
     B.advance(0.6, 1 / 30);
     const j = own(), cave = D.pilot.player, faces = back[j].children.map(c => c.geometry !== backGeo);
-    return { k: Q.peek, faces, lifted: P.seated.lifted[j], flag: (cave.visualData[3] & 64) !== 0, reach: cave.parts.armR.rotation.x < -1.2, others: othersBacks() };
+    return { k: Q.peek, faces, lifted: P.seated.lifted[j], flag: (cave.visualData[3] & 64) !== 0, reach: !!cave.parts.armR.quaternion && !!cave.parts.armL.quaternion, bent: back[j].children.every((c, i) => c.geometry === BL.pokerCards.bent(t.snapshot(HERO).seats[j].cards[i], BL.pokerCards.BENDS)), others: othersBacks() };
   })()`);
   await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: " ", code: "Space" });
   const looked = await b.evaluate(`(() => { ${kit}
     B.advance(0.4, 1 / 30);
     const j = own(), v = t.version, yaw = Q.yaw;
-    return { k: Q.peek, flat: P.seated.lifted[j] === 0, backs: back[j].children.every(c => c.geometry === backGeo), flag: (D.pilot.player.visualData[3] & 64) !== 0, v, yaw };
+    const arms = D.pilot.player.parts;
+    return { k: Q.peek, flat: P.seated.lifted[j] === 0, backs: back[j].children.every(c => c.geometry === backGeo), flag: (D.pilot.player.visualData[3] & 64) !== 0, v, yaw, arms: !arms.armR.quaternion && !arms.armL.quaternion && arms.armR.rotation.x === -0.9 };
   })()`);
   await b.key("ArrowLeft");
   const lookOk = await b.evaluate(`(() => { ${kit} B.advance(1 / 30, 1 / 30); return { yaw: Q.yaw, version: t.version }; })()`);
-  record("poker seated: a held peek lifts the cards face up on this page and flags the pose; letting go lays them flat as backs; looking round never acts",
-    peek.k === 1 && peek.faces.every(Boolean) && peek.lifted === 1 && peek.flag && peek.reach && peek.others && looked.k === 0 && looked.flat && looked.backs && !looked.flag && lookOk.yaw !== looked.yaw && lookOk.version === looked.v,
+  record("poker seated: a held peek bends the cards up with their faces under the bent half on this page, puts both fists at them and flags the pose; letting go lays them flat as backs with the arms back; looking round never acts",
+    peek.k === 1 && peek.faces.every(Boolean) && peek.lifted === 1 && peek.flag && peek.reach && peek.bent && peek.others && looked.k === 0 && looked.flat && looked.backs && looked.arms && !looked.flag && lookOk.yaw !== looked.yaw && lookOk.version === looked.v,
     JSON.stringify({ peek, looked, lookOk }));
   await tapKey(b, "c");
   const acted = await b.evaluate(`(() => { ${kit} B.advance(1 / 30, 1 / 30); const p = t.snapshot().seats[own()]; return { last: p.lastAction, mine: mine() }; })()`);
@@ -45647,7 +45662,7 @@ const pokerEmoteChecks = () => {
     E.gesture(cave, kind, 1); if (!atSit()) everyGestureSettles = false;
     for (let i = 1; i < 60; i++) { sit(); E.gesture(cave, kind, i / 60); }
   }
-  record("poker emotes: six gestures, each starting and ending on the sitting pose and moving in between", E.GESTURES.length === 7 && everyGestureSettles && everyGestureMoves);
+  record("poker emotes: five gestures, none a knock (two raps are a check's alone), each starting and ending on the sitting pose and moving in between", E.GESTURES.length === 6 && !E.GESTURES.includes("knock") && everyGestureSettles && everyGestureMoves);
   record("poker emotes: a gesture writes only the arms and the head", foreign === 0, "foreign writes " + foreign);
 };
 // BEGIN pokerCarryChecks
@@ -46081,8 +46096,17 @@ const pokerClockChecks = (BL) => {
       checkVoid: P(pre("check"), at(20, null)), callAnyVoid: P(pre("callAny"), at(20, null)), callAny: P(pre("callAny"), at(0, free)),
       street: P(pre("checkFold"), at(0, free, "turn")), hand: P(pre("callAny"), at(0, free, "flop", 4)), checkFacing: P({ kind: "check", hand: 3, phase: "flop", bet: 20 }, at(20, owe))
     };
-    record("poker pre-actions: Check/Fold checks or folds into a bet, Check and Call Any are voided when the bet changes, a new street or hand voids all, and none acts before the turn",
-      rows.keep === "keep" && rows.checkFree === "call" && rows.checkFolds === "fold" && rows.checkVoid === "void" && rows.callAnyVoid === "void" && rows.callAny === "call" && rows.street === "void" && rows.hand === "void" && rows.checkFacing === "void", JSON.stringify(rows));
+    // A raise chosen ahead (the seated 3D view's): taken at its amount when the turn allows it, void when the bet
+    // changed, when the amount is under the turn's minimum or over its maximum, or when the turn cannot raise.
+    const raise = (amount, bet = 20) => ({ kind: "raise", hand: 3, phase: "flop", bet, amount }), can = { check: false, call: 20, canRaise: true, min: 40, max: 300 };
+    const raises = {
+      waits: P(raise(60), at(20, null)), plays: P(raise(60), at(20, can)), atMin: P(raise(40), at(20, can)), allIn: P(raise(300), at(20, can)), short: P(raise(90), at(20, { ...can, min: 120, max: 90 })),
+      under: P(raise(30), at(20, can)), over: P(raise(301), at(20, can)), betMoved: P(raise(60), at(40, can)), closed: P(raise(60), at(20, { ...can, canRaise: false })), street: P(raise(60), at(20, can, "turn"))
+    };
+    record("poker pre-actions: Check/Fold checks or folds into a bet, Check and Call Any are voided when the bet changes, a new street or hand voids all, and none acts before the turn; a raise chosen ahead plays only at an amount the turn allows with the bet unchanged",
+      rows.keep === "keep" && rows.checkFree === "call" && rows.checkFolds === "fold" && rows.checkVoid === "void" && rows.callAnyVoid === "void" && rows.callAny === "call" && rows.street === "void" && rows.hand === "void" && rows.checkFacing === "void"
+      && raises.waits === "keep" && raises.plays === "raise" && raises.atMin === "raise" && raises.allIn === "raise" && raises.short === "raise" && raises.under === "void" && raises.over === "void" && raises.betMoved === "void" && raises.closed === "void" && raises.street === "void",
+      JSON.stringify({ rows, raises }));
   }
   {
     // Think times: each spot's range at the edges, the tempo hashed from the name and the same each time, and a tank
@@ -46091,8 +46115,8 @@ const pokerClockChecks = (BL) => {
     const K = T.THINK, near = (a, b) => Math.abs(a - b) < 1e-9;
     const tempo = T.tempo("portlandhodl"), ranges = [K.EASY, K.CALL, K.BIG].map(k => [T.think(k, "x", 0, 1, 0, 99, 0) / T.tempo("x"), T.think(k, "x", 1 - 1e-12, 1, 0, 99, 0) / T.tempo("x")]);
     const tempos = ["Bot 1", "Bot 2", "satoshi", "portlandhodl", "w-s-bitcoin"].map(T.tempo);
-    const capped = T.think(K.BIG, "x", 1 - 1e-12, 1, 0, 5, 30) <= 5 - T.THINK_MARGIN + 1e-9 && T.think(K.BIG, "x", 0, 0, 1, 15, 30) <= 15 + T.DIP_MAX && T.think(K.BIG, "x", 0, 0, 1, 15, 30) > 15 - T.THINK_MARGIN;
-    const spots = near(ranges[0][0], 1) && near(ranges[0][1], 3) && near(ranges[1][0], 2) && near(ranges[1][1], 5) && near(ranges[2][0], 4) && near(ranges[2][1], 10);
+    const capped = T.think(K.BIG, "x", 1 - 1e-12, 1, 0, 5, 30) <= 5 - T.THINK_MARGIN + 1e-9 && T.think(K.BIG, "x", 0, 0, 1, 5, 30) <= 5 + T.DIP_MAX && T.think(K.BIG, "x", 0, 0, 1, 5, 30) > 5 - T.THINK_MARGIN;
+    const spots = near(ranges[0][0], 0.4) && near(ranges[0][1], 1.2) && near(ranges[1][0], 0.8) && near(ranges[1][1], 2) && near(ranges[2][0], 1.6) && near(ranges[2][1], 4);
     const t = R.create(), names = ["Bot 1", "Bot 3", "Bot 5", "Bot 7", "Bot 9"];
     names.forEach((n, j) => t.join("bot-" + j, n, true, j * 2));
     let now = 0, timeouts = 0, decisions = 0, longest = 0, dipped = 0, rolls = 1;
@@ -46113,8 +46137,8 @@ const pokerClockChecks = (BL) => {
       }
       now += 6; t.tick(now);
     }
-    record("poker think times: easy 1 to 3 s, call 2 to 5, big 4 to 10, a tempo of its own hashed from each name, a tank dipping only a little into the bank, and computer opponents on the clock never time out",
-      spots && tempos.every(x => x >= 0.75 && x <= 1.3) && new Set(tempos).size === tempos.length && tempo === T.tempo("portlandhodl") && capped && timeouts === 0 && decisions > 150 && longest > 4 && t.snapshot().history.every(line => !/time runs out/.test(line)),
+    record("poker think times: easy 0.4 to 1.2 s, call 0.8 to 2, big 1.6 to 4, a tempo of its own hashed from each name, a tank dipping only a little into the bank, and computer opponents on the clock never time out",
+      spots && tempos.every(x => x >= 0.75 && x <= 1.3) && new Set(tempos).size === tempos.length && tempo === T.tempo("portlandhodl") && capped && timeouts === 0 && decisions > 150 && longest > 1.6 && t.snapshot().history.every(line => !/time runs out/.test(line)),
       JSON.stringify({ ranges, tempos, capped, timeouts, decisions, longest: +longest.toFixed(2), dipped }));
   }
 };
@@ -46249,9 +46273,10 @@ const pokerTellChecks = () => {
     triggers.gulp = starts.length === 1 && starts[0][0] === BASE + 1 && starts[0][1] === TELL.GULP;
   }
   {
-    // Every other action, and the turn reaching seats facing small bets, start nothing.
+    // Every other action but a check (which knocks, checked with the event tells below), and the turn reaching seats
+    // facing small bets, start nothing.
     const v = table({ turn: 0, pot: 100, currentBet: 10 }), state = primed(v), starts = [];
-    const acts = ["Small blind", "Big blind", "Call", "Check", "Bet", "Raise", ""];
+    const acts = ["Small blind", "Big blind", "Call", "Bet", "Raise", ""];
     run(state, v, 8, { starts, each: i => { if (i % 30 === 5) { const s = (i / 30) | 0, seat = s % 6; v.seats[seat].lastAction = acts[s % acts.length]; v.turn = (seat + 1) % 6; } } });
     triggers.none = starts.length === 0;
   }
@@ -46327,7 +46352,13 @@ const pokerTellChecks = () => {
     v.turn = -1; v.ended = true; v.phase = "showdown"; v.seats[2].won = false; v.seats[3].won = true;
     const again = []; run(state, v, 3, { starts: again });
     out.newHandOverCheer = cheering && tossed && only(again, BASE + 3, TELL.CHEER);
-    record("poker tells: an event tell replaces a gulp and a fidget, waits out a push, gives way to the next hand; no fidget under a tell or on turn; a folded seat only looks",
+    // A check raps the table twice, once for the check; a call, a bet or a raise raps nothing, and no fidget drums.
+    v = table({ turn: 3 }); state = primed(v);
+    const knocks = [];
+    v.seats[2].lastAction = "Check"; run(state, v, 2, { starts: knocks });
+    for (const a of ["Call", "Bet", "Raise"]) { v.seats[1].lastAction = a; run(state, v, 1, { starts: knocks }); }
+    out.checkKnocks = only(knocks, BASE + 2, TELL.KNOCK) && !("DRUM" in FIDGET) && T.KNOCK_TIME > 0;
+    record("poker tells: an event tell replaces a gulp and a fidget, waits out a push, gives way to the next hand; no fidget under a tell or on turn; a folded seat only looks; only a check raps the table",
       Object.values(out).every(Boolean), JSON.stringify(out));
   }
   // Calm, and the fidget gap.
@@ -46349,6 +46380,38 @@ const pokerTellChecks = () => {
     record("poker tells: calm, a minute brings no fidget; otherwise every seat waiting in the hand fidgets, each 4 to 11 s apart",
       calmNone && everySeat && inRange && onlySeated && T.FIDGET_GAP_MIN === 4 && T.FIDGET_GAP_MAX === 11,
       JSON.stringify({ calmNone, everySeat, onlySeated, gaps: gaps.map(g => +g.toFixed(2)), firsts: firsts.map(g => +g.toFixed(2)) }));
+  }
+  // A look at its own hand: 40 hands of four betting rounds, the turn going twice round the six seats in each round for
+  // 1.5 s a seat. A look starts only at the seat on turn, at most once a seat a round, more often before the flop than
+  // after it, and is on its way down within a step of the turn moving on; never under calm, at a chair someone drives
+  // or while the table's hands are dealt.
+  {
+    const play = (state, calm, rand, onStep) => {
+      const v = table({ turn: 0, hand: 20, phase: "preflop" });
+      for (let hand = 0; hand < 40; hand++) for (const phase of ["preflop", "flop", "turn", "river"]) for (let lap = 0; lap < 2; lap++) for (let seat = 0; seat < 6; seat++) {
+        Object.assign(v, { hand: 20 + hand, phase, turn: seat });
+        for (let i = 0; i < 90; i++) { const before = Array.from(state.peek); T.step(state, TB, v, DT, rand, calm); onStep(state, v, before, hand * 4 + ["preflop", "flop", "turn", "river"].indexOf(phase), i); }
+      }
+    };
+    let state = primed(table({ turn: 0, hand: 19 })), offTurn = 0, late = 0, first = 0, later = 0, climbing = 0;
+    const per = new Map();
+    play(state, false, seeded(3), (st, v, before, round, i) => {
+      for (let s = 0; s < SEATS; s++) {
+        const k = BASE + s, now = st.peek[k];
+        if (now > 0 && !before[k]) { if (s !== v.turn) offTurn++; if (i !== 0) late++; const key = round * SEATS + s; per.set(key, (per.get(key) || 0) + 1); if (round % 4 === 0) first++; else later++; }
+        // Off turn a look is only ever on its way down.
+        if (s !== v.turn && now > 0 && now < 1 - T.PEEK_OUT) climbing++;
+      }
+    });
+    const once = [...per.values()].every(n => n === 1);
+    let quiet = 0;
+    state = primed(table({ turn: 0, hand: 19 })); play(state, true, seeded(3), st => { if (st.peek.some(t => t > 0)) quiet++; });
+    state = primed(table({ turn: 0, hand: 19 })); state.driven.fill(1); play(state, false, seeded(3), st => { if (st.peek.some(t => t > 0)) quiet++; });
+    let held = 0;
+    state = primed(table({ turn: 0, hand: 19 })); state.hold[TB] = 1; play(state, false, seeded(3), st => { for (let k = 0; k < st.peek.length; k++) if (T.peekLift(st, k) > 0.01) held++; });
+    record("poker tells: a seat looks at its hand only as the turn reaches it, at most once a betting round and more often before the flop; never under calm, at a driven chair or while the hand is dealt",
+      first > 0 && later > 0 && first / 240 > later / 720 && offTurn === 0 && late === 0 && once && climbing === 0 && quiet === 0 && held === 0 && !("PEEK" in FIDGET),
+      JSON.stringify({ first, later, offTurn, late, once, climbing, quiet, held }));
   }
   // Poses, on a stand-in seated caveman.
   {
@@ -46373,8 +46436,8 @@ const pokerTellChecks = () => {
     const set = (kind, fidget, t) => { state.kind[k] = kind; state.t[k] = kind ? t : 0; state.fidget[k] = fidget; state.fidgetT[k] = fidget ? t : 0; };
     let settles = true, moves = true, idleSilent = true;
     const cases = [];
-    for (let kind = 1; kind <= 5; kind++) cases.push([kind, 0]);
-    for (let f = 1; f <= 3; f++) cases.push([0, f]);
+    for (const kind of Object.values(TELL)) if (kind) cases.push([kind, 0]);
+    for (const f of Object.values(FIDGET)) if (f) cases.push([0, f]);
     for (const [kind, f] of cases) {
       for (const t of [-0.5, 0, 1, 1.5]) { sit(); set(kind, f, t); T.pose(cave, state, k, YAW); if (!atSit()) settles = false; }
       sit(); set(kind, f, 0.5); T.pose(cave, state, k, YAW); if (atSit()) moves = false;
@@ -46554,7 +46617,7 @@ const pokerTellChecks = () => {
     const sweating = state.sweat[k] === 1;
     v.turn = -1; v.ended = true; v.phase = "showdown"; v.seats[3].won = true; run(state, v, 0.2);
     const cheering = state.kind[k] === TELL.CHEER && state.t[k] > 0;
-    state.fidget[k] = FIDGET.DRUM; state.sweat[k] = 1;
+    state.fidget[k] = FIDGET.RIFFLE; state.sweat[k] = 1;
     v.seats[3].seated = false; run(state, v, DT);
     record("poker tells: a seat that empties mid-cheer reads no tell, fidget or sweat", sweating && cheering && state.kind[k] === 0 && state.fidget[k] === 0 && state.sweat[k] === 0,
       JSON.stringify({ sweating, cheering, kind: state.kind[k], fidget: state.fidget[k], sweat: state.sweat[k] }));
@@ -55096,7 +55159,7 @@ const pokerDealChecks = (BL) => {
     const own = { window: { BL: {} } }, read = f => readFileSync(new URL("../src/js/" + f, import.meta.url), "utf8");
     runInNewContext(read("math.js"), own); runInNewContext(read("scene.js"), own);
     own.window.BL.pokerRules = { SEATS: R.SEATS, PLAY: R.PLAY, DEAL: R.DEAL }; own.window.BL.pokerCards = { STACK: BL.pokerCards.STACK, LEVELS: BL.pokerCards.LEVELS };
-    own.PM = {}; for (const k of ["ZONES", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
+    own.PM = {}; for (const k of ["ZONES", "SEATS", "CARD_K", "CARD_W", "CARD_L", "FELT_Y", "RAIL_TOP", "RAIL_B", "DEALER_Z"]) own.PM[k] = P[k];
     runInNewContext(`(() => { const BL = window.BL, geo = () => ({ verts: [], faces: [], castShadow: true }), turn = { x: 0, y: 0, z: 0 };
       const stub = { scopedMap: () => new Map(), track: () => ({ use() {} }), dieRotationFor: () => turn, geometry: geo,
         pushVert: (g, x, y, z) => { g.verts.push(x, y, z); return g.verts.length / 3 - 1; }, face: (g, i, color) => g.faces.push({ i, color }), cached: f => { let v; return () => v || (v = f()); } };
