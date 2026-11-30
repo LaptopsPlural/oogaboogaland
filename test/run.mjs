@@ -46157,7 +46157,9 @@ const pokerSeatingChecks = (BL) => {
     let threw = null; try { t.leave(t.snapshot().seats[seat].id); } catch (e) { threw = e.message; }
     const ended = playOut(t), after = { wait: C.mustWait(t), freed: C.freeSeat(t, seat), empty: !t.snapshot().seats[seat] };
     const cleared = new Set([seat]); let hands = 0;
-    for (let h = 0; h < 3; h++) { C.preseat(t, i, s => cleared.has(s)); if (t.snapshot().seats.filter(p => p && p.stack > 0).length >= 2) { t.start(); playOut(t); hands++; } }
+    // Busted opponents refill before each hand, as the room's own auto deal does (`refillBots`): without it, one that
+    // wins every chip leaves nobody to deal to, and the table stops by chance rather than by the seat.
+    for (let h = 0; h < 3; h++) { C.preseat(t, i, s => cleared.has(s)); C.refillBots(t); if (t.snapshot().seats.filter(p => p && p.stack > 0).length >= 2) { t.start(); playOut(t); hands++; } }
     const stays = !t.snapshot().seats[seat];
     record("poker ask to move: a request made mid-hand waits for the hand's end, the rules refusing that seat until then",
       during.wait && during.bot && !during.freed && during.still && /between hands/.test(threw || "") && ended && !after.wait, JSON.stringify({ during, threw, ended, wait: after.wait }));
