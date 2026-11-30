@@ -444,7 +444,8 @@ test("a signed-out page reaches a table as a watcher, with no identity of its ow
   const { worker } = routeFixture({ cast: CAST });
   let forwarded = null, limitedBy = null;
   const GAMES = { idFromName: (name) => ({ name }), get: () => ({ fetch: async (request) => { forwarded = request; return new Response("accepted"); } }) };
-  const env = { SITE_ORIGIN: SITE, DB: database("visitor"), GAMES, GAME_LIMITER: { limit: async ({ key }) => { limitedBy = key; return { success: true }; } } };
+  const env = { SITE_ORIGIN: SITE, DB: database("visitor"), GAMES, GAME_WATCH_LIMITER: { limit: async ({ key }) => { limitedBy = key; return { success: true }; } },
+    GAME_LIMITER: { limit: async () => assert.fail("a watcher never spends the players' limiter") } };
   const forged = { origin: SITE, upgrade: "websocket", "x-player-id": "999", "x-player-login": "victim", "x-player-contributor": "1", "x-game-name": "poker:table-2:v1", "cf-connecting-ip": "203.0.113.9" };
   assert.equal((await worker.fetch(new Request(`${SITE}/game/poker/table-1`, { headers: forged }), env)).status, 200);
   assert.equal(forwarded.headers.get("x-game-name"), TABLE);

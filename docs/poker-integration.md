@@ -12,7 +12,8 @@ The tables can also be hosted by the Worker itself, as the `poker` kind on the
 game host (one Durable Object a table, the server dealing, each player sent only
 their own hole cards): see [game-host.md](game-host.md#ember-dens-tables-poker).
 That path needs no separate service, secret or setting: it rides the existing
-`GAMES` binding and `GameHost` class, `GAME_LIMITER` and the routes already in
+`GAMES` binding and `GameHost` class, `GAME_LIMITER` (and `GAME_WATCH_LIMITER` for
+signed-out watchers) and the routes already in
 `run_worker_first` (`/game/*`, `/api/*`). Pages follow it only with
 `?pokerHosted=1` until it replaces the service below; the encrypted-deck code
 and the `/poker/*` gateway stay until then.

@@ -64,7 +64,8 @@ const handleRoom = async (request, env, ctx) => {
 // A hosted game's socket, `/game/<kind>/<venue>` (game-host.js): only a game and venue the registry names (games.js)
 // reaches an object, so no page makes one; who the player is is decided here, as for the room. An object is made where
 // `GAME_LOCATION_HINT` says (a region such as "enam"), else near whoever first connects, and stays there. A kind anyone
-// may watch (`watchers`: Ember Den's tables) takes a page with no session as a watcher, limited by its address.
+// may watch (`watchers`: Ember Den's tables) takes a page with no session as a watcher, limited by its address on a
+// limiter of its own (`GAME_WATCH_LIMITER`), so watchers sharing an address never spend a player's reconnects.
 const handleGame = async (request, env, url, ctx) => {
   if (request.headers.get("upgrade") !== "websocket") return text("Expected WebSocket", 426);
   if (!fromSite(request, env.SITE_ORIGIN)) return text("Forbidden", 403);
@@ -76,7 +77,7 @@ const handleGame = async (request, env, url, ctx) => {
   const hint = env.GAME_LOCATION_HINT, object = () => env.GAMES.get(env.GAMES.idFromName(name), hint ? { locationHint: hint } : undefined);
   if (!found) {
     if (!GAME_KINDS.get(kind).watchers) return text("Sign in first", 401);
-    if (!(await allowed(env.GAME_LIMITER, `ip:${clientIp(request)}`))) return text("Too many reconnects", 429);
+    if (!(await allowed(env.GAME_WATCH_LIMITER, `ip:${clientIp(request)}`))) return text("Too many reconnects", 429);
     return object().fetch(asWatcher(request, name));
   }
   if (!(await allowed(env.GAME_LIMITER, String(found.player.id)))) {

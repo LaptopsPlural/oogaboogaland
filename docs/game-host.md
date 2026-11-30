@@ -53,8 +53,8 @@ A kind, in `games.js`:
 - **Limit.** `GAME_LIMITER` allows 20 connections a minute per account.
 - **Identity.** It strips any `x-player-*` and `x-game-*` a client sent and sets its own, as the room's route does.
 - **Watchers.** For a kind with `watchers`, a page with no session (or one whose account owns no Ooga) is passed on
-  as a watcher (`asWatcher`: `x-game-watcher: 1` and the game's name, no identity at all), `GAME_LIMITER` keyed by its
-  address (`ip:<address>`). Every other kind still answers 401.
+  as a watcher (`asWatcher`: `x-game-watcher: 1` and the game's name, no identity at all), limited by
+  `GAME_WATCH_LIMITER`, 60 connections a minute keyed by its address (`ip:<address>`), apart from `GAME_LIMITER`. Every other kind still answers 401.
 
 `/api/me`'s `games` lists the kinds the Worker hosts when the `GAMES` binding exists. The page reads it into
 `net.state.games` and follows only what is listed.
