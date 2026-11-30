@@ -571,9 +571,9 @@
     one.castShadow = two.castShadow = false;
     return { one, two };
   });
-  // A table's three tell props, made on first use rather than with the room, so a fresh room's node tree is exactly the
-  // one it had before them: a bead node a seat, the tossed card pair (the card backs' geometry) and the pushed stack (the
-  // chip piles' geometry). At most seats + 2 nodes a table, each made once on a tell's event and reused for the room's
+  // A table's two tell props, made on first use rather than with the room, so a fresh room's node tree is exactly the
+  // one it had before them: a bead node a seat and the tossed card pair (the card backs' geometry; an all in's push moves
+  // poker-chips.js's own chips). At most seats + 1 of them a table, each made once on a tell's event and reused for the room's
   // life; level 0 and the hides never make one. Once made, placing writes transforms only.
   const tellProps = (t, g) => {
     const geos = beadGeometry();
@@ -588,11 +588,6 @@
       const toss = S.createNode();
       S.addChild(toss, ...pairOnFelt(g.back)); toss.visible = false; S.addChild(t.root, toss);
       return t.toss = toss;
-    };
-    const pushNode = () => {
-      if (t.push) return t.push;
-      const push = onFelt(g.chip); push.scale.y = 5 * CARD_K; push.visible = false; S.addChild(t.root, push);
-      return t.push = push;
     };
     return {
       beadAt,
@@ -609,59 +604,12 @@
         toss.scale.x = toss.scale.z = u; toss.scale.y = u * t.rise;
         toss.visible = k < 1;
       },
-      hideToss: () => { if (t.toss) t.toss.visible = false; },
-      // From seat j's chip pile (k 0) to the table's middle (k 1), riding up over the board.
-      placePush: (j, k) => {
-        k = k > 0 ? (k < 1 ? k : 1) : 0;
-        const push = pushNode(), from = t.chips[j].position, u = 1 - k;
-        push.position.x = from.x * u; push.position.y = from.y + 0.04 * k; push.position.z = from.z * u;
-        push.visible = true;
-      },
-      hidePush: () => { if (t.push) t.push.visible = false; }
+      hideToss: () => { if (t.toss) t.toss.visible = false; }
     };
   };
   // Canvas 2D's lite set never builds the props; its methods do nothing and `beadAt` gives null.
-  const LITE_PROPS = Object.freeze({ beadAt: () => null, setBeads: NOOP, placeToss: NOOP, hideToss: NOOP, placePush: NOOP, hidePush: NOOP });
-  // The Lightning table pushes its pot to its winners from its public awards (the cards are poker-deal.js's).
+  const LITE_PROPS = Object.freeze({ beadAt: () => null, setBeads: NOOP, placeToss: NOOP, hideToss: NOOP });
   const LIGHTNING = 2;
-  const chairTable = (table, geo) => {
-    const stacks = new Array(SEATS.length).fill(null);
-    let push=-1;
-    const won=new Array(SEATS.length).fill(0);
-    const sync=(s,was,calm)=>{
-      if(!was || was.hand!==s.hand){ push=-1; won.fill(0); }
-      if(s.result && was && was.hand===s.hand && !was.result){
-        for(let j=0;j<won.length;j++)won[j]=s.result.awards[j];
-        for(const pot of s.result.pots)if(pot.refund)won[pot.winners[0]]-=pot.amount;
-        push=calm?-1:0;
-      }
-      for(let j=0;j<stacks.length;j++){
-        const amount=s.result?won[j]:j===0?s.pot:0;
-        const visible=amount>0 && (!s.result || push>=0);
-        let n=stacks[j];
-        if(!n){
-          if(!visible)continue;
-          n=stacks[j]=onFelt(geo.chip,ZONES.pot.x,FELT_Y+.02,ZONES.pot.z);
-          S.addChild(table.root,n);
-        }
-        n.visible=visible;
-        n.scale.y=CARD_K*Math.min(9,1+Math.log2(Math.max(1,amount)));
-        if(push<0){n.position.x=ZONES.pot.x;n.position.z=ZONES.pot.z;}
-      }
-    };
-    const step=(dt,s)=>{
-      if(push<0)return;
-      push+=dt;
-      const u=Math.min(1,push/.88), k=u*u*(3-2*u);
-      for(let j=0;j<stacks.length;j++)if(won[j]>0){
-        const n=stacks[j],dest=table.chips[j].position;
-        n.position.x=ZONES.pot.x*(1-k)+dest.x*k;n.position.z=ZONES.pot.z*(1-k)+dest.z*k;
-        n.visible=push<1.12;
-      }
-      if(push>=1.12)push=-1;
-    };
-    return {sync,step};
-  };
   // Where each chair stands, table i's chair j at i * 9 + j, as its centre's distance out from the rail's edge (CHAIR_TUCK
   // to CHAIR_OUT): written by `stepChairs` for the room the scene shows, read by `walkable`.
   const chairOut = new Float32Array(BL.pokerRules.TABLES * 9).fill(CHAIR_TUCK);
@@ -745,10 +693,9 @@
       S.addChild(root, group);
       const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, label, plate:label, stand, piece, agent, deal: null,
         chairAt: new Float64Array(SEATS.length).fill(CHAIR_TUCK), chairHold: new Float64Array(SEATS.length), chairTaken: new Uint8Array(SEATS.length),
-        beads: SEATS.map(() => null), toss: null, push: null, rise: 1, actors: new Array(SEATS.length).fill(null), version: -1 };
+        beads: SEATS.map(() => null), toss: null, rise: 1, actors: new Array(SEATS.length).fill(null), version: -1 };
       chairOut.fill(CHAIR_TUCK, i * SEATS.length, (i + 1) * SEATS.length);
       table.deal = BL.pokerDeal.create(table);
-      if(i===LIGHTNING)table.chairPlay=chairTable(table,geo);
       tables.push(Object.assign(table, lite ? LITE_PROPS : tellProps(table, geo)));
     }
     const updateInstruments = BL.pokerEraTables.instruments(tables,geo.instruments);

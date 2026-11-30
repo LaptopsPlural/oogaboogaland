@@ -25,6 +25,9 @@
     out[2] = pot > 0 ? Math.min(8, Math.floor(pot / 1600)) : 0;
     return out;
   };
+  // The chip stacking style's key: the four styles before #957's three were kept under OLD_CHIP_KEY, dropped unread, so
+  // an old choice falls back to the default.
+  const CHIP_KEY = "ooga-poker-chip-style", OLD_CHIP_KEY = "ooga-poker-chips";
   const position = (seat, own) => (seat - Math.max(0, own) + R.SEATS) % R.SEATS;
   // Only public, revealed winners contribute highlights. Pick one deterministic
   // best five per winner; the board shows their union for split and side pots.
@@ -77,6 +80,12 @@
     const amount = by("amount"), slider = by("slider"), controls = by("controls"), raiseButton = by("raise");
     const presets = Array.from(el.querySelectorAll("[data-poker-size]"));
     const auto = el.querySelector('[data-poker-option="auto"]'), sound = el.querySelector('[data-poker-option="sound"]');
+    // The visitor's chip stacking style (poker-chips.js), kept in this browser; the scene seats the visitor with it.
+    const chipPicks = Array.from(el.querySelectorAll("[data-poker-chips]"));
+    let chipStyle = 0;
+    try { localStorage.removeItem(OLD_CHIP_KEY); const saved = Number(localStorage.getItem(CHIP_KEY)); if (Number.isInteger(saved) && saved >= 0 && saved < R.STYLES) chipStyle = saved; } catch {}
+    const showChips = () => { for (const b of chipPicks) b.setAttribute("aria-pressed", String(Number(b.dataset.pokerChips) === chipStyle)); };
+    showChips();
     const history = Array.from({ length: BL.pokerRules.TABLES }, () => []), recorded = new Int32Array(BL.pokerRules.TABLES);
     const soundChannel = BL.sound.channel("poker");
     let snapshot = null, lastIndex = -1, lastHand = -1, turnKey = "", focused = false, paused = false, audio = null, lastClock = null, lastHistory = "";
@@ -313,7 +322,12 @@
     };
     const onClick = e => {
       const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b)) return;
-      if (b.dataset.poker === "stay") leaveDialog.close();
+      if (b.dataset.pokerChips) {
+        chipStyle = Number(b.dataset.pokerChips); showChips();
+        try { localStorage.setItem(CHIP_KEY, String(chipStyle)); } catch {}
+        b.blur(); action("chips", chipStyle);
+      }
+      else if (b.dataset.poker === "stay") leaveDialog.close();
       else if (b.dataset.poker === "confirm-leave" && leaveDialog.open) {
         leaveDialog.close(); if (viewerId && snapshot.hand === leaveHand) action("depart");
       } else if (b.dataset.pokerAction === "walk") requestWalk();
@@ -405,7 +419,7 @@
       cards(board, community, true, fresh); cards(hand, own?.cards.length ? own.cards : [null, null], !own?.cards.length, fresh);
       emphasize(board, highlights?.board || 0, !!highlights?.board);
       by("street").textContent = streetName[s.phase];
-      by("balance").textContent = own ? `${chips(own.stack)} chips` : "You’re spectating";
+      by("balance").textContent = own ? `${chips(own.stack)} chips${own.rack ? ` · ${chips(own.rack)} racked` : ""}` : "You’re spectating";
       by("hand-name").textContent = own?.cards.length === 2 && own.cards.every(Number.isInteger) && s.board.length >= 3 && s.board.every(Number.isInteger) ? `${own.folded ? "Folded · " : ""}${R.evaluate(own.cards.concat(s.board)).name}` : own ? "Your private cards" : "Take a seat to play";
       for (let i = 0; i < R.SEATS; i++) {
         const p = s.seats[i], node = seats[i], winner = !!p?.inHand && !!s.result?.pots.some(pot => !pot.refund && pot.winners.includes(i));
@@ -443,10 +457,10 @@
       by("join").hidden = !!viewer; by("join").disabled = !idle || s.seats.every(Boolean) || paused || blocked;
       by("bots").disabled = !idle || s.seats.every(Boolean) || s.seats.filter(p => p?.bot).length >= BL.pokerCarry.NPC_MAX || paused || blocked;
       by("start").hidden = !own && !!live;
-      by("start").disabled = !idle || s.seats.filter(p => p && p.stack > 0).length < 2 || paused || blocked || !!live && !own;
+      by("start").disabled = !idle || s.seats.filter(p => p && (p.stack > 0 || p.bot && !live)).length < 2 || paused || blocked || !!live && !own;
       by("start").textContent = s.hand ? "Deal next hand" : "Deal hand";
       by("refill").hidden = !own || !idle || own.stack >= R.BUY_IN; by("refill").disabled = paused || blocked;
-      by("refill").textContent = own ? `Refill to ${chips(R.BUY_IN)} · free` : "Free refill";
+      by("refill").textContent = own ? `Refill to ${chips(R.BUY_IN)} · ${own.rack ? "your rack" : "free"}` : "Free refill";
       by("stand").hidden = !viewer; by("stand").disabled = pendingStand || blocked || !!live && !idle;
       by("stand").textContent = pendingStand ? "Leaving after hand" : idle ? "Leave seat" : live ? "Leave between hands" : "Leave after this hand";
       by("setup").hidden = !idle;
@@ -544,7 +558,7 @@
     const nowPlaying = text => { nowLine.hidden = text === null; if (text !== null && nowLine.textContent !== text) nowLine.textContent = text; };
     // The dealer's face, painted once a visit from the room's own gorilla (every table's dealer looks the same).
     const setDealer = agent => BL.hud.renderFaceIcon(by("dealer-face"), null, agent, 144);
-    return { showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+    return { get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);

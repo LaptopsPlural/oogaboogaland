@@ -12627,6 +12627,10 @@ body[data-raid-mirror] #overlay {
 .poker-preferences { display: grid; font-size: 11px; margin-bottom: 8px; }
 .poker-preferences label { display: flex; align-items: center; gap: 8px; min-height: 38px; cursor: pointer; }
 .poker-preferences input { accent-color: var(--pk-accent); width: 16px; height: 16px; }
+.poker-chip-styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; align-items: center; grid-column: 1 / -1; padding: 4px 0; }
+.poker-chip-styles span { grid-column: 1 / -1; white-space: nowrap; }
+.poker-chip-styles button { min-height: 38px; padding: 4px 2px; font-size: 9px; white-space: nowrap; }
+.poker-chip-styles button[aria-pressed="true"] { border-color: var(--pk-accent); color: var(--pk-bright); }
 .poker-table-footer .poker-buttons { margin: 8px 0 12px; }
 /* A notice takes the help's slot while it shows, scrolling inside it should it run past two lines. */
 .poker-notice { grid-area: slot; align-self: stretch; box-sizing: border-box; color: var(--pk-muted); font-size: 11px; line-height: 1.4; overflow-wrap: anywhere; overflow-y: auto; margin: 0; }

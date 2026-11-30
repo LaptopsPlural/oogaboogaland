@@ -161,7 +161,7 @@
       post("notice", { message: verified.phase === "complete" ? "Hand record verified. Folded cards remain private." : `Valid record so far · ${verified.phase}. This is not a completed-hand certificate.` }); return;
     }
     if (name === "export") { const audit = record || lastRecord; if (!audit) throw new Error("No hand record yet"); post("record", { record: audit }); return; }
-    if (name === "join" || name === "seat") await command("join", { name: display || value?.name || "Ooga", seat: name === "seat" ? value?.seat ?? -1 : -1 });
+    if (name === "join" || name === "seat") await command("join", { name: display || value?.name || "Ooga", seat: name === "seat" ? value?.seat ?? -1 : -1, ...(Number.isInteger(value?.style) ? { style: value.style } : {}) });
     else if (name === "stand") await command("leave", {});
     else if (name === "refill") await command("refill", {});
     else if (name === "start") await command("start", { nonce: C.nonce() });

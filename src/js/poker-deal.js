@@ -733,6 +733,9 @@
       get ready() { return !count && !playing && deckN === 52; },
       /** Whether a card is being dealt or is queued to be (bots wait for it before acting). */
       get dealing() { for (let k = 0; k < count; k++) if (deckDraw(qKind[(head + k) % Q])) return true; for (let n = 0; n < POOL; n++) if (state[n] === FLYING && land[n] !== L_DECK && land[n] !== L_PILE) return true; return false; },
+      /** Whether the hand's result is still to come: its hold is queued behind events not yet played (poker-chips.js waits
+       *  for it before pushing a pot, so no award flies before the board and the hands are shown). */
+      get beforeResult() { for (let k = playing ? 1 : 0; k < count; k++) if (qKind[(head + k) % Q] === HOLD) return true; return false; },
       /** Seconds until the queue has played at its present rate. */
       restTime: () => { pending(count); return F[PEND] / F[RATE]; },
       get rate() { return F[RATE]; }, get action() { return action; }, get pileCount() { return pileN; },

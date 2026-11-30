@@ -37,7 +37,16 @@
           const p = m.packet; departing = !!p.departing; fairness = p.fairness; connection = "live"; deadline = p.deadline;
           if (pendingRequest && p.acknowledged >= pendingRequest) pendingRequest = 0;
           if (transientNotice) { transientNotice = false; notice(""); }
-          for (let i = 0; i < TABLES; i++) { snapshots[i] = { ...p.tables[i].state, fairPhase: p.tables[i].phase }; phases[i] = p.tables[i].phase; }
+          // A host holds every table under the rules' TABLE_MAX (the chips' pool is sized from it): one past it is a
+          // broken host, and the floor stops rather than drawing it.
+          if (p.tables.some(t => t.state.seats.reduce((n, seat) => n + (seat ? seat.stack + seat.totalBet : 0), 0) > BL.pokerRules.TABLE_MAX)) {
+            failed = true; connection = "failed"; fairness = { ...fairness, phase: "failed" }; changed(); notice("Live table sent more chips than a table holds. Reconnect to recover your seat."); return;
+          }
+          for (let i = 0; i < TABLES; i++) {
+            snapshots[i] = { ...p.tables[i].state, fairPhase: p.tables[i].phase }; phases[i] = p.tables[i].phase;
+            // A seat's stacking style crosses here from the host: one that is not a style takes the seat's hashed one.
+            for (const seat of snapshots[i].seats) if (seat) seat.style = BL.pokerRules.chipStyle(seat.style, seat.id, seat.name);
+          }
           revision++; changed();
         }
         if (m.type === "record") {

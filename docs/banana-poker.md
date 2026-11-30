@@ -675,8 +675,15 @@ leaving the room stops it.
   additional amount. A short raise is allowed only when all in. A short all-in
   does not reopen a player's raise rights unless cumulative action faced reaches
   a full raise. No betting into an uncontested dry side pot.
-- Refills are free between hands when below 1,000. Auto deal refills busted bots;
-  a busted human must choose a refill. Play a practice hand refills the visitor for free.
+- Refills are free between hands when below 1,000. A table holds at most 20,000
+  chips (`TABLE_MAX`): a join or refill adds only the room left under it, and
+  winnings are never cut. A practice table makes the room first, so a refill or a
+  seat there is always a whole 1,000: the richest bot cashes out down to 1,000
+  until none holds more, then the visitor, if they hold the rest, racks just what
+  is still short. Racked chips stay theirs (shown beside their balance, outside
+  the table's 20,000), and their own refill draws on them before anything free; like
+  the stack, they go when they leave the seat. Auto deal and Deal refill busted
+  bots; a busted human must choose a refill. Play a practice hand refills the visitor for free.
 - These bananas are disposable play points, separate from the world's donation
   bananas. No purchase, cash value, player transfers, prizes or redemption.
 - No Spark, wallet, payment processing, cash conversion, or outside-settlement
@@ -703,9 +710,9 @@ statistical tests cannot prove a particular hand was honestly shuffled.
 
 | Method | Meaning |
 | --- | --- |
-| `join(id, name, bot, seatIndex)` | Take a free seat between hands; default index selects the first free seat. |
+| `join(id, name, bot, seatIndex)` | Take a free seat between hands with 1,000 (a sealed table: at most the room left under `TABLE_MAX`); default index selects the first free seat. |
 | `leave(id)` | Stand between hands; rejects mid-hand removal. |
-| `refill(id)` | Free refill below 1,000 between hands. |
+| `refill(id)` | Refill to 1,000 between hands, from the player's own rack first, then free (a sealed table: within the room left under `TABLE_MAX`, and no racks). |
 | `start()` | Deal with at least two funded seats; reject overlapping hands. |
 | `act(id, action, amount)` | `fold`, `check`, `call`, or `raise` to a total integer amount. |
 | `snapshot(viewerId)` | Copied public state plus that viewer's cards and legal action. |
@@ -839,7 +846,7 @@ hand without anyone choosing it (`poker-tells.js`):
 | Sweat | the seat has been on its turn 5 seconds; two beads at 10 | a bead on the brow, then two, gone when the turn moves or the seat acts |
 | Gulp | the turn reaches a seat facing a bet of half the pot or more | a short head dip and shoulder hunch |
 | Fold toss | the seat's last action becomes Fold | the right hand flicks; its two card backs slide to the middle, shrinking away |
-| All-in push | the seat's last action becomes All in | both arms sweep forward; a chip stack slides from its pile to the middle |
+| All-in push | the seat's last action becomes All in | both arms sweep forward, pushing the seat's own chips to its bet (no extra chips) |
 | Cheer | the hand's result names the seat a winner | both arms up |
 | Slump | the hand's result shows the seat in the hand with no chips left | head down, arms dropped |
 
@@ -860,7 +867,7 @@ cheer and slump come first, then the gulp, then fidgets. Sweat is a mark, not a
 pose, so it shows alongside any of them. Every tell and fidget starts and ends
 on the sitting pose, and one cut short by an emote, by the player standing or
 by the chair changing hands leaves no arm turned and no head bowed. On Canvas
-2D the poses stay and the beads, cards and chips do not show.
+2D the poses stay and the beads and cards do not show.
 
 On a practice table a computer opponent facing a big bet waits one second
 longer before acting, so its gulp can play. Pausing a practice game holds every
