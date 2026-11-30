@@ -2,7 +2,7 @@
 
 This is working source for an experimental mental-poker service and client,
 not a cryptographic audit or production security certification. It extends the
-existing ten-table floor; Banana Club's glass hall, suited gorilla dealers, nine seats
+existing eight-table floor; Banana Club's glass hall, suited gorilla dealers, nine seats
 per table and walkable spectator aisles remain. All chips are free, disposable
 play points. No rake, purchase, transfer, redemption, wallet, Spark integration
 or outside-settlement feature is included.
@@ -151,7 +151,7 @@ Obtain the verifier from a trusted source instead of relying solely on the host'
   forced reveal of folded cards or fallback server deck.
 - Review point/scalar validation, encoding, OR-proof composition, roster and
   acknowledgment binding, key lifecycle, replay resistance, worker delivery and
-  HTTP resource limits before deployment. Load-test ten simultaneous full tables
+  HTTP resource limits before deployment. Load-test eight simultaneous full tables (`pokerRules.TABLES`)
   on actual target devices. The shared room currently caps presence at 32 players. Ten nine-seat tables have not been load-tested for 90 live players plus spectators.
 
 ## Source and validation

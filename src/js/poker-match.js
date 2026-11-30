@@ -5,7 +5,7 @@
   const BL = window.BL, C = BL.pokerCrypto, R = BL.pokerRules;
   const copy = x => JSON.parse(JSON.stringify(x));
   const active = phase => !["idle", "complete", "aborted"].includes(phase);
-  const validIndex = n => Number.isInteger(n) && n >= 0 && n < 10;
+  const validIndex = n => Number.isInteger(n) && n >= 0 && n < R.TABLES;
   const create = (table, initial = null) => {
     if (!validIndex(table)) throw new Error("Invalid table");
     const game = R.createSealed(initial?.game);

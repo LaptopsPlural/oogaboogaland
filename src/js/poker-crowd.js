@@ -16,11 +16,12 @@
   const gridFor = walkable => {
     const permanent = walkable === BL.pokerModels?.walkable;
     if (permanent && hallGrid) return hallGrid;
-    const open = new Uint8Array(GN);
+    // The hall's lattice lasts the page, so it is laid with every chair drawn out (`planWalkable`), whatever the tables do.
+    const open = new Uint8Array(GN), test = permanent ? BL.pokerModels.planWalkable : walkable;
     let cells = 0;
     for (let c = 0; c < GN; c++) {
       const x = cellX(c), z = cellZ(c);
-      open[c] = walkable(x, z, x, z, 0, 2, PROBE) ? 1 : 0;
+      open[c] = test(x, z, x, z, 0, 2, PROBE) ? 1 : 0;
       cells += open[c];
     }
     const grid = { open, cells };

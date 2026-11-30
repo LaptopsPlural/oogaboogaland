@@ -396,7 +396,7 @@
   // NPC_MAX of them, so at least SEATS - NPC_MAX (four) seats stay free of NPCs for real players. These read only
   // which seats are taken and by a bot: never a seat's private hand.
   const NPC_MAX = 5, NPC_COUNTS = Object.freeze([2, 4, 5, 3]), SEAT_COUNT = 9;
-  const npcSeats = Object.freeze(Array.from({ length: 10 }, (_, t) => {
+  const npcSeats = Object.freeze(Array.from({ length: BL.pokerRules.TABLES }, (_, t) => {
     const n = NPC_COUNTS[t % 4], start = (t * 2) % SEAT_COUNT;
     return Object.freeze(Array.from({ length: n }, (_, k) => (start + Math.round(k * SEAT_COUNT / n)) % SEAT_COUNT));
   }));

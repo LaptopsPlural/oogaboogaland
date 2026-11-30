@@ -77,7 +77,7 @@
     const amount = by("amount"), slider = by("slider"), controls = by("controls"), raiseButton = by("raise");
     const presets = Array.from(el.querySelectorAll("[data-poker-size]"));
     const auto = el.querySelector('[data-poker-option="auto"]'), sound = el.querySelector('[data-poker-option="sound"]');
-    const history = Array.from({ length: 10 }, () => []), recorded = new Int32Array(10);
+    const history = Array.from({ length: BL.pokerRules.TABLES }, () => []), recorded = new Int32Array(BL.pokerRules.TABLES);
     const soundChannel = BL.sound.channel("poker");
     let snapshot = null, lastIndex = -1, lastHand = -1, turnKey = "", focused = false, paused = false, audio = null, lastClock = null, lastHistory = "";
     let live = null;

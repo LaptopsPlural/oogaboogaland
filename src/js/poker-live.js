@@ -6,8 +6,9 @@
     let selected = 0, account = null, departing = false;
     let connection = "connecting", deadline = null, nextRequest = 0, pendingRequest = 0, transientNotice = false;
     const lifetime = new AbortController();
-    const snapshots = Array.from({ length: 10 }, () => BL.pokerRules.create().snapshot());
-    const phases = new Array(10).fill("idle");
+    const TABLES = BL.pokerRules.TABLES;
+    const snapshots = Array.from({ length: TABLES }, () => BL.pokerRules.create().snapshot());
+    const phases = new Array(TABLES).fill("idle");
     const tables = snapshots.map((_, i) => ({ snapshot: () => snapshots[i], get version() { return revision; }, get playing() { return !["idle", "complete", "aborted"].includes(phases[i]); } }));
     const action = (name, value, expectedVersion) => {
       if (!connected || failed || connection !== "live") throw new Error("Wait for the live table to reconnect");
@@ -36,7 +37,7 @@
           const p = m.packet; departing = !!p.departing; fairness = p.fairness; connection = "live"; deadline = p.deadline;
           if (pendingRequest && p.acknowledged >= pendingRequest) pendingRequest = 0;
           if (transientNotice) { transientNotice = false; notice(""); }
-          for (let i = 0; i < 10; i++) { snapshots[i] = { ...p.tables[i].state, fairPhase: p.tables[i].phase }; phases[i] = p.tables[i].phase; }
+          for (let i = 0; i < TABLES; i++) { snapshots[i] = { ...p.tables[i].state, fairPhase: p.tables[i].phase }; phases[i] = p.tables[i].phase; }
           revision++; changed();
         }
         if (m.type === "record") {

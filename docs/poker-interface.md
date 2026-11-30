@@ -3,7 +3,7 @@
 The floor needs a clear path from walking in to playing a hand. The previous
 table view mixed betting, room preferences and protocol detail, and its Walk
 control also relinquished a practice seat. This revision separates those jobs
-while retaining the ten tables, nine seats per table, suited gorillas and free
+while retaining the eight tables, nine seats per table, suited gorillas and free
 banana chips.
 
 ## Player flow

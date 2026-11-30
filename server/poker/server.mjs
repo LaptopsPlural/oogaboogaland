@@ -7,7 +7,7 @@ import { loadProtocol, root, source } from "./load.mjs";
 
 export function createPokerServer(options = {}) {
   const BL = loadProtocol(), C = BL.pokerCrypto;
-  const tables = Array.from({ length: 10 }, (_, i) => BL.pokerMatch.create(i));
+  const TABLES = BL.pokerRules.TABLES, tables = Array.from({ length: TABLES }, (_, i) => BL.pokerMatch.create(i));
   const sessions = new Map(), publicKeys = new Map(), queues = tables.map(() => Promise.resolve()), waiters = new Map();
   const accounts = new Map(), instance = randomBytes(32).toString("hex"), serviceToken = options.serviceToken || "";
   if (serviceToken && !/^[0-9a-f]{64}$/.test(serviceToken)) throw new Error("POKER_SERVICE_TOKEN must be 32 random bytes encoded as lowercase hex");
@@ -76,7 +76,7 @@ export function createPokerServer(options = {}) {
       const url = new URL(req.url, [...origins][0]);
       if (!serviceToken && req.method === "GET" && url.pathname === "/") { res.writeHead(200, { ...headers, "Content-Type": "text/html; charset=utf-8" }); res.end(page()); return; }
       if (req.method === "GET" && url.pathname === "/poker/worker.js") { res.writeHead(200, { ...headers, "Content-Type": "text/javascript; charset=utf-8", "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'" }); res.end(worker); return; }
-      if (req.method === "GET" && url.pathname === "/poker/api/health") { send(res, 200, { protocol: C.DOMAIN, instance, account: account?.id || null, tables: 10, seats: 9, experimental: true, payments: false }); return; }
+      if (req.method === "GET" && url.pathname === "/poker/api/health") { send(res, 200, { protocol: C.DOMAIN, instance, account: account?.id || null, tables: TABLES, seats: BL.pokerRules.SEATS, experimental: true, payments: false }); return; }
       if (req.method === "POST" && !origins.has(req.headers.origin)) { send(res, 403, { error: "Origin required" }); return; }
       if (req.method === "POST" && url.pathname === "/poker/api/session") {
         const body = await readJSON(req);
@@ -106,7 +106,7 @@ export function createPokerServer(options = {}) {
       if (session.tokens < 1) { send(res, 429, { error: "Please slow down" }); return; } session.tokens--;
       if (req.method === "GET" && url.pathname === "/poker/api/state") {
         const table = Number(url.searchParams.get("table")), from = Number(url.searchParams.get("from") || 0), after = Number(url.searchParams.get("after") || -1), hand = url.searchParams.get("hand") || "";
-        if (!Number.isInteger(table) || table < 0 || table >= 10 || !Number.isInteger(from) || from < 0 || from > 513) throw new Error("Invalid table cursor");
+        if (!Number.isInteger(table) || table < 0 || table >= TABLES || !Number.isInteger(from) || from < 0 || from > 513) throw new Error("Invalid table cursor");
         // A proof check awaits hashes while mutating the match. Read behind that table's queue,
         // so the record and counters always describe the same fully accepted command.
         const answer = () => queue(table, () => send(res, 200, publicState(session, table, from, hand)));
@@ -119,7 +119,7 @@ export function createPokerServer(options = {}) {
       }
       if (req.method === "POST" && url.pathname === "/poker/api/command") {
         const body = await readJSON(req), i = body?.table;
-        if (!Number.isInteger(i) || i < 0 || i >= 10 || body.signer !== session.publicKey) throw new Error("Unauthorized command");
+        if (!Number.isInteger(i) || i < 0 || i >= TABLES || body.signer !== session.publicKey) throw new Error("Unauthorized command");
         const submitted = session.commands.then(() => queue(i, async () => {
           if (sessions.get(token) !== session) throw new Error("Session expired before the command could run");
           if ((cooldowns.get(session.publicKey) || 0) > clock() && ["start", "join"].includes(body.op)) throw new Error("Wait a minute after an interrupted hand");

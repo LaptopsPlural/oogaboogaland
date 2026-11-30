@@ -2,8 +2,13 @@
 // variant deals public encrypted-deck positions and never receives a whole deck.
 (() => {
   "use strict";
-  const BL = window.BL = window.BL || {};
-  const SEATS = 9, BUY_IN = 1000, SMALL = 5, BIG = 10;
+  // Loadable as a classic script on the page and in Node, and as a module import in a Worker (no `window` there): a
+  // host for the tables, such as the Durable Object poker host, imports this file and reads `BL.pokerRules.TABLES`.
+  const scope = typeof window === "undefined" ? globalThis : window;
+  const BL = scope.BL = scope.BL || {};
+  // TABLES is the one count of the Ember Den's poker tables: the room lays out that many (poker-models.js), the live
+  // floor keeps that many snapshots (poker-live.js) and every host serves that many (server/poker, poker-match.js).
+  const TABLES = 8, SEATS = 9, BUY_IN = 1000, SMALL = 5, BIG = 10;
   const LABELS = ["High card", "Pair", "Two pair", "Three of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"];
   const word = new Uint32Array(1);
   const randomInt = (bound) => {
@@ -235,5 +240,5 @@
     else if (l.call && !strong && roll < (l.call > own.stack / 3 ? 65 : 18)) table.act(id, "fold");
     else table.act(id, l.check ? "check" : "call");
   };
-  BL.pokerRules = { SEATS, BUY_IN, SMALL, BIG, randomInt, shuffledDeck, evaluate, settle, create: () => create(), createSealed: initial => create(true, initial), botAction, cardName };
+  BL.pokerRules = { TABLES, SEATS, BUY_IN, SMALL, BIG, randomInt, shuffledDeck, evaluate, settle, create: () => create(), createSealed: initial => create(true, initial), botAction, cardName };
 })();

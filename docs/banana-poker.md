@@ -8,7 +8,7 @@ Implemented against OogaBoogaX/oogaboogaland `rock`, inspected source snapshot
 This build includes local practice and an **experimental encrypted-deck
 multiplayer service**, private dealing, signed public hand records and an
 independent verifier. It is not an audited or production-certified release.
-The ten-table floor has one look, Banana Club. Read
+The eight-table floor has one look, Banana Club. Read
 [poker-protocol.md](poker-protocol.md) for the protocol, service commands,
 security assumptions and hosting requirements.
 
@@ -255,7 +255,7 @@ sky where it is darkest, over the nero diamonds and the runner's frame. Canvas
 
 The light is an evening's: the room's fill comes down and the lamps do the
 work, warm pools under the chandeliers and over each table, darker floor
-between, more bloom on the crystal, bottles and signs. Each of the ten tables
+between, more bloom on the crystal, bottles and signs. Each of the eight tables
 still sits in its own pool of light: over its felt its own lamp reaches further
 than any other light. At the edges, where the marble walls' warm wash was, each
 statue stands lit warm from a light low before its plinth, glowing against the
@@ -277,7 +277,7 @@ glint, each ring on its own beat. A two-wing bar with a marble front and a nero
 marble top stands backlit on the far wall, a brass cashier cage with marble
 counters stands on the side wall near the mirror end, and the two far corners
 are lounges with oxblood leather sofas, marble-topped low tables and palms.
-Table 10 is the high-roller table: it stands on a red rosso marble inlay edged
+Table 8 (MT. GOX) is the high-roller table: it stands on a marble inlay edged
 in gold and keeps its glowing gold pinstripe. A short velvet rope between two
 brass posts stands on the aisle side at each end of the table, not all round
 it, and the stretch by the chairs is left open.
@@ -310,10 +310,10 @@ the low tables are 0.38 m and the rope posts 0.9 m. Everyone seated, at a table,
 on a stool or in a lounge, rests the hip about 0.16 m over the seat.
 
 The furniture, the fountain and the statues' plinths collide with walkers. The lowest renderer tier
-still spends its ten point lights on the ten tables; the room's three lights
+still spends its eight point lights on the eight tables; the room's three lights
 follow, then the bar's two and the cage's, and the fountain's soft warm light;
 the statues' eight lights come last, then the lounges' two lamps, used on the
-top WebGL tier only (27 lights there, 17 on every other tier), so no tier lights some statues and
+top WebGL tier only with the four gaming tables' after them (29 lights there, 15 on every other tier), so no tier lights some statues and
 not their neighbours.
 
 ### The fountain

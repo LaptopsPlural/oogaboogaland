@@ -133,7 +133,7 @@
   // are more than d² / (2^24 near) apart: at the poker camera's 0.2 m near plane 3 µm at the table view's 3.2 m, 0.75 mm
   // across the hall's 50 m and 1.5 mm from its far corner, 70 m off. A shape takes the lowest layer over every shape of
   // another colour it overlaps (overlaps of one colour show nothing either way), so the deepest design needs only
-  // LEVELS layers, STEP apart (0.585 mm at the tables' TABLE_K: two depth steps at 28 m, seen down the frame's edge,
+  // LEVELS layers, STEP apart (0.585 mm at the cards' CARD_K: two depth steps at 28 m, seen down the frame's edge,
   // where a step is a fifth longer); past that the room raises
   // each card's height with the distance (`pokerModels.cardRise`), so the layers never come closer than two steps. The
   // paper is 2 HALF thick, and a card lying on another stands STACK over it, its paper clear of the lower card's print.

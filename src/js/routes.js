@@ -64,7 +64,7 @@
       { path: "valhodl-keep", scene: "keephalls", zone: "byzantine-keep.halls", title: "Valhodl · The Keep",
         description: "Inside Valhodl's keep: a dungeon under a great lounge, the training room, the alchemy room and Founders Hall on the roof, one stair up the wall." },
       { path: "emberden", scene: "poker", zone: "emberden", title: "Ember Den",
-        description: "A firelit card room through ₿IFRÖST's window: ten tables of Ooga poker round a fountain." },
+        description: "A firelit card room through ₿IFRÖST's window: eight tables of Ooga poker round a fountain." },
       { path: "entropylab", scene: "hub", place: "lab", zone: "outside", image: "entropylab", title: "EntropyLab",
         description: "The EntropyLab cave, where donated bananas feed the voxel cavemen who stand for its contributors." },
       { path: "bca", scene: "hub", place: "bca", zone: "outside", title: "B.C.A.",

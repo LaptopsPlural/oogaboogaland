@@ -1,6 +1,6 @@
 # Signed-in Ember Den: integration review
 
-This change connects the existing ten-table, nine-seat poker floor to Ooga's
+This change connects the existing eight-table, nine-seat poker floor to Ooga's
 GitHub login and room voice. It adds browser recovery to the existing encrypted
 deck protocol and a redesigned lobby, table view and action dock. The shuffle
 protocol is unchanged. Banana chips remain free, disposable and unredeemable.

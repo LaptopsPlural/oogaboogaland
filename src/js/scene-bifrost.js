@@ -116,17 +116,17 @@
   DSB_LIGHT.lights.set([-24, 5, -15, 14, 0.8, 0.25, 1, 0, -12, 5, -15, 14, 1, 0.8, 0.2, 0]);
   const POKER_LIGHT = {
     clear: [0.1, 0.12, 0.09], sky: null, ground: null, direct: null, directStrength: 0.38, ambientFloor: 0.48, sun: { x: 0.2, y: 1, z: 0.3 },
-    shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 35, bloomStrength: 0.24, lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 13
+    shadowCenter: { x: 0, y: 1.5, z: 0 }, shadowExtent: 35, bloomStrength: 0.24, lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 11
   };
   const pokerLight = () => {
     // The room's own light record (its direction and haze included), as scene-poker.js writes it.
     const theme = BL.pokerThemes.club;
     BL.pokerThemes.light(POKER_LIGHT, renderer.kind);
     BL.pokerModels.TABLES.forEach((p, i) => POKER_LIGHT.lights.set([p.x, theme.tableY, p.z, theme.tableRange, ...theme.tableLight, 0], i * 8));
-    for (let i = 0; i < 3; i++) POKER_LIGHT.lights.set([0, BL.pokerModels.CHANDELIER_LIGHT_Y, (i - 1) * 24, theme.roomRange, ...theme.roomLight, 0], (10 + i) * 8);
-    const room=BL.pokerModels, extra=room.CLUB_LIGHTS, lights=POKER_LIGHT.lights;
-    lights.set(extra,104);
-    let offset=104+extra.length;
+    for (let i = 0; i < 3; i++) POKER_LIGHT.lights.set([0, BL.pokerModels.CHANDELIER_LIGHT_Y, (i - 1) * 24, theme.roomRange, ...theme.roomLight, 0], (BL.pokerModels.CHANDELIER_SLOT + i) * 8);
+    const room=BL.pokerModels, extra=room.CLUB_LIGHTS, lights=POKER_LIGHT.lights, hall=room.HALL_SLOTS*8;
+    lights.set(extra,hall);
+    let offset=hall+extra.length;
     if(renderer.kind==="webgl2" && renderer.quality==="high"){
       for(const row of [room.COLONNADE,room.LOUNGE_LIGHTS,room.GAME_LIGHTS]){
         lights.set(row,offset); offset+=row.length;

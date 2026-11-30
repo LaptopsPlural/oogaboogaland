@@ -47,7 +47,9 @@
     return g;
   };
 
-  const table = (angles,A,B,lite) => {
+  // Satoshi's rail, at the rail's own size (A by B its middle): a stitched crown and a stepped walnut apron under the
+  // cushion. Nothing on the felt: the table's piece is the genesis plaque on its side table (poker-era-tables.js).
+  const table = (A,B,lite) => {
     const p=[],g=M.geometry(), samples=lite?80:176;
     // Stitch the curved crown of the existing cushion. Slanted pairs have a gap between each needle hole.
     const seam=(t,pitch)=>{
@@ -58,41 +60,10 @@
       const t=i*tau/samples,end=t+tau/samples*.53;
       face(g,[seam(t,pitch-.048),seam(t,pitch+.050),seam(end,pitch+.092),seam(end,pitch-.006)],"#d69f77",.25);
     }
-    // Chamfered brass escutcheons carry recessed chip flutes and a green enamel mint mark at every place.
-    const plate=(w,h,cut,depth,color)=>M.turnedX(M.prism([
-      [-w/2+cut,-h/2],[w/2-cut,-h/2],[w/2,-h/2+cut],[w/2,h/2-cut],[w/2-cut,h/2],[-w/2+cut,h/2],[-w/2,h/2-cut],[-w/2,-h/2+cut]
-    ],depth,color,.25),-Math.PI/2);
-    const hardware=[plate(.38,.132,.038,.014,brass),M.moved(plate(.358,.114,.033,.008,"#513023"),0,.009,0),
-      M.moved(plate(.109,.094,.025,.010,ink),0,.015,0)];
-    for(const side of [-1,1]){
-      // Each polished lip stands just behind its dark flute, not over it, so the two never share a plane.
-      for(let j=0;j<3;j++)hardware.push(block(side*.107,.016,(j-1)*.027,.072,.006,.013,"#2b211a"),
-        block(side*.107,.020,(j-1)*.027+.009,.071,.004,.005,polish,.27));
-      hardware.push(block(side*.153,.018,0,.014,.005,.014,polish,.4));
-    }
-    for(const side of [-1,1])hardware.push(M.beam(-.027,.023,0,0,.023,side*.032,.009,polish,.47),
-      M.beam(0,.023,side*.032,.027,.023,0,.009,polish,.47));
-    const die=M.merge(...hardware);
-    for(const seatAngle of angles){
-      // Set the mark beside the betting line, where a live stack cannot cover it.
-      const a=seatAngle+.18;
-      const x=1.95*.943*Math.cos(a),z=1.25*.943*Math.sin(a);
-      p.push(M.moved(M.turnedY(M.merge(die),Math.atan2(-1.25*Math.cos(a),-1.95*Math.sin(a))),x,.798,z));
-    }
-    // The oval maker’s plate faces inward from the west arm, below the opposite player's hands.
-    const badge=[block(0,0,0,.66,.141,.029,brass,.35),block(0,0,.019,.634,.122,.018,ink,.32)];
-    const stamp=BL.poolModels.carve("SATOSHI",{joined:true,cell:.017,color:polish,emissive:.6}).geometry;
-    const bounds=BL.scene.boundsOf(stamp);
-    for(let i=2;i<stamp.verts.length;i+=3)stamp.verts[i]=(stamp.verts[i]-bounds.min[2])*.14;
-    badge.push(M.moved(stamp,-bounds.center[0],-bounds.center[1],.031));
-    for(const x of [-.279,.279]){
-      const screw=M.turnedX(M.lathe({segments:8,profile:[[.018,0],[.021,.005],[.017,.010],[0,.010]],color:polish,emissive:.4}),Math.PI/2);
-      badge.push(M.moved(screw,x,0,.027),M.moved(M.turnedZ(block(0,0,0,.024,.005,.002,bronze),.51),x,0,.038));
-    }
-    p.push(M.moved(M.turnedY(M.turnedX(M.merge(...badge),-.53),1.35),-A+.046,.952,-.27));
-    // Stepped walnut apron and two fine brass beads beneath the cushion.
-    const n=lite?32:72,sections=[[.61,1.00,.67,1.026,bronze],[.67,1.026,.69,1.036,brass],
-      [.69,1.036,.755,1.036,walnut],[.755,1.036,.77,1.04,polish]];
+    // Stepped walnut apron and two fine brass beads beneath the cushion, kept above the stone top's lip (0.7) so a
+    // seated Ooga's knees pass under it.
+    const n=lite?32:72,sections=[[.70,1.00,.72,1.026,bronze],[.72,1.026,.735,1.036,brass],
+      [.735,1.036,.755,1.036,walnut],[.755,1.036,.77,1.04,polish]];
     for(let i=0;i<n;i++){
       const point=(t,y,r)=>[A*r*Math.cos(t),y,B*r*Math.sin(t)],a=i*tau/n,b=(i+1)*tau/n;
       for(const [lo,r0,hi,r1,color] of sections)face(g,[point(a,lo,r0),point(a,hi,r1),point(b,hi,r1),point(b,lo,r0)],color,.18);

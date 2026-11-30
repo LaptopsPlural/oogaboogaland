@@ -2,7 +2,7 @@
 // All private keys, proof generation, verification and network work stay here.
 (() => {
   "use strict";
-  const C = self.BL.pokerCrypto, M = self.BL.pokerMatch;
+  const C = self.BL.pokerCrypto, M = self.BL.pokerMatch, TABLES = self.BL.pokerRules.TABLES;
   let identity, handKey, keyHand = "", token = "", table = 0, mirror = null, record = null, lastRecord = null;
   let running = false, fatal = false, controller = null, revision = -1, seq = 0, latest = null;
   let connecting = false, storage = null, instance = "", account = null, display = null, pending = null;
@@ -151,7 +151,7 @@
       await storage.clear(); stop("Recovery cleared. Reload to connect again; allow 90 seconds for the old connection to expire."); return;
     }
     if (name === "watch") {
-      if (!Number.isInteger(value) || value < 0 || value >= 10) throw new Error("Invalid table");
+      if (!Number.isInteger(value) || value < 0 || value >= TABLES) throw new Error("Invalid table");
       if (latest?.tables.some(t => t.table !== value && t.state.seats.some(p => p?.id === identity.publicKey))) throw new Error("Stand before switching tables");
       table = value; mirror = null; record = null; seq = 0; revision = -1; latest = null; await persist(); return;
     }
@@ -215,7 +215,7 @@
         instance = health.instance; account = health.account; table = request.table || 0;
         let saved = null;
         if (account) { storage = await self.BL.pokerRecovery.open(account); saved = await storage.load(); }
-        if (saved && (saved.version !== 1 || !Number.isInteger(saved.table) || saved.table < 0 || saved.table >= 10 || !Number.isSafeInteger(saved.seq) || saved.seq < 0)) throw new Error("Invalid recovery checkpoint");
+        if (saved && (saved.version !== 1 || !Number.isInteger(saved.table) || saved.table < 0 || saved.table >= TABLES || !Number.isSafeInteger(saved.seq) || saved.seq < 0)) throw new Error("Invalid recovery checkpoint");
         identity = C.player(saved?.identity ?? null);
         if (saved && identity.publicKey !== saved.publicKey) throw new Error("Recovered identity does not match");
         if (saved?.instance === instance) {

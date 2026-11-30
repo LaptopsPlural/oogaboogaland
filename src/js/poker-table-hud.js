@@ -1,4 +1,4 @@
-// Each floor table has a matching felt, crest and seated HUD palette.
+// Each floor table has a matching felt, crest and seated HUD palette, by table index (pokerRules.TABLES of them).
 (() => {
   "use strict";
   const BL = window.BL;
@@ -9,9 +9,7 @@
     ["Proof of Work", "machine", "#eeb47b"],
     ["Pizza Day", "enamel", "#e7ae87"],
     ["The Halving", "solar", "#efb383"],
-    ["Fee Market", "market", "#ebc072"],
     ["Twenty One Million", "assay", "#e5c58b"],
-    ["Taproot", "root", "#9ddab8"],
     ["Mt. Gox", "slate", "#d9b888"]
   ];
   const TAU = 2 * Math.PI;
@@ -46,18 +44,10 @@
       case 5:
         for(const side of [-1,1]){const start=side<0?Math.PI/2:-Math.PI/2;c.globalAlpha=side<0?.45:1;c.beginPath();c.arc(side*7,0,20,start,start+Math.PI);c.closePath();c.fill();}
         for(let j=0;j<=10;j++){const a=j*Math.PI/10;stroke(27*Math.cos(a),-27*Math.sin(a),33*Math.cos(a),-33*Math.sin(a));}break;
-      case 6: {
-        const bars=[4,7,5,9,6], step=10;
-        bars.forEach((n,j)=>{const height=2+40*n/9;c.fillRect((j-(bars.length-1)/2)*step-step/3,21-height,step*.66,height);});break;
-      }
-      case 7:
+      case 6:
         stroke(-16,26,16,26,0,23,0,-25);stroke(-28,-12,28,-12);
         for(const side of [-1,1]){const x=side*25,y=-12;stroke(x,y,x-9,y+17,x+9,y+17,x,y);c.beginPath();c.arc(x,y+17,9,0,Math.PI);c.stroke();}break;
-      case 8: {
-        stroke(0,28,0,2);
-        for(let j=0;j<5;j++){const x=(j-2)*13;c.globalAlpha=j<3?1:.25;stroke(0,4,x*.55,-4,x,-22);circle(x,-22,3,true);}break;
-      }
-      case 9: {
+      case 7: {
         const n=3,step=17;
         for(let j=0;j<n;j++){const x=(j-(n-1)/2)*step;c.globalAlpha=.55;stroke(x-6,-18,x+4,-7,x-4,3,x+4,18);
           c.globalAlpha=1;stroke(x-6,-4,x+6,-4);circle(x-6,-4,2,true);circle(x+6,-4,2,true);}
