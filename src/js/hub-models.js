@@ -482,7 +482,7 @@
   const labDesk = cached(() => {
     const parts = [
       box({ w: 1.8, h: 0.12, d: 0.4, color: "#626f70", offset: { y: 1.08 } }),
-      box({ w: 1.7, h: 0.1, d: 0.1, color: "#273437", offset: { y: 0.28, z: -0.14 } }),
+      box({ w: 1.7, h: 0.1, d: 0.09, color: "#273437", offset: { y: 0.28, z: -0.14 } }),
       box({ w: 0.12, h: 0.35, d: 0.12, color: "#273437", offset: { y: 1.3, z: -0.18 } }),
       box({ w: 1.26, h: 0.78, d: 0.13, color: "#1d2425", offset: { y: 1.78, z: -0.2 } }),
       box({ w: 1.14, h: 0.66, d: 0.006, color: "#050607", offset: { y: 1.78, z: -0.131 } }),

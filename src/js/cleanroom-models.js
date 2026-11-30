@@ -53,24 +53,38 @@
     return { w: r.w, h: r.h, back: DOOR_Z - D.inset, mouth, wide: mouth - r.from, view: mouth + 0.5, mouthW: 5, mouthH: 3 };
   };
   // The floor's bays, one for each of EntropyLab's tools in the order of the app's tabs: [id, number, name, the app's
-  // own name for it, centre x, centre z, half width, half depth]. The first stands in the hall's middle, before
-  // whoever comes out of the air shower; the rest run in order round the hall, so the numbers along an aisle never
-  // double back: 02 to 06 down the right wing from the front wall, 07 across the far end, 08 to 12 back up the left.
-  const BAYS = [
-    ["entropy", "01", "BRING YOUR OWN ENTROPY", "Dice rolls · Cards · Number bases", 0, -15, 5, 5.5],
-    ["seed", "02", "SEED PHRASE", "Seed phrase · Passphrase · Fingerprint", 13.6, 10.2, 7.6, 4.2],
-    ["privkey", "03", "PRIVATE KEY", "Private key · Secure entry · Scan QR", 13.6, 0, 7.6, 4.2],
-    ["keys", "04", "KEY STATION", "Create. Derive. Verify.", 13.6, -10, 7.6, 4.2],
-    ["multisig", "05", "MS STATION", "Build a watch-only multisig", 13.6, -20, 7.6, 4.2],
-    ["psbt", "06", "PSBT STATIONS", "Inspector · Editor · Nonce Inspector", 13.6, -30, 7.6, 4.2],
-    ["lightning", "07", "LIGHTNING", "Decode an invoice · Derive a node key", 0, -29.5, 5, 4.6],
-    ["core", "08", "BITCOIN CORE", "Check a Bitcoin Core wallet", -13.6, -30, 7.6, 4.2],
-    ["bip85", "09", "BIP-85 STATION", "Child seeds from a parent key", -13.6, -20, 7.6, 4.2],
-    ["privacy", "10", "PRIVACY STATIONS", "Silent Payments · BIP-47 payment codes", -13.6, -10, 7.6, 4.2],
-    ["vanity", "11", "VANITY", "Grind a vanity address", -13.6, 0, 7.6, 4.2],
-    ["journal", "12", "ENTROPY JOURNAL", "Notes · Keys · Session · End Session", -13.6, 10.2, 7.6, 4.2]
-  ].map(([id, number, name, app, x, z, hw, hd]) => ({ id, number, name, app, x, z, hw, hd }));
-  const LAYOUT = { HALL, DECK, STAIR, LOCK, ROOM, DOOR_Z, BAYS, copyOf,
+  // own name for it, centre x, centre z, half width, half depth, and `deep`, how far back from its front edge its
+  // station's own frame has its origin]. The first stands in the hall's middle, before whoever comes out of the air
+  // shower; the rest run in order round the hall, so the numbers along an aisle never double back: 02 to 06 down the
+  // right wing from the front wall, 07 across the far end, 08 to 12 back up the left. Every bay stands inside the
+  // deck's columns: a wing's from its main aisle back to `WING.back`, short of the side columns, and the last ones
+  // down the hall no farther than `WING.far`, short of the far deck's. The two middle bays reach the yellow lines
+  // of the aisles they stand between (`AISLE`: an aisle's width, its lines' and how far before the air shower's door
+  // the first cross aisle runs), so a middle bay's front edge is the line its visitors cross, as a wing's is: the
+  // first from the cross aisle before the air shower back to the one between the two (about `mid`), the last from
+  // that one to the lot's far end.
+  const WING = { front: 6, back: HALL.x1 - DECK.w - 0.3, near: DECK.lobby - 0.4, far: HALL.z0 + DECK.w + 0.2, gap: 1.4, deep: 7.6 };
+  const AISLE = { w: 1.2, line: 0.1, deep: 1.6 };
+  const BAYS = (() => {
+    const W = WING, hw = (W.back - W.front) / 2, x = (W.back + W.front) / 2, hd = (W.near - W.far - 4 * W.gap) / 10, at = (i) => W.near - hd - i * (2 * hd + W.gap);
+    const wing = (side, i) => [side * x, at(i), hw, hd, W.deep];
+    const mid = -22.7, front = LOCK.z0 - AISLE.deep - AISLE.w - AISLE.line, back = mid + AISLE.w / 2 + AISLE.line, far = mid - AISLE.w / 2 - AISLE.line;
+    return [
+      ["entropy", "01", "BRING YOUR OWN ENTROPY", "Dice rolls · Cards · Number bases", 0, (front + back) / 2, 5, (front - back) / 2, front + 15],
+      ["seed", "02", "SEED PHRASE", "Seed phrase · Passphrase · Fingerprint", ...wing(1, 0)],
+      ["privkey", "03", "PRIVATE KEY", "Private key · Secure entry · Scan QR", ...wing(1, 1)],
+      ["keys", "04", "KEY STATION", "Create. Derive. Verify.", ...wing(1, 2)],
+      ["multisig", "05", "MS STATION", "Build a watch-only multisig", ...wing(1, 3)],
+      ["psbt", "06", "PSBT STATIONS", "Inspector · Editor · Nonce Inspector", ...wing(1, 4)],
+      ["lightning", "07", "LIGHTNING", "Decode an invoice · Derive a node key", 0, (far + W.far) / 2, 5, (far - W.far) / 2, 5.4],
+      ["core", "08", "BITCOIN CORE", "Check a Bitcoin Core wallet", ...wing(-1, 4)],
+      ["bip85", "09", "BIP-85 STATION", "Child seeds from a parent key", ...wing(-1, 3)],
+      ["privacy", "10", "PRIVACY STATIONS", "Silent Payments · BIP-47 payment codes", ...wing(-1, 2)],
+      ["vanity", "11", "VANITY", "Grind a vanity address", ...wing(-1, 1)],
+      ["journal", "12", "ENTROPY JOURNAL", "Notes · Keys · Session · End Session", ...wing(-1, 0)]
+    ].map(([id, number, name, app, bx, bz, bhw, bhd, deep]) => ({ id, number, name, app, x: bx, z: bz, hw: bhw, hd: bhd, deep }));
+  })();
+  const LAYOUT = { HALL, DECK, STAIR, LOCK, ROOM, DOOR_Z, BAYS, WING, copyOf,
     // The columns under the deck's inner edge, [x, z].
     columns: (() => {
       const out = [], x = HALL.x1 - DECK.w + 0.3;
@@ -124,8 +138,8 @@
   const down = (g, x0, x1, z0, z1, y, color, e) => quad(g, [x0, y, z0, x1, y, z0, x1, y, z1, x0, y, z1], color, e);
   const faceZ = (g, z, x0, x1, y0, y1, dir, color, e) => quad(g, dir > 0 ? [x0, y0, z, x1, y0, z, x1, y1, z, x0, y1, z] : [x1, y0, z, x0, y0, z, x0, y1, z, x1, y1, z], color, e);
   const faceX = (g, x, z0, z1, y0, y1, dir, color, e) => quad(g, dir > 0 ? [x, y0, z1, x, y0, z0, x, y1, z0, x, y1, z1] : [x, y0, z0, x, y0, z1, x, y1, z1, x, y1, z0], color, e);
-  // A box from corner to corner.
-  const slab = (x0, x1, y0, y1, z0, z1, color, emissive = 0) => box({ w: x1 - x0, h: y1 - y0, d: z1 - z0, color, emissive, offset: { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2 } });
+  // A box from corner to corner, whichever way round the corners are given (a box of negative width is inside out).
+  const slab = (x0, x1, y0, y1, z0, z1, color, emissive = 0) => box({ w: Math.abs(x1 - x0), h: Math.abs(y1 - y0), d: Math.abs(z1 - z0), color, emissive, offset: { x: (x0 + x1) / 2, y: (y0 + y1) / 2, z: (z0 + z1) / 2 } });
   const pick = (rand, list) => list[Math.floor(rand() * list.length)];
 
   // ---- the shell ------------------------------------------------------------------------------------------------
@@ -175,7 +189,7 @@
     for (const side of [-1, 1]) for (let z = z0 + 4.2; z < DECK.lobby - 2; z += 7.2) {
       const x = side < 0 ? x0 : x1;
       trim.push(slab(x - (side < 0 ? 0 : 0.05), x + (side < 0 ? 0.05 : 0), 0.28, 1.08, z - 0.75, z + 0.75, INK.steelDk));
-      for (let i = 0; i < 6; i++) trim.push(slab(x - (side < 0 ? 0 : 0.07), x + (side < 0 ? 0.07 : 0), 0.36 + i * 0.12, 0.42 + i * 0.12, z - 0.68, z + 0.68, INK.steel));
+      for (let i = 0; i < 6; i++) trim.push(slab(x - (side < 0 ? -0.01 : 0.07), x + (side < 0 ? 0.07 : -0.01), 0.36 + i * 0.12, 0.42 + i * 0.12, z - 0.68, z + 0.68, INK.steel));
     }
     return { floor: noShadow(floor), walls: noShadow(walls), roof: noShadow(roof), glow: noShadow(glow), trim: merge(...trim) };
   });
@@ -202,7 +216,7 @@
       const len = Math.hypot(bx - ax, bz - az), along = Math.abs(bx - ax) > Math.abs(bz - az), n = Math.max(1, Math.round(len / POST));
       const cx = (ax + bx) / 2, cz = (az + bz) / 2, w = along ? len : 0.07, d = along ? 0.07 : len;
       // The fascia's line of light, the sill, the transoms and the handrail.
-      glow.push(box({ w: along ? len : 0.03, h: 0.05, d: along ? 0.03 : len, color: INK.teal, emissive: 1, offset: { x: cx + (along ? 0 : Math.sign(-cx) * 0.01), y: y - K.slab / 2, z: cz + (along ? (cz > 0 ? -0.01 : 0.01) : 0) } }));
+      glow.push(box({ w: along ? len - 0.02 : 0.03, h: 0.05, d: along ? 0.03 : len - 0.02, color: INK.teal, emissive: 1, offset: { x: cx + (along ? 0 : Math.sign(-cx) * 0.01), y: y - K.slab / 2, z: cz + (along ? (cz > 0 ? -0.01 : 0.01) : 0) } }));
       for (const h of [0.06, 3.1, 5.2]) parts.push(box({ w: w + (along ? 0 : 0.03), h: 0.09, d: d + (along ? 0.03 : 0), color: INK.steel, offset: { x: cx, y: y + h, z: cz } }));
       parts.push(box({ w: along ? len : 0.06, h: 0.06, d: along ? 0.06 : len, color: INK.steelLt, offset: { x: cx + (along ? 0 : Math.sign(cx) * 0.14), y: y + 1.07, z: cz + (along ? (cz > 0 ? 0.14 : -0.14) : 0) } }));
       for (let i = 0; i <= n; i++) {
@@ -211,10 +225,10 @@
         // A handrail bracket off each post.
         parts.push(box({ w: along ? 0.04 : 0.14, h: 0.04, d: along ? 0.14 : 0.04, color: INK.steelDk, offset: { x: px + (along ? 0 : Math.sign(cx) * 0.07), y: y + 1.05, z: pz + (along ? (cz > 0 ? 0.07 : -0.07) : 0) } }));
       }
-      glass.push(box({ w: along ? len : 0.02, h: H.h - y - 0.1, d: along ? 0.02 : len, color: INK.glass, offset: { x: cx, y: (y + H.h) / 2, z: cz } }));
+      glass.push(box({ w: along ? len - 0.02 : 0.02, h: H.h - y - 0.1, d: along ? 0.02 : len - 0.02, color: INK.glass, offset: { x: cx, y: (y + H.h) / 2, z: cz } }));
     }
     for (const [x, z] of LAYOUT.columns) {
-      parts.push(box({ w: 0.36, h: y - K.slab, d: 0.36, color: INK.steel, offset: { x, y: (y - K.slab) / 2, z } }));
+      parts.push(box({ w: 0.36, h: y - K.slab - 0.22, d: 0.36, color: INK.steel, offset: { x, y: 0.12 + (y - K.slab - 0.22) / 2, z } }));
       parts.push(box({ w: 0.52, h: 0.12, d: 0.52, color: INK.steelDk, offset: { x, y: 0.06, z } }), box({ w: 0.5, h: 0.1, d: 0.5, color: INK.steelDk, offset: { x, y: y - K.slab - 0.05, z } }));
     }
     // Under the deck, a strip of light along its soffit.
@@ -235,7 +249,7 @@
     for (let i = 0; i < n; i++) {
       const top = DECK.y * (i + 1) / (n + 1), z = S.z0 + (i + 0.5) * run;
       parts.push(slab(-S.half, S.half, top - 0.07, top, z - run / 2, z + run / 2 - 0.02, i % 2 ? INK.deck[0] : INK.deck[1]));
-      parts.push(slab(-S.half, S.half, top - 0.012, top + 0.004, z - run / 2, z - run / 2 + 0.06, INK.yellow));
+      parts.push(slab(-S.half - 0.003, S.half + 0.003, top - 0.012, top + 0.004, z - run / 2 - 0.004, z - run / 2 + 0.06, INK.yellow));
       parts.push(slab(-S.half + 0.05, S.half - 0.05, top - DECK.y / (n + 1), top - 0.07, z - run / 2 - 0.02, z - run / 2 + 0.02, INK.steelDk));
     }
     for (const s of [-1, 1]) {
@@ -261,12 +275,14 @@
   const lockers = (parts, glow, x, z0, z1, face, tint) => {
     const n = Math.round((z1 - z0) / 0.6), w = (z1 - z0) / n;
     parts.push(slab(x - 0.3, x + 0.3, 0, 2.1, z0, z1, INK.steelLt), slab(x - 0.32, x + 0.32, 2.1, 2.16, z0 - 0.02, z1 + 0.02, INK.steelDk));
+    // From the carcass's face `a` to `b` out of it, whichever wall the bank stands against.
+    const fx = x + face * 0.3, proud = (a, b, ...rest) => face > 0 ? slab(fx + a, fx + b, ...rest) : slab(fx - b, fx - a, ...rest);
     for (let i = 0; i < n; i++) {
-      const z = z0 + (i + 0.5) * w, fx = x + face * 0.3;
+      const z = z0 + (i + 0.5) * w;
       for (const [y0, y1] of [[0.1, 1.04], [1.08, 2.04]]) {
-        parts.push(slab(fx, fx + face * 0.012, y0, y1, z - w / 2 + 0.03, z + w / 2 - 0.03, INK.panel[i % 3]));
-        for (let k = 0; k < 3; k++) parts.push(slab(fx + face * 0.012, fx + face * 0.02, y1 - 0.12 - k * 0.05, y1 - 0.1 - k * 0.05, z - 0.14, z + 0.14, INK.steelDk));
-        glow.push(slab(fx + face * 0.012, fx + face * 0.024, (y0 + y1) / 2 - 0.05, (y0 + y1) / 2 + 0.05, z + w / 2 - 0.1, z + w / 2 - 0.07, tint, 1));
+        parts.push(proud(0, 0.012, y0, y1, z - w / 2 + 0.03, z + w / 2 - 0.03, INK.panel[i % 3]));
+        for (let k = 0; k < 3; k++) parts.push(proud(0.002, 0.02, y1 - 0.12 - k * 0.05, y1 - 0.1 - k * 0.05, z - 0.14, z + 0.14, INK.steelDk));
+        glow.push(proud(0.002, 0.024, (y0 + y1) / 2 - 0.05, (y0 + y1) / 2 + 0.05, z + w / 2 - 0.1, z + w / 2 - 0.07, tint, 1));
       }
     }
   };
@@ -280,7 +296,7 @@
       const along = x1 - x0 > z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
       glass.push(slab(x0, x1, 0.12, top - 0.1, z0, z1, INK.glass));
       parts.push(slab(x0 - 0.02, x1 + 0.02, 0, 0.12, z0 - 0.02, z1 + 0.02, INK.steel), slab(x0 - 0.03, x1 + 0.03, top - 0.1, top, z0 - 0.03, z1 + 0.03, INK.steel));
-      for (const y of [1.15, 1.45]) glow.push(box({ w: along ? x1 - x0 : 0.03, h: 0.04, d: along ? 0.03 : z1 - z0, color: INK.teal, emissive: 0.8, offset: { x: cx, y, z: cz } }));
+      for (const y of [1.15, 1.45]) glow.push(box({ w: along ? x1 - x0 - 0.02 : 0.03, h: 0.04, d: along ? 0.03 : z1 - z0 - 0.02, color: INK.teal, emissive: 0.8, offset: { x: cx, y, z: cz } }));
       const len = along ? x1 - x0 : z1 - z0, n = Math.max(1, Math.round(len / 2.2));
       for (let i = 0; i <= n; i++) parts.push(box({ w: 0.09, h: top, d: 0.09, color: INK.steel, offset: { x: along ? x0 + len * i / n : cx, y: top / 2, z: along ? cz : z0 + len * i / n } }));
     };
@@ -304,8 +320,8 @@
     // The pad under the arch: a steel ring let into the floor.
     for (let i = 0; i < 24; i++) {
       const a = i / 24 * Math.PI * 2, b = (i + 1) / 24 * Math.PI * 2;
-      quad(marks, [Math.cos(a) * A.r, 0.007, A.z + Math.sin(a) * A.r, Math.cos(a) * (A.r - 0.12), 0.007, A.z + Math.sin(a) * (A.r - 0.12),
-        Math.cos(b) * (A.r - 0.12), 0.007, A.z + Math.sin(b) * (A.r - 0.12), Math.cos(b) * A.r, 0.007, A.z + Math.sin(b) * A.r], i % 2 ? INK.steel : INK.steelDk);
+      quad(marks, [Math.cos(a) * A.r, 0.01, A.z + Math.sin(a) * A.r, Math.cos(a) * (A.r - 0.12), 0.01, A.z + Math.sin(a) * (A.r - 0.12),
+        Math.cos(b) * (A.r - 0.12), 0.01, A.z + Math.sin(b) * (A.r - 0.12), Math.cos(b) * A.r, 0.01, A.z + Math.sin(b) * A.r], i % 2 ? INK.steel : INK.steelDk);
     }
     // The air shower: a glass box between two rows of stainless nozzle columns under a plenum, so whoever is inside can
     // be watched from the gowning room, the lab floor and the deck. Either side of it a low fan cabinet (a louvre at
@@ -315,7 +331,7 @@
     for (const s of [-1, 1]) {
       const [w0, w1] = span(s * S.half, s * (S.half + S.wall)), [x0, x1] = span(s * (S.half + S.wall), s * (L.half - L.wall / 2)), cx = (x0 + x1) / 2;
       parts.push(slab(w0, w1, 0, 0.35, S.z0, S.z1, INK.steelLt), slab(w0, w1, S.h - 0.3, S.h, S.z0, S.z1, INK.steelLt));
-      glass.push(slab(w0 + 0.05, w1 - 0.05, 0.35, S.h - 0.3, S.z0 + 0.1, S.z1 - 0.1, INK.glass));
+      glass.push(slab(w0 + 0.05, w1 - 0.05, 0.34, S.h - 0.29, S.z0 + 0.1, S.z1 - 0.1, INK.glass));
       for (let i = 0; i < 4; i++) {
         const z = S.z0 + 0.5 + i * (S.z1 - S.z0 - 1) / 3;
         parts.push(slab(w0, w1, 0.35, S.h - 0.3, z - 0.07, z + 0.07, INK.steel));
@@ -348,8 +364,8 @@
     glow.push(slab(-S.half + 0.25, S.half - 0.25, S.h - 0.03, S.h, S.z0 + 0.4, S.z1 - 0.4, INK.light, 1));
     // Each door's frame, and the mats either side of the shower.
     for (const z of [S.z0, S.z1]) {
-      for (const s of [-1, 1]) parts.push(slab(s * S.door - (s < 0 ? 0.2 : 0), s * S.door + (s > 0 ? 0.2 : 0), 0, S.h, z - 0.1, z + 0.1, INK.steel));
-      parts.push(slab(-S.half - S.wall, S.half + S.wall, 2.3, S.h, z - 0.12, z + 0.12, INK.steel));
+      for (const s of [-1, 1]) parts.push(slab(s * S.door - (s < 0 ? 0.2 : 0), s * S.door + (s > 0 ? 0.2 : 0), 0, S.h + 0.01, z - 0.1, z + 0.1, INK.steel));
+      parts.push(slab(-S.half - S.wall - 0.005, S.half + S.wall + 0.005, 2.3, S.h + 0.02, z - 0.12, z + 0.12, INK.steel));
     }
     mat(marks, 0, S.z1 + 0.75, 1.9, 1); mat(marks, 0, S.z0 - 0.8, 1.9, 1.1);
     const panes = noShadow(merge(...glass));
@@ -383,7 +399,7 @@
   // passage out to where the island's picture hangs. Its furniture is the island's own (`hubModels.entropyLab`).
   const copyRoom = (room) => {
     const C = copyOf(room), rand = mulberry32(31), rock = flat(), floor = flat(), y = DECK.y, hw = C.w / 2, mw = C.mouthW / 2;
-    tiles(floor, rand, -hw, hw, C.back, C.wide, y, [INK.rockFloor, "#e2e6ea"], 1, "#cfd5da");
+    tiles(floor, rand, -hw, hw, Math.max(C.back, HALL.z1), C.wide, y, [INK.rockFloor, "#e2e6ea"], 1, "#cfd5da");
     tiles(floor, rand, -mw, mw, C.wide, C.view, y, [INK.rockFloor, "#e2e6ea"], 1, "#cfd5da");
     const rough = (paint) => { for (let i = 0; i < 6; i++) for (let k = 0; k < 4; k++) paint(i / 6, (i + 1) / 6, k / 4, (k + 1) / 4, pick(rand, INK.rock)); };
     for (const s of [-1, 1]) {
@@ -417,6 +433,8 @@
     if (!small) return;
     g.fillStyle = tint; g.fillRect(W * 0.08, H * 0.7, W * 0.84, Math.max(1, H * 0.018));
     g.font = `600 ${H * 0.15}px ${FONT}`;
+    const long = g.measureText(small).width;
+    if (long > room) g.font = `600 ${H * 0.15 * room / long}px ${FONT}`;
     g.fillText(small, W / 2, H * 0.86);
   };
   const lobby = cached(() => {
@@ -463,7 +481,7 @@
   // out, the floor round its mat is hatched red and white (keep clear), `keep` either side and `deep` out from the
   // wall. Each bay's number is stencilled in the aisle before it. `AISLES` are the clear floors ([x0, x1, z0, z1],
   // the keep-clear box last), which cleanroom-stations.js holds its equipment out of as it builds.
-  const MARK = { line: 0.1, aisle: 1.2, in: 5.15, out: HALL.x1 - DECK.w - 0.4, near: DECK.lobby - 0.1, far: HALL.z0 + DECK.w + 0.4, keep: 1.4, deep: 1.6, y: 0.006, digit: 0.8 };
+  const MARK = { line: AISLE.line, aisle: AISLE.w, in: 5.15, out: WING.back, near: WING.near, far: WING.far, keep: 1.4, deep: AISLE.deep, y: 0.006, digit: 0.8 };
   const PLAN = (() => {
     const M = MARK, wing = BAYS.filter((b) => b.x > 0).sort((a, b) => b.z - a.z), first = BAYS.find((b) => b.x === 0), last = BAYS.filter((b) => b.x === 0).pop();
     // Where the wings' cross aisles run (the middle of each gap between two bays), and the middle's two: [z0, z1].
@@ -475,6 +493,9 @@
       for (const zc of cross) aisles.push([Math.min(s * outer, s * M.out), Math.max(s * outer, s * M.out), zc - M.aisle / 2, zc + M.aisle / 2]);
     }
     aisles.push([-M.in, M.in, door[0], door[1]], [-M.in, M.in, between[0], between[1]], [-M.keep, M.keep, door[1], LOCK.z0]);
+    // A middle bay's own edges are the lines of the aisles it stands between.
+    const off = (a, b) => Math.abs(a - b) > 1e-6;
+    if (off(first.z + first.hd, door[0] - M.line) || off(first.z - first.hd, between[1] + M.line) || off(last.z + last.hd, between[0] - M.line)) throw new Error("cleanroom-models: a middle bay does not meet its aisle's line");
     return { cross, door, between, aisles, outer, first, last };
   })();
   const AISLES = PLAN.aisles;
@@ -529,7 +550,12 @@
       const ends = [M.near, ...P.cross.flatMap((zc) => [zc + M.aisle / 2 + M.line, zc - M.aisle / 2 - M.line]), M.far];
       for (let i = 0; i < ends.length; i += 2) line(s * o, s * (o + M.line), ends[i + 1], ends[i]);
       for (const zc of P.cross) for (const e of [1, -1]) line(s * o, s * M.out, zc + e * M.aisle / 2, zc + e * (M.aisle / 2 + M.line));
+      // Round the back of the wing's bays, in front of the deck's columns, and across the front and the far end of
+      // the lot: every bay stands in a closed outline, and every aisle ends at a line.
+      line(s * M.out, s * (M.out + M.line), M.far - M.line, M.near + M.line);
+      line(s * (M.in - M.line), s * (M.out + M.line), M.near, M.near + M.line);
     }
+    line(-M.out - M.line, M.out + M.line, M.far - M.line, M.far);
     // The middle's cross aisles: the one before the air shower's door, its near line parted by the keep-clear box, and
     // the one between the two middle bays.
     for (const s of [-1, 1]) line(s * M.keep, s * M.in, P.door[1], P.door[1] + M.line);
@@ -552,7 +578,9 @@
   const totem = cached(() => {
     const T = TOTEM;
     return { flat: merge(slab(-T.w / 2, T.w / 2, 0, T.h, -T.d / 2, T.d / 2, INK.fascia), slab(-T.w / 2 - 0.05, T.w / 2 + 0.05, 0, 0.1, -T.d / 2 - 0.05, T.d / 2 + 0.05, INK.steelDk)),
-      glow: noShadow(slab(-T.w / 2, T.w / 2, T.h, T.h + 0.06, -T.d / 2, T.d / 2, INK.orange, 1)) };
+      glow: noShadow(slab(-T.w / 2, T.w / 2, T.h, T.h + 0.06, -T.d / 2, T.d / 2, INK.orange, 1)),
+      // (its light once every piece of its bay has been worked)
+      done: noShadow(slab(-T.w / 2, T.w / 2, T.h, T.h + 0.06, -T.d / 2, T.d / 2, INK.green, 1)) };
   });
   const totemFace = models.variants((i) => {
     const b = BAYS[i];
@@ -570,8 +598,8 @@
       }
       rows.forEach((row, k) => g.fillText(row, W * 0.08, H * (0.4 + k * 0.1)));
       g.fillStyle = "#a3a3a3"; g.font = `600 ${H * 0.04}px ${FONT}`;
-      const small = b.app.split(" · ");
-      small.forEach((row, k) => g.fillText(row, W * 0.08, H * (0.8 + k * 0.056)));
+      const small = b.app.split(" · "), from = Math.min(0.8, 0.95 - (small.length - 1) * 0.056);
+      small.forEach((row, k) => g.fillText(row, W * 0.08, H * (from + k * 0.056)));
     }, 0.95);
   });
 
@@ -667,7 +695,7 @@
     return best;
   };
   // Where a bay's totem stands and the way it faces: at the edge nearest the walkway its visitors come by.
-  const totemAt = (b) => b.x === 0 ? { x: b.x - b.hw + 1.1, z: b.z + b.hd - 0.5, turn: 0 } : { x: b.x - Math.sign(b.x) * (b.hw - 0.85), z: b.z + b.hd - 1.1, turn: -Math.sign(b.x) * Math.PI / 2 };
+  const totemAt = (b) => b.x === 0 ? { x: b.x - b.hw + 1.1, z: b.z + b.hd - 0.4, turn: 0 } : { x: b.x - Math.sign(b.x) * (b.hw - 0.85), z: b.z + b.hd - 1.1, turn: -Math.sign(b.x) * Math.PI / 2 };
   // What else stands in walkers' way: the stations' equipment (cleanroom-stations.js), [x0, x1, z0, z1, from, to] each.
   let FURNITURE = [];
   const furnish = (boxes) => { FURNITURE = boxes; FLOOR = null; };
@@ -726,7 +754,9 @@
     return true;
   };
   // The clean side of the airlock: the lab floor and the gowning room past the bench, where everyone wears the suit.
-  const cleanSide = (x, z, feet) => feet < DECK.y - 1 && !(z > LOCK.bench.z && Math.abs(x) < LOCK.half + 0.3);
+  // What is not is the ante-room between the bench and the stair's foot, and the stair itself between its own walls:
+  // the floor either side of the stair, outside those walls, is the lab's.
+  const cleanSide = (x, z, feet) => feet < DECK.y - 1 && !(z > LOCK.bench.z && Math.abs(x) < (z > LOCK.z1 ? STAIR.half + 0.02 : LOCK.half + 0.3));
 
   BL.cleanroomModels = { LAYOUT, INK, FONT, SERIF, STEP, GATES, setGate, furnish, floorOf, supportAt, clearAt, walkable, cleanSide, RING, ringNear, ringSide, ringAt, BLINDS, sight, totemAt, TOTEM,
     shell, deck, stair, airlock, lockDoor, lockLamp, archRing, copyRoom, meadow, lobby, floorMarks, MARK, AISLES, hatch, totem, totemFace, slab, flat, up, down, faceX, faceZ, quad };

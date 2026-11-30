@@ -78,7 +78,7 @@
   const make = (w, h) => {
     const D = DOOR, hw = w / 2 + 0.05, head = h + 0.05 - D.top, frame = [], trim = [], leaf = [];
     // The header over the whole wall, and the leaves' track housing under it.
-    frame.push(box({ w: hw * 2, h: head, d: D.depth, color: INK.steel, offset: { y: D.top + head / 2 } }));
+    frame.push(box({ w: hw * 2, h: head - 0.16, d: D.depth, color: INK.steel, offset: { y: D.top + 0.16 + (head - 0.16) / 2 } }));
     frame.push(box({ w: hw * 2, h: 0.16, d: D.depth + 0.08, color: INK.graphite, offset: { y: D.top + 0.08 } }));
     for (const s of [-1, 1]) {
       // A jamb at the wall, the post beside the doorway, and between them a fixed light: a kick plate, two rails and a
@@ -90,15 +90,15 @@
       frame.push(box({ w: pw, h: 0.08, d: 0.07, color: INK.steel, offset: { x: cx, y: 0.46, z: 0.07 } }));
       frame.push(box({ w: pw, h: 0.08, d: 0.07, color: INK.steel, offset: { x: cx, y: D.top - 0.04, z: 0.07 } }));
       frame.push(box({ w: pw, h: D.top - 0.58, d: 0.025, color: INK.frost, emissive: 0.42, offset: { x: cx, y: 0.5 + (D.top - 0.58) / 2, z: 0.07 } }));
-      for (const y of [1.3, 1.5, 1.7]) trim.push(box({ w: pw, h: 0.05, d: 0.035, color: INK.etch, emissive: 0.75, offset: { x: cx, y, z: 0.07 } }));
+      for (const y of [1.3, 1.5, 1.7]) trim.push(box({ w: pw - 0.004, h: 0.05, d: 0.035, color: INK.etch, emissive: 0.75, offset: { x: cx, y, z: 0.07 } }));
       // A hands-free switch on the post, as a clean room's doors have: a steel plate with a lit ring.
       trim.push(box({ w: 0.1, h: 0.16, d: 0.02, color: INK.steelDk, offset: { x: s * (D.half + 0.06), y: 1.15, z: 0.16 } }));
       trim.push(box({ w: 0.05, h: 0.05, d: 0.025, color: INK.led, emissive: 1, offset: { x: s * (D.half + 0.06), y: 1.15, z: 0.165 } }));
     }
     // The threshold: a steel plate across the wall, a line of light across the doorway and hazard dashes before it.
-    trim.push(box({ w: hw * 2, h: 0.02, d: 0.46, color: INK.steelDk, offset: { y: 0.01 } }));
-    trim.push(box({ w: D.half * 2, h: 0.022, d: 0.05, color: INK.led, emissive: 1, offset: { y: 0.011, z: 0.26 } }));
-    for (let i = 0; i < 16; i++) trim.push(box({ w: D.half * 2 / 16 - 0.02, h: 0.021, d: 0.1, color: i % 2 ? INK.graphite : "#f5c518", offset: { x: -D.half + (i + 0.5) * D.half * 2 / 16, y: 0.0105, z: 0.36 } }));
+    trim.push(box({ w: hw * 2 - 0.01, h: 0.02, d: 0.46, color: INK.steelDk, offset: { y: 0.01 } }));
+    trim.push(box({ w: D.half * 2, h: 0.024, d: 0.05, color: INK.led, emissive: 1, offset: { y: 0.012, z: 0.26 } }));
+    for (let i = 0; i < 16; i++) trim.push(box({ w: D.half * 2 / 16 - 0.02, h: 0.023, d: 0.1, color: i % 2 ? INK.graphite : "#f5c518", offset: { x: -D.half + (i + 0.5) * D.half * 2 / 16, y: 0.0115, z: 0.36 } }));
     // The sensor's eye under the header, and the plates' frames on it.
     trim.push(box({ w: 0.22, h: 0.07, d: 0.1, color: INK.graphite, offset: { y: D.top - 0.035, z: 0.19 } }));
     const signY = D.top + 0.16 + (head - 0.16) / 2, signH = Math.min(0.62, head - 0.34), logoH = signH + 0.08, logoW = logoH * BL.labWallpaper.width / BL.labWallpaper.height;
@@ -116,7 +116,7 @@
     leaf.push(box({ w: lw - 0.2, h: 0.07, d: 0.06, color: INK.steel, offset: { y: 1.02 } }));
     leaf.push(box({ w: lw - 0.2, h: 0.5, d: 0.025, color: INK.frost, emissive: 0.42, offset: { y: 0.735 } }));
     leaf.push(box({ w: lw - 0.2, h: D.top - 1.175, d: 0.025, color: INK.frost, emissive: 0.42, offset: { y: 1.055 + (D.top - 1.175) / 2 } }));
-    for (const y of [1.3, 1.5, 1.7]) leaf.push(box({ w: lw - 0.2, h: 0.05, d: 0.035, color: INK.etch, emissive: 0.75, offset: { y } }));
+    for (const y of [1.3, 1.5, 1.7]) leaf.push(box({ w: lw - 0.204, h: 0.05, d: 0.035, color: INK.etch, emissive: 0.75, offset: { y } }));
     leaf.push(box({ w: 0.025, h: D.top - 0.6, d: 0.066, color: INK.led, emissive: 1, offset: { x: lw / 2 - 0.02, y: D.top / 2 + 0.1 } }));
     for (const z of [-0.045, 0.045]) leaf.push(box({ w: lw - 0.56, h: 0.05, d: 0.03, color: INK.graphite, offset: { y: 1.02, z } }));
     const logo = { verts: [-logoW / 2, -logoH / 2, 0, logoW / 2, -logoH / 2, 0, logoW / 2, logoH / 2, 0, -logoW / 2, logoH / 2, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };

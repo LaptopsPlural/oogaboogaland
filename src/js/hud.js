@@ -986,7 +986,8 @@
       // A board is any object with `title`, `help`, `canvas`, `count`, `index`, `caption`, `note`, `version` and
       // `go(index)`, plus optional `wide` and `captionAbove` layouts and a `link` out ({ href, label }, opened in a new tab). The dialog copies the canvas, captions the page, lays one dot per page and pages with the
       // chevrons, the dots and the arrow keys; it never learns what a board shows, so a board can change freely.
-      // `updateBoard` repaints whenever the open board's version moves. `expanded` gives a screen more viewport space.
+      // `updateBoard` repaints whenever the open board's version moves. `expanded` gives a screen more viewport space,
+      // and `plain` with it gives a page that says its own note nearly all of it (the note stays for a screen reader).
       // Optional `hover(x,y)`, `dragStart(x,y)`, `dragMove(x,y)`, `dragEnd(cancelled)` and `onClose()` keep interactive
       // canvases in their own pixel coordinates; a captured drag suppresses its following click.
       // A `floating` board also supplies `paused` and `setPaused`, and keeps island input available.
@@ -1369,6 +1370,7 @@
         letterSign(el.boardTitle, board.title);
         el.board.classList.toggle("board-wide", !!board.wide);
         el.board.classList.toggle("board-expanded", !!board.expanded);
+        el.board.classList.toggle("board-plain", !!board.plain);
         el.board.classList.toggle("board-floating", !!board.floating);
         el.board.classList.toggle("board-caption-above", !!board.captionAbove);
         el.board.classList.toggle("board-carousel", !!board.carousel);
