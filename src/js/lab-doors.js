@@ -13,7 +13,7 @@
   const { box, merge, noShadow } = BL.models;
   // The doorway: half its width and its height, how far each leaf slides and in how many seconds, how far in front of
   // the room's back wall the leaves' plane stands, and how deep the portal is.
-  const DOOR = { half: 1.6, top: 2.9, slide: 1.5, seconds: 0.9, inset: 0.2, depth: 0.3 };
+  const DOOR = { half: 1.6, top: 2.9, slide: 1.5, seconds: 0.9, inset: 0.2, depth: 0.3, clear: 0.35 };
   const INK = { steel: "#dfe5ea", steelDk: "#a9b3bc", graphite: "#242a31", frost: "#b9e2e7", etch: "#8fe8d6", led: "#58f0c0", amber: "#ffb43a", red: "#ff5a4a", sign: "#0f151c", paper: "#eef6f8" };
   const FONT = '"Helvetica Neue", Helvetica, Arial, sans-serif';
   const SCENE = "cleanroom";
@@ -168,7 +168,7 @@
       if (k !== was) pose();
     };
     const set = (open) => { opening = open; k = open ? 1 : 0; pose(); };
-    // The lamp over the doorway: 0 ready, 1 readying what lies beyond, 2 stuck.
+    // The lamp over the doorway: 0 ready, 1 readying what lies beyond, 2 stuck, or shut with nothing behind yet.
     const light = (state) => { if (state !== shown) { shown = state; lamp.geometry = P.lamps[state]; } };
     // Sliding leaves have no side to swing to (the shared walk asks).
     const away = () => {};
@@ -234,6 +234,9 @@
     };
     const update = (dt, elapsed, player) => {
       if (!walk) return;
+      // With no place behind them yet the doors stand shut and ready nothing: a load could only fail, and the lamp
+      // would call that stuck while the prompt says not open yet.
+      if (!open()) { door.light(2); return; }
       walk.update(dt, player);
       setBarrier(door.k === 0);
       door.light(walk.state.failed ? 2 : walk.state.busy ? 1 : 0);
@@ -261,8 +264,10 @@
     const stay = () => { if (walk && walk.holding) walk.reset(); };
     // Coming back out through the doors: the Ooga and the view as they stood when the clean room let go, both past
     // the doors already, walking on with the doors open behind them.
+    // Coming back out of the clean room: on from where the walk left off, but no further back than the Ooga can stand,
+    // since the rock begins `inset` behind these doors and it would be held in it.
     const arrive = (crossing) => {
-      const { pilot } = visit, along = doorZ + crossing.past, across = clamp(crossing.across, -DOOR.half + 0.5, DOOR.half - 0.5);
+      const { pilot } = visit, along = doorZ + Math.max(crossing.past, DOOR.clear), across = clamp(crossing.across, -DOOR.half + 0.5, DOOR.half - 0.5);
       pilot.navigate({ position: { x: m.x + sr * along + cr * across, y: m.floorY, z: m.z + cr * along - sr * across }, yaw: m.ry + Math.PI, pitch: crossing.pitch, dist: crossing.dist, framed: true });
       setBarrier(false);
       walk.arrive(crossing, pilot.player, m.ry + Math.PI);

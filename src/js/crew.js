@@ -425,15 +425,17 @@
         ownX: NaN, ownY: NaN, ownZ: NaN, lag: 0,
         // A spot a scene holds it at in place of its trailing one (`hold`: x, z and the way it faces, as the Ember Den's
         // portrait booth sets it, null to let go), and the hold it last answered, so a new one or a let-go snaps it there.
+        // A hold on another floor than its Ooga's names that floor's height too (`y`, as the EntropyLab clean room's
+        // viewing deck does for a pet whose Ooga is down on the lab floor): it then turns up only at that spot.
         hold: null, held: null };
       pet.floorAt = (x, z, y) => groundAt(x, z, y, y, cave);
       pet.clear = (ax, az, bx, bz, y) => (ctx.flyable || walkable)(ax, az, bx, bz, y, PET_HEIGHT, cave);
     };
     // A relocation may put the authored trailing spot inside a wall or off an edge.
     // Try that spot, the owner's feet, then a bounded ring; never publish invalid ground.
-    const placePet = (cave, tx, tz, feet, heading) => {
+    const placePet = (cave, tx, tz, feet, heading, spots = 10) => {
       const pet = cave.pet, p = cave.root.position;
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; i < spots; i++) {
         const angle = heading + (i - 2) * Math.PI / 4;
         const x = i === 0 ? tx : i === 1 ? p.x : p.x + Math.sin(angle) * 1.2;
         const z = i === 0 ? tz : i === 1 ? p.z : p.z + Math.cos(angle) * 1.2;
@@ -519,6 +521,8 @@
       pet.held = hold;
       if (hold) { tx = hold.x; tz = hold.z; }
       const feet = r.position.y - cave.baseY;
+      // The floor it turns up on: its Ooga's, or a held spot's own, where that is the only place it may.
+      const apart = !!hold && hold.y !== undefined, level = apart ? hold.y : feet, spots = apart ? 1 : 10;
       const equipped = !!cave.jet, powered = equipped && !cave.jetRecovering && cave.jetFuel > 0 && (cave.jet.thrust || cave.jet.power > 0);
       const ownerFloor = groundAt(r.position.x, r.position.z, feet, feet, cave);
       const airborne = equipped && feet > ownerFloor + (powered ? 0.02 : 1.2);
@@ -579,7 +583,7 @@
       let moving = false;
       pet.lag = 0;
       if (!pet.warm || d > PET_SNAP || relocated || rehold) {
-        if (!placePet(cave, tx, tz, feet, face)) { node.visible = false; return; }
+        if (!placePet(cave, tx, tz, level, face, spots)) { node.visible = false; return; }
         pet.speed = pet.stuck = 0;
       } else if (dt > 0) {
         // Easing into a speed that falls as it nears its spot, and turning toward it as it goes.
@@ -597,7 +601,7 @@
           } else {
             // Stopped by a wall a while with its Ooga well away, it turns up beside it.
             pet.speed = 0;
-            if ((pet.stuck += dt) > F.stuck && Math.hypot(r.position.x - pet.x, r.position.z - pet.z) > F.behind && placePet(cave, tx, tz, feet, face)) pet.stuck = 0;
+            if ((pet.stuck += dt) > F.stuck && Math.hypot(r.position.x - pet.x, r.position.z - pet.z) > F.behind && placePet(cave, tx, tz, level, face, spots)) pet.stuck = 0;
           }
         }
         // At its spot and still, it turns the way its Ooga faces (or the way a held spot says).
@@ -605,7 +609,7 @@
       }
       // Kept from its spot by the bed (up on the cloth, a step too high to come down), it turns up there.
       pet.wait = beside && !moving && d > PET_ARRIVE ? pet.wait + Math.max(0, dt) : 0;
-      if (pet.wait > 0.6 && placePet(cave, tx, tz, feet, face)) pet.wait = 0;
+      if (pet.wait > 0.6 && placePet(cave, tx, tz, level, face, spots)) pet.wait = 0;
       node.position.x = pet.x; node.position.z = pet.z;
       node.rotation.y = pet.heading;
       if (node.legs) {
