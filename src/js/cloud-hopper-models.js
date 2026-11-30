@@ -186,9 +186,18 @@
     geometry.castShadow = false; geometry.cutawayPreserve = true;
     return geometry;
   });
+  // A portal cloud (Flipside): bright gold, glowing a little by itself so it reads against the sunrise and the
+  // eyewall's own gold, with amber in its shade. No other cloud or pickup is gold.
+  const portalCloud = M.variants((index) => {
+    const geometry = M.merge(BL.hubModels.cloud(index));
+    const light = BL.math.hexToRgb("#ffc91a"), shade = BL.math.hexToRgb("#e08a00");
+    for (const face of geometry.faces) { const lit = face.color[0] > 235; face.color = lit ? light : shade; face.emissive = lit ? 0.55 : 0.4; }
+    geometry.castShadow = false; geometry.cutawayPreserve = true;
+    return geometry;
+  });
   const nightCloud = night(BL.hubModels.cloud), nightBounce = night(bounceCloud), nightBoost = night(boostCloud);
   const cloudMesh = (index, kind = "normal", dark = false) => kind === "bounce" ? (dark ? nightBounce : bounceCloud)(index)
-    : kind === "boost" ? (dark ? nightBoost : boostCloud)(index) : (dark ? nightCloud : BL.hubModels.cloud)(index);
+    : kind === "boost" ? (dark ? nightBoost : boostCloud)(index) : kind === "portal" ? portalCloud(index) : (dark ? nightCloud : BL.hubModels.cloud)(index);
   const cloud = (rx, rz, depth, kind = "normal", yaw = 0, dark = false) => {
     const across = rz > rx, aspect = Math.max(rx, rz) / Math.min(rx, rz);
     const index = aspect < 1.35 ? 0 : aspect < 1.85 ? 1 : 2;
@@ -199,9 +208,27 @@
     const px = across ? z : x, pz = across ? -x : z, c = Math.cos(yaw), s = Math.sin(yaw);
     // Scale the node so the shared mesh and its voxel-detail grid stay untouched.
     // Rotate the centring offset too, keeping each cloud over its support centre.
+    // `mesh` keeps which shape and kind it is, for `relight`.
     return createNode({ geometry, position: { x: c * px + s * pz, y: -b.max[1] * sy, z: c * pz - s * px },
-      rotation: { x: 0, y: yaw + (across ? Math.PI / 2 : 0), z: 0 }, scale: { x: sx, y: sy, z: sz }, matrixCloud: true, sightHidden: true });
+      rotation: { x: 0, y: yaw + (across ? Math.PI / 2 : 0), z: 0 }, scale: { x: sx, y: sy, z: sz }, matrixCloud: true, sightHidden: true, mesh: [index, kind] });
   };
+  // Gives a cloud its night fill or takes it away (the shapes are the same, so nothing else of it changes).
+  const relight = (node, dark) => { node.geometry = cloudMesh(node.mesh[0], node.mesh[1], dark); };
+  // Both of a cloud's meshes, its day and its night fill, for readying the swap between them ahead of it.
+  const alternates = (node, each) => { each(cloudMesh(node.mesh[0], node.mesh[1], false)); each(cloudMesh(node.mesh[0], node.mesh[1], true)); };
+  // A sparkle of a portal's warp: a soft violet glow round a white-hot middle, added as light on a square the run
+  // turns to the eye (solid gems read as stray blocks hanging in the air).
+  const sparkle = M.cached(() => {
+    const canvas = document.createElement("canvas"); canvas.width = canvas.height = 64;
+    const paint = canvas.getContext("2d"), glow = paint.createRadialGradient(32, 32, 0, 32, 32, 31);
+    glow.addColorStop(0, "rgba(255,248,255,1)"); glow.addColorStop(0.18, "rgba(227,204,255,0.85)"); glow.addColorStop(0.45, "rgba(163,92,255,0.35)"); glow.addColorStop(1, "rgba(163,92,255,0)");
+    paint.fillStyle = glow; paint.fillRect(0, 0, 64, 64);
+    const image = new Image(); image.src = canvas.toDataURL("image/png");
+    const geometry = M.panel({ tilesX: 1, tilesY: 1, color: "#000000" });
+    geometry.castShadow = false; geometry.cutawayPreserve = true;
+    geometry.imageSurface = { asset: { width: 64, height: 64, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright: 1.4 };
+    return geometry;
+  });
   const boostTexture = M.cached(() => {
     const frames = [], size = 192, period = 24;
     for (let frame = 0; frame < BOOST_FRAMES; frame++) {
@@ -225,7 +252,9 @@
     paint.drawImage(frames[0], 0, 0);
     return { frames, frame: 0, paint, surface: { canvas, version: 0, rect: [-6, -6, 12, 12], tessellated: true } };
   });
-  const boostSurface = (cloud, body) => {
+  // `under`, the axis a cloud turns over round ({ x, z }, level, through its middle), makes the arrows of its
+  // underside as they lie once it is upside down: its under faces, turned half round with it.
+  const boostSurface = (cloud, body, under = null) => {
     // Build once from the actual voxel tops, before the body's world position
     // is added. The texture frame faces the launch direction while the cloud
     // itself is free to rotate. All stepped heights and gaps stay intact.
@@ -234,12 +263,16 @@
     for (const face of source.faces) {
       const a = face.i[0] * 3, b = face.i[1] * 3, d = face.i[2] * 3;
       const ny = (v[b + 2] - v[a + 2]) * (v[d] - v[a]) - (v[b] - v[a]) * (v[d + 2] - v[a + 2]);
-      if (ny <= 0) continue;
+      if (under ? ny >= 0 : ny <= 0) continue;
       const indices = [];
       for (const index of face.i) {
         const at = index * 3, x = v[at] * body.scale.x, z = v[at + 2] * body.scale.z;
-        const wx = c * x + s * z + body.position.x, wz = c * z - s * x + body.position.z;
-        const height = v[at + 1] * body.scale.y + body.position.y;
+        let wx = c * x + s * z + body.position.x, wz = c * z - s * x + body.position.z;
+        let height = v[at + 1] * body.scale.y + body.position.y;
+        if (under) {
+          const along = 2 * (under.x * wx + under.z * wz);
+          wx = under.x * along - wx; wz = under.z * along - wz; height = -cloud.depth - height;
+        }
         indices.push(M.pushVert(geometry, wx * cloud.boostZ - wz * cloud.boostX,
           wx * cloud.boostX + wz * cloud.boostZ, -height));
       }
@@ -393,6 +426,8 @@
         }
       } else if (kind === "tornado") {
         addChild(root, BL.cloudHopperTornado.still());
+      } else if (kind === "portal") {
+        addChild(root, cloud(2.7, 2.7, 1.6, "portal"));
       } else if (kind === "gust") {
         addChild(root, cloud(2.7, 1.9, 1.6), createNode({ geometry: gustStrokes() }));
       } else if (kind === "jetpack") {
@@ -478,6 +513,6 @@
     };
     return { picture, dispose };
   };
-  BL.cloudHopperModels = { cloud, cloudMesh, boostSurface, updateBoostSurface, bounceMarker, updateBounceMarker, pickup, jetpackPickup: () => pickup("jetpack"),
+  BL.cloudHopperModels = { cloud, cloudMesh, boostSurface, updateBoostSurface, bounceMarker, updateBounceMarker, relight, alternates, sparkle, pickup, jetpackPickup: () => pickup("jetpack"),
     updateJetpackPickup, hookHead, rope, leaf, wornGoggles, cabinet, updateCabinet, createGuidePictures };
 })();

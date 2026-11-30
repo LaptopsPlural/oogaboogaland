@@ -1725,11 +1725,17 @@
     // neither can touch the head from 6 m out. Judged fresh each frame from
     // the placed camera; a hidden head never skips, so it always restores.
     const HEAD_HIDE_RANGE = 6;
+    // The frame this camera is set in, as a matrix to the world as drawn, while a scene draws the world turned from
+    // it and has not yet turned the view to match (Cloud Hopper's flip: `setViewFrame`); null while the camera is the
+    // drawn one. Every head is judged where it is drawn, so the camera is taken into the drawn world by it first.
+    let viewFrame = null;
+    const setViewFrame = (m) => { viewFrame = m || null; };
     // Whether the camera's eye or near plane touches a head (the whole subtree under it, so hats and masks
     // count): the one test for hiding a driven body's head, the pilot's Ooga's and a driven gorilla's.
     const headInView = (root, head) => {
       updateWorld(root, root.parent ? root.parent.world : undefined);
       mat4.invert(headInverse, head.world);
+      if (viewFrame) mat4.multiply(headInverse, headInverse, viewFrame);
       headBounds[0] = headBounds[1] = headBounds[2] = Infinity;
       headBounds[3] = headBounds[4] = headBounds[5] = -Infinity;
       includeHeadPart(head);
@@ -1756,8 +1762,17 @@
       return true;
     };
     // Past this the test is provably idle (see HEAD_HIDE_RANGE); a hidden head is always judged, so it always shows again.
+    // Both sides where they are drawn: the body by its parent's world (a turned scene root moves it), the camera by
+    // `viewFrame` when one is set.
     const headInRange = (root) => {
-      const dx = camera.position.x - root.position.x, dy = camera.position.y - root.position.y, dz = camera.position.z - root.position.z;
+      const w = root.parent ? root.parent.world : null, p = root.position, c = camera.position, f = viewFrame;
+      const bx = w ? w[0] * p.x + w[4] * p.y + w[8] * p.z + w[12] : p.x;
+      const by = w ? w[1] * p.x + w[5] * p.y + w[9] * p.z + w[13] : p.y;
+      const bz = w ? w[2] * p.x + w[6] * p.y + w[10] * p.z + w[14] : p.z;
+      const cx = f ? f[0] * c.x + f[4] * c.y + f[8] * c.z + f[12] : c.x;
+      const cy = f ? f[1] * c.x + f[5] * c.y + f[9] * c.z + f[13] : c.y;
+      const cz = f ? f[2] * c.x + f[6] * c.y + f[10] * c.z + f[14] : c.z;
+      const dx = cx - bx, dy = cy - by, dz = cz - bz;
       return dx * dx + dy * dy + dz * dz <= HEAD_HIDE_RANGE * HEAD_HIDE_RANGE;
     };
     const syncHeadVisibility = (cave) => {
@@ -4074,7 +4089,7 @@
       get shoulderEntryMix() { return aimMix; },
       // The view being kept: "first-person", "shoulder", "birds-eye", "orbit", or "detached" with nobody driven.
       get view() { return viewMode(); },
-      bind, setActive, setButtonsHeld, refreshCombat, viewState, adopt, readInput, update, syncHeadVisibility, onSettle, judgeHead, turnToward, goPreset, look, endLook, get looking() { return looking(); }, resetCamera, freeCursor, navigate, travelRefusal, travel, transformView, tiltView, framePoint, releaseFrame, enterClose, exitClose, possess, release, escape, action, modeAction, weaponAction, weaponMode, showAct, suspend, resume, dispose, get player() {
+      bind, setActive, setButtonsHeld, refreshCombat, viewState, adopt, readInput, update, syncHeadVisibility, setViewFrame, onSettle, judgeHead, turnToward, goPreset, look, endLook, get looking() { return looking(); }, resetCamera, freeCursor, navigate, travelRefusal, travel, transformView, tiltView, framePoint, releaseFrame, enterClose, exitClose, possess, release, escape, action, modeAction, weaponAction, weaponMode, showAct, suspend, resume, dispose, get player() {
       return player();
     }, get assistedTarget() {
       if (birdsEye() && assistedTargetActive) return assistedTargetHit;

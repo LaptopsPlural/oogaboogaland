@@ -9,14 +9,14 @@
   const LIFT_SECONDS = 6, LIFT_VIEW_SECONDS = 1.5, SETTLE_SECONDS = 1, DOCK_LENGTH = 4;
   const START_VIEW = { height: 6, distance: 18 };
   const BOOST_SPEED = 28, BOOST_RISE = 4, BOUNCE_RISE = 12, LAUNCH_CLEARANCE = 0.04;
-  const RECOVERY_GRACE_SECONDS = 0.75, DOCK_MUSIC_LEVEL = 0.28, WARNING_THIN = 0.32, TAU = Math.PI * 2;
+  const GUST_WAIT = 1.2, RECOVERY_GRACE_SECONDS = 0.75, DOCK_MUSIC_LEVEL = 0.28, WARNING_THIN = 0.32, TAU = Math.PI * 2;
   // Power-ups (plan 3): X-ray's seconds and how far it reads clouds (further in a hazy level), and the sky feather's lift.
   // A guide card introduces each, bounce clouds and tornadoes the first time a browser session plays a level that has it.
   const XRAY_SECONDS = 30, XRAY_RADIUS = 60, XRAY_HAZE_RADIUS = 120, UPDRAFT_RISE = 13;
   // The grappling hook: how far it reaches from the Ooga's chest, how fast it flies out and reels back, how fast it
   // pulls, how near the bite it lets go by itself, and the longest pull.
   const HOOK_RANGE = 40, HOOK_FLY = 90, HOOK_REEL = 70, HOOK_PULL = 18, HOOK_ARRIVE = 1, HOOK_PULL_SECONDS = 4;
-  const INTRODUCED = ["bounce", "gust", "tornado", "xray", "updraft", "hook"], GUIDE_KEY = "ooga-cloud-hopper-guide-v1", ITEMS_KEY = "ooga-cloud-hopper-items-v1";
+  const INTRODUCED = ["bounce", "gust", "tornado", "portal", "xray", "updraft", "hook"], GUIDE_KEY = "ooga-cloud-hopper-guide-v1", ITEMS_KEY = "ooga-cloud-hopper-items-v1";
   // Each pickup's light under it, by kind, in the tint of its glow.
   const PICKUP_LIGHT = { jetpack: [0.55, 0.65, 0.75], xray: [0.35, 0.78, 0.88], updraft: [0.45, 0.8, 0.6], hook: [0.88, 0.72, 0.4] };
   const PICKUP_TOAST = { xray: "X-ray goggles · every nearby cloud's time", updraft: "Sky feather · Space once both jumps are spent",
@@ -42,6 +42,47 @@
   const SWEPT_DWELL = 0.15, SWEPT_DRAW = 0.5, SWEPT_CLIMB = 2.4, SWEPT_HOLD = 1.2;
   const SWEPT_SINK = 10, SWEPT_RING = 6, SWEPT_SPIN = 2.6;
   const SWEPT_OUT = 12, SWEPT_BEHIND = 6, SWEPT_UNDER = 4;
+  // Once a run Flipside's world turns over, unannounced, as the rider reaches a place seeded with its course
+  // (`course.due`), as a tornado comes or a gust blows, and stays so to the finish: the sky, the sea, the storm round
+  // it and the clouds roll half a turn round the course's axis over TURN_SECONDS (at once under reduced motion),
+  // while the island stays the right way up to the rider, to be landed on and the run won on it. The rider goes on as it was going, its speed and the controls held untouched, so it steers all through
+  // the roll. As the world turns the clouds stop holding it for FALL_SECONDS (`lowering`): it simply falls, by the
+  // crew's own gravity and its own speed, nothing of it held or moved by the run. Then, the world still rolling, a
+  // burst of updraft wind under it throws it back up (`windLift`), on the roll's own time: at once if it is in the air
+  // or moving at all, or, if it stands on a cloud, the moment it leaves it before GUST_WAIT, and not at all that turn
+  // if it never does. The same for every rider, pack or none, a pack and fuel it holds left as they were. The lift is
+  // aimed at the nearest landing ahead, never the one it is over, that will still be solid when it gets there (`liftTarget`):
+  // up to LIFT_OVER over that cloud's top (higher only when it is too far to reach at LIFT_SPEED otherwise), and
+  // forward at a steady speed just far enough to come down on its middle where its swing will have it, with no hands on the controls; no further, so it never
+  // carries a rider on down the course. The rider then steers and lands it itself. One that falls CLIMB_FALL
+  // metres further under the course, where it is, before its first landing
+  // is lifted again, once, from rest TURN_DROP under where the roll began; from then on, as after that first
+  // landing, a fall is lost as any other is. It changes nothing of the course.
+  const TURN_SECONDS = 2.2, TURN_HOLD = 0.6, TURN_DROP = 8, CLIMB_FALL = 30, FALL_SECONDS = 0.45;
+  // How far further the turned-over sky is tilted round the level axis across the course, so that ahead of the rider
+  // its far edges (the sea's, the horizon) sit lower in the view (rad; negative is down ahead).
+  const TILT = -8 * Math.PI / 180;
+  // The wind lift: how far over the target cloud's top its arc peaks, how far off a cloud may be to aim at, how long
+  // its wind shows round the rider, its fastest speed across, and the least it lifts a rider over where it caught it
+  // (so it is always a lift, even over a cloud below).
+  const LIFT_OVER = 1.6, LIFT_REACH = 36, LIFT_SHOW = 1, LIFT_SPEED = 14, LIFT_UP = 1.2;
+  // The updraft stops steering the rider onto a landing this long (s) before it comes down there, so the last stretch
+  // is the flight it has.
+  const LIFT_HOME = 0.1;
+  // A portal cloud throws the rider that touches it on down the course: over WARP_SECONDS the Ooga, unseen, streaks
+  // to a landing as SPARKS violet sparkles trailing WARP_TRAIL metres, the view gliding after it, and comes out WARP_EDGE inside the
+  // landing's near side and WARP_OVER above it, with the speed it went in with (no more than carries it across the
+  // landing in the WARP_SETTLE seconds it takes to touch down) and the controls as they were held, in a puff of
+  // PUFF_SECONDS. For WARP_SAFE seconds after a warp, or after being let go under the clouds, no tornado takes the
+  // rider and the world does not turn over.
+  // Nothing a warp or a flip shows is built, uploaded or looked up on the frame it starts. As a run's course is laid
+  // every mesh either will show (the sparkle, each cloud's day and night fill, the jetpack and its flame) is handed to
+  // the renderer to ready (`warmRun`). Then, each frame, a rider within WARM_SECONDS of touching a portal cloud (by how
+  // fast the two close) has its landing noted (`readyTo`: the portal's own, the same all through a run), and one within WARM_SECONDS of a flip's place (at its speed down the course, WARM_PACE at least)
+  // has those meshes readied once more (`readyFlip`). A rider that turns away drops the landing found; nothing else is
+  // held, and nothing of the course changes.
+  const WARM_SECONDS = 1.2, WARM_PACE = 6;
+  const WARP_SECONDS = 0.5, WARP_STEP = 1 / 30, WARP_REACH = 60, WARP_EDGE = 1, WARP_OVER = 0.12, WARP_SETTLE = 0.18, WARP_SAFE = 1.5, SPARKS = 24, WARP_TRAIL = 3.5, PUFF_SECONDS = 0.3;
   let guideSeen = false, itemsSeen = null;
   const hasSeenGuide = () => {
     if (!guideSeen) {
@@ -80,14 +121,494 @@
     const cloud = BL.cloudHopperModels.cloud(RADIUS, RADIUS, DEPTH);
     const cabinet = ctx.arcade ? createNode({ visible: false }) : BL.cloudHopperModels.cabinet();
     cabinet.position.x = nx * 1.5; cabinet.position.z = nz * 1.5; cabinet.rotation.y = heading;
-    addChild(platform, cloud, cabinet); addChild(root, platform);
+    // Everything of the run hangs from one holder: the launch cloud, the course and the replay ghost. The storm's
+    // scenery hangs from another, which turns with the sky (see the world turned over, below).
+    const gameRoot = createNode({ sightHidden: true }), skyRoot = createNode({ sightHidden: true }), worldTurn = [0, 0, 0, 1];
+    skyRoot.quaternion = [0, 0, 0, 1];
+    addChild(platform, cloud, cabinet); addChild(gameRoot, platform); addChild(root, gameRoot, skyRoot);
     Object.assign(platform.position, home);
     platform.visible = !ctx.arcade;
     const routeRoot = createNode({ visible: false, sightHidden: true });
-    addChild(root, routeRoot);
+    addChild(gameRoot, routeRoot);
+    // ---- the world turned over (Flipside) ----------------------------------------------------------------------
+    // The rider and its physics never turn: gravity stays down the screen, the controls stay as they are, and every
+    // cloud stays where the course has it, with the same height to land on. What turns is the view, by `turn` radians
+    // round the course's axis (`turnAxis`, through `turnAbout`), which rolls the sky and the sea. Everything that
+    // hangs from the scene's root (the island and all on it, the run, the Ooga) is drawn turned back by the same
+    // roll (`holdGame` writes the root's own place and rotation, and puts them back as the world comes upright or
+    // the run ends), so the island and the run show where they are, the right way up to the rider, with the sea
+    // overhead and the sky under them; the storm's own scenery (`skyRoot`) is held against that, so it turns with
+    // the sky. Nothing of the island's is changed but how its root is drawn. The clouds
+    // themselves turn over with the world, each where it is (`turnClouds`): round the same axis through its own
+    // middle, so one upside down shows its flat underside upward, level with the top it had, and that underside is
+    // what the rider lands, stands and bounces on, its puffs hanging under it. Lit from under meanwhile, the clouds
+    // take the night fill, and a boost cloud's arrows show on its underside (`underNodes`). `turns` is how many rolls
+    // are done, `turning` the seconds into one (-1 none) from `turnFrom`, `lowering` its first FALL_SECONDS, while the
+    // rider falls by itself before the gust; `climbing` is a rider lifted by the gust and not
+    // yet landed, `rescued` that its one fall has been put back. A course's first roll turns the world round the
+    // rider (`turnPivot`) and leaves it upside down; Flipside has the one, so its world stays so to the finish.
+    // (A second would turn it back round an axis sliding from there to the rider, to end upright with no far swing.)
+    const turnAxis = { x: 1, z: 0 }, turnPivot = { x: 0, y: 0, z: 0 }, turnAbout = { x: 0, y: 0, z: 0 }, checkpoint = { x: 0, y: 0, z: 0 };
+    const ORIGIN = { x: 0, y: 0, z: 0 }, spun = { x: 0, y: 0, z: 0 }, turnedUp = { x: 0, y: 1, z: 0 }, turnHeld = { x: 0, y: 0, z: 0 };
+    const trueEye = { x: 0, y: 0, z: 0 }, trueTarget = { x: 0, y: 0, z: 0 };
+    // Where the roll stands (`rolled`), and where it will stand as this frame is drawn (`drawnTurn`).
+    const rolled = { turn: 0, x: 0, y: 0, z: 0 }, drawnTurn = { turn: 0, x: 0, y: 0, z: 0 };
+    let gustWait = false, turnWall = 0, turn = 0, turns = 0, turning = -1, turnFrom = 0, lowering = false, climbing = false, rescued = false, viewTurned = false, trueUp = null, nightSky = false;
+    // A portal's warp: the seconds into it (-1 none) from `warpFrom` to the landing `warpTo`, where it comes out
+    // (`warpAt`), the speed carried through, the seconds into its puff (-1 none), the portal that flashed and when,
+    // and until when no tornado takes the rider.
+    const warpFrom = { x: 0, y: 0, z: 0 }, warpAt = { x: 0, y: 0, z: 0 }, warpSpeed = { x: 0, z: 0 };
+    let warping = -1, warpTo = null, warpTakes = WARP_SECONDS, puffing = -1, flashed = -1, flashAt = 0, safeUntil = 0;
+    // Readied ahead: whether the run's meshes are with the renderer, the portal a rider is about to touch (its index
+    // among the clouds, -1 none) with the landing found for it, and the flip readied for (-1 none).
+    let warmedRun = false, readyPortal = -1, readyTo = null, readyFlip = -1, warmOk = true;
+    const stillMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    // Turns (x, y, z) by `angle` round the axis through `about`, into `out`.
+    const spin = (x, y, z, angle, about, out) => {
+      const c = Math.cos(angle), n = Math.sin(angle), ax = turnAxis.x, az = turnAxis.z;
+      const px = x - about.x, py = y - about.y, pz = z - about.z, along = (ax * px + az * pz) * (1 - c);
+      out.x = about.x + px * c - az * py * n + ax * along;
+      out.y = about.y + py * c + (az * px - ax * pz) * n;
+      out.z = about.z + pz * c + ax * py * n + az * along;
+      return out;
+    };
+    // Once the world has turned over, the sky (and everything that rolls with it: the sea and the storm round it)
+    // is turned on a further TILT round the level axis across the course, so that ahead of the rider it all sits that
+    // much lower in the view; it grows with the roll and is none upright. `tip` turns a point by `angle` round that
+    // axis through `about`; `view` takes a point of the run to where the turned view draws it (`t` the roll), and
+    // `unview` takes it back. The run itself, held turned back by the same, shows just where it did.
+    const tip = (x, y, z, angle, about, out) => {
+      const kx = -turnAxis.z, kz = turnAxis.x, c = Math.cos(angle), n = Math.sin(angle);
+      const px = x - about.x, py = y - about.y, pz = z - about.z, along = (kx * px + kz * pz) * (1 - c);
+      out.x = about.x + px * c - kz * py * n + kx * along;
+      out.y = about.y + py * c + (kz * px - kx * pz) * n;
+      out.z = about.z + pz * c + kx * py * n + kz * along;
+      return out;
+    };
+    const tiltOf = (t) => TILT * Math.min(1, Math.abs(t) / Math.PI);
+    const view = (x, y, z, t, about, out) => { spin(x, y, z, -t, about, out); return tip(out.x, out.y, out.z, -tiltOf(t), about, out); };
+    const unview = (x, y, z, t, about, out) => { tip(x, y, z, tiltOf(t), about, out); return spin(out.x, out.y, out.z, t, about, out); };
+    // A tornado's slabs and spray and a gust's streaks are batches, and a batch's matrices are the world's own to
+    // the renderer, whatever node it hangs from: the holder's turn back never reaches them. So while the world is
+    // turned each is turned back here as it is written, by the turn this frame will be drawn with, and a tornado
+    // shows where it takes a rider and the wind where it blows. Nothing is made.
+    const placeBatch = (node) => {
+      if (drawnTurn.turn === 0) return;
+      const d = node.instanceData, t = drawnTurn.turn;
+      for (let o = 0, end = node.instanceCount * 20; o < end; o += 20) {
+        if (d[o] === 0 && d[o + 1] === 0 && d[o + 2] === 0 && d[o + 5] === 0) continue;
+        for (let c = o; c < o + 12; c += 4) { view(d[c], d[c + 1], d[c + 2], t, ORIGIN, spun); d[c] = spun.x; d[c + 1] = spun.y; d[c + 2] = spun.z; }
+        view(d[o + 12], d[o + 13], d[o + 14], t, drawnTurn, spun); d[o + 12] = spun.x; d[o + 13] = spun.y; d[o + 14] = spun.z;
+      }
+    };
+    // The island's own batches (its road, the banana pile's shell, its lawn: every batch under the scene's root but
+    // outside the run's two holders) are drawn by their matrices alone too, so the root's turn back never reaches them
+    // either. Each frame the world is drawn turned they are turned with it once the view is final (`turnIsland`, as the
+    // pilot settles it), their own matrices kept, and put back as the next frame begins (`untilIsland`), so whatever
+    // writes them only ever reads and writes the world's own. Upright again, each is handed back to the renderer as
+    // its owner left it. They are gathered ahead of the roll (`gatherIsland`), each copy kept for the next run.
+    const islandBatches = [], batchCopies = new Map();
+    let gathered = 0;
+    const gatherBatches = (node) => {
+      if (node === gameRoot || node === skyRoot) return;
+      if (node.instanceData) {
+        let e = batchCopies.get(node);
+        if (!e) batchCopies.set(node, e = { node, data: null, raw: new Float32Array(node.instanceData.length), n: 0, turn: 0, version: -1, run: 0 });
+        e.run = gathered; islandBatches.push(e);
+      }
+      for (let i = 0; i < node.children.length; i++) gatherBatches(node.children[i]);
+    };
+    const gatherIsland = () => {
+      if (islandBatches.length && turn !== 0) return;
+      untilIsland(true); islandBatches.length = 0; gathered++;
+      gatherBatches(root);
+      for (const [node, e] of batchCopies) if (e.run !== gathered) batchCopies.delete(node);
+    };
+    const turnIsland = () => {
+      if (!viewTurned || turn === 0) return;
+      const m = turnFrame;
+      for (let i = 0; i < islandBatches.length; i++) {
+        const e = islandBatches[i], node = e.node, d = node.instanceData, n = node.instanceCount * 20;
+        // Already turned and not yet put back: a panel open (Controls, the pad's settings) holds the scene's update, so
+        // `untilIsland` waits while the view is settled for every draw; turning it again would turn it twice and keep
+        // the turned matrices as the ones to put back.
+        if (e.data || !node.visible || !d || !n) continue;
+        if (e.raw.length < n) e.raw = new Float32Array(d.length);
+        const raw = e.raw;
+        for (let o = 0; o < n; o += 20) {
+          for (let c = o; c < o + 16; c++) raw[c] = d[c];
+          // (An empty slot stays empty.)
+          if (d[o] === 0 && d[o + 1] === 0 && d[o + 2] === 0 && d[o + 5] === 0) continue;
+          for (let c = o; c < o + 16; c += 4) {
+            const x = d[c], y = d[c + 1], z = d[c + 2], w = d[c + 3];
+            d[c] = m[0] * x + m[4] * y + m[8] * z + m[12] * w;
+            d[c + 1] = m[1] * x + m[5] * y + m[9] * z + m[13] * w;
+            d[c + 2] = m[2] * x + m[6] * y + m[10] * z + m[14] * w;
+          }
+        }
+        e.data = d; e.n = n;
+        // The renderer keeps what it last took while nothing changes: a new turn, or a write of the owner's, goes up.
+        if (e.turn !== turn || e.version !== node.instanceVersion) node.instanceVersion++;
+        e.turn = turn; e.version = node.instanceVersion;
+      }
+    };
+    const untilIsland = (upright) => {
+      for (let i = 0; i < islandBatches.length; i++) {
+        const e = islandBatches[i];
+        if (e.data) { const d = e.data, raw = e.raw; for (let o = 0; o < e.n; o += 20) for (let c = o; c < o + 16; c++) d[c] = raw[c]; e.data = null; }
+        if (upright && e.turn !== 0) { e.node.instanceVersion++; e.turn = 0; }
+      }
+    };
+    pilot.onSettle(turnIsland);
+    // The scene's root turned back by the world's roll, so the island and the run show where the view had them
+    // before the roll, and the storm's scenery held against it. Upright, the root is as the scene made it.
+    // The root's turn back as one matrix (`turnFrame`): what takes the view the pilot sets into the world as drawn,
+    // so the pilot judges the rider's head (first person hides it) where it is drawn until `turnView` turns the view.
+    const turnFrame = BL.math.mat4.create(), UNIT = { x: 1, y: 1, z: 1 };
+    const frameView = () => pilot.setViewFrame(turn !== 0 && !viewTurned ? turnFrame : null);
+    const holdGame = () => {
+      // The roll's turn back (round the course's axis) and then the tilt's (round the level axis across it), as one.
+      const rs = Math.sin(-turn / 2), rc = Math.cos(turn / 2), ts = Math.sin(-tiltOf(turn) / 2), tc = Math.cos(tiltOf(turn) / 2);
+      const ax = turnAxis.x * rs, az = turnAxis.z * rs, kx = -turnAxis.z * ts, kz = turnAxis.x * ts;
+      const qx = tc * ax + kx * rc, qy = kz * ax - kx * az, qz = tc * az + kz * rc, qw = tc * rc - kx * ax - kz * az;
+      if (turn === 0) { root.quaternion = null; root.position.x = root.position.y = root.position.z = 0; }
+      else {
+        const q = root.quaternion || (root.quaternion = worldTurn);
+        q[0] = qx; q[1] = qy; q[2] = qz; q[3] = qw;
+        view(0, 0, 0, turn, turnAbout, spun);
+        root.position.x = spun.x; root.position.y = spun.y; root.position.z = spun.z;
+        BL.math.mat4.fromTQS(turnFrame, root.position, q, UNIT);
+      }
+      frameView();
+      const s = skyRoot.quaternion;
+      s[0] = -qx; s[1] = -qy; s[2] = -qz; s[3] = qw;
+      unview(0, 0, 0, turn, turnAbout, spun);
+      skyRoot.position.x = spun.x; skyRoot.position.y = spun.y; skyRoot.position.z = spun.z;
+      turnClouds();
+    };
+    // What a cloud's node keeps for turning over (`rest`): where its node sits from its own middle (half its depth
+    // under its top) while upright, its heading, a rotation to write in place and how far the turn has moved it.
+    const restOf = (node, depth) => ({ x: node.position.x, y: node.position.y + depth / 2, z: node.position.z, yaw: node.rotation.y,
+      q: [0, 0, 0, 1], dx: 0, dy: 0, dz: 0 });
+    cloud.rest = restOf(cloud, DEPTH);
+    // Every cloud turned over by the world's roll where it is: by `turn` round the course's axis through its own
+    // middle, against the root's turn back, so it keeps the world's way up while its place in the run stays. Half
+    // a turn puts its underside where its top was. Nothing is made: each node's rotation is written in place.
+    const turnCloud = (node, ax, az, w) => {
+      const r = node.rest;
+      if (!r) return;
+      spin(r.x, r.y, r.z, turn, ORIGIN, spun);
+      const mx = spun.x - r.x, my = spun.y - r.y, mz = spun.z - r.z;
+      node.position.x += mx - r.dx; node.position.y += my - r.dy; node.position.z += mz - r.dz;
+      r.dx = mx; r.dy = my; r.dz = mz;
+      if (turn === 0) { node.quaternion = null; return; }
+      // The roll after the cloud's own heading.
+      const sy = Math.sin(r.yaw / 2), cy = Math.cos(r.yaw / 2), q = r.q;
+      q[0] = ax * cy - az * sy; q[1] = w * sy; q[2] = az * cy + ax * sy; q[3] = w * cy;
+      node.quaternion = q;
+    };
+    const turnClouds = () => {
+      const half = Math.sin(turn / 2), ax = turnAxis.x * half, az = turnAxis.z * half, w = Math.cos(turn / 2);
+      turnCloud(cloud, ax, az, w);
+      for (const node of cloudNodes) turnCloud(node, ax, az, w);
+    };
+    // Where a point of the run shows in the turned world, for the overlay and the lights.
+    const shown = (x, y, z, out) => turn === 0 ? (out.x = x, out.y = y, out.z = z, out) : view(x, y, z, turn, turnAbout, out);
+    // The clouds, lit from under while the world is upside down, take the night fill then.
+    const relight = (under) => {
+      const dark = nightSky || under;
+      cloud.geometry = BL.cloudHopperModels.cloudMesh(0, "normal", dark);
+      for (const node of cloudNodes) BL.cloudHopperModels.relight(node, dark);
+    };
+    // The view goes back to the pilot's own.
+    const restoreView = () => {
+      if (!viewTurned) return;
+      Object.assign(camera.position, trueEye); Object.assign(camera.target, trueTarget); camera.up = trueUp;
+      viewTurned = false; frameView();
+    };
+    // The world upright, the rider back where the crew keeps it and seen, the sparkles put away.
+    const resetTurn = () => {
+      untilIsland(true); restoreView();
+      if (warping >= 0 && actor) actor.root.visible = true;
+      if (turn !== 0 && cloudNodes.length) relight(false);
+      turn = turns = 0; turning = -1; lowering = climbing = rescued = gustWait = false; warping = puffing = flashed = -1; warpTo = null; safeUntil = 0;
+      readyPortal = readyFlip = -1; readyTo = null;
+      holdGame(); audio.turned(false);
+      for (const spark of sparks) spark.visible = false;
+      liftAt = -1; lifts = 0; for (const s of liftStreaks) s.visible = false;
+    };
+    // After the pilot has set the view: the world rolls by turning the view the other way round the same axis.
+    const turnView = () => {
+      if (turn === 0 || !active()) return;
+      Object.assign(trueEye, camera.position); Object.assign(trueTarget, camera.target); trueUp = camera.up; viewTurned = true;
+      view(trueEye.x, trueEye.y, trueEye.z, turn, turnAbout, camera.position);
+      view(trueTarget.x, trueTarget.y, trueTarget.z, turn, turnAbout, camera.target);
+      camera.up = view(trueUp?.x || 0, trueUp ? trueUp.y : 1, trueUp?.z || 0, turn, ORIGIN, turnedUp);
+      frameView();
+    };
+    // The view the run itself works in, whether or not the roll has turned the camera yet this frame.
+    const eye = () => viewTurned ? trueEye : camera.position;
+    // The crosshair's ray in the run's own frame: the renderer casts it through the view it last drew, the rolled one.
+    const crosshair = (out) => {
+      const size = ctx.renderer.size;
+      ctx.renderer.ray(size.width / 2, size.height / 2, camera, out);
+      if (turn === 0) return out;
+      unview(out.dx, out.dy, out.dz, turn, ORIGIN, spun); out.dx = spun.x; out.dy = spun.y; out.dz = spun.z;
+      const from = eye(); out.ox = from.x; out.oy = from.y; out.oz = from.z;
+      return out;
+    };
+    // The course's height at a place: the top of the landing nearest it in plan.
+    const courseTop = (x, z) => {
+      let top = -Infinity, near = Infinity;
+      for (const c of course.landings) { const d = (c.x - x) ** 2 + (c.z - z) ** 2; if (d < near) { near = d; top = c.top; } }
+      return top;
+    };
+    // The rider has reached where the world turns over, `level` the course's height there: it starts to fall as the
+    // world starts to roll (`checkpoint`, where a rescued fall is put back, stands TURN_DROP under where it was, and
+    // never nearer the sea than a climb's fall). Its speed over the course and the controls held are left as they
+    // are, and the view stays the player's own to look round with.
+    const beginTurn = (level) => {
+      const p = actor.root.position;
+      turning = 0; turnFrom = turn; lowering = true; climbing = rescued = gustWait = false; turnWall = raceNow();
+      Object.assign(turnHeld, p); Object.assign(checkpoint, p);
+      checkpoint.y = Math.min(p.y, Math.max(p.y - TURN_DROP, level + actor.baseY - TURN_DROP, ctx.seaY + actor.baseY + CLIMB_FALL + 10));
+      if (turn === 0) Object.assign(turnPivot, p);
+      if (hookHeld && hookAt !== HAND) letGo();
+      hookDown = false;
+      // Whatever the way in (a rider set down near it never passed the warm-up), everything the roll and the gust
+      // show is readied now, FALL_SECONDS before the gust, not as it comes.
+      if (readyFlip !== turns) { readyFlip = turns; warmRun(); gatherIsland(); }
+      audio.turnOver(); audio.turned(turn === 0);
+    };
+    // The landing the wind lift aims at, from the rider's feet `feet` at (x, z), never the one it is over: the nearest
+    // in plan of those not behind it down the course (none further from the finish than it, by more than its own
+    // reach) that are within LIFT_REACH and will be solid from when the lift brings the rider down on them to a second
+    // after; the nearest not behind it that shows at all if none is. Into `liftAim`: the cloud, where its middle will
+    // be then, and the flight's time.
+    const liftAim = { cloud: null, x: 0, z: 0, top: 0, t: 0, vy: 0 };
+    // The climb's last frame: where the rider was and the throw's speed across then, so the next frame can tell how
+    // much of its move was the rider's own steering (`ok` once there is a frame to compare with).
+    const liftLast = { x: 0, z: 0, vx: 0, vz: 0, dt: 0, ok: false };
+    const liftTarget = (x, z, feet) => {
+      const g = BL.pilot.WALK.gravity, end = course.landings[course.landings.length - 1], out = Math.hypot(x - end.x, z - end.z);
+      let best = null, near = Infinity, any = null, anyNear = Infinity;
+      for (const c of course.landings) {
+        if (!c.active) continue;
+        const d = Math.hypot(c.x - x, c.z - z), behind = Math.hypot(c.x - end.x, c.z - end.z) > out + Math.max(c.rx, c.rz);
+        // Never the cloud the rider is over (one that has hardly fallen from where it stood as the world turned): the
+        // gust always carries it on to the next.
+        if (d < Math.max(c.rx, c.rz) + 1) continue;
+        // The fallback is the nearest not behind the rider, so the wind never throws it back up the course.
+        if (!behind && d < anyNear) { anyNear = d; any = c; }
+        if (d > LIFT_REACH || behind) continue;
+        const apex = Math.max(feet + LIFT_UP, c.top + LIFT_OVER), t = Math.sqrt(2 * (apex - feet) / g) + Math.sqrt(2 * (apex - c.top) / g);
+        if (!course.steadyAt(c, seconds + t) || !course.steadyAt(c, seconds + t + 1)) continue;
+        if (d < near) { near = d; best = c; }
+      }
+      const c = best || any;
+      if (!c) return null;
+      // Peaking LIFT_OVER over its top, or higher where the cloud is too far to reach in that time at LIFT_SPEED
+      // across (a rider let go well over it, or far from it), so the flight lasts long enough to get there.
+      let apex = Math.max(feet + LIFT_UP, c.top + LIFT_OVER), vy = 0, t = 0, ax = c.x, az = c.z;
+      for (let tries = 0; tries < 80; tries++, apex += 0.5) {
+        vy = Math.sqrt(2 * g * (apex - feet)); t = vy / g + Math.sqrt(2 * (apex - c.top) / g);
+        const off = course.offsetAt(c, seconds + t);
+        ax = c.baseX + c.moveX * off; az = c.baseZ + c.moveZ * off;
+        if (Math.hypot(ax - x, az - z) / t <= LIFT_SPEED) break;
+      }
+      liftAim.cloud = c; liftAim.x = ax; liftAim.z = az; liftAim.top = c.top; liftAim.t = t; liftAim.vy = vy;
+      return liftAim;
+    };
+    // The wind lift: a gust from under the rider, up at the speed that peaks LIFT_OVER over the target's top and across
+    // at a steady speed to where its middle will be as it lands, shown as the gusts' own streaks rushing up past it and
+    // heard as a short gust's whoosh (nothing of the sky feather's). It fires once as the roll lets the rider go, and
+    // once more only for the one fall it is put back from (`startClimb`). The controls are left as they are; Space is
+    // the rider's own (a jump, an air jump, or its own pack's thrust). `lifts` counts them, for the tests.
+    let liftAt = -1, lifts = 0;
+    const windLift = () => {
+      const p = actor.root.position, leap = actor.leap, aim = liftTarget(p.x, p.z, p.y - actor.baseY);
+      lifts++;
+      liftAt = displayTime; audio.liftGust();
+      liftLast.ok = false;
+      if (!aim) { liftAim.cloud = null; return; }
+      // Thrown, as the wind carries it: no drag on its speed across, which is held on the landing each frame till it
+      // lands (see the run's step), which ends the throw.
+      actor.hopV = aim.vy; leap.thrown = true;
+      leap.vx = (aim.x - p.x) / aim.t; leap.vz = (aim.z - p.z) / aim.t;
+    };
+    // The rider let go under the clouds and lifted: as the roll lowered it; or, fallen from the lift (`again`), from
+    // under where the roll began, at rest.
+    const startClimb = (again) => {
+      const p = actor.root.position, leap = actor.leap;
+      if (again) { Object.assign(p, checkpoint); leap.vx = leap.vz = 0; actor.hop = 1; }
+      else {
+        // A rider that has hardly dropped is still inside the cloud it stood on, which holds again now the fall is
+        // over: the gust lifts it from that cloud's top, so landing on it never takes the throw away.
+        const feet = p.y - actor.baseY, top = course.supportAt(p.x, p.z, feet, 3);
+        if (Number.isFinite(top) && top > feet) p.y = top + actor.baseY + 0.05;
+        actor.hop = Math.max(actor.hop, 0.05);
+      }
+      actor.hopV = 0; actor.jumps = 1; leap.land = 0;
+      climbing = true; unrecoverableAt = -1; safeUntil = seconds + WARP_SAFE;
+      windLift();
+    };
+    // Where a roll stands `t` seconds in, into `out`: how far the world has turned and the point its axis goes
+    // through; whether it is over (upside down round where it began after the first, upright after the second).
+    const rollAt = (t, out) => {
+      const length = stillMotion ? TURN_HOLD : TURN_SECONDS, over = t >= length;
+      const u = over || stillMotion ? 0 : t / length, k = u * u * (3 - 2 * u), slide = turnFrom > 0 && !over ? k : 0;
+      out.turn = over ? (turnFrom === 0 ? Math.PI : 0) : turnFrom + Math.PI * k;
+      out.x = turnPivot.x + (turnHeld.x - turnPivot.x) * slide; out.y = turnPivot.y + (turnHeld.y - turnPivot.y) * slide;
+      out.z = turnPivot.z + (turnHeld.z - turnPivot.z) * slide;
+      return over;
+    };
+    // Each frame of a roll, after the crew moved: the world turns on, and FALL_SECONDS in, the rider having fallen
+    // meanwhile by itself (nothing of it held or moved by the run), the gust catches it. Whether the rider is still
+    // falling, so the run's other work on it (the wind's and a tornado's push, pickups, portals) waits for the gust,
+    // as it waited through the old lowering. Under reduced motion the world is over at once. The gust comes FALL_SECONDS
+    // in by the run's clock or by the race's own, whichever is first, so a slow frame as the world starts to turn (the
+    // run's steps are capped) never holds the rider falling longer than that.
+    const turnStep = () => {
+      turning += stepTime;
+      const over = rollAt(turning, rolled), falling = lowering;
+      turn = rolled.turn; turnAbout.x = rolled.x; turnAbout.y = rolled.y; turnAbout.z = rolled.z;
+      // FALL_SECONDS in (by the run's clock or the race's, whichever is first): a rider in the air or moving up or
+      // down at all is lifted at once; one standing on a cloud is watched until GUST_WAIT, lifted the moment it leaves
+      // the cloud, and if it never does the gust is called off for that turn. Never more than one gust a turn.
+      const since = Math.max(turning, (raceNow() - turnWall) / 1000), aloft = actor.hop > 1e-3 || Math.abs(actor.hopV) > 1e-6;
+      if (lowering && since >= FALL_SECONDS - 1e-9) { lowering = false; gustWait = true; }
+      if (gustWait && aloft) {
+        gustWait = false; startClimb(false);
+        hud.toast("The world turned over · the wind lifts you · steer onto a cloud");
+      } else if (gustWait && since >= GUST_WAIT) gustWait = false;
+      if (falling) seconds = (raceNow() - startedAt) / 1000, overlay.update(seconds);
+      holdGame();
+      if (!over || gustWait) return falling;
+      turning = -1; turns++;
+      if (turnFrom === 0) relight(true);
+      else relight(false);
+      return falling;
+    };
+    // A portal touched: it flashes and, if a landing stands safe to come out on, the rider goes in with its speed
+    // and its controls as they are.
+    const beginWarp = (portal, fresh = true) => {
+      if (warping >= 0) return;
+      const to = course.warpTo(portal);
+      readyPortal = -1; readyTo = null;
+      // It flashes as it is touched, once a touch (it is asked again each frame it is stood on with nowhere to throw).
+      if (fresh) { flashed = portal.index; flashAt = displayTime; }
+      if (!to) return;
+      warping = 0; warpTo = to;
+      Object.assign(warpFrom, actor.root.position);
+      // A throw further than the usual takes that much longer, so the view never goes faster than a usual one's.
+      warpTakes = WARP_SECONDS * Math.max(1, Math.hypot(to.x - warpFrom.x, to.z - warpFrom.z) / WARP_REACH);
+      warpSpeed.x = actor.leap.vx; warpSpeed.z = actor.leap.vz;
+      // A warp out of the flip's lift ends the lift: the warp sets the rider down on its own landing, and the lift's
+      // steering must never read the warp's jump as the rider's own move.
+      if (climbing) { climbing = false; actor.leap.thrown = false; }
+      liftLast.ok = false;
+      if (hookHeld && hookAt !== HAND) letGo();
+      hookDown = false; actor.root.visible = false;
+      audio.warp();
+    };
+    // Hands the renderer every mesh a warp or a flip will show, so none is built or uploaded as it starts: true once
+    // it has taken them all (it takes none until its programs are ready). A renderer with nothing to ready has none.
+    const warmEach = (geometry) => { if (geometry && ctx.renderer.prepareGeometry && !ctx.renderer.prepareGeometry(geometry)) warmOk = false; };
+    const warmRun = () => {
+      warmOk = true;
+      warmEach(sparks[0].geometry); warmEach(liftStreak); warmEach(BL.hubModels.jetpack()); warmEach(BL.hubModels.jetFlame());
+      warmEach(BL.cloudHopperModels.cloudMesh(0, "normal", false)); warmEach(BL.cloudHopperModels.cloudMesh(0, "normal", true));
+      for (const node of cloudNodes) BL.cloudHopperModels.alternates(node, warmEach);
+      for (const surface of underNodes) if (surface) warmEach(surface.geometry);
+      return warmOk;
+    };
+    // Each frame of a run: readies what the rider is about to set off (see WARM_SECONDS).
+    const readyAhead = () => {
+      const p = actor.root.position, feet = p.y - actor.baseY, dt = stepTime > 0 ? stepTime : 1 / 60, R = BL.cloudHopperCourse.PORTAL.r;
+      const vx = (p.x - beforeStep.x) / dt, vy = (p.y - beforeStep.y) / dt, vz = (p.z - beforeStep.z) / dt;
+      let near = null;
+      for (let k = 0; k < course.portals.length; k++) {
+        const q = course.portals[k], rx = q.x - p.x, ry = q.top - feet, rz = q.z - p.z, d = Math.hypot(rx, ry, rz) || 1;
+        const closing = ((vx - (q.x - q.previousX) / dt) * rx + vy * ry + (vz - (q.z - q.previousZ) / dt) * rz) / d;
+        if (d - R <= Math.max(closing, 0) * WARM_SECONDS + 1) near = q;
+      }
+      if (!near) { readyPortal = -1; readyTo = null; }
+      else if (readyPortal !== near.index) {
+        readyPortal = near.index; readyTo = course.warpTo(near);
+        warmEach(sparks[0].geometry);
+      }
+      const left = course.toFlip(p.x, p.z, turns);
+      if (readyFlip !== turns && left <= Math.max((course.toFlip(beforeStep.x, beforeStep.z, turns) - left) / dt, WARM_PACE) * WARM_SECONDS) {
+        readyFlip = turns; warmRun(); gatherIsland();
+      }
+    };
+    // The trail and the puff: a handful of violet sparkles, each with its own fixed scatter, written in place.
+    const scatter = new Float32Array(SPARKS * 3);
+    { const rand = BL.math.mulberry32(7311); for (let i = 0; i < scatter.length; i++) scatter[i] = rand() * 2 - 1; }
+    // The trail: the Ooga's body is a cluster of sparkles where it is, the rest strung out behind it for WARP_TRAIL
+    // metres (no further back than where it went in), smaller and looser toward the tail. The view follows the unseen
+    // Ooga, so the whole trail shows ahead of it.
+    // A sparkle's square turned square to the eye.
+    const faceEye = (n) => {
+      const e = eye(), dx = e.x - n.position.x, dy = e.y - n.position.y, dz = e.z - n.position.z;
+      n.rotation.y = Math.atan2(dx, dz); n.rotation.x = -Math.atan2(dy, Math.hypot(dx, dz));
+    };
+    const trail = () => {
+      const p = actor.root.position, mid = actor.bodyHeight * 0.4;
+      const gone = Math.hypot(p.x - warpFrom.x, p.y - warpFrom.y, p.z - warpFrom.z), span = Math.hypot(warpAt.x - warpFrom.x, warpAt.y - warpFrom.y, warpAt.z - warpFrom.z) || 1;
+      for (let i = 0; i < SPARKS; i++) {
+        const spark = sparks[i], tail = i / SPARKS, back = Math.min(gone, WARP_TRAIL * tail) / span, loose = 0.35 + 0.45 * tail;
+        spark.visible = true;
+        spark.position.x = p.x - (warpAt.x - warpFrom.x) * back + scatter[i * 3] * loose;
+        spark.position.y = p.y + mid - (warpAt.y - warpFrom.y) * back + scatter[i * 3 + 1] * loose;
+        spark.position.z = p.z - (warpAt.z - warpFrom.z) * back + scatter[i * 3 + 2] * loose;
+        spark.scale.x = spark.scale.y = spark.scale.z = 1.3 - 0.9 * tail; faceEye(spark);
+      }
+    };
+    const puff = (dt) => {
+      puffing += dt;
+      const t = puffing / PUFF_SECONDS, out = 0.3 + 1.9 * t, size = Math.max(0, 0.5 * (1 - t)), mid = actor.bodyHeight * 0.4;
+      for (let i = 0; i < SPARKS; i++) {
+        const spark = sparks[i];
+        spark.visible = t < 1;
+        spark.position.x = warpAt.x + scatter[i * 3] * out; spark.position.y = warpAt.y + mid + scatter[i * 3 + 1] * out * 0.6; spark.position.z = warpAt.z + scatter[i * 3 + 2] * out;
+        spark.scale.x = spark.scale.y = spark.scale.z = size * 2.4; faceEye(spark);
+      }
+      if (t >= 1) puffing = -1;
+    };
+    // Each frame of a warp, after the crew moved (its moves are overwritten): the Ooga, unseen, eases along a straight
+    // line to where it comes out, the pilot's view following it as ever, so the view glides and never cuts.
+    const warpStep = () => {
+      // (A frame that came late moves the view no further than a thirtieth of a second's worth: at this speed a long
+      // frame's whole step would show as a jump, so the streak takes that much longer instead.)
+      warping += Math.min(stepTime, WARP_STEP);
+      const u = Math.min(1, warping / warpTakes), k = u * u * (3 - 2 * u), p = actor.root.position, to = warpTo;
+      // Out a little inside the landing's near side, the way the rider was going (or down the course), over where it
+      // stands now, since it swings.
+      const speed = Math.hypot(warpSpeed.x, warpSpeed.z), span = Math.hypot(to.x - warpFrom.x, to.z - warpFrom.z) || 1;
+      const dx = speed > 1 ? warpSpeed.x / speed : (to.x - warpFrom.x) / span, dz = speed > 1 ? warpSpeed.z / speed : (to.z - warpFrom.z) / span;
+      // How far the landing reaches that way from its middle, turned as it is.
+      const lx = (dx * to.cosYaw - dz * to.sinYaw) * to.rz, lz = (dx * to.sinYaw + dz * to.cosYaw) * to.rx;
+      const reach = Math.max(0, to.rx * to.rz / (Math.hypot(lx, lz) || 1) - WARP_EDGE);
+      warpAt.x = to.x - dx * reach; warpAt.y = to.top + actor.baseY + WARP_OVER; warpAt.z = to.z - dz * reach;
+      p.x = warpFrom.x + (warpAt.x - warpFrom.x) * k; p.y = warpFrom.y + (warpAt.y - warpFrom.y) * k; p.z = warpFrom.z + (warpAt.z - warpFrom.z) * k;
+      actor.hop = 1; actor.hopV = 0; actor.leap.vx = actor.leap.vz = 0; actor.root.visible = false;
+      seconds = (raceNow() - startedAt) / 1000; overlay.update(seconds);
+      trail();
+      if (u < 1) return;
+      // Out, just over the landing, with the speed it went in with, held to what carries it across the landing.
+      const most = 2 * reach / WARP_SETTLE, keep = speed > most ? most / speed : 1;
+      Object.assign(p, warpAt);
+      actor.leap.vx = warpSpeed.x * keep; actor.leap.vz = warpSpeed.z * keep; actor.leap.land = 0;
+      actor.hop = WARP_OVER; actor.hopV = 0; actor.jumps = 1; actor.root.visible = true;
+      warping = -1; warpTo = null; puffing = 0; safeUntil = seconds + WARP_SAFE;
+      // The trail goes the frame the rider comes out; the puff takes over from the next.
+      for (const spark of sparks) spark.visible = false;
+      launchContacts.fill(0); unrecoverableAt = -1;
+    };
     const from = { x: 0, y: 0, z: 0 }, carry = { x: 0, y: 0, z: 0 };
     const liftGoal = { x: 0, y: 0, z: 0 }, ghostStart = { x: 0, y: 0, z: 0 };
-    const targetScreen = { x: 0, y: 0, depth: 0 };
+    const targetScreen = { x: 0, y: 0, depth: 0 }, goalShown = { x: 0, y: 0, z: 0 };
     let rideView = "shoulder", keepCarry = false, intoCombat = false;
     // The run's own start in combat, which the hub's `combatOnly` lets through while the ride holds the controls; a hook
     // picked up (`force`) brings combat too, since the mouse throws it only there.
@@ -188,7 +709,7 @@
       pilot.syncHeadVisibility(actor);
       return true;
     };
-    const cloudNodes = [], boostNodes = [], bounceNodes = [], pickupNodes = [];
+    const cloudNodes = [], boostNodes = [], underNodes = [], bounceNodes = [], pickupNodes = [];
     const cloudFading = new Uint8Array(BL.cloudHopperCourse.MAX_CLOUDS), cloudWarning = new Uint8Array(BL.cloudHopperCourse.MAX_CLOUDS);
     const action = { kind: "cloud-hopper" };
     const active = () => phase !== "idle", playing = () => active() && phase !== "intro";
@@ -197,7 +718,7 @@
       onGuideDone: () => finishGuide(), onSelect: (id) => selectLevel(id), onNext: () => nextLevel(), onHook: (down) => hookAction(down),
       onGhost: (key) => toggleGhost(key),
       letterSign: hud.letterSign });
-    const ghost = BL.cloudHopperGhost.create({ root, renderer: ctx.renderer });
+    const ghost = BL.cloudHopperGhost.create({ root: gameRoot, renderer: ctx.renderer });
     let ghostRecording = null;
     const replays = BL.cloudHopperReplays?.create({ onBoard: board => overlay.setHighscores(board),
       onState: state => overlay.setReplayState?.(state),
@@ -218,16 +739,16 @@
       return true;
     };
     const audio = BL.cloudHopperAudio.create();
-    const scenery = BL.cloudHopperSky.create({ root, renderer: ctx.renderer, seaY: ctx.seaY, onStrike: (distance) => audio.thunder(distance) });
+    const scenery = BL.cloudHopperSky.create({ root: skyRoot, renderer: ctx.renderer, seaY: ctx.seaY, onStrike: (distance) => audio.thunder(distance) });
     // Thunderhead's tornadoes, one a spot and any of them up at once, each writing its own whirl; `tornado` is the one
     // that matters now (the one that has the Ooga, else the nearest down, else the nearest brewing), whose whirl the
     // course takes. And whether one has the Ooga (and the height it took it at).
-    const tornadoes = BL.cloudHopperTornado.SPOTS.map((spot, which) => BL.cloudHopperTornado.create({ root: routeRoot, renderer: ctx.renderer, which,
+    const tornadoes = BL.cloudHopperTornado.SPOTS.map((spot, which) => BL.cloudHopperTornado.create({ root: routeRoot, renderer: ctx.renderer, which, place: placeBatch,
       onDrop: (x, y, z) => { if (actor) audio.tornadoForm(Math.hypot(x - actor.root.position.x, y - actor.root.position.y, z - actor.root.position.z)); },
       onStrike: (distance) => audio.thunder(distance) }));
     const whirls = tornadoes.map(() => ({ x: 0, z: 0, strength: 0, reach: 1, core: 1, speed: 0, draw: 0, rise: 0 }));
     // Aurora Heights' gusts of wind.
-    const gust = BL.cloudHopperGust.create({ root: routeRoot, renderer: ctx.renderer });
+    const gust = BL.cloudHopperGust.create({ root: routeRoot, renderer: ctx.renderer, place: placeBatch });
     let slideX = 0, slideZ = 0;
     let tornado = tornadoes[0];
     // How long the Ooga has been wholly inside a tornado's funnel on end (s).
@@ -248,6 +769,19 @@
     for (let i = 0; i < 12; i++) {
       const leaf = createNode({ geometry: BL.cloudHopperModels.leaf(), visible: false, sightHidden: true });
       leaves.push(leaf); addChild(routeRoot, leaf);
+    }
+    // The wind lift's gust: streaks of wind like a gust's (cloud-hopper-gust.js's own look), built once, rushing up and
+    // on past the rider for LIFT_SHOW seconds as it is lifted.
+    const liftStreak = BL.models?.box ? BL.models.noShadow(BL.models.box({ w: 1, h: 0.045, d: 0.045, color: "#dff4ff", emissive: 0.75 })) : null, liftStreaks = [];
+    for (let i = 0; i < 18; i++) {
+      const s = createNode({ geometry: liftStreak, visible: false, sightHidden: true });
+      liftStreaks.push(s); addChild(routeRoot, s);
+    }
+    // A warp's sparkles: built once, shown while one streaks and puffs.
+    const sparks = [];
+    for (let i = 0; i < SPARKS; i++) {
+      const spark = createNode({ geometry: BL.cloudHopperModels.sparkle(), visible: false, sightHidden: true });
+      sparks.push(spark); addChild(routeRoot, spark);
     }
     const coarse = typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches;
     const nearIndex = new Int16Array(8), nearDistance = new Float32Array(8), drawnX = new Float32Array(8), drawnY = new Float32Array(8);
@@ -308,11 +842,13 @@
       if (!keepMusic) { audio.stop(); dockMusicOn = false; }
       cloudFading.fill(0); cloudWarning.fill(0);
       // Cloud meshes belong to the shared island kit and stay cached after a run.
-      for (const node of cloudNodes) removeChild(routeRoot, node);
-      for (const node of boostNodes) if (node) removeChild(routeRoot, node);
-      for (const node of bounceNodes) if (node) removeChild(routeRoot, node);
-      for (const node of pickupNodes) removeChild(routeRoot, node);
-      cloudNodes.length = boostNodes.length = bounceNodes.length = pickupNodes.length = 0;
+      for (const node of cloudNodes) removeChild(node.parent, node);
+      for (const node of boostNodes) if (node) removeChild(node.parent, node);
+      for (const node of underNodes) if (node) removeChild(node.parent, node);
+      for (const node of bounceNodes) if (node) removeChild(node.parent, node);
+      for (const node of pickupNodes) removeChild(node.parent, node);
+      resetTurn();
+      cloudNodes.length = boostNodes.length = underNodes.length = bounceNodes.length = pickupNodes.length = 0;
       launchContacts.fill(0); unrecoverableAt = -1;
       scenery.clear(); for (const t of tornadoes) t.clear(); whirled = false; audio.tornado(0);
       gust.clear(); slideX = slideZ = 0; overlay.setGust("calm", false); audio.gust(0); cloud.geometry = BL.cloudHopperModels.cloudMesh(0);
@@ -361,10 +897,11 @@
       // The run is played in combat; control back at the top takes mouse-look again (natively inside a gesture).
       if (next === "ready") pilot.focusAim(typeof navigator !== "undefined" && !!navigator.userActivation?.isActive);
     };
-    // Whether this run carries each: bounce clouds by its course's own clouds, tornadoes by its level's sky, and gusts
-    // and a power-up by its level's count.
+    // Whether this run carries each: bounce clouds by its course's own clouds, tornadoes by its level's sky, and gusts,
+    // portal clouds and a power-up by its level's count.
     const carries = (kind) => kind === "bounce" ? course.clouds.some(c => c.kind === "bounce")
-      : kind === "tornado" ? !!level.sky?.tornado : kind === "gust" ? level.layout.gusts > 0 : level.layout[kind] > 0;
+      : kind === "tornado" ? !!level.sky?.tornado : kind === "gust" ? level.layout.gusts > 0
+        : kind === "portal" ? level.layout.portals > 0 : level.layout[kind] > 0;
     // What this run carries that this browser session has not been shown yet.
     const newItems = () => INTRODUCED.filter((kind) => carries(kind) && !seenItems().has(kind));
     const finishGuide = () => {
@@ -477,7 +1014,8 @@
       const refusal = ctx.refusal();
       if (refusal) { hud.toast(refusal); return false; }
       prepareEquipment(cave);
-      endFall(); endSweep();
+      // The view is the pilot's own again before the fall's or the sweep's is given back.
+      restoreView(); endFall(); endSweep();
       clearRoute(true);
       audio.unlock();
       if (climb) Object.assign(platform.position, home);
@@ -500,24 +1038,31 @@
         layout: level.layout, timing: level.timing, runSpeed: BL.pilot.WALK.speed * BL.pilot.WALK.run, jumpSpeed: BL.crew.JUMP_SPEED });
       // Far starts keep the island in view, and the level's scenery too.
       const reach = scenery.build(level, course, start, liftGoal);
-      if (level.sky?.tornado) for (let i = 0; i < tornadoes.length; i++) tornadoes[i].start(courseSeed, course, liftGoal, i);
-      gust.start(courseSeed, course, liftGoal, level.layout.gusts || 0);
+      if (level.sky?.tornado) for (let i = 0; i < tornadoes.length; i++) tornadoes[i].start(courseSeed, course, liftGoal, i, level.sky.fog);
+      gust.start(courseSeed, course, liftGoal, level.layout.gusts || 0, level.layout.gustBlow);
       if (!farBefore) farBefore = camera.far;
       camera.far = Math.max(farBefore, Math.hypot(start.x - liftGoal.x, start.y - liftGoal.y, start.z - liftGoal.z) + 150, reach);
+      // The world turns round the course's own axis.
+      { const across = Math.hypot(start.x - liftGoal.x, start.z - liftGoal.z) || 1; turnAxis.x = (start.x - liftGoal.x) / across; turnAxis.z = (start.z - liftGoal.z) / across; }
+      warmedRun = false; readyPortal = readyFlip = -1; readyTo = null;
       // A night sky's clouds, the launch cloud among them, take the night fill.
-      const dark = !!level.sky?.night;
+      const dark = nightSky = !!level.sky?.night;
       cloud.geometry = BL.cloudHopperModels.cloudMesh(0, "normal", dark);
       for (const c of course.clouds) {
         const node = BL.cloudHopperModels.cloud(c.rx, c.rz, c.depth, c.kind, c.yaw, dark);
         const surface = c.kind === "boost" ? BL.cloudHopperModels.boostSurface(c, node) : null;
+        // A boost cloud of a course whose world turns over has its arrows on its underside too, shown while it is
+        // upside down; every cloud of one keeps what it turns over by.
+        const under = surface && course.flips.length ? BL.cloudHopperModels.boostSurface(c, node, turnAxis) : null;
+        if (course.flips.length) node.rest = restOf(node, c.depth);
         node.position.x += c.x; node.position.y += c.y; node.position.z += c.z;
         node.smokeOpacity = 1;
         cloudNodes.push(node); addChild(routeRoot, node);
-        boostNodes.push(surface);
-        if (surface) {
-          surface.position.x = c.x; surface.position.y = c.y + 0.025; surface.position.z = c.z;
-          surface.smokeOpacity = 1;
-          addChild(routeRoot, surface);
+        boostNodes.push(surface); underNodes.push(under);
+        for (const arrows of [surface, under]) if (arrows) {
+          arrows.position.x = c.x; arrows.position.y = c.y + 0.025; arrows.position.z = c.z;
+          arrows.smokeOpacity = 1; arrows.visible = arrows === surface;
+          addChild(routeRoot, arrows);
         }
         const marker = c.kind === "bounce" ? BL.cloudHopperModels.bounceMarker() : null;
         bounceNodes.push(marker);
@@ -621,7 +1166,7 @@
         return;
       }
       const park = playing();
-      endFall(); endSweep();
+      restoreView(); endFall(); endSweep(); resetTurn();
       pilot.releaseFrame(true);
       cabinet.visible = !ctx.arcade;
       if (park) ctx.mode(false);
@@ -646,6 +1191,9 @@
       return true;
     };
     const preUpdate = (dt) => {
+      // The pilot and the run work in the view as it was before the world's roll turned it, and the island's batches
+      // are the world's own again for whatever writes them.
+      untilIsland(false); restoreView();
       displayTime += dt;
       if (cabinet.visible) BL.cloudHopperModels.updateCabinet(cabinet, displayTime);
       if (!active()) { if (!ctx.arcade) updateDockMusic(); return; }
@@ -664,10 +1212,13 @@
         if (fallTime === fallDuration) actor.root.visible = false;
         return;
       }
-      // A storm level's rain falls while the rider is up there.
-      audio.rain(!!level.sky?.storm && (phase === "lifting" || phase === "briefing" || phase === "ready" || phase === "running"));
+      // Thunderhead's rain falls while the rider is up there.
+      audio.rain(level.sky?.scenery === "storm" && (phase === "lifting" || phase === "briefing" || phase === "ready" || phase === "running"));
       if (!course || phase === "won") return;
       Object.assign(beforeStep, actor.root.position); stepTime = dt;
+      // The turn this frame is drawn with: the roll's next step, which comes after the crew has moved.
+      if (turning >= 0 && phase === "running" && swept < 0) rollAt(turning + dt, drawnTurn);
+      else { drawnTurn.turn = turn; drawnTurn.x = turnAbout.x; drawnTurn.y = turnAbout.y; drawnTurn.z = turnAbout.z; }
       // Carry planted feet with the drifting, dissolving surface before ordinary gravity runs.
       let riding = null, oldTop = 0;
       const p = actor.root.position, feet = p.y - actor.baseY;
@@ -696,15 +1247,20 @@
       // airborne Ooga across the course and sliding one planted on a cloud, which leaves it at the slide's speed.
       if (phase === "running" && level.layout.gusts) {
         const was = gust.state;
-        gust.update(dt, p.x, p.z, camera.position, camera.target);
+        // Read against the run's own view (its warning's side is the view's right as the player sees it, the world
+        // turned over or not).
+        gust.update(dt, p.x, p.z, eye(), viewTurned ? trueTarget : camera.target);
         if (was === "calm" && gust.state === "warning") audio.gustWarn();
-        const push = swept < 0 ? gust.strength : 0;
+        // (A level's own lighter wind pushes by its layout's `gustPush` of that.)
+        const push = swept < 0 ? gust.strength * (level.layout.gustPush ?? 1) : 0;
         if (riding) {
           const k = 1 - Math.exp(-GUST_GRIP * dt);
           slideX += (gust.pushX * GUST_SLIDE * push - slideX) * k; slideZ += (gust.pushZ * GUST_SLIDE * push - slideZ) * k;
           p.x += slideX * dt; p.z += slideZ * dt;
         } else {
-          if (actor.hop > 0) {
+          // Not while it falls into the flip, nor while the flip's updraft carries it to its landing: it would push the
+          // rider off the landing the updraft aims at.
+          if (actor.hop > 0 && !lowering && !climbing) {
             actor.leap.vx += slideX + gust.pushX * GUST_PUSH * push * dt; actor.leap.vz += slideZ + gust.pushZ * GUST_PUSH * push * dt;
           }
           slideX = slideZ = 0;
@@ -713,6 +1269,35 @@
         overlay.setGust(gust.state, gust.pushX * -fz + gust.pushZ * fx > 0);
         audio.gust(gust.strength);
       }
+      // The flip's updraft carries the rider onto a landing whatever it does on the way, and never back up the course.
+      // Each frame it takes the rider's own move since the last (the throw's speed plus whatever it steered) and lands
+      // it on the landing ahead that move fits best: for each solid landing not behind, how long the rider will take
+      // to come down to its top from its height and fall now (so an air jump only lengthens the flight), where its
+      // middle will be then, and the speed across that gets there, no faster than LIFT_SPEED and never back toward the
+      // start. Hands off, that is the landing the lift aimed at; steering picks a nearer or further one or one to the
+      // side, and the throw's speed is set so that throw and steering together arrive (`liftAim` follows the choice).
+      if (climbing && actor.leap.thrown && liftAim.cloud && phase === "running") {
+        const leap = actor.leap, g = BL.pilot.WALK.gravity, vy = actor.hopV;
+        let mx = leap.vx, mz = leap.vz, sx = 0, sz = 0;
+        if (liftLast.ok && liftLast.dt > 0) { mx = (p.x - liftLast.x) / liftLast.dt; mz = (p.z - liftLast.z) / liftLast.dt; sx = mx - liftLast.vx; sz = mz - liftLast.vz; }
+        const fx = liftGoal.x - p.x, fz = liftGoal.z - p.z, fl = Math.hypot(fx, fz) || 1;
+        let best = null, score = Infinity, bx = 0, bz = 0;
+        for (const c of course.landings) {
+          if (!c.active || c.top > feet) continue;
+          const left = (vy + Math.sqrt(vy * vy + 2 * g * (feet - c.top))) / g;
+          if (left <= LIFT_HOME || !course.steadyAt(c, seconds + left)) continue;
+          const off = course.offsetAt(c, seconds + left), rx = (c.baseX + c.moveX * off - p.x) / left, rz = (c.baseZ + c.moveZ * off - p.z) / left;
+          if (Math.hypot(rx, rz) > LIFT_SPEED || rx * fx + rz * fz < 0) continue;
+          const miss = Math.hypot(rx - mx, rz - mz);
+          if (miss < score) { score = miss; best = c; bx = rx; bz = rz; }
+        }
+        if (best) {
+          const left = (vy + Math.sqrt(vy * vy + 2 * g * (feet - best.top))) / g;
+          liftAim.cloud = best; liftAim.top = best.top; liftAim.x = p.x + bx * left; liftAim.z = p.z + bz * left; leap.vx = bx - sx; leap.vz = bz - sz;
+        }
+        liftLast.x = p.x; liftLast.z = p.z; liftLast.vx = leap.vx; liftLast.vz = leap.vz; liftLast.dt = dt; liftLast.ok = true;
+      }
+      if (puffing >= 0) puff(dt);
       course.update(dt, phase === "running" ? (raceNow() - startedAt) / 1000 : undefined);
       // Lanes swing smoothly, so a planted rider rides the cloud's whole move however long the frame.
       if (riding) {
@@ -732,11 +1317,16 @@
         const opacity = c.warning >= 0 ? c.opacity * (1 - thinning(c.warning, course.timing.warn)) : c.opacity;
         node.position.x += c.x - c.previousX; node.position.y += c.lift - c.previousLift; node.position.z += c.z - c.previousZ;
         node.smokeOpacity = opacity; node.visible = c.opacity > 0;
-        const surface = boostNodes[i];
+        // A portal cloud's gold glows with a soft pulse, and flashes as a rider touches it.
+        if (c.kind === "portal") node.glow = 1 + 0.25 * Math.sin(displayTime * 5 + i) + (flashed === i ? 2.5 * Math.max(0, 1 - (displayTime - flashAt) / 0.3) : 0);
+        const surface = boostNodes[i], under = underNodes[i];
         if (surface) {
-          surface.position.x = c.x; surface.position.y = c.y + c.lift + 0.025; surface.position.z = c.z;
-          surface.smokeOpacity = opacity; surface.visible = c.active;
-          BL.cloudHopperModels.updateBoostSurface(surface, displayTime);
+          // Its arrows show on whichever side is up, and on neither while it rolls over.
+          const arrows = turn === 0 || !under ? surface : under;
+          arrows.position.x = c.x; arrows.position.y = c.y + c.lift + 0.025; arrows.position.z = c.z;
+          arrows.smokeOpacity = opacity; arrows.visible = c.active && turning < 0;
+          if (under) (arrows === surface ? under : surface).visible = false;
+          BL.cloudHopperModels.updateBoostSurface(arrows, displayTime);
         }
         if (bounceNodes[i]) BL.cloudHopperModels.updateBounceMarker(bounceNodes[i], c, displayTime);
       }
@@ -781,21 +1371,27 @@
       const p = platform.position, r = RADIUS + radius;
       return platform.visible && (x - p.x) ** 2 + (z - p.z) ** 2 <= r * r && p.y <= y + rise + 1e-5 ? p.y : -Infinity;
     };
+    // While the rider falls into the flip (`lowering`) the clouds right round it hold it no longer, so it drops away.
+    const dropping = (x, z, y) => { if (!lowering || !actor) return false; const p = actor.root.position;
+      return Math.hypot(x - p.x, z - p.z) < 2.5 && Math.abs(y - (p.y - actor.baseY)) < 2.5; };
     const supportAt = (x, z, y, rise, radius = 0.3) => Math.max(platformSupport(x, z, y, rise, radius),
-      course && !held() ? course.supportAt(x, z, y, rise, radius) : -Infinity);
+      course && !held() && !dropping(x, z, y) ? course.supportAt(x, z, y, rise, radius) : -Infinity);
     const launchFromCloud = () => {
       const p = actor.root.position, feet = p.y - actor.baseY, radius = actor.bodyRadius || 0.3;
-      let cloud = null, first = Infinity;
+      let cloud = null, first = Infinity, fresh = true;
       for (const candidate of course.clouds) {
         if (candidate.kind === "normal") continue;
         const held = launchContacts[candidate.index];
         launchContacts[candidate.index] = Number.isFinite(course.touchTime(candidate, p.x, p.z, feet, actor.bodyHeight, radius)) ? 1 : 0;
-        if (held) continue;
+        // A portal throws a rider for as long as it is touched: one that had nowhere to throw to as the rider came
+        // onto it throws the moment it has, the rider standing or walking on it.
+        if (held && candidate.kind !== "portal") continue;
         const time = course.touchTime(candidate, p.x, p.z, feet, actor.bodyHeight, radius,
           beforeStep.x, beforeStep.z, beforeStep.y - actor.baseY);
-        if (time < first) { cloud = candidate; first = time; }
+        if (time < first) { cloud = candidate; first = time; fresh = !held; }
       }
       if (!cloud) return;
+      if (cloud.kind === "portal") { beginWarp(cloud, fresh); return; }
       const bounce = cloud.kind === "bounce";
       crew.elevate(0);
       p.y += LAUNCH_CLEARANCE; actor.hop += LAUNCH_CLEARANCE;
@@ -806,9 +1402,15 @@
       actor.leap.land = 0; actor.leap.thrown = actor.leap.rageThrown = false;
       audio.jump();
     };
+    const keepGhost = () => { ghost.record(seconds, actor); ghost.update(seconds); };
     const postUpdate = () => {
       // Swept up by a tornado, the Ooga spins round over its top behind the DQ card too, until a replay or exit.
       if (swept >= 0) { sweepStep(); return; }
+      // The rider's ghost (the recording and the one shown) keeps on through the flip's fall and every warp, which the
+      // run's other work waits out: the race clock runs on, and a warp's unseen Ooga is recorded unseen.
+      if (turning >= 0 && phase === "running" && turnStep()) { keepGhost(); return; }
+      if (warping >= 0 && phase === "running") { warpStep(); keepGhost(); return; }
+      if (course && !warmedRun && (course.flips.length || course.portals.length)) warmedRun = warmRun();
       if (phase !== "ready" && phase !== "running") return;
       const p = actor.root.position, feet = p.y - actor.baseY;
       if (phase === "ready" && (actor.hop > 0.02 || actor.hopV > 0.02 || Math.abs(feet - platform.position.y) > 0.08
@@ -824,8 +1426,28 @@
           const top = ctx.pileSurface(p.x, p.z, feet + 1e-6, 0, 0.3);
           if (Number.isFinite(top) && Math.abs(feet - top) < 1e-6) { finish(true); return; }
         }
+        // The world turns over as the rider reaches the place, never during a climb or a warp, nor in the moment
+        // after one that a tornado leaves it too. A rider that has fallen further under the course than a roll lowers
+        // one is left to its fall; the world turns once it is back.
+        if (turning < 0 && !climbing && seconds >= safeUntil && course.due(p.x, p.z, turns)) {
+          const level = courseTop(p.x, p.z);
+          if (feet >= level - TURN_DROP) { beginTurn(level); keepGhost(); return; }
+        }
+        // The climb after it ends on a landing. A fall from it starts it again, the once; a second is a fall like
+        // any other, lost by the rules every fall is, as is every fall after that first landing.
+        if (climbing) {
+          if (actor.hop < 0.001 && actor.hopV <= 0 && course.contactAt(p.x, p.z, feet)) climbing = false;
+          // (Fallen, that is, CLIMB_FALL further under the course where it is than a roll lowers one: the course
+          // falls away as it goes, so a rider flying on under it is far under where it was let go and has not fallen.)
+          else if (feet < courseTop(p.x, p.z) - TURN_DROP - CLIMB_FALL) {
+            if (rescued) climbing = false;
+            else { rescued = true; startClimb(true); hud.toast("Back under the clouds · the wind lifts you again"); }
+          }
+        }
+        if (course.flips.length || course.portals.length) readyAhead();
         launchFromCloud();
-        ghost.record(seconds, actor); ghost.update(seconds);
+        keepGhost();
+        if (warping >= 0) return;
       }
       // Refill before retiring an empty pack, preserving its equipped state
       // even when the pickup arrives on the frame its last fuel was spent.
@@ -835,6 +1457,7 @@
           const refill = actor.jetpackOwned;
           if (!refill) crew.setJetpackOwnership(actor, true, BL.hubModels.jetpack(), BL.hubModels.jetFlame());
           actor.jetFuel = 1; actor.jetRecovering = false;
+          // One taken during a roll's climb is the rider's own from then on, and stays on at the landing.
           pilot.showAct(); hud.toast(refill ? "Jetpack refilled" : "Jetpack collected · J to equip");
         } else {
           // Another X-ray goggles refresh it to full; a feather or a hook is taken only with none held.
@@ -861,7 +1484,7 @@
         const jump = Math.hypot(actor.jumps < 2 ? BL.crew.JUMP_SPEED : 0, feather ? UPDRAFT_RISE : 0);
         const tank = actor.traits.jetTank > 0 ? actor.traits.jetTank : 1;
         const jetSeconds = actor.jetpackOwned ? actor.jetFuel * BL.crew.JET_FUEL_SECONDS * tank : 0;
-        if (whirled || hookReach() || course.canRecover(p.x, feet, p.z, actor.hopV, speed, jump, ctx.seaY,
+        if (whirled || climbing || hookReach() || course.canRecover(p.x, feet, p.z, actor.hopV, speed, jump, ctx.seaY,
           jetSeconds, BL.crew.JET_ACCEL, BL.crew.JET_RISE, actor.bodyHeight)) unrecoverableAt = -1;
         else {
           // Keep control briefly beyond the reach envelope. A recovered
@@ -883,8 +1506,8 @@
     // Where the crosshair points, from the Ooga's chest on (so nothing behind it is aimed at): the cloud in the hook's
     // reach it lands on, in `aimHit`, or false.
     const aim = () => {
-      const size = ctx.renderer.size, c = chest();
-      ctx.renderer.ray(size.width / 2, size.height / 2, camera, aimRay);
+      const c = chest();
+      crosshair(aimRay);
       const along = Math.max(0, (c.x - aimRay.ox) * aimRay.dx + (c.y - aimRay.oy) * aimRay.dy + (c.z - aimRay.oz) * aimRay.dz);
       const ox = aimRay.ox + aimRay.dx * along, oy = aimRay.oy + aimRay.dy * along, oz = aimRay.oz + aimRay.dz * along;
       return course.hit(ox, oy, oz, aimRay.dx, aimRay.dy, aimRay.dz, HOOK_RANGE + 10, aimHit)
@@ -902,7 +1525,7 @@
         return true;
       }
       hookDown = true;
-      if (!hookHeld || hookAt !== HAND) return true;
+      if (!hookHeld || hookAt !== HAND || lowering) return true;
       const c = chest();
       Object.assign(hookTip, c);
       if (aim()) {
@@ -974,7 +1597,9 @@
     // at its wall or through it, unless it is wholly inside the funnel `SWEPT_DWELL` s on end (`sweep`).
     const whirlOoga = () => {
       if (swept >= 0) return;
-      if (!tornado.down || hookAt === BIT || phase !== "running") { whirled = false; engulfed = 0; return; }
+      // A rider just warped in or let go under the clouds gets WARP_SAFE seconds before a tornado can take it, and
+      // none takes one on its way through a warp.
+      if (!tornado.down || hookAt === BIT || phase !== "running" || lowering || warping >= 0 || seconds < safeUntil) { whirled = false; engulfed = 0; return; }
       const p = actor.root.position, feet = p.y - actor.baseY;
       tornado.axisAt(feet, whirlAxis);
       const dx = p.x - whirlAxis.x, dz = p.z - whirlAxis.z, r = Math.max(0.1, Math.hypot(dx, dz)), side = tornado.radiusAt(feet);
@@ -1049,7 +1674,7 @@
     // through it: points from the Ooga's middle back along the sight line, short of the eye, tested against the funnel.
     const hiddenByTornado = () => {
       if (!actor || !level.sky?.tornado || !tornado.active) return false;
-      const p = actor.root.position, e = camera.position, mid = p.y - actor.baseY + actor.bodyHeight * 0.5;
+      const p = actor.root.position, e = eye(), mid = p.y - actor.baseY + actor.bodyHeight * 0.5;
       for (let i = 0; i <= 12; i++) {
         const t = i / 12 * 0.9, x = p.x + (e.x - p.x) * t, y = mid + (e.y - mid) * t, z = p.z + (e.z - p.z) * t;
         tornado.axisAt(y, insideAxis);
@@ -1091,6 +1716,22 @@
     };
     // The gust's leaves spiral up round the Ooga for under a second.
     const updateGust = () => {
+      if (liftAt >= 0) {
+        // Streaks of the lift's gust rushing up from under the rider and on the way it is carried, each its own place
+        // round it and speed, thinning as the gust passes; held still under reduced motion.
+        const age = displayTime - liftAt, on = age < LIFT_SHOW, p = actor.root.position, feet = p.y - actor.baseY;
+        const v = Math.hypot(actor.leap.vx, actor.leap.vz) || 1, fx = actor.leap.vx / v, fz = actor.leap.vz / v, rush = stillMotion ? 0 : 1;
+        for (let i = 0; i < liftStreaks.length; i++) {
+          const s = liftStreaks[i], a = i * 2.39996, r = 0.8 + (i % 4) * 0.55, up = ((i * 0.37 + age * (7 + (i % 3) * 2) * rush) % 6) - 3;
+          s.visible = on && age < LIFT_SHOW * (0.6 + 0.4 * ((i * 7) % 5) / 4);
+          if (!s.visible) continue;
+          s.position.x = p.x + Math.cos(a) * r + fx * up * 0.3; s.position.y = feet - 1 + up; s.position.z = p.z + Math.sin(a) * r + fz * up * 0.3;
+          // Laid along the wind: mostly up, leaning the way it carries the rider.
+          s.rotation.y = Math.atan2(-fz, fx); s.rotation.z = Math.PI / 2 - 0.35;
+          s.scale.x = 1.6 + (i % 3) * 0.6;
+        }
+        if (!on) { liftAt = -1; for (const s of liftStreaks) s.visible = false; }
+      }
       if (gustAt < 0) return;
       const age = displayTime - gustAt, on = age < 0.9, p = actor.root.position, feet = p.y - actor.baseY;
       for (let i = 0; i < leaves.length; i++) {
@@ -1108,7 +1749,8 @@
       let drawn = 0;
       for (let k = 0; k <= 16; k++) {
         const a = k / 16 * TAU, lx = Math.cos(a) * (c.rx + 0.2), lz = Math.sin(a) * (c.rz + 0.2);
-        const q = ctx.renderer.project(c.x + lx * c.cosYaw + lz * c.sinYaw, c.top + 0.05, c.z - lx * c.sinYaw + lz * c.cosYaw, edge);
+        shown(c.x + lx * c.cosYaw + lz * c.sinYaw, c.top + 0.05, c.z - lx * c.sinYaw + lz * c.cosYaw, spun);
+        const q = ctx.renderer.project(spun.x, spun.y, spun.z, edge);
         if (!q) continue;
         if (drawn++) c2.lineTo(q.x, q.y); else c2.moveTo(q.x, q.y);
       }
@@ -1143,7 +1785,8 @@
         const warning = c.phase === BL.cloudHopperCourse.WARNING || c.phase === BL.cloudHopperCourse.FADING;
         const color = s === Infinity ? "#ffd54a" : s <= 0 ? "#8aa0b8" : warning ? "#ff5a45" : s < 8 ? "#ffb23e" : "#5fe08a";
         if (haze && nearDistance[n] > haze[0] + 20) { c2.strokeStyle = color; c2.lineWidth = 2; outline(c2, c, HAZE_DASH); }
-        const q = ctx.renderer.project(c.x, c.top + 1.2, c.z, screen);
+        shown(c.x, c.top + 1.2, c.z, spun);
+        const q = ctx.renderer.project(spun.x, spun.y, spun.z, screen);
         if (!q || q.x < 0 || q.x > size.width || q.y < 0 || q.y > size.height) continue;
         const x = Math.round(q.x), y = Math.round(q.y);
         let clear = true;
@@ -1174,7 +1817,8 @@
       }
       // A hook in hand rings the cloud in reach under the crosshair in gold where it would bite.
       if (hookHeld && hookAt === HAND && (phase === "ready" || phase === "running") && aim()) {
-        const q = ctx.renderer.project(aimHit.x, aimHit.y, aimHit.z, screen);
+        shown(aimHit.x, aimHit.y, aimHit.z, spun);
+        const q = ctx.renderer.project(spun.x, spun.y, spun.z, screen);
         if (q) {
           c2.save(); c2.lineWidth = 3;
           c2.strokeStyle = "rgba(20, 14, 8, 0.85)"; c2.beginPath(); c2.arc(q.x, q.y, 11, 0, TAU); c2.stroke();
@@ -1184,8 +1828,10 @@
       }
       if (phase !== "lifting" && phase !== "ready" && phase !== "running") return;
       // Keep the finish readable from the clouds, anchored to the live pile
-      // rather than the course's fixed camera-framing point.
-      const point = ctx.renderer.project(liftGoal.x, ctx.pileTop() + 0.35, liftGoal.z, targetScreen);
+      // rather than the course's fixed camera-framing point, where it is drawn (turned with the island once the world
+      // has turned over).
+      shown(liftGoal.x, ctx.pileTop() + 0.35, liftGoal.z, goalShown);
+      const point = ctx.renderer.project(goalShown.x, goalShown.y, goalShown.z, targetScreen);
       const size = ctx.renderer.size;
       if (!point || point.x < 0 || point.x > size.width || point.y < 0 || point.y > size.height) return;
       const x = Math.round(point.x), y = Math.round(point.y);
@@ -1213,7 +1859,8 @@
       cancel(); overlay.dispose(); ghost.dispose(); clearRoute(); scenery.dispose(); for (const t of tornadoes) t.dispose(); gust.dispose();
       audio.dispose();
       document.removeEventListener("visibilitychange", onVisibility);
-      removeChild(root, routeRoot); removeChild(root, platform);
+      turn = 0; holdGame(); untilIsland(true); islandBatches.length = 0; batchCopies.clear();
+      removeChild(root, gameRoot); removeChild(root, skyRoot);
       phase = "idle"; actor = null;
     };
     const liveGeometry = (set) => {
@@ -1221,7 +1868,11 @@
       set.add(rope.geometry); set.add(hookNode.geometry); for (const t of tornadoes) t.liveGeometry(set); gust.liveGeometry(set);
       set.add(leaves[0].geometry);
       for (const surface of boostNodes) if (surface) set.add(surface.geometry);
+      for (const surface of underNodes) if (surface) set.add(surface.geometry);
       for (const marker of bounceNodes) if (marker) for (const part of marker.children) set.add(part.geometry);
+      set.add(sparks[0].geometry);
+      // Both fills of every cloud of a course whose world turns over: the swap between them is readied ahead.
+      if (course && course.flips.length) for (const node of cloudNodes) BL.cloudHopperModels.alternates(node, (geometry) => { if (geometry) set.add(geometry); });
       for (const node of pickupNodes) for (const part of node.children) set.add(part.geometry);
     };
     const pickupLightsWanted = () => {
@@ -1248,7 +1899,8 @@
         const p = course.pickups[litIndex[n]], at = (offset + n) * 8, pulse = 0.92 + Math.sin((displayTime + p.index * 2) * 2.4) * 0.08, tint = PICKUP_LIGHT[p.kind];
         // Soft uplight grounds the pickup on its cloud; the pack's material
         // fill keeps the upper tanks readable without a blue hotspot.
-        lights[at] = p.x; lights[at + 1] = p.y - 0.3; lights[at + 2] = p.z; lights[at + 3] = 2.4;
+        shown(p.x, p.y - 0.3, p.z, spun);
+        lights[at] = spun.x; lights[at + 1] = spun.y; lights[at + 2] = spun.z; lights[at + 3] = 2.4;
         lights[at + 4] = tint[0] * pulse; lights[at + 5] = tint[1] * pulse; lights[at + 6] = tint[2] * pulse; lights[at + 7] = 0;
       }
       return count;
@@ -1272,7 +1924,7 @@
       rows.push(H.row(touch ? [] : BL.controls.shortcutKeys("escape"), "Exit Cloud Hopper", touch ? "Exit button" : ""));
       return { title: "Cloud Hopper", rows };
     };
-    return { controlsHelp, controlsHelpHold, platform, cabinet, action, launch, near, exit, cancel, preUpdate, postUpdate, onJump, updraft, hookAction, toggleGhost, fallView, supportAt, dispose, liveGeometry, pickupLightsWanted, pickupLights, drawOverlay,
+    return { controlsHelp, controlsHelpHold, platform, cabinet, action, launch, near, exit, cancel, preUpdate, postUpdate, onJump, updraft, hookAction, toggleGhost, fallView, turnView, supportAt, dispose, liveGeometry, pickupLightsWanted, pickupLights, drawOverlay,
       get active() { return active(); }, get playing() { return playing(); }, get held() { return held(); }, get intoCombat() { return intoCombat; },
       get actor() { return actor; }, get phase() { return phase; }, get time() { return seconds; },
       get course() { return course; }, get start() { return start; }, get level() { return level; },
@@ -1285,10 +1937,24 @@
       },
       // The power-ups held now, for debugging.
       get powers() { return { xray: Math.max(0, xrayUntil - seconds), feather, hook: hookHeld ? HOOK_NAMES[hookAt] : "" }; },
+      // The cloud the hook flies to or bites, and the one under the crosshair in its reach now, for debugging.
+      get hooked() { return hookCloud; }, get aimed() { return course && actor && aim() ? aimHit.cloud : null; },
       // Thunderhead's tornado that matters now, all of them, and whether one has the Ooga, for debugging.
       get tornado() { return tornado; }, get tornadoes() { return tornadoes; }, get whirled() { return whirled; }, get swept() { return swept; }, get hiddenByTornado() { return hiddenByTornado(); },
       // Aurora Heights' gust and how fast it slides a planted Ooga, for debugging.
       get gust() { return gust; }, get slide() { return Math.hypot(slideX, slideZ); },
+      // Flipside's roll: how far the world has turned (radians), whether it is turning, and a climb under way.
+      get turn() { return turn; }, get tilt() { return tiltOf(turn); }, get turnAxis() { return turnAxis; }, get turning() { return turning >= 0; }, get lowering() { return lowering; }, get climbing() { return climbing; }, get rescued() { return rescued; },
+      get turns() { return turns; }, get warping() { return warping >= 0; },
+      // Where a rescued fall from the gust is put back, for the tests.
+      get checkpoint() { return checkpoint; },
+      // The wind lift's last aim: the landing, where its middle was to be as the rider came down, and the flight's time.
+      get liftAim() { return liftAim.cloud ? liftAim : null; }, get lifts() { return lifts; },
+      // What is readied ahead, for debugging: the run's meshes, the landing found for the portal about to be touched
+      // (null none) and the flip readied for (-1 none).
+      get warmed() { return warmedRun; }, get readied() { return readyPortal >= 0 ? readyTo : null; }, get readiedFlip() { return readyFlip; },
+      // The holder that keeps the run where it is in the turned world, for debugging.
+      get gameRoot() { return gameRoot; },
       get bound() { return Math.hypot(start.x, start.z) + 80; } };
   };
   BL.cloudHopper = { create, LIFT_SECONDS };

@@ -8,14 +8,18 @@
 // clouds take the night fill (cloud-hopper-models.js, for L3's night and L4's storm), a `storm` greying of the sky
 // with its `fog` [near, far] haze, its `scenery` (cloud-hopper-sky.js) and whether `tornado`es form in it
 // (cloud-hopper-tornado.js). A layout's `xray`, `updraft` and `hook`
-// are how many of each power-up its course carries (plan 3), and its `gusts` how many gusts of wind blow across it
-// (cloud-hopper-gust.js).
+// are how many of each power-up its course carries (plan 3), its `gusts` how many gusts of wind blow across it
+// (cloud-hopper-gust.js), each blowing `gustBlow` seconds and pushing `gustPush` of the full push where it gives
+// them, and its `flips` and `portals` where its world turns over and how many portal clouds it
+// carries (cloud-hopper-course.js).
 // `courseVersion` changes whenever a level's challenge does, as does that board's registry version.
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
   const BL = scope.BL = scope.BL || {};
   const BASE_ROUTE = 430.5 * 0.79, GROWTH = 1.42;
+  // Level 5's display name, in one place (its board, `cloud-hopper-l5`, and its migration keep their ids).
+  const LEVEL_5_NAME = "Flipside";
   const level = (id, name, sky, slope, layout, timing) => Object.freeze({ id, name, sky: sky && Object.freeze(sky), courseVersion: 1, board: `cloud-hopper-l${id}`,
     route: BASE_ROUTE * GROWTH ** (id - 1), slope, layout: Object.freeze({ sides: 0.55, sideMax: 64, ...layout }), timing: Object.freeze(timing) });
   const LEVELS = Object.freeze([
@@ -37,7 +41,23 @@
     // rather than 70%, or too few of its clouds could fade fairly.
     level(4, "Thunderhead", { hour: 18.6, clouds: 1, night: true, storm: 0.86, fog: Object.freeze([40, 160]), scenery: "storm", tornado: true }, 0.38,
       { step: 12.5, turn: 50, sway: 8, twoPacks: 1, xray: 3, updraft: 1, hook: 2 },
-      { permanent: 0.5, ordinary: [13.9, 33.2], warn: 1.5, fade: 0.625, hidden: [3, 4.5], spine: 4, pace: 3.4, reach: 0.8 })
+      { permanent: 0.5, ordinary: [13.9, 33.2], warn: 1.5, fade: 0.625, hidden: [3, 4.5], spine: 4, pace: 3.4, reach: 0.8 }),
+    // The storm's eye at sunrise, clear to the eyewall round it, a small step past Thunderhead on every count: the
+    // longest route with fewer clouds further apart, smaller and swinging a little wider and faster, more of them
+    // fading on shorter lives and warnings, with Thunderhead's tornadoes and a lighter wind than Aurora Heights' (as
+    // many gusts, each blowing two seconds for its three and pushing six tenths as hard: `gustBlow`, `gustPush`), since
+    // the flip, the fading and the tornadoes carry it. Once a run the whole world turns
+    // over, unannounced, at a place seeded with the course in its `flips` stretch round the halfway mark (so, as the
+    // course's seed is drawn afresh for every attempt, somewhere else every time), and stays upside down to the
+    // finish. It changes nothing of the course, which is one path from start to finish whichever way up the world
+    // is. Two gold portal clouds (`portals`), fast and short-lived, each throw a rider about 50 m on. Its fairness
+    // counts on 90% of a running jump.
+    // A little more height than its first cut (`slope` 0.38 for 0.34) and gentle `terraces`: its drops come in slightly
+    // uneven steps, none a plunge.
+    level(5, LEVEL_5_NAME, { hour: 6.6, clouds: 0.6, storm: 0.35, scenery: "eye", tornado: true }, 0.38,
+      { step: 13.2, main: [2.6, 0.85, 1.8, 0.65], side: [2.7, 0.65, 2, 0.45], turn: 52, sway: 8, lane: [5.3, 3.2], speed: [0.95, 0.65],
+        sides: 0.12, boost: 0.27, bounce: 0.22, twoPacks: 1, xray: 3, updraft: 2, hook: 3, hookAt: [[0.05, 0.17], [0.25, 0.37], [0.64, 0.76]], gusts: 2, gustBlow: 2, gustPush: 0.6, flips: [[0.4, 0.6]], portals: 2, terraces: 1 },
+      { permanent: 0.48, ordinary: [12.8, 30.6], warn: 1.4, fade: 0.6, hidden: [3, 4.5], stagger: 2.5, spine: 4, pace: 3.5, reach: 0.9 })
   ]);
-  BL.cloudHopperLevels = { LEVELS, BASE_ROUTE, GROWTH, get: id => LEVELS[id - 1] || null };
+  BL.cloudHopperLevels = { LEVELS, BASE_ROUTE, GROWTH, LEVEL_5_NAME, get: id => LEVELS[id - 1] || null };
 })();

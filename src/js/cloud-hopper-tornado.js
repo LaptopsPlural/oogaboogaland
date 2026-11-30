@@ -1,4 +1,4 @@
-// Cloud Hopper's tornadoes, on Thunderhead (its sky's `tornado`). Each run has its spots down the course, seeded with
+// Cloud Hopper's tornadoes, on Thunderhead and Flipside (its sky's `tornado`). Each run has its spots down the course, seeded with
 // it (`SPOTS`, each somewhere in its own stretch of the course and well off to one side). Over the next spot the storm turns, a cap gathering (`FORM` seconds) and brewing there, so a rider
 // sees from afar where it will come down; once the rider comes within `TRIGGER` of it, or passes it, a funnel lowers
 // slowly from it through the course (`DROP`), a thin, weak rope as its tip reaches the course that grows wider and
@@ -23,7 +23,7 @@
   // far ahead of them, none nearer the finish than `LAST` of the way (or it is skipped), so each is met coming. Once
   // its cap has gathered, a rider within `TRIGGER` of it across the course, or `PASS` nearer the finish than it,
   // brings it down, and it stays down until the rider is `GONE` nearer the finish than it.
-  const SPOTS = [0.22, 0.5, 0.78], SPREAD = 0.1, SIDE = [8, 36], DRIFT = [1.4, 2.4], AHEAD = 180, LAST = 0.1;
+  const SPOTS = [0.22, 0.5, 0.78], SPREAD = 0.1, SIDE = [8, 36], DRIFT = [1.4, 2.4], AHEAD = 180, LAST = 0.1, APART = 100;
   const TRIGGER = 220, PASS = 8, GONE = 50;
   // It comes down young: its funnel under the cap `THIN` of its full girth and its hold `WEAK` of its full as its tip
   // reaches the course, both growing to full as its tip goes on down to the bottom. Under the cap it blends from the
@@ -42,10 +42,11 @@
   // How much of it the brewing cap shows, as a share of its length, and how brightly it glows while it brews (and,
   // a little, once down), so it stands out against the storm's grey.
   const BREW = 0.14, BREW_GLOW = 1.2, DOWN_GLOW = 0.4;
-  // It shows through the haze only near the eye: within `SEEN[0]` (m, across) it takes `PIERCE` of the haze off itself,
-  // easing to none by `SEEN[1]`, past which the haze hides it as it does a cloud and it is not drawn, so the tornadoes
-  // further down the course come out of the storm only as the rider nears them.
-  const PIERCE = 0.75, SEEN = [200, 260];
+  // It shows through a level's haze only near the eye: within `SEEN[0]` metres (across) past where the haze ends it
+  // takes `PIERCE` of the haze off itself, easing to none by `SEEN[1]` past it, beyond which the haze hides it as it
+  // does a cloud and it is not drawn, so the tornadoes further down the course come out of the storm only as the
+  // rider nears them (Thunderhead's haze ends at 160 m, so 200 and 260 m). Under a clear sky it always shows.
+  const PIERCE = 0.75, SEEN = [40, 100];
   // Its hold on the clouds (the course's `whirl`): how far it reaches past its own side, the speed at its side, and
   // how fast it draws a cloud in toward it and lifts it (m/s).
   const REACH = 22, SPEED = 10, DRAW = 3, RISE = 2.5;
@@ -93,8 +94,10 @@
   };
 
   // `root` is the run's own node; `onDrop(x, y, z)` hears each tornado begin to come down and `onStrike(distance)`
-  // each strike of its lightning, for their sound.
-  const create = ({ root, renderer, onDrop = null, onStrike = null, which = 0 }) => {
+  // each strike of its lightning, for their sound. Its slabs and spray are batches, whose matrices the renderer
+  // takes as the world's own whatever node they hang from: `place(batch)`, when given, is handed each one as it is
+  // written, for a run whose node is drawn turned to turn them with it.
+  const create = ({ root, renderer, onDrop = null, onStrike = null, which = 0, place = null }) => {
     const own = which * BANDS.length;
     const lite = renderer?.kind === "canvas2d", tier = lite ? 0.25 : renderer?.quality === "low" ? 0.5 : renderer?.quality === "medium" ? 0.75 : 1;
     // One batch a band of colour, holding that band's slabs, and which batch and slot each slab writes.
@@ -122,9 +125,9 @@
     const spots = [], mains = [];
     let total = 1, goalX = 0, goalZ = 0;
     const away = (px, pz) => Math.hypot(goalX - px, goalZ - pz);
-    let rand = mulberry32(1), state = IDLE, age = 0, clock = 0, made = 0;
+    let rand = mulberry32(1), state = IDLE, age = 0, clock = 0, made = 0, calm = null, hooks = null, hookCalm = 0;
     let ax = 0, az = 0, vx = 0, vz = 0, dirX = 1, dirZ = 0, top = 0, band = 0, flashAt = -1, flashNext = 0, strength = 0, reveal = 0, rope = 1, grow = 0;
-    let girth = THIN, power = WEAK, seen = 1;
+    let girth = THIN, power = WEAK, seen = 1, seenNear = Infinity, seenFar = Infinity;
     // Where it roams round (`home`), its heading to start from and its wander's own clock and phases; and its
     // lightning: the next strike, the last and how bright that one's flash is where the eye stands.
     let homeX = 0, homeZ = 0, heading = 0, wander = 0, w1 = 0, w2 = 0, strikeNext = 0, strikeAt = -1, strikeLevel = 0;
@@ -169,14 +172,31 @@
     const brew = (spot, x, z) => {
       const ahead = away(x, z) - AHEAD;
       let best = spot.landing;
+      if (!best) return false;
       if (away(best.x, best.z) > ahead) {
         best = null;
         for (const c of mains) if (away(c.x, c.z) <= ahead && (!best || away(c.x, c.z) > away(best.x, best.z))) best = c;
         if (!best || away(best.x, best.z) < LAST * total) return false;
       }
+      // A course's calm stretches (a portal's throw, cloud-hopper-course.js), if it has any: one that would brew over
+      // a landing in one brews over the nearest landing outside them all instead, ahead of the rider as before.
+      if ((calm || hooks) && !outside(best)) {
+        const from = away(best.x, best.z);
+        best = null;
+        for (const c of mains) { const d = away(c.x, c.z); if (d <= ahead && d >= LAST * total && outside(c) && (!best || Math.abs(d - from) < Math.abs(away(best.x, best.z) - from))) best = c; }
+        if (!best) return false;
+      }
       const fx = goalX - best.x, fz = goalZ - best.z, d = Math.hypot(fx, fz) || 1, sx = -fz / d * spot.side, sz = fx / d * spot.side;
       const drift = range(DRIFT), dx = -sx + sz * (rand() - 0.5) * 0.4, dz = -sz - sx * (rand() - 0.5) * 0.4, l = Math.hypot(dx, dz);
       begin(best.x + sx * spot.off, best.top, best.z + sz * spot.off, dx / l, dz / l, drift, best.x, best.z);
+      return true;
+    };
+    // Whether a landing stands outside every calm stretch of the course and, on a course that keeps them clear (its
+    // `keepClear`, Flipside's hooks), more than its `keepBy` metres along the course from every one not yet taken.
+    const outside = (c) => {
+      const d = away(c.x, c.z);
+      if (calm) for (const stretch of calm) if (d >= stretch[0] && d <= stretch[1]) return false;
+      if (hooks) for (const p of hooks) if (p.active && Math.abs(d - away(p.x, p.z)) < hookCalm) return false;
       return true;
     };
     // How much nearer the goal the rider is than the tornado (m).
@@ -230,7 +250,7 @@
     };
     const draw = (eye) => {
       // How much it shows through the haze from the eye.
-      seen = 1 - ease((Math.hypot(ax - eye.x, az - eye.z) - SEEN[0]) / (SEEN[1] - SEEN[0]));
+      seen = seenNear === Infinity ? 1 : 1 - ease((Math.hypot(ax - eye.x, az - eye.z) - seenNear) / (seenFar - seenNear));
       // Lightning flickers in the cap now and then while it gathers and while it is down.
       if (clock >= flashNext && state !== FADING) { flashAt = clock; flashNext = clock + 0.8 + rand() * 1.6; }
       const flash = flashAt < 0 ? 0 : Math.max(0, 1 - (clock - flashAt) / 0.18), thick = LENGTH / LAYERS;
@@ -253,7 +273,7 @@
         d[o + 12] = CENTRE.x + Math.cos(a) * sway; d[o + 13] = top - u * LENGTH; d[o + 14] = CENTRE.z + Math.sin(a) * sway; d[o + 15] = 1;
         d[o + 16] = 1 + (state === FORMING ? BREW_GLOW * grow : DOWN_GLOW * rope) + (u < 0.16 ? flash * 2.5 : 0);
       }
-      for (let b = 0; b < batches.length; b++) { batches[b].instanceVersion++; batches[b].visible = seen > 0; batches[b].geometry.fogPierce = PIERCE * seen; }
+      for (let b = 0; b < batches.length; b++) { batches[b].instanceVersion++; batches[b].visible = seen > 0; batches[b].geometry.fogPierce = PIERCE * seen; if (place) place(batches[b]); }
       // Spray whipped round just off its side, only where it has come down.
       const sd = spray.instanceData;
       for (let i = 0, o = 0; i < STREAKS; i++, o += 20) {
@@ -269,13 +289,18 @@
         sd[o + 12] = CENTRE.x + ca * r; sd[o + 13] = top - u * LENGTH + Math.sin(clock * 1.7 + i) * 0.6; sd[o + 14] = CENTRE.z + sa * r; sd[o + 15] = 1;
       }
       spray.instanceVersion++; spray.visible = STREAKS > 0 && seen > 0;
+      if (place) place(spray);
     };
     // A run begins: `seed` its course's, from which its spots are laid on `course` toward `finish`; `clear` ends any
     // tornado at once and brews no more.
     // `only`, for one of a run's several tornadoes, keeps that spot alone, the others laid the same way by every one.
-    const start = (seed, course, finish, only = -1) => {
+    // `haze` is the level's [near, far] haze, if it has one.
+    const start = (seed, course, finish, only = -1, haze = null) => {
       rand = mulberry32(seed ^ 0x51ed270b); spots.length = mains.length = made = 0; state = IDLE; age = 0; strength = 0; kept = false; hide();
+      seenNear = haze ? haze[1] + SEEN[0] : Infinity; seenFar = haze ? haze[1] + SEEN[1] : Infinity;
       goalX = finish.x; goalZ = finish.z; total = 1;
+      calm = course.calm && course.calm.length ? course.calm : null;
+      hooks = course.keepClear && course.keepClear.length ? course.keepClear : null; hookCalm = course.keepBy || 0;
       let last = 0;
       for (const c of course.clouds) if (c.main) { mains.push(c); last = Math.max(last, c.arrival); total = Math.max(total, away(c.x, c.z)); }
       for (const centre of SPOTS) {
@@ -283,6 +308,17 @@
         let best = null;
         for (const c of mains) if (!best || Math.abs(c.arrival - share * last) < Math.abs(best.arrival - share * last)) best = c;
         spots.push({ landing: best, side: rand() < 0.5 ? -1 : 1, off: range(SIDE) });
+      }
+      // A course with calm stretches (a portal's throw): a spot over a landing in one moves to the nearest landing
+      // outside them all that is clear of the finish and APART from the other spots, or is left out.
+      if (calm || hooks) for (const spot of spots) {
+        if (outside(spot.landing)) continue;
+        const from = away(spot.landing.x, spot.landing.z);
+        let best = null;
+        for (const c of mains) { const d = away(c.x, c.z);
+          if (d < LAST * total || !outside(c) || spots.some(o => o !== spot && o.landing && Math.abs(away(o.landing.x, o.landing.z) - d) < APART)) continue;
+          if (!best || Math.abs(d - from) < Math.abs(away(best.x, best.z) - from)) best = c; }
+        spot.landing = best;
       }
       if (only >= 0) { spots[0] = spots[only]; spots.length = 1; rand = mulberry32(seed ^ 0x51ed270b ^ Math.imul(only + 1, 0x9e3779b9)); }
     };

@@ -11,6 +11,16 @@
   const CLOUD_GAP = 1.5;
   // The most eligible clouds a course's start, finish and jetpacks ever keep from being special.
   const SPECIAL_SPARE = 7;
+  // A portal cloud (Flipside): its half-size (m); how far over the landing behind it its top stands; its lane and
+  // speed [least, range], several times an ordinary cloud's; its slot (s), far shorter than a fading cloud's, and how
+  // long it is gone in it. WARP is how far along the course it throws a rider (m), to a landing between WARP_NEAR and
+  // WARP_FAR on that never fades, its own for the whole run.
+  const PORTAL = Object.freeze({ r: 3, over: 2.2, lane: Object.freeze([8, 2]), speed: Object.freeze([3.4, 1.2]), cycle: Object.freeze([9, 11]), hidden: Object.freeze([1.5, 2.5]) });
+  const WARP = 50, WARP_NEAR = 38, WARP_FAR = 66;
+  // No tornado is brewed over a landing within CALM metres (along the course) of a portal, the landing it throws to
+  // or the way between them (`calm`): a tornado roams no more than about 40 m from the landing it is brewed over and
+  // reaches about 36 m from its axis, so none ever stands by a portal's throw.
+  const CALM = 90;
   const GRAVITY = 9.8, PICKUP_LIFT = 0.7, PICKUP_RADIUS = 0.75, RUN_SPEED = 11.625, JUMP_SPEED = 4.8, SETTLE = 1.5, WOBBLE = 0.12;
   // Lifetime classes: a permanent cloud never fades; an ordinary one disappears once in each of its own slots.
   const PERMANENT = 0, ORDINARY = 1;
@@ -35,11 +45,19 @@
   // clouds per main landing (`sides`, at most `sideMax`) and how far out they sit (`offset` [least, range]),
   // the `boost` and `bounce` shares of the clouds a course chooses among, the same number on every course of a level (at
   // most `bounceMax` bounces), the chance of a second
-  // jetpack (`twoPacks`), and how many X-ray, Updraft and grappling hook pickups it carries (plan 3). These defaults
-  // are the old course's.
+  // jetpack (`twoPacks`), and how many X-ray, Updraft and grappling hook pickups it carries (plan 3). `flips` are the
+  // stretches of the way down ([from, to] shares) in each of which the world turns over once, at a place seeded with
+  // the course, and `portals` how many portal clouds it carries (Flipside); neither moves, adds to or takes from
+  // the course's other clouds. These defaults are the old course's.
   const LAYOUT = Object.freeze({ step: 11.5, main: Object.freeze([2.7, 0.9, 1.9, 0.7]), side: Object.freeze([2.8, 0.7, 2.1, 0.5]),
     turn: 40, sway: 7, lane: Object.freeze([5, 3]), speed: Object.freeze([0.9, 0.6]), sides: Infinity, sideMax: 24,
-    offset: Object.freeze([22, 12]), boost: 0.22, bounce: 0.16, bounceMax: Infinity, twoPacks: 0.45, xray: 0, updraft: 0, hook: 0 });
+    offset: Object.freeze([22, 12]), boost: 0.22, bounce: 0.16, bounceMax: Infinity, twoPacks: 0.45, xray: 0, updraft: 0, hook: 0,
+    hookAt: null, flips: Object.freeze([]), portals: 0 });
+  // A course whose layout gives `hookAt` ([from, to] shares of the main landings, one stretch for each of its hooks)
+  // lays each hook in its own stretch, on the landing there before the widest jump, never on a portal's jump or any
+  // landing up to the one it throws to, nor within HOOK_FLIP metres of a place the world turns over, so each is
+  // plainly before or after it; and no tornado is brewed within HOOK_CALM metres of a hook until it is taken.
+  const HOOK_FLIP = 40, HOOK_CALM = 90;
   // Where along the main landings each power-up kind is spread: [first, span] as shares of the course.
   const STRETCH = Object.freeze({ xray: Object.freeze([0.12, 0.6]), updraft: Object.freeze([0.35, 0.45]), hook: Object.freeze([0.1, 0.5]) });
   const cycleRandom = (seed, cycle, salt) => {
@@ -96,7 +114,10 @@
   // power-up: its `kind`) and returns its stable record; equipping belongs to the
   // caller. `hit` finds where a ray first meets a cloud, for the grappling hook. `whirl` is a tornado's hold on the
   // clouds near it (cloud-hopper-tornado.js), the one thing besides race time that moves them. runSpeed and jumpSpeed are the player's, for the fairness checks;
-  // `layout` and `timing` override LAYOUT's and TIMING's fields (a level's).
+  // `layout` and `timing` override LAYOUT's and TIMING's fields (a level's). `landings` are the main landings in the
+  // course's order. `flips` are the places the world turns over (Flipside; `due` says a rider has reached the
+  // next), `portals` its portal clouds (`kind` `portal`: touched as a boost cloud is) and `warpTo` the landing one
+  // throws a rider on to.
   const create = ({ start, finish, mainlandRadius = 30, seed = 1, layout: shape = LAYOUT, timing: tune = TIMING,
     runSpeed = RUN_SPEED, jumpSpeed = JUMP_SPEED }) => {
     const layout = { ...LAYOUT, ...shape }, timing = { ...TIMING, ...tune };
@@ -114,12 +135,15 @@
     const clouds = [], landings = [], pickups = [], placements = [], step = 1 / count;
     const alongJitter = Math.min(0.08, Math.max(0, 1 - minimumStep / (distance * step)));
     let lateral = 0, movementTime = 0, beganAt = -1, nextTurn = 0, target = 0, courseTime = 0;
-    const addCloud = (x, y, z, rx, rz, side = 0) => {
+    // `own`, a portal cloud's stream, draws everything of its cloud's, so the course's other streams never see it.
+    const addCloud = (x, y, z, rx, rz, side = 0, own = null) => {
       // Each cloud swings across the course on its own lane, speed and phase.
       // Independent lanes and clocks keep the field from swaying as one.
-      const direction = moveRand() < 0.5 ? -1 : 1, moveX = sideX * direction, moveZ = sideZ * direction;
-      const moveRange = layout.lane[0] + moveRand() * layout.lane[1], moveSpeed = layout.speed[0] + moveRand() * layout.speed[1];
-      const yaw = orientationRand() * Math.PI * 2, cosYaw = Math.cos(yaw), sinYaw = Math.sin(yaw);
+      const moves = own || moveRand, turns = own || orientationRand, seeds = own || rand;
+      const direction = moves() < 0.5 ? -1 : 1, moveX = sideX * direction, moveZ = sideZ * direction;
+      const lane = own ? PORTAL.lane : layout.lane, speed = own ? PORTAL.speed : layout.speed;
+      const moveRange = lane[0] + moves() * lane[1], moveSpeed = speed[0] + moves() * speed[1];
+      const yaw = turns() * Math.PI * 2, cosYaw = Math.cos(yaw), sinYaw = Math.sin(yaw);
       const alongHalf = Math.abs(nx * cosYaw - nz * sinYaw) * rx + Math.abs(nx * sinYaw + nz * cosYaw) * rz;
       const acrossHalf = Math.abs(sideX * cosYaw - sideZ * sinYaw) * rx + Math.abs(sideX * sinYaw + sideZ * cosYaw) * rz + moveRange;
       // Motion is purely lateral: a radial bound keeps every puff offshore
@@ -141,13 +165,24 @@
         baseX: x, baseZ: z, previousX: x, previousZ: z, previousActive: true, turn: 0,
         moveX, moveZ, moveRange, moveSpeed, swing: 0,
         // The second draw is each cloud's clock phase, which keeps a seed's landings where they always were.
-        seed: (rand() * 4294967296) >>> 0, clock: rand(), life: PERMANENT, main: !side, arrival: 0, held: 0, drawn: 0, lift: 0, previousLift: 0,
+        seed: (seeds() * 4294967296) >>> 0, clock: seeds(), life: PERMANENT, main: !side && !own, arrival: 0, held: 0, drawn: 0, lift: 0, previousLift: 0,
         slotSeconds: 0, t0: 0, firstGoneAt: 0, phase: SOLID, progress: 0, warning: -1, windowStart: 0, windowEnd: 0
       };
       cloud.swing = cycleRandom(cloud.seed, 0, 0x7f4a7c15) * Math.PI * 2;
       clouds.push(cloud);
       return cloud;
     };
+    // Gentle terraces (a layout's `terraces`): each landing's share of the drop weighted from a stream of its own, from
+    // seven tenths of an even step to a step and three tenths, so the descent comes in slightly uneven steps with no
+    // plunge; the order never changes (each landing is lower than the one before), and the landings' places across
+    // the course are the same as without.
+    let terrace = null;
+    if (layout.terraces) {
+      const tr = mulberry32(seed ^ 0x2545f491), w = [];
+      for (let i = 0; i < count; i++) w.push(0.7 + tr() * 0.6);
+      const sum = w.reduce((a, b) => a + b, 0); let run = 0;
+      terrace = w.map((v) => (run += v) / sum);
+    }
     for (let i = 0; i < count; i++) {
       if (i >= nextTurn) {
         target = (rand() - 0.5) * 2 * layout.turn;
@@ -160,7 +195,7 @@
       lateral = clamp(lateral, -remaining * layout.sway, remaining * layout.sway);
       const last = remaining === 0, t = (i + 1) * step;
       const along = last ? 1 : t + (rand() - 0.5) * step * alongJitter;
-      const down = last ? 1 : t + (rand() - 0.5) * step * 0.2;
+      const jitter = (rand() - 0.5) * step * 0.2, down = last ? 1 : terrace ? terrace[i] : t + jitter;
       const radial = startDistance - distance * along;
       const x = finish.x + nx * radial + sideX * lateral, z = finish.z + nz * radial + sideZ * lateral;
       const y = start.y - drop * down;
@@ -177,6 +212,23 @@
       const t = 0.35 + sideRand() * 0.3, side = i % 2 ? -firstSide : firstSide, offset = side * (layout.offset[0] + sideRand() * layout.offset[1]);
       addCloud(a.x + (b.x - a.x) * t + sideX * offset, a.y + (b.y - a.y) * t,
         a.z + (b.z - a.z) * t + sideZ * offset, layout.side[0] + sideRand() * layout.side[1], layout.side[2] + sideRand() * layout.side[3], side);
+    }
+    // The world's flips and the portal clouds come from a stream of their own, as a tornado's spots and a gust's place
+    // do, after every landing is laid, so the course is the same with or without them. A flip is only a place along
+    // the way (`line`, metres out from the finish along the course) where the world turns over as the rider reaches
+    // it; it moves no cloud.
+    const eventRand = mulberry32(seed ^ 0x1f83d9ab);
+    const flips = layout.flips.map(([from, to]) => ({ line: startDistance - distance * (from + eventRand() * (to - from)) }));
+    // A portal cloud sweeps fast across the jump between two landings, one in each even share of the course's middle,
+    // its top a little over the landing behind it, so a rider jumping the gap as it passes touches it. Which jump is
+    // settled once every cloud's kind and life are (`gap` is the seeded one it starts from).
+    const portals = [];
+    for (let k = 0; k < layout.portals; k++) {
+      const from = 0.12 + 0.7 * k / layout.portals, to = 0.12 + 0.7 * (k + 1) / layout.portals - 0.06;
+      const i = clamp(Math.round((from + eventRand() * (to - from)) * count), 3, count - 9), a = landings[i], b = landings[i + 1];
+      const portal = addCloud((a.x + b.x) / 2, a.y + PORTAL.over, (a.z + b.z) / 2, PORTAL.r, PORTAL.r, 0, eventRand);
+      portal.kind = "portal"; portal.gap = i;
+      portals.push(portal);
     }
     clouds.sort((a, b) => b.y - a.y);
     for (let i = 0; i < clouds.length; i++) clouds[i].index = i;
@@ -198,7 +250,7 @@
     const specialRand = mulberry32(seed ^ 0x7b1d943f), eligible = [];
     // The second landing is never special, since a run's first two landings never fade.
     for (const cloud of clouds) {
-      if (cloud.y >= landings[0].y || cloud.y <= landings[count - 3].y || cloud === landings[1]
+      if (cloud.y >= landings[0].y || cloud.y <= landings[count - 3].y || cloud === landings[1] || cloud.kind === "portal"
         || pickups.some(pickup => pickup.cloud === cloud)) continue;
       eligible.push(cloud);
     }
@@ -206,7 +258,7 @@
       const j = Math.floor(specialRand() * (i + 1)), cloud = eligible[i];
       eligible[i] = eligible[j]; eligible[j] = cloud;
     }
-    const pool = clouds.length - SPECIAL_SPARE, hop = drop * step * 1.5;
+    const pool = clouds.length - portals.length - SPECIAL_SPARE, hop = drop * step * 1.5;
     const dealt = { boost: layout.boost > 0 ? Math.max(1, Math.round(layout.boost * pool)) : 0,
       bounce: layout.bounce > 0 && layout.bounceMax > 0 ? Math.min(layout.bounceMax, Math.max(1, Math.round(layout.bounce * pool))) : 0 };
     const apart = (cloud) => { for (const other of eligible) if (other.kind === "bounce" && Math.abs(other.y - cloud.y) <= hop) return false; return true; };
@@ -229,7 +281,7 @@
     // with half the least solid gap kept clear at either end. Each slot draws its own place and hidden span.
     const W = timing.warn, GONE = W + timing.fade, gapHalf = timing.gap / 2;
     const expected = count * timing.pace, horizon = expected * 3;
-    const hiddenFor = (cloud, slot) => timing.hidden[0] + cycleRandom(cloud.seed, slot, 0x85157af5) * (timing.hidden[1] - timing.hidden[0]);
+    const hiddenFor = (cloud, slot) => { const gone = cloud.kind === "portal" ? PORTAL.hidden : timing.hidden; return gone[0] + cycleRandom(cloud.seed, slot, 0x85157af5) * (gone[1] - gone[0]); };
     const windowAt = (cloud, slot) => {
       if (cloud.life === PERMANENT) return Infinity;
       const span = GONE + hiddenFor(cloud, slot) + APPEAR_SECONDS;
@@ -261,7 +313,7 @@
     const presence = (cloud) => cloud.arrival * timing.presence[1] + timing.presence[2];
     const schedule = (cloud, shift = 0) => {
       if (cloud.life === PERMANENT) { cloud.slotSeconds = cloud.t0 = cloud.firstGoneAt = Infinity; return; }
-      const range = timing.ordinary;
+      const range = cloud.kind === "portal" ? PORTAL.cycle : timing.ordinary;
       cloud.slotSeconds = range[0] * Math.pow(range[1] / range[0], cycleRandom(cloud.seed, 0, 0x9e6c63d1));
       cloud.t0 = timing.firstWarn - gapHalf + cloud.clock * cloud.slotSeconds + shift;
       cloud.firstGoneAt = windowAt(cloud, 0) + GONE;
@@ -271,6 +323,8 @@
     // were. A run starts and ends on clouds that never fade.
     const lifeRand = mulberry32(seed ^ 0x2545f491), fixed = new Uint8Array(clouds.length);
     for (const k of [0, 1, count - 2, count - 1]) fixed[landings[k].index] = 1;
+    // A portal cloud comes and goes on its own short clock: no rider has to stand on it, so the settling leaves it be.
+    for (const portal of portals) { fixed[portal.index] = 1; portal.life = ORDINARY; }
     for (const cloud of clouds) {
       const along = (cloud.baseX - finish.x) * nx + (cloud.baseZ - finish.z) * nz;
       cloud.arrival = clamp((startDistance - along) / distance, 0, 1) * expected;
@@ -308,7 +362,8 @@
     for (let i = 0; i < n; i++) {
       firstCandidate[i] = foundCandidates.length; firstLink[i] = foundLinks.length;
       for (let j = i + 1; j < n; j++) {
-        if (clouds[j].y > clouds[i].y) continue;
+        // No fairness check counts on a portal cloud, coming and going as it does.
+        if (clouds[j].y > clouds[i].y || clouds[i].kind === "portal" || clouds[j].kind === "portal") continue;
         if (nominal(clouds[i], clouds[j], 1)) foundCandidates.push(j);
         if (nominal(clouds[i], clouds[j], 0)) foundLinks.push(j);
       }
@@ -411,6 +466,39 @@
     // Each special turned white is dealt again to an ordinary white cloud, whose clock already keeps every check a special
     // needs, so the counts hold.
     for (const kind of turned) deal(kind, (cloud) => cloud.life === ORDINARY);
+    // A portal always has somewhere to throw a rider: it takes the jump nearest its seeded one from which a white
+    // main landing that never fades stands a warp on (clouds only swing across the course, so how far on one stands
+    // never changes). Only the portal moves; it keeps its place among the clouds.
+    const outAlong = (x, z) => (x - finish.x) * nx + (z - finish.z) * nz;
+    const throws = (j) => {
+      const a = landings[j], b = landings[j + 1], from = outAlong((a.baseX + b.baseX) / 2, (a.baseZ + b.baseZ) / 2);
+      for (let m = j + 2; m < count - 2; m++) {
+        const c = landings[m], on = from - outAlong(c.baseX, c.baseZ);
+        if (on >= WARP_NEAR && on <= WARP_FAR && c.kind === "normal" && c.life === PERMANENT) return true;
+      }
+      return false;
+    };
+    for (const portal of portals) {
+      let j = portal.gap;
+      for (let d = 1; d < count && !throws(j); d++) for (const next of [portal.gap + d, portal.gap - d]) {
+        if (next >= 3 && next <= count - 9 && throws(next)) { j = next; break; }
+      }
+      if (j !== portal.gap) {
+        const a = landings[j], b = landings[j + 1];
+        portal.gap = j; portal.baseX = (a.baseX + b.baseX) / 2; portal.baseZ = (a.baseZ + b.baseZ) / 2; portal.y = portal.top = a.y + PORTAL.over;
+        portal.arrival = clamp((startDistance - outAlong(portal.baseX, portal.baseZ)) / distance, 0, 1) * expected;
+      }
+      // Its one landing, for the whole run: the white main landing that never fades nearest WARP metres on from it.
+      const from = outAlong(portal.baseX, portal.baseZ);
+      let miss = Infinity;
+      for (let m = j + 2; m < count - 2; m++) {
+        const c = landings[m], on = from - outAlong(c.baseX, c.baseZ);
+        if (on >= WARP_NEAR && on <= WARP_FAR && c.kind === "normal" && c.life === PERMANENT && Math.abs(on - WARP) < miss) { portal.to = c; miss = Math.abs(on - WARP); }
+      }
+    }
+    // The stretches of the course no tornado is brewed over, as distances from the finish [nearer, further]: each
+    // portal's, from CALM past its landing to CALM before the portal itself.
+    const calm = portals.filter(q => q.to).map(q => Object.freeze([Math.hypot(q.to.baseX - finish.x, q.to.baseZ - finish.z) - CALM, Math.hypot(q.baseX - finish.x, q.baseZ - finish.z) + CALM]));
     for (const cloud of clouds) {
       const offset = offsetAt(cloud, 0, wobbleAt(cloud, 0));
       cloud.x = cloud.previousX = cloud.baseX + cloud.moveX * offset;
@@ -422,16 +510,35 @@
     // X-ray, Updraft and grappling hook pickups, each kind spread over its own stretch of the main landings, on plain
     // clouds no pickup holds, clear of the first and last three, from their own stream so nothing above moves.
     const powerRand = mulberry32(seed ^ 0x6a09e667);
+    function placePickup(kind, cloud) {
+      pickups.push({ index: pickups.length, kind, cloud, x: cloud.x, y: cloud.top + PICKUP_LIFT, z: cloud.z, vy: 0, active: true, collected: false, falling: false });
+    }
+    // A hook's landing in its [from, to] stretch, `wider` that share more either side (see HOOK_FLIP): the free one
+    // there before the widest jump, one that never fades if any does, or null.
+    function hookLanding([from, to], wider, free) {
+      const thrown = portals.filter(q => q.to).map(q => [q.gap - 1, landings.indexOf(q.to)]);
+      let best = null, widest = -Infinity;
+      for (let i = Math.round((from - wider) * (count - 1)); i <= Math.round((to + wider) * (count - 1)); i++) {
+        const c = landings[i], next = landings[i + 1];
+        if (!next || !free(i) || thrown.some(([a, b]) => i >= a && i <= b)
+          || flips.some(f => Math.abs(outAlong(c.baseX, c.baseZ) - f.line) < HOOK_FLIP)) continue;
+        // A landing that never fades first (a pickup on a fading one falls with it as it first goes), then the widest jump.
+        const jump = Math.hypot(next.baseX - c.baseX, next.baseZ - c.baseZ) - Math.min(c.rx, c.rz) - Math.min(next.rx, next.rz) + (c.life === PERMANENT ? 1000 : 0);
+        if (jump > widest) { widest = jump; best = c; }
+      }
+      return best;
+    }
+    const free = (i) => i >= 3 && i <= count - 4 && landings[i].kind === "normal" && !pickups.some(p => p.cloud === landings[i]);
     for (const kind of ["xray", "updraft", "hook"]) for (let k = 0, n = layout[kind]; k < n; k++) {
       const [first, span] = STRETCH[kind], want = Math.round((first + span * (k + 0.3 + powerRand() * 0.4) / n) * (count - 1));
       let cloud = null;
+      if (kind === "hook" && layout.hookAt) for (let wider = 0; wider < 4 && !cloud; wider++) cloud = hookLanding(layout.hookAt[k], wider * 0.03, free);
+      if (cloud) { placePickup(kind, cloud); continue; }
       for (let d = 0; d < count && !cloud; d++) for (let side = 0; side < 2 && !cloud; side++) {
-        const i = side ? want - d : want + d, c = landings[i];
-        if (i < 3 || i > count - 4 || c.kind !== "normal" || pickups.some(p => p.cloud === c)) continue;
-        cloud = c;
+        const i = side ? want - d : want + d;
+        if (free(i)) cloud = landings[i];
       }
-      if (cloud) pickups.push({ index: pickups.length, kind, cloud, x: cloud.x, y: cloud.top + PICKUP_LIFT, z: cloud.z,
-        vy: 0, active: true, collected: false, falling: false });
+      if (cloud) placePickup(kind, cloud);
     }
 
     // ---- the clock ----------------------------------------------------------------------------------------------
@@ -512,6 +619,15 @@
         }
       }
     };
+    // Whether a rider at (x, z) has reached the place where the world turns over next, `done` of them behind it.
+    const due = (x, z, done) => done < flips.length && (x - finish.x) * nx + (z - finish.z) * nz <= flips[done].line;
+    // How far along the course (m) a rider at (x, z) is from the place where the world turns over next, `done` of them
+    // behind it: Infinity with none left, negative once past it.
+    const toFlip = (x, z, done) => done < flips.length ? (x - finish.x) * nx + (z - finish.z) * nz - flips[done].line : Infinity;
+    // The landing a portal cloud throws a rider on to: its own, the same all through a run, a plain white main
+    // landing that never fades, WARP_NEAR to WARP_FAR on down the course and never one of the last two. No tornado
+    // stands by it, by the portal or between them (`calm`).
+    const warpTo = (portal) => portal.to || null;
     // Seconds of support this cloud has left by its schedule, read after update: Infinity when it never fades,
     // the time to the end of its fade otherwise, or minus the time until it is back while it is gone.
     const solidLeft = (cloud) => cloud.phase === HIDDEN || cloud.phase === APPEARING ? courseTime - cloud.windowEnd
@@ -553,7 +669,7 @@
       let top = -Infinity;
       for (let i = 0; i < clouds.length; i++) {
         const cloud = clouds[i];
-        if (!cloud.active || cloud.top > ceiling || cloud.top <= top) continue;
+        if (!cloud.active || cloud.kind === "portal" || cloud.top > ceiling || cloud.top <= top) continue;
         if (contains(cloud, x, z, radius)) top = cloud.top;
       }
       return top;
@@ -562,7 +678,7 @@
       let contact = null;
       for (let i = 0; i < clouds.length; i++) {
         const cloud = clouds[i];
-        if (!cloud.active || Math.abs(feet - cloud.top) > 0.1 || contact && cloud.top <= contact.top) continue;
+        if (!cloud.active || cloud.kind === "portal" || Math.abs(feet - cloud.top) > 0.1 || contact && cloud.top <= contact.top) continue;
         if (contains(cloud, x, z, radius)) contact = cloud;
       }
       return contact;
@@ -705,8 +821,9 @@
       return false;
     };
     return { clouds, pickups, layout, timing, horizon, start: begin, update, supportAt, contactAt, touchTime, pickupAt, canRecover, solidLeft,
-      hit, whirl, windowAt, escapes, steadyAt, linked, presence, offsetAt };
+      hit, whirl, windowAt, escapes, steadyAt, linked, presence, offsetAt, landings, flips, portals, calm, due, toFlip, warpTo,
+      keepClear: layout.hookAt ? pickups.filter(p => p.kind === "hook") : [], keepBy: HOOK_CALM };
   };
   BL.cloudHopperCourse = { create, LAYOUT, TIMING, MAX_CLOUDS, CLOUD_DEPTH, APPEAR_SECONDS, PICKUP_LIFT, PICKUP_RADIUS,
-    PERMANENT, ORDINARY, SOLID, WARNING, FADING, HIDDEN, APPEARING };
+    PERMANENT, ORDINARY, SOLID, WARNING, FADING, HIDDEN, APPEARING, PORTAL, WARP, CALM };
 })();
