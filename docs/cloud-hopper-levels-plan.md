@@ -769,9 +769,12 @@ Checked in Node, in the global tier:
 
 ## 10. Level 5: Flipside (added later)
 
-Flipside is the storm's eye at sunrise (06:36, a light `storm` greying of 0.35, no haze of its own): a ring of
-storm towers and banks round the course, slate-dark but gold where they face the rising sun, turning slowly round
-the eye, with lightning striking deep in the wall. Its landings drop a little more
+Flipside is the storm's eye at sunrise (06:36, a light `storm` greying of 0.35, no haze of its own) over a Caribbean
+lagoon: turquoise shallows, white-sand atolls with green tops and palms, reefs and a soft swell, fading into the sea that hazes into
+the sky. Space opens on its horizon as the run goes on, a thin line by the flip and a broad band behind the island at
+the finish, joined to the water and the sky by a glowing line like an aurora, with stars, a spiral galaxy and a nebula
+in it; four fun blimps drift far off, lightning strikes far round the eye, and at the finish the island's lanterns are
+lit and four blimps with searchlights come in over it, one lighting the banana pile. Its landings drop a little more
 than the first cut's (`slope` 0.38) in gently uneven steps (`terraces`). It keeps the rules of sections 2.4 to 2.8 and steps each count a little past Thunderhead's
 (shares are means over eight seeds):
 
@@ -799,6 +802,18 @@ the fading and the tornadoes carry the level. The last jump is every level's: on
 12 m off the coast, with no air jump, jetpack or hook needed. The grappling hook is for clouds alone, as on every
 level; it does not bite the island.
 
+Whale sharks swim over and in the lagoon, built as the real fish is: a broad flat blunt head with the wide mouth at
+its very front and small eyes at its sides, three ridges down each flank, a big first and a small second dorsal fin,
+long swept pectorals and a tall crescent tail whose upper lobe is the longer, dark blue-grey above with the white
+checkerboard of spots and stripes and a pale belly; a slow wave runs down each body to its tail and its pectorals stir.
+Four (about 76 m long) swim slow loops in the air, each under its own stretch of the course and off to one side, its
+tail tip more than 30 m under every cloud near it and 60 m over the sea: looked down on gliding over the turquoise
+before the flip, drifting overhead between the rider and the sea after it. Three (about 63 m) swim in the lagoon
+itself, flat just over its picture and under its swell, tinted toward the water, on loops kept to its painted water
+(never over its sand or atolls) that pass under the course. All turn with the sky, so they stay the right way up to
+the sea. They touch nothing and never stand between the rider and a cloud. `?ch5sharks=air`, `water` or `0` keeps
+only those in the air, only those in the water, or none.
+
 Its three grappling hooks are Thunderhead's pickup and hook, laid where they help (the layout's `hookAt`, a stretch of
 the main landings for each: 5-17%, 25-37% and 64-76% of the way, widened a little where no landing in it will do):
 each on the plain landing in its stretch, free of any other pickup, before the widest jump (one that never fades
@@ -816,8 +831,8 @@ with or without them, so no cloud is ever only for one way up and nothing has to
 place is seeded with the course in a stretch round its halfway mark (`flips`: 40–60% of the way down, 277 m long).
 Every attempt draws a fresh course seed, so the place is somewhere else every time and cannot be learned, and a
 replay's recorded seed gives it back exactly. As the rider reaches it the sky and the sea roll half a turn round the
-course's axis over 2.2 s, the clouds turning over with them, and tip a further 8° down ahead (so the horizon comes down toward the
-island's level in the default view), and they stay: the sea overhead and the sky below, to
+course's axis over 2.2 s, the clouds turning over with them, and tip a further 8° down ahead (so the seam where space
+meets the sky's clouds comes down toward the island's level in the default view), and they stay: the sea overhead and the sky below, to
 the pile. The island does not: it and everything on it are drawn the right way up to the rider, where they are, so
 the run is finished on it as on every level, with the clouds and the sky under it. The rider never
 turns: gravity stays down the screen and the controls stay as they are. It goes on over the course as it was going,

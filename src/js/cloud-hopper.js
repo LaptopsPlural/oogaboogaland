@@ -60,7 +60,7 @@
   // landing, a fall is lost as any other is. It changes nothing of the course.
   const TURN_SECONDS = 2.2, TURN_HOLD = 0.6, TURN_DROP = 8, CLIMB_FALL = 30, FALL_SECONDS = 0.45;
   // How far further the turned-over sky is tilted round the level axis across the course, so that ahead of the rider
-  // its far edges (the sea's, the horizon) sit lower in the view (rad; negative is down ahead).
+  // its far edges (the sea's, the space band's seams) sit lower in the view (rad; negative is down ahead).
   const TILT = -8 * Math.PI / 180;
   // The wind lift: how far over the target cloud's top its arc peaks, how far off a cloud may be to aim at, how long
   // its wind shows round the rider, its fastest speed across, and the least it lifts a rider over where it caught it
@@ -172,7 +172,7 @@
       out.z = about.z + pz * c + ax * py * n + az * along;
       return out;
     };
-    // Once the world has turned over, the sky (and everything that rolls with it: the sea and the storm round it)
+    // Once the world has turned over, the sky (and everything that rolls with it: the sea, the lagoon, the space band)
     // is turned on a further TILT round the level axis across the course, so that ahead of the rider it all sits that
     // much lower in the view; it grows with the roll and is none upright. `tip` turns a point by `angle` round that
     // axis through `about`; `view` takes a point of the run to where the turned view draws it (`t` the roll), and
@@ -838,7 +838,7 @@
       else { removeChild(gogglesOn, goggles); gogglesOn.visible = faceShown; goggles = gogglesOn = null; }
     };
     const clearRoute = (keepMusic = false) => {
-      ghost.hide();
+      ghost.hide(); finishLightsOut();
       if (!keepMusic) { audio.stop(); dockMusicOn = false; }
       cloudFading.fill(0); cloudWarning.fill(0);
       // Cloud meshes belong to the shared island kit and stay cached after a run.
@@ -1338,7 +1338,12 @@
       }
       if (hookHeld && (phase === "ready" || phase === "running")) updateHook(dt);
       whirlOoga();
-      scenery.update(dt, camera);
+      // How far down the course the rider has come, for the scenery that grows with it (Flipside's rift): only while it
+      // races, so the lift up from the island never counts.
+      let progress = 0;
+      if (phase === "running" && actor && course) { const a = actor.root.position, end = course.landings[course.landings.length - 1];
+        progress = Math.max(0, Math.min(1, 1 - Math.hypot(a.x - end.x, a.z - end.z) / (Math.hypot(start.x - end.x, start.z - end.z) || 1))); }
+      scenery.update(dt, camera, progress);
       if (phase === "lifting") {
         age += dt;
         const t = Math.min(1, age / LIFT_SECONDS), k = t * t * (3 - 2 * t), p = platform.position;
@@ -1402,9 +1407,125 @@
       actor.leap.land = 0; actor.leap.thrown = actor.leap.rageThrown = false;
       audio.jump();
     };
+    // ---- Flipside's finish lights ------------------------------------------------------------------------------
+    // After the flip the island is lit from under and reads dark. The island's own lamps are lit and its ambient light
+    // lifted (the hub does it, by `finishLights`), its lanterns with them; and four of the fun blimps wait out beyond
+    // the island from the start, drifting slowly in over it as the rider nears, each on its own slow path, each with a
+    // stage searchlight under it that comes on, the first held on the banana pile and the others sweeping smoothly
+    // over their own parts of the island: a narrow round
+    // cone (SPOT.spread across), warm gold at the lens cooling to blue-white and fading as it falls, a soft glow at the
+    // lens and a bright pool where it lands. The paths are seeded, so every run is the same. Decoration only:
+    // emissive meshes, see-through beams and added light, no lights that cast shadows; all built once, nothing
+    // allocated a frame. Level 5 only.
+    const FINISH_NEAR = 150, FINISH_WAIT = 240, FINISH_HOVER = 70, SPOT = { spread: 0.07, glass: 0.32, pool: 2.6, lens: 2.2 }, BLIMPS = 4;
+    const finishLit = { holder: null, blimps: [], inv: new Float64Array(16), eye: new Float64Array(3) };
+    // A cone along local +x from its lens (x 0) to the floor (x 1), its bands warm to cool; the renderer fades a light
+    // beam along +x, so it is brightest at the lens.
+    const spotCone = () => {
+      const M = BL.models, g = M.geometry(), SIDES = 16, AT = [0, 0.3, 0.65, 1], INKS = [[255, 214, 140], [250, 236, 205], [214, 228, 255]], rows = [];
+      for (const x of AT) { const r = 0.012 + x * SPOT.spread, row = []; for (let i = 0; i < SIDES; i++) { const a = i / SIDES * TAU; row.push(M.pushVert(g, x, Math.cos(a) * r, Math.sin(a) * r)); } rows.push(row); }
+      for (let j = 0; j < AT.length - 1; j++) for (let i = 0; i < SIDES; i++) {
+        const q = [rows[j][i], rows[j + 1][i], rows[j + 1][(i + 1) % SIDES], rows[j][(i + 1) % SIDES]];
+        M.face(g, q, INKS[j], { emissive: 1 }); M.face(g, [...q].reverse(), INKS[j], { emissive: 1 });
+      }
+      g.glass = SPOT.glass; g.lightBeam = 1.12; g.castShadow = false;
+      return g;
+    };
+    // Added light on a square, from a radial paint: the lens glow and the pool.
+    const softLight = (stops, ring) => {
+      const canvas = document.createElement("canvas"); canvas.width = canvas.height = 128;
+      const paint = canvas.getContext("2d"), gr = paint.createRadialGradient(64, 64, 0, 64, 64, 62);
+      for (const [at, rgba] of stops) gr.addColorStop(at, rgba);
+      paint.fillStyle = gr; paint.fillRect(0, 0, 128, 128);
+      if (ring) { paint.strokeStyle = ring; paint.lineWidth = 3; paint.shadowColor = ring; paint.shadowBlur = 6; paint.beginPath(); paint.arc(64, 64, 44, 0, TAU); paint.stroke(); }
+      const image = new Image(); image.src = canvas.toDataURL("image/png");
+      const g = BL.models.panel({ tilesX: 1, tilesY: 1, color: "#000000" });
+      g.castShadow = false; g.cutawayPreserve = true;
+      g.imageSurface = { asset: { width: 128, height: 128, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "add", bright: 1.6 };
+      return g;
+    };
+    const buildFinishLights = () => {
+      if (finishLit.holder || !BL.models?.panel || !BL.cloudHopperSky.farBlimp) return;
+      const h = finishLit.holder = createNode({ sightHidden: true, visible: false });
+      addChild(root, h);
+      const cone = spotCone(), lens = softLight([[0, "rgba(255,250,235,1)"], [0.2, "rgba(255,215,140,0.75)"], [0.55, "rgba(255,190,110,0.18)"], [1, "rgba(255,180,100,0)"]]);
+      const pool = softLight([[0, "rgba(255,248,230,0.7)"], [0.35, "rgba(250,240,215,0.42)"], [0.65, "rgba(235,236,250,0.14)"], [1, "rgba(220,230,255,0)"]]);
+      const rand = BL.math.mulberry32(5150), roam = Math.min(34, (ctx.mainlandRadius || 60) * 0.45);
+      for (let k = 0; k < BLIMPS; k++) {
+        const b = createNode({ geometry: BL.cloudHopperSky.farBlimp(k % 4), sightHidden: true, scale: { x: 1.6, y: 1.6, z: 1.6 } });
+        const c = createNode({ geometry: cone, sightHidden: true, visible: false }), l = createNode({ geometry: lens, sightHidden: true, visible: false, scale: { x: SPOT.lens, y: SPOT.lens, z: SPOT.lens } });
+        const p = createNode({ geometry: pool, sightHidden: true, visible: false, rotation: { x: -Math.PI / 2, y: 0, z: 0 } });
+        addChild(h, b, c, l, p);
+        // Where it hovers (round the island, a quarter turn apart), the slow drift about there, and the sweep of its
+        // spot over its own part of the island: each two sines of its own rates and phases.
+        const a = (k + 0.15 + rand() * 0.2) / BLIMPS * TAU, r = 18 + rand() * 8;
+        finishLit.blimps.push({ b, c, l, p, k, hx: Math.cos(a) * r, hz: Math.sin(a) * r, hy: 28 + rand() * 9, out: 25 + rand() * 20, back: 55 + rand() * 25,
+          drift: [0.05 + rand() * 0.05, 0.04 + rand() * 0.05, rand() * TAU, rand() * TAU],
+          // The first keeps its spot on the banana pile, swaying a little round it; the others roam.
+          sweep: k === 0 ? [0, 0, 0.8, 0.3, 0.23, 0, 1.3] : [Math.cos(a) * roam * 0.45, Math.sin(a) * roam * 0.45, roam * (0.35 + rand() * 0.2), 0.11 + rand() * 0.07, 0.08 + rand() * 0.07, rand() * TAU, rand() * TAU] });
+      }
+    };
+    // The lights out and the pile's glow gone, as a run is cleared away or another level is chosen.
+    const finishLightsOut = () => {
+      if (finishLit.holder) finishLit.holder.visible = false;
+      if (ctx.pileGlow) ctx.pileGlow(0);
+    };
+    const updateFinishLights = () => {
+      if (!finishLit.holder) return;
+      const on = level.id === 5 && (phase === "running" || phase === "won") && !!actor;
+      finishLit.holder.visible = on;
+      if (!on) { finishLightsOut(); return; }
+      const t = displayTime, gx = liftGoal.x, gz = liftGoal.z, base = ctx.pileTop() - 0.4;
+      finishLit.holder.position.x = gx; finishLit.holder.position.y = base; finishLit.holder.position.z = gz;
+      // In over the island as the rider nears: from far off to hovering over it as it comes from FINISH_NEAR to two
+      // thirds of that; then the spots come on over the next stretch.
+      // Waiting beyond the island from the start, on its far side from the way the course comes in (so none is ever
+      // behind the rider), and drifting slowly in over it as the rider comes from FINISH_WAIT to FINISH_HOVER away.
+      const a = actor.root.position, d = Math.hypot(a.x - gx, a.z - gz), arrive = Math.max(0, Math.min(1, (FINISH_WAIT - d) / (FINISH_WAIT - FINISH_HOVER)));
+      const away = Math.hypot(start.x - gx, start.z - gz) || 1, ux = (gx - start.x) / away, uz = (gz - start.z) / away;
+      const lamp = Math.max(0, Math.min(1, (FINISH_NEAR * 0.75 - d) / (FINISH_NEAR / 4))), ease = arrive * arrive * (3 - 2 * arrive), lit = lamp * lamp * (3 - 2 * lamp);
+      // The eye in the holder's frame (last frame's), so a beam the camera comes into hides rather than fill the view.
+      const M4 = BL.math.mat4, inv = finishLit.inv, eye = finishLit.eye;
+      M4.invert(inv, finishLit.holder.world); M4.transformPoint(eye, inv, camera.position.x, camera.position.y, camera.position.z);
+      for (const bl of finishLit.blimps) {
+        const [w1, w2, p1, p2] = bl.drift, b = bl.b;
+        const hx = bl.hx + Math.sin(t * w1 + p1) * 5, hz = bl.hz + Math.sin(t * w2 + p2) * 5;
+        const r = Math.hypot(bl.hx, bl.hz) || 1, wx = bl.hx + bl.hx / r * bl.out + ux * bl.back, wz = bl.hz + bl.hz / r * bl.out + uz * bl.back;
+        b.visible = true;
+        b.position.x = wx + (hx - wx) * ease; b.position.z = wz + (hz - wz) * ease;
+        b.position.y = bl.hy + (1 - ease) * 8 + Math.sin(t * 0.4 + bl.k) * 0.8;
+        // Side on to the island while it waits, then turning with its drift once over it.
+        b.rotation.y = Math.atan2(wz, -wx) * (1 - ease) + Math.atan2(-Math.cos(t * w1 + p1) * w1, Math.cos(t * w2 + p2) * w2) * ease;
+        const show = lit > 0.01;
+        bl.c.visible = bl.l.visible = bl.p.visible = show;
+        if (!show) continue;
+        // Where its spot lands now, on the ground there; the cone from the lens under the gondola to it.
+        const [cx, cz, roam, s1, s2, q1, q2] = bl.sweep, tx = cx + Math.sin(t * s1 + q1) * roam, tz = cz + Math.sin(t * s2 + q2) * roam;
+        // The banana spot's pool lies on the ground under the pile, which hides its middle: the pile itself is what it
+        // lights (`pileGlow`), the pool only a warm glow round its foot.
+        const ground = (ctx.groundAt ? ctx.groundAt(gx + tx, gz + tz) : base) - base + 0.15;
+        if (bl.k === 0 && ctx.pileGlow) ctx.pileGlow(0.45 * lit);
+        const lx = b.position.x, ly = b.position.y - 3.6, lz = b.position.z;
+        const dx = tx - lx, dy = ground - ly, dz = tz - lz, flat = Math.hypot(dx, dz), len = Math.hypot(flat, dy);
+        bl.c.position.x = bl.l.position.x = lx; bl.c.position.y = bl.l.position.y = ly; bl.c.position.z = bl.l.position.z = lz;
+        bl.c.rotation.y = Math.atan2(-dz, dx); bl.c.rotation.z = Math.atan2(dy, flat);
+        bl.c.scale.x = len; bl.c.scale.y = bl.c.scale.z = len * lit;
+        // How near the eye is to the beam's axis, along its length: within NEAR of it the cone is hidden.
+        const ex = eye[0] - lx, ey = eye[1] - ly, ez = eye[2] - lz, along = Math.max(0, Math.min(len, (ex * dx + ey * dy + ez * dz) / (len || 1)));
+        bl.c.visible = Math.hypot(ex - dx / (len || 1) * along, ey - dy / (len || 1) * along, ez - dz / (len || 1) * along) > 2.5 + along * SPOT.spread;
+        // The lens glow faces down the beam; the pool lies on the ground, as wide as the cone there.
+        bl.l.rotation.y = Math.atan2(dx, dz); bl.l.rotation.x = -Math.atan2(dy, flat) + Math.PI;
+        bl.l.scale.x = bl.l.scale.y = bl.l.scale.z = SPOT.lens * (0.4 + 0.6 * lit);
+        bl.p.position.x = tx; bl.p.position.y = ground; bl.p.position.z = tz;
+        bl.p.scale.x = bl.p.scale.y = bl.p.scale.z = Math.max(SPOT.pool, len * SPOT.spread * 2.2) * (bl.k === 0 ? 1.8 : 1) * lit;
+      }
+    };
     const keepGhost = () => { ghost.record(seconds, actor); ghost.update(seconds); };
     const postUpdate = () => {
       // Swept up by a tornado, the Ooga spins round over its top behind the DQ card too, until a replay or exit.
+      // (Whatever the level: lights left from a Level 5 run go out the moment another level is chosen.)
+      if (level.id === 5) buildFinishLights();
+      updateFinishLights();
       if (swept >= 0) { sweepStep(); return; }
       // The rider's ghost (the recording and the one shown) keeps on through the flip's fall and every warp, which the
       // run's other work waits out: the race clock runs on, and a warp's unseen Ooga is recorded unseen.
@@ -1856,6 +1977,7 @@
       c2.restore();
     };
     const dispose = () => {
+      if (finishLit.holder) removeChild(root, finishLit.holder);
       cancel(); overlay.dispose(); ghost.dispose(); clearRoute(); scenery.dispose(); for (const t of tornadoes) t.dispose(); gust.dispose();
       audio.dispose();
       document.removeEventListener("visibilitychange", onVisibility);
@@ -1946,6 +2068,10 @@
       // Flipside's roll: how far the world has turned (radians), whether it is turning, and a climb under way.
       get turn() { return turn; }, get tilt() { return tiltOf(turn); }, get turnAxis() { return turnAxis; }, get turning() { return turning >= 0; }, get lowering() { return lowering; }, get climbing() { return climbing; }, get rescued() { return rescued; },
       get turns() { return turns; }, get warping() { return warping >= 0; },
+      // Flipside lights its finish: 1 asks the hub to light the island's own lamps and lanterns once the world has turned.
+      get finishLights() { return level.id === 5 ? 1 : 0; },
+      // Where the banana pile stands, for debugging.
+      get goal() { return liftGoal; },
       // Where a rescued fall from the gust is put back, for the tests.
       get checkpoint() { return checkpoint; },
       // The wind lift's last aim: the landing, where its middle was to be as the rider came down, and the flight's time.
