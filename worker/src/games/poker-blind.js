@@ -7,8 +7,9 @@
 // out and it starts again without them: nothing to refund, nothing learned. Seats are frozen meanwhile (poker.js), and
 // the deal is fixed when it begins.
 //   keys     each seat's hand key X, board key B and encryption key E, each with a proof of possession over the hand
-//            and seat (`bl-key`); the table makes its NPCs' and proves them the same way. Every page checks every key's
-//            proofs before it builds on them, so no key can be chosen to cancel the others out.
+//            and seat, and all three signed by the person's device identity (`bl-key`; poker-identity.js); the table
+//            makes its NPCs' and proves them the same way. Every page checks every key's proofs and identity before it
+//            builds on them, so no key can be chosen to cancel the others out, and pins each player's identity.
 //   shuffle  each person in seat order re-encrypts and permutes the deck with a proof (`bl-shuffle`); NPCs never shuffle.
 //            The table derives each deck without checking its proofs (`applyShuffle`); a page that finds a switch that
 //            fails names it (`bl-bad`), and the table checks that one switch: whoever is wrong is dropped.
@@ -33,8 +34,10 @@
 import "../../../src/js/poker-crypto.js";
 import "../../../src/js/poker-escrow.js";
 import "../../../src/js/poker-rules.js";
+import "../../../src/js/poker-proof.js";
+import "../../../src/js/poker-identity.js";
 
-const C = globalThis.BL.pokerCrypto, E = globalThis.BL.pokerEscrow, R = globalThis.BL.pokerRules;
+const C = globalThis.BL.pokerCrypto, E = globalThis.BL.pokerEscrow, R = globalThis.BL.pokerRules, I = globalThis.BL.pokerIdentity;
 export const BLIND_PROTOCOL = "ooga-poker-hosted-blind-v4";
 // Windows, ms: a page's keys, a page's shuffle (a phone takes many seconds), the checks of every shuffle (ACK_MS and
 // ACK_EACH_MS a shuffle), the escrow, the pieces' check, the bundle; a share during play before its holder counts as gone,
@@ -50,7 +53,8 @@ const pairs = (list, ok) => Array.isArray(list) && list.length <= 64 && list.eve
 export const parseBlind = (m) => {
   if (!HEX64.test(m.n)) return null;
   const t = m.t;
-  if (t === "bl-key") return POINT.test(m.x) && POINT.test(m.b) && POINT.test(m.e) && isSig(m.px) && isSig(m.pb) ? { t, n: m.n, x: m.x, b: m.b, e: m.e, px: m.px, pb: m.pb } : null;
+  if (t === "bl-key") return POINT.test(m.x) && POINT.test(m.b) && POINT.test(m.e) && isSig(m.px) && isSig(m.pb) && POINT.test(m.id) && /^[0-9a-f]{128}$/.test(m.ids)
+    ? { t, n: m.n, x: m.x, b: m.b, e: m.e, px: m.px, pb: m.pb, id: m.id, ids: m.ids } : null;
   if (t === "bl-shuffle") return Array.isArray(m.gates) ? { t, n: m.n, gates: m.gates } : null;
   if (t === "bl-ack") return HEX64.test(m.root) && Number.isInteger(m.dealer) && Array.isArray(m.inHand) && m.inHand.length === R.SEATS && isSig(m.sig) ? { t, n: m.n, root: m.root, dealer: m.dealer, inHand: m.inHand.map(Boolean), sig: m.sig } : null;
   if (t === "bl-bad") return Number.isInteger(m.seat) && Number.isInteger(m.gate) ? { t, n: m.n, seat: m.seat, gate: m.gate } : null;
@@ -69,9 +73,10 @@ export const parseBlind = (m) => {
 /**
  * One table's blind dealing. `rules` is the table's (poker-rules.js); `changed()` tells the table something moved outside
  * a call it made (a queued check finished); `misdeal(at, reason, stage, seats)` logs a refund; `drop(seat)` sits a person
- * out of the hand being set up; `away(seat)` says since when a person's page has been closed, or null.
+ * out of the hand being set up; `away(seat)` says since when a person's page has been closed, or null; `who(seat)` is the
+ * login of the person at a seat, as their own socket says.
  */
-export const createBlind = ({ table, rules, changed, misdeal, drop, away }) => {
+export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = () => "" }) => {
   let hand = null, queue = Promise.resolve();
   const out = [];
   const people = () => hand.roster.filter(([, person]) => person).map(([seat]) => seat);
@@ -296,10 +301,12 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away }) => {
     if (m.t === "bl-key") {
       if (hand.phase !== "keys" || keys) return;
       if ([...hand.keys.values()].some((k) => k.x === m.x || k.b === m.b || k.e && k.e === m.e)) return;
+      const login = who(seat);
       if (!await C.signatureValid(m.x, "hand-key", [hand.context, seat, m.b, m.e], m.px) || !await C.signatureValid(m.b, "board-key", [hand.context, seat], m.pb)) return;
+      if (!await I.verify(m.id, [hand.context, seat, login, m.x, m.b, m.e], m.ids)) return;
       if (!live() || hand.phase !== "keys" || hand.keys.has(seat)) return;
       hand.keys.set(seat, { x: m.x, b: m.b, e: m.e });
-      emit({ k: "key", seat, x: m.x, b: m.b, e: m.e, px: m.px, pb: m.pb });
+      emit({ k: "key", seat, x: m.x, b: m.b, e: m.e, px: m.px, pb: m.pb, login, id: m.id, ids: m.ids });
       if (hand.keys.size === hand.roster.length) keysDone(at);
       return;
     }

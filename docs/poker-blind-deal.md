@@ -20,6 +20,27 @@ Each seat has three keys for the hand. People's pages make their own; the table 
 
 The hand key's proof of possession also covers `B` and `E`, so the table can't swap them. The table proves its NPCs' keys the same way, and every page checks every key's proofs before building on any of them.
 
+## Knowing who you play
+
+Everything a page sees arrives through the table, so on its own a page can't tell whether "the other players" are real. A malicious table could invent them for one page and read its cards. Two things the table can't fake close that gap (`src/js/poker-identity.js`):
+
+- **A device identity per account.**
+  - Each browser makes an ECDSA P-256 signing key with Web Crypto, keeps it in IndexedDB, and its private half can never be exported.
+  - It signs the page's per-hand keys, bound to the hand, the seat and the player's login.
+  - The table checks the signature against the login the player's own socket signed in as, and every page checks it again. A per-hand key is never accepted without it.
+- **Pinning.** Each page pins each login's identity the first time it sees it (localStorage `ooga-poker-pins`, up to four devices per login).
+  - **Known:** the identity is pinned for that login.
+  - **New:** first time this browser has seen that login.
+  - **Changed:** another identity is pinned for that login. The page warns that the player is on a device it hasn't seen, and to compare the hand code before trusting the hand.
+- **The hand code.** Once the deck is agreed, each page shows eight digits in the table panel ("Hand code 1234 5678"), made from the deck's digest and every player's seat, login and identity as that page saw them.
+  - If everyone at the table reads the same code, everyone saw the same players and the same deck.
+  - A table that showed anyone a different player can't make the codes match.
+  - Players at a table share voice, so comparing takes a few seconds.
+
+What this doesn't do:
+- **A first meeting on a brand-new device** is trust on first use, until someone compares codes.
+- **Pins live in one browser.** Clearing site data starts over.
+- **The table itself still sees logins.** It knows which player sits where, as it always has.
 ## Setting a hand up
 
 Nothing is dealt and no blind is posted until every step below is done.
@@ -106,7 +127,7 @@ The setup and the hand were reviewed adversarially: by us, and by an independent
   - colluding players sharing their cards with each other
   - one person playing several seats
   - the table falsely saying someone is gone. That's public, and it can make a censored player's hand muck.
-  - **a table that actively impersonates the other players.** Every message reaches a page through the table, and a page has no way to check which keys belong to which account. A table that invents a whole set of "other players" for one page could therefore read that page's cards. Stopping this needs each player's per-hand keys signed by a long-term key tied to their account, checked out of band. That's the next step. Until then, blind dealing protects against a table that's curious and passes messages honestly, not against one that is actively malicious and rewrites them.
+  - **a table that impersonates the other players,** unless someone notices. Device identities, pinning and the hand code (above) make it detectable. A changed identity is flagged, and a hand code that doesn't match is proof. But it's only stopped if players compare codes, or already know each other's devices.
   - many colluders leaving together so that one friend still in the hand avoids losing to a stronger hand. Under `forfeit` the leavers lose what they put in, so it costs the group.
 
 ## Cost and limits

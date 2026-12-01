@@ -1,6 +1,6 @@
 // A person's part in a blind hand at a hosted table (#974; worker/src/games/poker-blind.js, docs/poker-blind-deal.md):
 // the page's side of the encrypted deck and its board-key escrow (poker-escrow.js), loadable in Node for the Worker's
-// tests. `create({ table, send })` gives one seat's client: `heard(msg)` takes the table's `blind` events,
+// tests. `create({ table, send, login })` gives one seat's client: `heard(msg)` takes the table's `blind` events,
 // `act(view, seat, game)` answers what the table's state asks of this seat, and `cards(seat, game)` opens this seat's own
 // two cards. Experimental and unaudited.
 //
@@ -13,11 +13,16 @@
 // an escrow partial only for a seat the table has said is gone, for a dealt board card or that seat's own cards at a
 // showdown it reached all in. Never a burn or an undealt card. Whatever the table's view says it still owes after
 // RESEND_MS it sends again, so one lost message never makes it look gone.
+//
+// Who it plays (poker-identity.js): its per-hand keys go out signed by this browser's identity for its login, and it
+// accepts no other person's keys without their identity's signature. It pins each login's identity the first time and
+// says when one is new or has changed (`identity()`), and gives the hand's code once the deck is agreed: the same code on
+// every page means everyone saw the same players, which a table impersonating someone cannot arrange.
 (() => {
   "use strict";
   const scope = typeof window === "undefined" ? globalThis : window;
   const BL = scope.BL = scope.BL || {};
-  const C = () => BL.pokerCrypto, E = () => BL.pokerEscrow, R = () => BL.pokerRules;
+  const C = () => BL.pokerCrypto, E = () => BL.pokerEscrow, R = () => BL.pokerRules, I = () => BL.pokerIdentity;
   const RESEND_MS = 5000;
 
   // The deal's positions from the public table after the deal: its button and who is in (poker-rules.js `dealPositions`).
@@ -32,11 +37,11 @@
     return ok;
   };
 
-  const create = ({ table, send }) => {
+  const create = ({ table, send, login = "" }) => {
     let h = null;
     const fresh = (n) => ({ n, context: null, keys: new Map(), keysChecked: false, shuffles: [], root: "", deck: null, agreed: null, acks: new Map(), bundles: new Map(),
       bundlesChecked: false, escrows: new Map(), allins: new Map(), gone: new Set(), cancelled: "", x: null, b: null, enc: null, xHex: "", bHex: "", mine: null, split: null,
-      pieces: new Map(), deal: null, out: new Map(), sent: { b: new Set(), partials: new Set() }, busy: false, broken: "" });
+      pieces: new Map(), deal: null, out: new Map(), sent: { b: new Set(), partials: new Set() }, busy: false, broken: "", seen: new Map() });
     const heard = (msg) => {
       if (!msg || msg.t !== "blind" || typeof msg.n !== "string" || !Array.isArray(msg.e)) return;
       if (!h || h.n !== msg.n) { dispose(); h = fresh(msg.n); }
@@ -65,7 +70,15 @@
         if (!k || seen.has(k.x) || seen.has(k.b)) return false;
         seen.add(k.x); seen.add(k.b);
         if (!await C().signatureValid(k.x, "hand-key", [h.context, seat, k.b, k.e || ""], k.px) || !await C().signatureValid(k.b, "board-key", [h.context, seat], k.pb)) { h.broken = "A key without its proof"; return false; }
-        if (people().includes(seat) && !k.e) return false;
+        if (people().includes(seat)) {
+          // A person's keys only with their identity's signature over them, under the login the table says they are.
+          if (!k.e || typeof k.login !== "string" || !k.login || !await I().verify(k.id, [h.context, seat, k.login, k.x, k.b, k.e], k.ids)) { h.broken = "A player's keys without their identity"; return false; }
+          if (!h.seen.has(seat)) {
+            const status = I().status(k.login, k.id);
+            if (status === "new") I().pin(k.login, k.id);
+            h.seen.set(seat, { seat, login: k.login, id: k.id, status });
+          }
+        }
       }
       h.keysChecked = true;
       return true;
@@ -115,7 +128,9 @@
       if (view.phase === "keys") {
         if (resend("key", !got.key)) return;
         h.x = C().player(); h.b = C().player(); h.xHex = h.x.checkpoint(); h.bHex = h.b.checkpoint(); h.enc = E().encryptionKey();
-        sendOnce("key", { t: "bl-key", n, x: h.x.publicKey, b: h.b.publicKey, e: h.enc.public, px: await h.x.sign("hand-key", [h.context, seat, h.b.publicKey, h.enc.public]), pb: await h.b.sign("board-key", [h.context, seat]) });
+        const me = await I().load(login), keys = [h.x.publicKey, h.b.publicKey, h.enc.public];
+        sendOnce("key", { t: "bl-key", n, x: keys[0], b: keys[1], e: keys[2], px: await h.x.sign("hand-key", [h.context, seat, keys[1], keys[2]]), pb: await h.b.sign("board-key", [h.context, seat]),
+          id: me.public, ids: await I().sign(me, [h.context, seat, login, ...keys]) });
       } else if (view.phase === "shuffle" && view.shuffler === seat) {
         if (resend("shuffle", true) || !await keysOk()) return;
         const k = people().indexOf(seat), r = await deckOf(k);
@@ -241,7 +256,16 @@
       });
     };
     const dispose = () => { if (h) { if (h.x) h.x.dispose(); if (h.b) h.b.dispose(); if (h.enc) h.enc.player.dispose(); } h = null; };
-    return { heard, act, cards, dispose, get hand() { return h; } };
+    /** Who this page plays, as it checked them: each person's seat, login and whether their identity is known here, new
+     * or changed; and, once the deck is agreed, the hand's code to compare by voice. Null before the keys are checked. */
+    const identity = () => {
+      if (!h || !h.keysChecked) return null;
+      const people = [...h.seen.values()];
+      return { people, changed: people.filter(p => p.status === "changed").map(p => p.login), code: h.root ? I().code(h.root, people) : "" };
+    };
+    /** The player at this table trusts a login's new identity (a device of theirs): pinned from now on. */
+    const trust = (who) => { if (h) for (const p of h.seen.values()) if (p.login === who) { I().pin(p.login, p.id); p.status = "known"; } };
+    return { heard, act, cards, identity, trust, dispose, get hand() { return h; } };
   };
   BL.pokerBlindSeat = Object.freeze({ create, layout, allowed });
 })();

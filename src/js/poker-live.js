@@ -58,7 +58,18 @@
     const blindAct = (s) => {
       if (!blindSeat || !s.blind || !s.you || s.you.seat < 0 || blindWork) return;
       blindWork = true;
-      blindSeat.act(s.blind, s.you.seat, s.game).catch(e => notice("Blind deal: " + e.message)).finally(() => { blindWork = false; if (last && last.blind) blindAct(last); });
+      blindSeat.act(s.blind, s.you.seat, s.game).catch(e => notice("Blind deal: " + e.message)).finally(() => { blindWork = false; warnIdentity(); if (last && last.blind) blindAct(last); });
+    };
+    // A player whose device identity this browser has not seen for them before, when it had pinned another: said once a
+    // hand, with the code to compare by voice (poker-identity.js).
+    let warned = "";
+    const warnIdentity = () => {
+      const id = blindSeat && blindSeat.identity();
+      if (!id || !id.changed.length) return;
+      const key = blindSeat.hand.n + id.changed.join(",");
+      if (warned === key) return;
+      warned = key;
+      notice(`${id.changed.join(", ")} ${id.changed.length === 1 ? "is" : "are"} playing from a device this browser has not seen for them. Compare the hand code by voice before trusting this hand.`);
     };
     // This seat's own two cards, opened here, in place of the face-down pair the table sends.
     const ownCards = (s) => {
@@ -113,7 +124,7 @@
       if (link) link.close();
       selected = i; last = null; pending = -1;
       if (blindSeat) blindSeat.dispose();
-      blindSeat = BL.pokerBlindSeat ? BL.pokerBlindSeat.create({ table: i, send: m => link && link.send(m) }) : null;
+      blindSeat = BL.pokerBlindSeat ? BL.pokerBlindSeat.create({ table: i, send: m => link && link.send(m), login: BL.net.state.me ? BL.net.state.me.login : "" }) : null;
       link = BL.gameNet.open("poker", `table-${i + 1}`, { other: msg => { if (msg.t === "blind" && blindSeat) { blindSeat.heard(msg); if (last) { blindAct(last); snapshots[i] = { ...ownCards(last), clock: null, fairPhase: fairOf(last.game.phase) }; revisions[i]++; changed(); } } }, state: msg => {
         const s = msg.s;
         if (!s || s.v !== 1 || s.table !== i) return;
@@ -175,7 +186,8 @@
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },
       get fairness() {
         const p = last && last.proof, hand = p && (p.hand || p.next);
-        return { phase: last ? fairPhase() : "idle", root: hand ? hand.deck : "", exportable: !!(p && p.last) };
+        const id = last && last.blind && blindSeat ? blindSeat.identity() : null;
+        return { phase: last ? fairPhase() : "idle", root: hand ? hand.deck : "", exportable: !!(p && p.last), code: id ? id.code : "", changed: id ? id.changed : [] };
       },
       get connection() { return failed || link && link.state === "refused" ? "failed" : link && link.state === "live" ? "live" : "connecting"; },
       // A move in flight; a dropped link lets it go, since the state after the reconnect answers for the table.

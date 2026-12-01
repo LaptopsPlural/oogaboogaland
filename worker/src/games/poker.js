@@ -113,7 +113,7 @@ const keptStack = (kept) => kept && Number.isSafeInteger(kept.stack) && kept.sta
 const draw = (range) => range[0] + Math.random() * (range[1] - range[0]);
 /** A person's name in the rules and wherever a signed-out page looks: their seat's label. */
 const label = (at) => `Player ${at + 1}`;
-const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan", "seedPause", "seedMisses", "blindOut", "blindMisses", "blindSkip", "blindClean"];
+const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan", "seedPause", "seedMisses", "blindOut", "blindMisses", "blindSkip", "blindClean", "login"];
 
 const create = (now, env, name = "", host = null) => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
@@ -231,7 +231,9 @@ const create = (now, env, name = "", host = null) => {
     // A person who stopped answering while a blind hand was set up sits out of it, and is back once their page is.
     // Each repeat doubles how many hands they sit out (`blindSkip`), so failing setups on purpose only costs them.
     drop: (seat) => blindDrop(seat),
-    away: (seat) => { const s = rules.snapshot(null).seats[seat], q = s ? personAt(s.id) : null; return q && !q.connected ? q.awayAt : null; } });
+    away: (seat) => { const s = rules.snapshot(null).seats[seat], q = s ? personAt(s.id) : null; return q && !q.connected ? q.awayAt : null; },
+    // The login a seat's own socket signed in as: what each page pins that seat's identity under.
+    who: (seat) => { const s = rules.snapshot(null).seats[seat], q = s ? personAt(s.id) : null; return q ? q.login : ""; } });
   // A person a blind hand's setup sat out, back once their page answers again (between hands).
   const backIn = (q) => { if (q.blindOut && !(q.blindSkip > 0) && !rules.playing && !(blind && blind.active)) { q.blindOut = false; rules.back(q.seatId); } };
   // Who a blind hand is set up for: every funded seat not sitting out, and whether a person holds it.
@@ -463,9 +465,9 @@ const create = (now, env, name = "", host = null) => {
       if (!rules.playing && !nextHandAt) nextHandAt = at + FIRST_DEAL_MS;
       if (p.watcher) return;
       let q = people.get(p.id);
-      if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), connected: false, awayAt: 0,
+      if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), login: String(p.login || "").slice(0, 64), connected: false, awayAt: 0,
         stack: keptStack(kept), bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post" });
-      q.connected = true; q.awayAt = 0;
+      q.connected = true; q.awayAt = 0; q.login = String(p.login || "").slice(0, 64);
       backIn(q);
       if (blind && blind.active && seatOf(q) >= 0) blindOut.push([[q.id], blind.history()]);
     },

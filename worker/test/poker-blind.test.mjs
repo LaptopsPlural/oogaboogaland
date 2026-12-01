@@ -20,7 +20,7 @@ const setup = ({ count = 2, now = 1.7e12, tamper = null } = {}) => {
   for (const x of pages) {
     g.join(x.p, now);
     g.message(x.p, { t: "sit", seat: x.seat }, now);
-    x.client = SeatClient.create({ table: BLIND_TABLES[0], send: (m) => {
+    x.client = SeatClient.create({ table: BLIND_TABLES[0], login: x.p.login, send: (m) => {
       if (x.left) return;
       if (tamper === x.p.id && m.t === "bl-shuffle") m = { ...m, gates: m.gates.map((gate, i) => i ? gate : { ...gate, proof: [...gate.proof.slice(0, 5), "0".repeat(63) + "1"] }) };
       // Junk sealed to every holder: the piece inside cannot be opened.
@@ -300,6 +300,43 @@ test("failing a setup on purpose doubles how many hands are sat out", () => {
   drop(free[0]); assert.equal(q.blindSkip, 1);
   drop(free[0]); assert.equal(q.blindSkip, 3);
   assert.equal(g.debug.rules.snapshot(null).seats[free[0]].state, "sittingOut");
+});
+
+test("every page sees every player's identity and the same hand code; a different player shown to one page changes its code", { timeout: 180000 }, async () => {
+  const { g, pages, clock, pump } = setup();
+  clock.now += FIRST_DEAL_MS;
+  await pump(() => dealt(g) && !g.debug.blind.waiting, 400);
+  const ids = pages.map((x) => x.client.identity());
+  assert.ok(ids.every((id) => id && id.code && id.people.length === 2), JSON.stringify(ids));
+  assert.equal(ids[0].code, ids[1].code, "the same code on every page");
+  assert.deepEqual(ids[0].people.map((p) => p.login).sort(), ["p1", "p2"]);
+  // Had the table shown page 1 someone else in page 2's seat, page 1's code would not match.
+  const I = globalThis.BL.pokerIdentity, other = await I.load("someone-else");
+  const forged = ids[0].people.map((p) => p.login === "p2" ? { ...p, id: other.public } : p);
+  assert.notEqual(I.code(pages[0].client.hand.root, forged), ids[1].code);
+});
+
+test("a player's keys are refused without their identity's signature, or signed for another login", async () => {
+  const { g, pages, clock } = setup();
+  clock.now += FIRST_DEAL_MS;
+  g.step(clock.now);
+  const C = globalThis.BL.pokerCrypto, E = globalThis.BL.pokerEscrow, I = globalThis.BL.pokerIdentity, h = g.debug.blind.debug.hand, seat = pages[0].seat;
+  const x = C.player(), b = C.player(), e = E.encryptionKey(), px = await x.sign("hand-key", [h.context, seat, b.publicKey, e.public]), pb = await b.sign("board-key", [h.context, seat]);
+  const wrong = await I.load("not-p1"), ids = await I.sign(wrong, [h.context, seat, "not-p1", x.publicKey, b.publicKey, e.public]);
+  assert.equal(poker.parse({ t: "bl-key", n: h.context.nonce, x: x.publicKey, b: b.publicKey, e: e.public, px, pb }), null, "no identity: unreadable");
+  g.message(pages[0].p, { t: "bl-key", n: h.context.nonce, x: x.publicKey, b: b.publicKey, e: e.public, px, pb, id: wrong.public, ids }, clock.now);
+  await g.debug.blind.debug.settled();
+  assert.equal(g.debug.blind.debug.hand.keys.has(seat), false, "signed for another login: refused");
+});
+
+test("an identity this browser has not seen for a login, when it pinned another, is said to have changed", async () => {
+  const I = globalThis.BL.pokerIdentity, a = await I.load("pin-a"), b = await I.load("pin-b");
+  assert.equal(I.status("carol", a.public), "new");
+  I.pin("carol", a.public);
+  assert.equal(I.status("carol", a.public), "known");
+  assert.equal(I.status("carol", b.public), "changed");
+  I.pin("carol", b.public);
+  assert.equal(I.status("carol", b.public), "known", "a device the player trusts is pinned beside the first");
 });
 
 test("a page shares only what its own reading of the table allows: never its own cards before a showdown, a burn or an undealt card", () => {

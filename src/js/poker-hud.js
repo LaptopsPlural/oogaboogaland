@@ -597,7 +597,8 @@
       by("bots").hidden = by("pause").hidden = !!live; auto.parentElement.hidden = !!live;
       el.querySelector('[data-poker-action="quick"]').hidden = !!live;
       if (live) {
-        by("fair-status").textContent = `${fairName[live.phase] || "Connecting"}${live.total ? ` · ${live.checked}/${live.total} shuffles checked` : ""}`;
+        // A blind table's hand code (poker-identity.js): the same on every player's screen means everyone saw the same players.
+        by("fair-status").textContent = `${fairName[live.phase] || "Connecting"}${live.total ? ` · ${live.checked}/${live.total} shuffles checked` : ""}${live.code ? ` · Hand code ${live.code}${live.changed && live.changed.length ? " · new device: " + live.changed.join(", ") : " · compare by voice"}` : ""}`;
         by("proof-root").textContent = live.root ? "Deck fingerprint: " + live.root : "";
         by("verify").disabled = by("export").disabled = !live.exportable || live.busy || connection !== "live";
       }
