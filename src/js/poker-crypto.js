@@ -235,7 +235,30 @@
       return gate.out;
     });
   };
-  BL.pokerCrypto = Object.freeze({ DOMAIN, ready, canonical, digest, nonce, player, signatureValid, shareValid, aggregate, initialDeck, openPublic, shuffle, verifyShuffle, applyShuffle,
+  // A shuffle's proofs checked switch by switch on the transcript's own wiring: the first switch that fails (-1 for
+  // none), or with `only` just that one switch, which a table settling a dispute can afford where all 260 it cannot.
+  const checkGates = async (deck, key, context, transcript, only = -1) => {
+    if (!Array.isArray(deck) || deck.length !== 52 || !Array.isArray(transcript?.gates) || transcript.gates.length !== gateCount(52)) return 0;
+    const yMul = fixed(pub(key));
+    let at = 0, bad = -1;
+    await walkNetwork(deck, null, async input => {
+      const i = at++, gate = transcript.gates[i];
+      if (bad < 0 && (only < 0 || only === i)) {
+        try {
+          if (!Array.isArray(gate.out) || gate.out.length !== 2 || !Array.isArray(gate.proof) || gate.proof.length !== 6) throw new Error("Invalid switch");
+          const output = gate.out.map(cipher), p = gate.proof.map(scalar), c = [p[0], p[3]], z = [[p[1], p[2]], [p[4], p[5]]];
+          const h = await challenge("switch", context, i, key, input, gate.out, gateCommitments(input.map(cipher), output, c, z, yMul));
+          if (mod(c[0] + c[1], N) !== h || output.some(x => !x[0][2])) throw new Error("Shuffle proof failed");
+        } catch { bad = i; }
+        if (only < 0) await pause();
+      }
+      return gate && Array.isArray(gate.out) ? gate.out : [["00", "00"], ["00", "00"]];
+    });
+    return bad;
+  };
+  const failingGate = (deck, key, context, transcript) => checkGates(deck, key, context, transcript, -1);
+  const gateValid = async (deck, key, context, transcript, index) => Number.isInteger(index) && index >= 0 && index < gateCount(52) && await checkGates(deck, key, context, transcript, index) < 0;
+  BL.pokerCrypto = Object.freeze({ DOMAIN, ready, canonical, digest, nonce, player, signatureValid, shareValid, aggregate, initialDeck, openPublic, shuffle, verifyShuffle, applyShuffle, failingGate, gateValid,
     // Public math and routing, also used by interoperability/known-answer checks.
     math: Object.freeze({ P, N, G, O, add, sub, mul, same, encode, decode, route, walkNetwork, gateCount }) });
 })();

@@ -1,47 +1,122 @@
 # Blind dealing at the hosted tables
 
-At tables 7 and 8 (`BLIND_TABLES` in `worker/src/games/poker.js`), a hand that two or more people are dealt into is dealt from an encrypted deck. The table's Durable Object then **never sees a hidden card**: not a person's hole cards, and not the board before it's public. Every other table deals verifiably, as `docs/poker-verifiable-deal.md` describes: the server can see the cards there, but can't arrange them.
+At tables 7 and 8 (`BLIND_TABLES` in `worker/src/games/poker.js`), a hand that two or more people are dealt into is dealt from an encrypted deck. The table's Durable Object then **never sees a person's hidden card**. **A person who leaves never cancels the hand**, before the deal or during it. Every other table deals verifiably, as `docs/poker-verifiable-deal.md` describes.
 
-This is #974's first step. It's **N-of-N**, so every key holder is needed for every public card. A person who disappears mid-hand cancels it and every chip goes back (a misdeal). The escrow that would let a hand survive a departure (#974's layers 1–6) comes later.
+**This is experimental and unaudited.** It's the encrypted deck from `docs/poker-protocol.md` plus #974's board-key escrow, and it needs an independent review of this text and its code before it carries real play.
 
-**The protocol is experimental and unaudited**, like the encrypted deck it uses (`docs/poker-protocol.md`). Don't treat it as more than that until it has had an independent review.
+Files:
+- `worker/src/games/poker-blind.js`: the table's side.
+- `src/js/poker-blind-seat.js`: the page's side.
+- `src/js/poker-escrow.js`: the escrow cryptography.
+- `src/js/poker-crypto.js`: the deck and its proofs.
 
-## Who does what
+## Keys
 
-- **Each person's page** (`src/js/poker-blind-seat.js`, driven by `poker-live.js`):
-  - makes a fresh hand key and proves it holds it
-  - shuffles the deck once, with a proof of every switch
-  - checks every other shuffle in full before acknowledging the deck
-  - sends a decryption share for each card it owes
-  - opens its own two cards with its own key, whose share never leaves it
-- **The table** (`worker/src/games/poker-blind.js`):
-  - relays everything
-  - plays its NPC seats with keys it makes and keeps
-  - checks every hand-key proof and every card share it relays
-  - derives each shuffled deck from its transcript without checking the shuffle's proofs (`applyShuffle`)
-  - checks a shuffle's proofs itself only when a page says one fails (`bl-bad`). Checking costs about 4 s of CPU per shuffle, too much to do for every hand.
-- **NPCs never shuffle.** One honest shuffle makes the deck uniform, and every person shuffles. The table learns only its NPCs' own hole cards, which it opens with their keys.
+Each seat has three keys for the hand. People's pages make their own; the table makes and keeps its NPCs'.
 
-## A hand
+- **The hand key** `x` (`X = xG`) encrypts the deck. It is never escrowed.
+- **The board key** `b` (`B = bG`) is what a board card is finally opened with.
+- **An encryption key** `E` (people only) receives escrow pieces.
 
-1. **Keys** (`KEY_MS`, 20 s): each person sends `bl-key`. When every key is in, the aggregate key gives the starting deck.
-2. **Shuffles** (`SHUFFLE_MS`, 90 s each): each person shuffles in seat order (`bl-shuffle`, a transcript of a few hundred KB).
-3. **Agreement** (`ACK_MS`, 120 s): each page checks every shuffle and acknowledges the final deck's digest (`bl-ack`). If a shuffle fails, the page names its seat instead (`bl-bad`). The table then checks that shuffle itself: whoever is wrong stands up, and the hand is a misdeal.
-4. **The deal:** the rules deal positions (`start("blind")`). Every key holder except a hole card's owner sends a share for it (`bl-shares`, within `SHARE_MS`, 30 s).
-5. **Each street** waits until every holder has sent a share for each new board card. No turn's clock runs, and nobody acts, until those cards are open.
-6. **At a showdown,** each contender sends the shares for their own two cards, and the table opens them.
+The hand key's proof of possession also covers `B` and `E`, so the table can't swap them. The table proves its NPCs' keys the same way, and every page checks every key's proofs before building on any of them.
 
-**Never opened:** folded hands, burns and undealt cards. Hands that would be mucked are still shown at a showdown for now.
+## Setting a hand up
 
-## Misdeals
+Nothing is dealt and no blind is posted until every step below is done.
 
-- **What counts:** a window running out (`blind-missing`) or a failed proof (`blind-proof`). These are logged in the table's misdeal log like the others (`/api/games/poker/table-N/misdeals`).
-- **What happens:** every chip goes back, and the seats blamed stand up at the next hand, so the table goes on without them.
-- **Joining mid-hand:** a seat taken while a hand is being set up waits for the next hand. A blind hand deals only the seats it has keys for.
+- **Seats are frozen meanwhile.** Sitting, standing, refilling and post-or-wait all wait for the next hand. The deal is fixed when setup begins.
+- **Anyone who stops answering** at a step (`KEY_MS`, `SHUFFLE_MS`, `ACK_MS` plus `ACK_EACH_MS` per shuffle, `ESCROW_MS`, `CHECK_MS`, `BUNDLE_MS`), or is caught cheating, sits that hand out, and setup starts again without them. That costs time, not a misdeal. Repeats double the hands they sit out.
+
+1. **Keys** (`bl-key`). When every key is in, the aggregate of the `X` gives the starting deck.
+2. **Shuffles** (`bl-shuffle`): each person, in seat order, shuffles with a proof.
+   - NPCs never shuffle; one honest shuffle makes the deck uniform.
+   - The table derives each deck from the transcript without checking its proofs (`applyShuffle`).
+   - Each shuffler checks every shuffle before its own. A page that finds a failing one names it and the switch that fails (`bl-bad`). The table checks just that switch, and whoever is wrong is dropped.
+3. **Agreement** (`bl-ack`): each page checks every shuffle, works out the deal itself from the public table (button and who is in, `poker-rules.js` `dealIn` and `dealPositions`), and signs the deck's digest with that deal.
+4. **Escrow** (`bl-escrow`): only once every other person has signed the same deck and deal, each page sends its escrow. That's `b` split into the table's piece `b₀` and a Feldman sharing of `b − b₀` among the other people, sent as commitments plus each piece sealed to its holder. The table checks that the commitments with `b₀` rebuild `B`.
+5. **Checks** (`bl-check`, within `CHECK_MS`): each page opens and checks its pieces. A holder whose piece fails sends a proof of the secret it shares with that dealer, and the table opens the sealed piece itself:
+   - a bad piece drops the dealer
+   - a good piece drops the complainer
+
+   No piece is shown to anyone else.
+6. **Bundles** (`bl-bundle`): each page sends its share of every other seat's hole cards, and its conversion of each board card, `S = (x − b)·A`, proved against `X − B`. The table checks them and holds them all until the deal.
+
+The rules then deal positions exactly as every page signed for, and post the blinds. Seats are frozen, so they can't differ; if a fault ever made them differ, the table would refund rather than deal. Only then does the table release every hole-card share, so each person opens their own two with their own key, which never leaves the page. The table opens only its NPCs'.
+
+## Playing it
+
+- **Board cards:** a board card opens once every seat has given its board-key share (`bl-bshares`). The shares come:
+  - from each seat when that card's street is dealt
+  - all five at once from a seat when it folds
+  - from the table, for its NPCs
+
+  Nobody acts, and no turn's clock runs, while a card is owed.
+- **At a showdown**, each contender sends the shares for their own two cards (`bl-own`). All of them open together, once every contender has shown or the window has closed. A contender who hasn't shown by then mucks.
+- **Going all in**, a player converts their own two cards to their board key (`bl-allin`), so the escrow could show them if they leave.
+
+## When someone leaves mid-hand
+
+- **When they count as gone:** their page has been closed for `GONE_MS`, or they've been silent past a share's window (`SHARE_MS`). A holder who withholds an escrow partial past its window counts as gone too. The table says so publicly (`gone`).
+- **Their board shares:** these come from the escrow. The table gives its piece's partial, and any `threshold` of the other people give theirs (`bl-partials`, each proved against the holder's public piece). They combine into the gone person's `b·A`.
+- **Their turns:** their clock checks or folds for them.
+- **At a showdown:**
+  - if they went all in, their hand opens through the escrow and plays
+  - otherwise it is mucked, since a hand that can't be shown can't win
+- **The one case left:** more people gone at once than the escrow can cover (fewer than `threshold` holders still here), or a hand running past `HAND_MAX_MS`. The cards then can't be opened, but the hand is **not refunded** while anyone in it is still there (`rules.forfeit`). Each player still in gets back what they put in, and they split what the gone and folded players put in. A refund (logged as `blind-missing`) happens only if everyone in the hand is gone.
+
+| people seated | escrow threshold (with the table's piece) |
+|---|---|
+| 2 | the one opponent |
+| 3 | both other players |
+| 4 or 5 | 2 players |
+| 6 or 7 | 3 players |
+| 8 or 9 | 4 players |
+
+## Gaming it, and what stops it
+
+The setup and the hand were reviewed adversarially: by us, and by an independent reviewer reading the code cold. Each row is an attack and what defeats it.
+
+| Attack | Defence |
+|---|---|
+| **Look, then walk away.** See your own cards before the deal, then stall or fail a step to escape a bad hand. | The table holds every hole-card share until the deal, after the blinds are posted. Before then nobody holds anything that opens their cards. |
+| **Refund on demand.** Leave, alone or with friends, so a losing hand can't finish. | The escrow opens the board without the leaver. If too many leave for it, the hand is settled with `rules.forfeit`, never refunded while anyone in it is still there: they keep their own chips and split the leavers'. A refund happens only if everyone in the hand is gone. |
+| **Withhold escrow partials** to freeze the hand, or to stop an all-in opponent who left being shown. | Each partial has a window. A holder who misses it counts as gone, which brings the forfeit. Every hand also has a hard limit, `HAND_MAX_MS`, after which it's forfeited the same way. |
+| **Look at the other hands at the showdown, then muck.** | Every contender's cards stay closed until all have shown or the window ends. A contender who hasn't shown by then mucks, and a hand not shown can't win. |
+| **Don't show when losing.** | Same rule. Silence is a muck. |
+| **Go all in, then leave,** hoping to deny the result. | Your hand is shown through the escrow if you converted it with the all in. If you didn't, you're mucked and lose. |
+| **Fail the setup on purpose,** to stall the table or dodge a big blind. | Each failure sits you out of a hand, and repeats double it (1, 3, 7… hands). A miss only wears away after `BLIND_CLEAN` clean hands, so taking turns with friends doesn't reset it. Coming back costs a live big blind under the rules' own blind rule. |
+| **A false shuffle accusation,** to get an honest player dropped, or to burn the table's CPU. | The accuser names one switch, and the table checks only that one (`gateValid`, milliseconds). Whoever is wrong is dropped. |
+| **A false escrow complaint,** to drop an honest dealer or force a piece into the open. | The complaint must come within the check window and carry a proof of the secret the holder shares with the dealer. The table opens the sealed piece itself and checks it: a bad piece drops the dealer, a good one drops the complainer. No piece is ever shown to anyone else. |
+| **Change your seat mid-setup** (post or wait, refill, stand) so the deal no longer matches what everyone signed. | Seats are frozen while a hand is set up, and the deal is fixed when setup begins. Changes wait for the next hand. |
+| **A rogue key from the table** (an NPC key chosen to cancel the others out), or a swapped encryption key. | Every key carries proofs over the hand and seat. Every page checks every key's proofs before building on any of them. |
+| **A table relaying bad shares** to blind a player, or to get them marked gone. | Pages check every share and conversion they use. A failing one is reported, not used. |
+| **A slow or lost message** making an honest player look gone. | Pages resend whatever the table's view still says they owe, every `RESEND_MS`. After a table restart, pages get `RESTORE_GRACE_MS` to come back. |
+| **Racing a slow check** so a result lands on the wrong hand. | Every check applies only to the hand it began in. |
+| **Leaking another seat's cards** by having the table ask for the wrong share. | A page shares only what its own reading of the public table allows, never merely what it's asked for. |
+
+## What the escrow can and can't do
+
+- **It can't touch live or folded hands.** A person's hole cards stay under their hand key `x`, which is never split. Neither can the table, which can never meet the threshold without people.
+- **The table plus a threshold of players, with modified pages, could:**
+  - see board cards early
+  - open an all-in player's hand early
+- **Heads-up, the table plus the one opponent** could see the board early. With the table alone dealing (the verifiable tables), it can see everything.
+- **What a page answers:** only what its own reading of the public table allows (`allowed`). It never answers merely because the table asks. It gives an escrow partial only for a seat the table has said is gone, and only for a dealt board card or that seat's own cards at a showdown it reached all in.
+- **What it doesn't stop:**
+  - colluding players sharing their cards with each other
+  - one person playing several seats
+  - the table falsely saying someone is gone. That's public, and it can make a censored player's hand muck.
+  - **a table that actively impersonates the other players.** Every message reaches a page through the table, and a page has no way to check which keys belong to which account. A table that invents a whole set of "other players" for one page could therefore read that page's cards. Stopping this needs each player's per-hand keys signed by a long-term key tied to their account, checked out of band. That's the next step. Until then, blind dealing protects against a table that's curious and passes messages honestly, not against one that is actively malicious and rewrites them.
+  - many colluders leaving together so that one friend still in the hand avoids losing to a stronger hand. Under `forfeit` the leavers lose what they put in, so it costs the group.
 
 ## Cost and limits
 
-- **How long a hand takes to start:** on a recent Mac, a shuffle takes about 3.5 s and checking one about 4.2 s. Each person shuffles once and checks everyone's, so with two people a hand starts after roughly 10–15 s. Phones take several times longer, and more people take longer.
-- **Recovery:** a page that reloads mid-hand loses its hand key, and the hand is cancelled when its window runs out. Encrypted key recovery (`poker-recovery.js`) isn't wired up here yet.
-- **Restarts:** if the table restarts while setting up a hand, it starts the setup again. If it restarts mid-hand, it keeps its deck, keys and shares and carries on.
-- **What it doesn't stop:** colluding players and one person playing several seats, as with the encrypted deck everywhere.
+- **How long a hand takes to start:** on a recent Mac, a shuffle takes about 3.5 s and checking one about 4.2 s. Each person shuffles once and checks everyone's, so two people start a hand after roughly 10–15 s. Phones take several times longer. The escrow adds only milliseconds.
+- **Recovery:**
+  - a page that reloads mid-hand loses its keys and counts as gone, so the escrow covers it
+  - if the table restarts while setting up a hand, it starts the setup again
+  - if the table restarts mid-hand, it keeps what it needs to carry on
+- **Not yet:**
+  - re-splitting pieces after each departure (#974); a run of departures can still reach the refund
+  - mucking at the showdown for players who are present
+  - encrypted key recovery

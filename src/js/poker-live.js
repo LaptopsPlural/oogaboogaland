@@ -95,7 +95,7 @@
     const fairPhase = () => {
       const p = last && last.proof, phase = last ? last.game.phase : "waiting", b = last && last.blind;
       // A blind table's setup and shares, in the encrypted deck's own words (poker-hud.js `fairName`).
-      if (b) return b.phase === "keys" ? "keys" : b.phase === "shuffle" ? "shuffle" : b.phase === "ack" || b.phase === "ready" ? "ack" : b.owe && b.owe.length ? "board" : "betting";
+      if (b) return b.phase === "keys" ? "keys" : b.phase === "shuffle" ? "shuffle" : b.phase !== "play" ? "ack" : last.game.board.some(c => c === null) ? "board" : "betting";
       if (!p) return fairOf(phase);
       if (p.misdeal && Date.now() - p.misdeal.at < MISDEAL_SHOWN_MS) return p.misdeal.reason === "restored-stale" || p.misdeal.reason === "save-failed" || p.misdeal.reason === "deploy" ? "void" : "misdeal";
       if (phase === "waiting" || phase === "showdown") return p.next && p.next.phase !== "ready" ? "shuffle" : p.last ? "complete" : "idle";
