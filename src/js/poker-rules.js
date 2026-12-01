@@ -433,15 +433,144 @@
   // Bot receives precisely the same filtered view as a human, never the table's deck. `botDecide` makes the decision
   // ({ action, amount }, or null off turn) without acting, so a page can take its time over it (nothing at the table
   // moves while it is the bot's turn); `botAction` decides and acts at once.
+  //
+  // Preflop a bot scores its two cards by the Chen formula and plays them by thresholds its position (players still to
+  // act before the button) and the price of a call move. Postflop it estimates its equity against the live opponents by
+  // ROLLOUTS random deals of their cards and the rest of the board, and compares it with the pot odds. Bets are half to
+  // three quarters of the pot, never under the legal minimum; a few bluffs and semi-bluffs keep it from being read.
+  // Each bot has a style hashed from its id: how loose it plays (wider hands) and how aggressive (more raising).
+  // `randomInt` is the only source of chance: it seeds the rollouts' own generator once a decision.
+  const ROLLOUTS = 300;
+  const RC = new Uint8Array(15), SM = new Uint16Array(4), SC = new Uint8Array(4);
+  const SEVEN = new Uint8Array(7), OTHER = new Uint8Array(7), LEFT = new Uint8Array(52), OPP = new Uint8Array(16), RUN = new Uint8Array(5);
+  // The highest straight in a mask of ranks (bit r for rank r), 0 when none; the wheel is 5.
+  const straightHigh = m => {
+    for (let h = 14; h >= 5; h--) { const run = 0x1f << (h - 4); if ((m & run) === run) return h; }
+    return (m & 0x403c) === 0x403c ? 5 : 0;
+  };
+  // The `take` highest ranks of `mask` as score digits after `score`, padded to `digits` more, so every hand has five.
+  const kick = (score, mask, take, digits) => {
+    for (let r = 14; r >= 2 && take; r--) if (mask & 1 << r) { score = score * 16 + r; take--; digits--; }
+    for (; digits > 0; digits--) score *= 16;
+    return score;
+  };
+  // The best five of five to seven cards as one comparable number, allocating nothing: the rollouts' evaluator. It
+  // orders hands as `evaluate` does (category, then the deciding ranks), a unit check holds the two to each other.
+  const strength = (cards, n = cards.length) => {
+    RC.fill(0); SM.fill(0); SC.fill(0);
+    let all = 0, flush = 0;
+    for (let i = 0; i < n; i++) { const c = cards[i], r = c % 13 + 2, s = (c / 13) | 0; RC[r]++; SM[s] |= 1 << r; SC[s]++; all |= 1 << r; }
+    for (let s = 0; s < 4; s++) if (SC[s] >= 5) { const sf = straightHigh(SM[s]); if (sf) return kick(8 * 16 + sf, 0, 0, 4); flush = SM[s]; }
+    let quad = 0, trip = 0, p1 = 0, p2 = 0;
+    for (let r = 14; r >= 2; r--) {
+      const k = RC[r];
+      if (k === 4) quad = r;
+      else if (k === 3) { if (!trip) trip = r; else if (!p1) p1 = r; }
+      else if (k === 2) { if (!p1) p1 = r; else if (!p2) p2 = r; }
+    }
+    if (quad) return kick(7 * 16 + quad, all & ~(1 << quad), 1, 4);
+    if (trip && p1) return kick((6 * 16 + trip) * 16 + p1, 0, 0, 3);
+    if (flush) return kick(5, flush, 5, 5);
+    const st = straightHigh(all);
+    if (st) return kick(4 * 16 + st, 0, 0, 4);
+    if (trip) return kick(3 * 16 + trip, all & ~(1 << trip), 2, 4);
+    if (p2) return kick((2 * 16 + p1) * 16 + p2, all & ~(1 << p1) & ~(1 << p2), 1, 3);
+    if (p1) return kick(16 + p1, all & ~(1 << p1), 3, 4);
+    return kick(0, all, 5, 5);
+  };
+  // The Chen formula's score for two hole cards, -1 (7-2 offsuit) to 20 (aces).
+  const chen = (a, b) => {
+    const hi = Math.max(rank(a), rank(b)), lo = Math.min(rank(a), rank(b)), gap = hi - lo - 1;
+    const top = hi === 14 ? 10 : hi === 13 ? 8 : hi === 12 ? 7 : hi === 11 ? 6 : hi / 2;
+    if (gap < 0) return Math.max(5, top * 2);
+    let score = top + (suit(a) === suit(b) ? 2 : 0) - (gap === 0 ? 0 : gap === 1 ? 1 : gap === 2 ? 2 : gap === 3 ? 4 : 5);
+    if (gap <= 1 && hi < 12) score++;
+    return Math.ceil(score);
+  };
+  // The share of the pot two hole cards win against `opponents` random hands, the board `board` dealt so far, by
+  // `rollouts` deals (a win counts 1, a split its share). Cards are drawn by a xorshift seeded once from `randomInt`.
+  const equity = (hole, board, opponents, rollouts = ROLLOUTS) => {
+    opponents = Math.max(1, Math.min(SEATS - 1, opponents));
+    let left = 0;
+    for (let c = 0; c < 52; c++) if (c !== hole[0] && c !== hole[1] && board.indexOf(c) < 0) LEFT[left++] = c;
+    const known = board.length, need = 5 - known, draws = need + 2 * opponents;
+    let x = randomInt(0x100000000) | 1, won = 0;
+    SEVEN[0] = hole[0]; SEVEN[1] = hole[1];
+    for (let i = 0; i < known; i++) SEVEN[2 + i] = OTHER[2 + i] = board[i];
+    for (let n = 0; n < rollouts; n++) {
+      for (let i = 0; i < draws; i++) {
+        x ^= x << 13; x ^= x >>> 17; x ^= x << 5;
+        const j = i + (x >>> 0) % (left - i), c = LEFT[j]; LEFT[j] = LEFT[i]; LEFT[i] = c;
+        if (i < need) RUN[i] = c; else OPP[i - need] = c;
+      }
+      for (let i = 0; i < need; i++) SEVEN[2 + known + i] = OTHER[2 + known + i] = RUN[i];
+      const mine = strength(SEVEN, 7);
+      let best = 0, ties = 0;
+      for (let o = 0; o < opponents; o++) {
+        OTHER[0] = OPP[2 * o]; OTHER[1] = OPP[2 * o + 1];
+        const theirs = strength(OTHER, 7);
+        if (theirs > best) { best = theirs; if (best > mine) break; ties = 0; }
+        if (theirs === mine) ties++;
+      }
+      if (best < mine) won++; else if (best === mine) won += 1 / (ties + 1);
+    }
+    return won / rollouts;
+  };
+  // A bot's style, each -1 to 1, hashed from its id: looseness widens the hands it plays, aggression raises more often.
+  const styleOf = id => {
+    let h = 0x811c9dc5;
+    const text = String(id);
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+    h >>>= 0;
+    return { loose: (h & 0xff) / 127.5 - 1, aggr: (h >>> 8 & 0xff) / 127.5 - 1 };
+  };
+  // A raise to `frac` of the pot over the call, rounded to the small blind, inside the legal range; one that would leave
+  // less than a third of the stack behind goes all in.
+  const sized = (s, l, own, frac) => {
+    const to = s.currentBet + Math.round(frac * (s.pot + l.call) / SMALL) * SMALL;
+    const amount = Math.max(l.min, to);
+    if (amount >= l.max || l.max - amount < (l.max - own.roundBet) / 3) return { action: "raise", amount: l.max };
+    return { action: "raise", amount };
+  };
   const botDecide = (table, id) => {
     const s = table.snapshot(id), l = s.legal; if (!l) return null;
-    const own = s.seats[s.turn], rs = own.cards.map(rank), roll = randomInt(100);
-    const strong = s.board.length >= 3 ? evaluate(own.cards.concat(s.board)).category >= 2 : rs[0] === rs[1] || Math.min(...rs) >= 10;
-    if (l.canRaise && l.max >= l.min && roll < (strong ? 30 : 5)) return { action: "raise", amount: Math.min(l.max, l.min + BIG * (strong ? 2 : 0)) };
-    if (l.call && !strong && roll < (l.call > own.stack / 3 ? 65 : 18)) return { action: "fold", amount: undefined };
-    return { action: l.check ? "check" : "call", amount: undefined };
+    const own = s.seats[s.turn], style = styleOf(id), roll = randomInt(1000) / 1000;
+    const passive = { action: l.check ? "check" : "call", amount: undefined }, fold = { action: "fold", amount: undefined };
+    const raise = l.canRaise;
+    let live = 0, behind = 0;
+    for (let k = 1; k < SEATS; k++) {
+      const i = (s.turn + k) % SEATS, p = s.seats[i];
+      if (!p || !p.inHand || p.folded) continue;
+      live++;
+      // Players still to act after this seat before the button, the button included.
+      if (s.turn !== s.dealer && (i - s.turn + SEATS) % SEATS <= (s.dealer - s.turn + SEATS) % SEATS) behind++;
+    }
+    const price = l.call / (s.pot + l.call);
+    if (s.board.length < 3) {
+      const score = chen(own.cards[0], own.cards[1]);
+      // Opening needs 10 with five or more still to act, 6 on the button; calling a raise needs more as it grows.
+      const open = 6 + Math.min(behind, 5) * 0.8 + (live > 4 ? 0.5 : 0) - style.loose * 1.5;
+      const raised = s.currentBet > BIG;
+      const need = raised ? 7 + Math.log2(1 + l.call / BIG) - style.loose * 1.5 : open - 1.5;
+      if (raise && score >= need + (raised ? 4 : 1) && roll > 0.1 - style.aggr * 0.05) return sized(s, l, own, raised ? 0.9 : 0.75);
+      if (raise && !raised && score >= open - 2 && behind <= 2 && roll < 0.15 + style.aggr * 0.1) return sized(s, l, own, 0.75);
+      if (l.check || score >= need || price < 0.12 && score >= need - 3) return passive;
+      return fold;
+    }
+    const e = equity(own.cards, s.board, live);
+    const river = s.board.length === 5, bold = style.aggr * 0.05;
+    if (l.call) {
+      if (raise && e > 0.72 - bold && roll < 0.65 + bold) return sized(s, l, own, 0.75);
+      if (e >= price + 0.03 - bold) return passive;
+      if (raise && !river && e > 0.3 && roll < 0.08 + bold) return sized(s, l, own, 0.6);
+      return fold;
+    }
+    if (raise && e > 0.62 - bold && roll < 0.85 + bold) return sized(s, l, own, e > 0.8 ? 0.75 : 0.5 + 0.25 * roll);
+    if (raise && !river && e > 0.3 && e < 0.5 && roll < 0.2 + bold) return sized(s, l, own, 0.5);
+    if (raise && e < 0.3 && roll < (live === 1 ? 0.12 : 0.05) + bold) return sized(s, l, own, 0.5);
+    return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
   BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, BUY_IN, TABLE_MAX, SMALL, BIG, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
-    create: ({ racks = false } = {}) => create(false, null, racks), createSealed: initial => create(true, initial), botDecide, botAction, cardName };
+    create: ({ racks = false } = {}) => create(false, null, racks), createSealed: initial => create(true, initial), botDecide, botAction, cardName, chen, equity, strength };
 })();

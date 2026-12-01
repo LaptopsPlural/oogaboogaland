@@ -44063,6 +44063,50 @@ const pokerChecks = (BL) => {
     bounded = bounded && s.history.length <= 12 && s.board.length <= 5;
   }
   record("poker playthrough: 300 nine-player hands terminate with conserved whole chips, bounded state and folded cards private", finished === 300 && conservation && hiddenFolded && bounded, JSON.stringify({ finished, conservation, hiddenFolded, bounded }));
+  {
+    // The bots' brain: its fast evaluator orders hands as `evaluate` does, it folds trash to big bets, bets its made hands
+    // for value inside the legal range, and beats the old policy (pair-or-broadway, 30% raises) heads-up.
+    let disagree = 0;
+    for (let n = 0; n < 3000; n++) { const d = Q.shuffledDeck(), a = d.slice(0, 7), b = d.slice(7, 14); if (Math.sign(Q.evaluate(a).score - Q.evaluate(b).score) !== Math.sign(Q.strength(a) - Q.strength(b))) disagree++; }
+    const aces = Q.equity(cards("Ac Ad"), [], 1, 2000), trash = Q.equity(cards("7c 2d"), [], 1, 2000);
+    record("poker bots: rollout evaluator agrees with evaluate and equity is sane", disagree === 0 && aces > 0.8 && aces < 0.9 && trash > 0.28 && trash < 0.4 && Q.chen(c("Ac"), c("Ad")) === 20 && Q.chen(c("7c"), c("2d")) === -1, JSON.stringify({ disagree, aces, trash }));
+    const spot = (hole, board, pot, toCall, currentBet, bot = "bot") => {
+      const seats = new Array(Q.SEATS).fill(null);
+      seats[0] = { id: bot, inHand: true, folded: false, stack: 900, roundBet: currentBet - toCall, cards: cards(hole) };
+      seats[1] = { id: "opp", inHand: true, folded: false, stack: 800, roundBet: currentBet, cards: [null, null] };
+      const snap = { turn: 0, dealer: 1, pot, currentBet, board: board ? cards(board) : [], seats,
+        legal: { call: toCall, check: toCall === 0, canRaise: true, min: currentBet + Math.max(Q.BIG, toCall), max: seats[0].roundBet + 900 } };
+      return { snapshot: () => snap, snap };
+    };
+    const tally = (t, n = 60) => { const out = { fold: 0, call: 0, check: 0, raise: 0, legal: true, frac: [] };
+      for (let i = 0; i < n; i++) { const d = Q.botDecide(t, "bot"); out[d.action]++;
+        if (d.action === "raise") { const l = t.snap.legal; out.legal &&= Number.isSafeInteger(d.amount) && d.amount <= l.max && (d.amount >= l.min || d.amount === l.max); out.frac.push(d.amount / t.snap.pot); } }
+      return out; };
+    const preTrash = tally(spot("7c 2d", "", 115, 100, 100)), postTrash = tally(spot("7c 2d", "Ah Kd Qs", 400, 200, 200));
+    const set = tally(spot("9c 9d", "9h 4s Kc", 200, 0, 0)), nuts = tally(spot("Ah Kh", "Qh Jh Th", 300, 150, 150));
+    record("poker bots: trash folds to large bets, a set bets for value at half to three quarters of the pot, the nuts raise",
+      preTrash.fold === 60 && postTrash.fold === 60 && set.raise >= 45 && set.legal && set.frac.every(f => f >= 0.45 && f <= 0.8) && nuts.fold === 0 && nuts.raise >= 30 && nuts.legal,
+      JSON.stringify({ preTrash, postTrash, set: { raise: set.raise, frac: set.frac.slice(0, 4) }, nuts: { raise: nuts.raise, call: nuts.call } }));
+    const rk = x => x % 13 + 2;
+    const old = (t, id) => {
+      const s = t.snapshot(id), l = s.legal, own = s.seats[s.turn], rs = own.cards.map(rk), roll = Q.randomInt(100);
+      const strong = s.board.length >= 3 ? Q.evaluate(own.cards.concat(s.board)).category >= 2 : rs[0] === rs[1] || Math.min(...rs) >= 10;
+      if (l.canRaise && l.max >= l.min && roll < (strong ? 30 : 5)) return { action: "raise", amount: Math.min(l.max, l.min + Q.BIG * (strong ? 2 : 0)) };
+      if (l.call && !strong && roll < (l.call > own.stack / 3 ? 65 : 18)) return { action: "fold", amount: undefined };
+      return { action: l.check ? "check" : "call", amount: undefined };
+    };
+    const duel = Q.create(); duel.join("new", "New", true); duel.join("old", "Old", true);
+    let net = 0, decisions = 0, spent = 0;
+    for (let h = 0; h < 600; h++) {
+      for (const p of duel.snapshot().seats) if (p && p.stack < Q.BUY_IN) { if (p.id === "new") net -= Q.BUY_IN - p.stack; duel.refill(p.id); }
+      duel.start();
+      while (duel.playing) { const s = duel.snapshot(), id = s.seats[s.turn].id; let d;
+        if (id === "new") { const t0 = performance.now(); d = Q.botDecide(duel, id); spent += performance.now() - t0; decisions++; } else d = old(duel, id);
+        duel.act(id, d.action, d.amount); }
+    }
+    net += duel.snapshot().seats.find(p => p && p.id === "new").stack - Q.BUY_IN;
+    record("poker bots: the new policy beats the old one over 600 seeded heads-up hands in a few ms a decision", net > 0 && spent / decisions < 3, JSON.stringify({ net, bbPer100: net / Q.BIG / 6, msPerDecision: spent / decisions }));
+  }
   const headsUp = Q.create(); headsUp.join("a", "A"); headsUp.join("b", "B"); headsUp.start();
   const hu = headsUp.snapshot(); headsUp.act("a", "call"); headsUp.act("b", "check");
   record("poker heads-up: button is small blind, acts first preflop and last postflop", hu.dealer === 0 && hu.turn === 0 && hu.seats[0].roundBet === 5 && hu.seats[1].roundBet === 10 && headsUp.snapshot().phase === "flop" && headsUp.snapshot().turn === 1);

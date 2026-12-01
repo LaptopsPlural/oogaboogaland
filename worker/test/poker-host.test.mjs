@@ -675,9 +675,17 @@ const wakes = (g, now, late = 0, until = () => false) => {
   for (let at = g.wakeAt(now), guard = 0; at && guard < 500 && !until(); at = g.wakeAt(now), guard++) { now = Math.max(now, at) + late; g.step(now); }
   return now;
 };
-const fixedDraws = (body) => () => {
+// The NPCs as calling stations (every one checks or calls), so a scripted hand plays out the same whatever the bots'
+// own judgement, and every draw 99, so the deal is fixed too.
+const callingNpcs = () => {
+  const real = RULES.botAction;
+  RULES.botAction = (t, id) => { const l = t.snapshot(id).legal; if (l) t.act(id, l.check ? "check" : "call"); };
   globalThis.crypto.getRandomValues = (a) => { a[0] = 99; return a; };
-  try { body(); } finally { delete globalThis.crypto.getRandomValues; }
+  return () => { RULES.botAction = real; delete globalThis.crypto.getRandomValues; };
+};
+const fixedDraws = (body) => () => {
+  const undo = callingNpcs();
+  try { body(); } finally { undo(); }
 };
 const restarted = (data, at) => { const g = poker.create(at, {}, TABLE); g.restore(JSON.parse(JSON.stringify(data)), at); return g; };
 
@@ -828,8 +836,8 @@ test("an all-in runout, its showdown, collect and shuffle are one ordered timeli
 
 // ---------- storage failures ----------
 test("a durable write storage refuses is surfaced: the object resets, the alarm fails to be tried again, a deletion is not confirmed", async () => {
-  // Every draw 99: the NPCs check or call, so the hand is still under way when the player's clock folds them.
-  globalThis.crypto.getRandomValues = (x) => { x[0] = 99; return x; };
+  // The NPCs check or call, so the hand is still under way when the player's clock folds them.
+  const undo = callingNpcs();
   try {
     const stored = new Map(), puts = [], failing = { put: false }, h = harness({ stored, puts, failing });
     const a = (await h.player(1)).ws;
@@ -847,7 +855,7 @@ test("a durable write storage refuses is surfaced: the object resets, the alarm 
     assert.deepEqual(stored.get("game"), before);
     assert.equal(await h.host.forgetAccount(TABLE, 1), false, "a deletion storage did not take is asked again");
   } finally {
-    delete globalThis.crypto.getRandomValues;
+    undo();
   }
 });
 
