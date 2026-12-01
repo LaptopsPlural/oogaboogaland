@@ -30,7 +30,7 @@ const setup = (now = 1.7e12, tamper = null) => {
     for (let r = 0; r < rounds && !done(); r++) {
       g.step(clock.now);
       deliver();
-      for (const x of pages) await x.client.act(g.stateFor(x.p).blind, x.seat);
+      for (const x of pages) { const st = g.stateFor(x.p); await x.client.act(st.blind, x.seat, st.game); }
       await g.debug.blind.debug.settled();
       deliver();
     }
@@ -48,7 +48,9 @@ test("a blind hand: the people shuffle, the table never sees their hole cards, e
   // The table knows its NPCs' cards (it holds their keys) and none of the people's.
   const plan = rules.plan();
   for (const x of pages) for (const i of plan.holes[x.seat].positions) assert.equal(rules.known(i), false, `seat ${x.seat}'s card at ${i} unknown to the table`);
-  const mine = pages.map((x) => x.client.cards(x.seat, g.stateFor(x.p).blind.mine));
+  const mine = pages.map((x) => x.client.cards(x.seat, g.stateFor(x.p).game));
+  // Each page's own reading of where its cards are agrees with the table's.
+  for (const x of pages) assert.deepEqual(SeatClient.layout(g.stateFor(x.p).game).holes.get(x.seat), plan.holes[x.seat].positions);
   assert.ok(mine.every((c) => c && c.length === 2 && c.every(Number.isInteger)), JSON.stringify(mine));
   assert.equal(new Set(mine.flat()).size, 4, "four different cards");
   // Nor does the table's saved record hold a person's card or position among what it knows.
@@ -75,10 +77,9 @@ test("a person whose key never comes is a misdeal: nothing dealt, logged, and th
   clock.now += FIRST_DEAL_MS;
   g.step(clock.now);
   assert.equal(g.debug.blind.phase, "keys");
-  await pages[0].client.act(g.stateFor(pages[0].p).blind ?? null, pages[0].seat);
-  // (page 1 heard the start; page 2 never answers)
+  // (page 1 hears the start and answers; page 2 never does)
   g.outbox().forEach(([, m]) => pages[0].client.heard(m));
-  await pages[0].client.act(g.stateFor(pages[0].p).blind, pages[0].seat);
+  await pages[0].client.act(g.stateFor(pages[0].p).blind, pages[0].seat, g.stateFor(pages[0].p).game);
   await g.debug.blind.debug.settled();
   clock.now += KEY_MS;
   g.step(clock.now);
@@ -98,4 +99,21 @@ test("a shuffle whose proof fails is named by the other page, checked by the tab
   const entry = g.keptWrites().map(([, v]) => v).find((v) => v && v.reason);
   assert.equal(entry.reason, "blind-proof");
   assert.deepEqual(entry.seats, [pages[1].seat], "the page that sent the bad shuffle, not the one that named it");
+});
+
+test("a page shares only what its own reading of the table allows: never its own cards before a showdown, a burn or an undealt card", () => {
+  const seats = Array(9).fill(null);
+  for (const i of [1, 3, 6]) seats[i] = { inHand: true, folded: false };
+  const game = { dealer: 0, phase: "flop", board: [null, null, null], seats };
+  const { holes, board } = SeatClient.layout(game);
+  assert.deepEqual([...holes], [[1, [0, 3]], [3, [1, 4]], [6, [2, 5]]], "two rounds from the dealer's left");
+  assert.deepEqual(board, [7, 8, 9, 11, 13], "a burn before the flop, the turn and the river");
+  const ok = SeatClient.allowed(game, 3);
+  assert.ok(!ok.has(1) && !ok.has(4), "not its own cards");
+  assert.ok(ok.has(0) && ok.has(5), "other seats' hole cards");
+  assert.ok(ok.has(7) && ok.has(9) && !ok.has(11) && !ok.has(13), "the flop, not the turn or river yet");
+  assert.ok(!ok.has(6) && !ok.has(10) && !ok.has(20), "never a burn or an undealt card");
+  assert.ok(SeatClient.allowed({ ...game, phase: "reveal", board: [null, null, null, null, null] }, 3).has(4), "its own at a showdown it is in");
+  seats[3].folded = true;
+  assert.ok(!SeatClient.allowed({ ...game, phase: "reveal" }, 3).has(4), "never its own once folded");
 });

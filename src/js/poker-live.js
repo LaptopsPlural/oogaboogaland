@@ -58,12 +58,12 @@
     const blindAct = (s) => {
       if (!blindSeat || !s.blind || !s.you || s.you.seat < 0 || blindWork) return;
       blindWork = true;
-      blindSeat.act(s.blind, s.you.seat).catch(e => notice("Blind deal: " + e.message)).finally(() => { blindWork = false; if (last && last.blind) blindAct(last); });
+      blindSeat.act(s.blind, s.you.seat, s.game).catch(e => notice("Blind deal: " + e.message)).finally(() => { blindWork = false; if (last && last.blind) blindAct(last); });
     };
     // This seat's own two cards, opened here, in place of the face-down pair the table sends.
     const ownCards = (s) => {
-      if (!blindSeat || !s.blind || !s.blind.mine || !s.you || s.you.seat < 0) return s.game;
-      const cards = blindSeat.cards(s.you.seat, s.blind.mine);
+      if (!blindSeat || !s.blind || s.blind.phase !== "play" || !s.you || s.you.seat < 0) return s.game;
+      const cards = blindSeat.cards(s.you.seat, s.game);
       if (!cards || cards.some(c => c === null)) return s.game;
       const seats = s.game.seats.slice(), own = seats[s.you.seat];
       if (own) seats[s.you.seat] = { ...own, cards };
