@@ -191,7 +191,11 @@
     const emoteLabel = failed => {
       if (failed === notSent) return;
       notSent = failed;
-      for (const b of emoteButtons) { b.textContent = failed ? "Not sent" : "Emote"; if (failed) b.setAttribute("aria-label", "Emote: not sent"); else b.removeAttribute("aria-label"); }
+      // The button is an emoji (index.html), its name in its label; a refused send says so in words until the menu opens.
+      for (const b of emoteButtons) {
+        if (failed) { b.textContent = "Not sent"; b.setAttribute("aria-label", "Emote: not sent"); }
+        else { b.replaceChildren(); const face = document.createElement("span"); face.className = "poker-emote-face"; face.setAttribute("aria-hidden", "true"); face.textContent = "🙂"; b.append(face); b.setAttribute("aria-label", "Emote"); }
+      }
     };
     const closeEmoteMenu = () => {
       if (emoteMenu.hidden) return false;
@@ -294,8 +298,9 @@
     };
     sheet.addEventListener("cancel", cancelSheet);
     phone.addEventListener("change", seatButtons);
-    const openSheet = (kind, seat = -1) => {
-      if (!focused) return;
+    // `force` opens it with the table panel closed too: the seated 3D view's Table tools (`openTools`).
+    const openSheet = (kind, seat = -1, force = false) => {
+      if (!focused && !force) return;
       const tool = panes.some(pane => pane.dataset.tablePane === kind);
       // Switching tools inside the dialog preserves its original focus-return target.
       if (!tool || !sheet.open || toolsNav.hidden) closeSheet();
@@ -338,8 +343,34 @@
       leaveDetail.textContent = active ? (live ? "Your next available turn folds. Keep this tab connected until the hand settles and your seat is released." : "Your remaining playable hand folds. The practice hand settles and your seat opens immediately.") + " Chips already all in stay in the pot." : "Your seat will open and you can join another table.";
       leaveDialog.showModal(); by("stay").focus();
     };
+    // Table tools docked in the seated 3D view's Ember Den tab (`dockTools(host)`): its tabs and panes moved there from
+    // the dialog, the same nodes (so the update fills them where they stand), clicks and changes heard there too, and a
+    // tab press switching panes in place; `undockTools()` puts them back in the dialog.
+    // The practice button, kept by reference: it may stand in the Ember Den tab, outside #poker, while Table tools is docked there.
+    const quickButton = el.querySelector('[data-poker-action="quick"]');
+    let docked = null;
+    const dockMarks = [];
+    const dockTools = host => {
+      if (docked === host) return;
+      undockTools(); closeSheet(); docked = host;
+      for (const node of [toolsNav, ...panes]) { const mark = document.createComment("table tools"); node.before(mark); dockMarks.push([node, mark]); host.appendChild(node); }
+      toolsNav.hidden = false; showPane("history");
+      host.addEventListener("click", onClick); host.addEventListener("change", onChange);
+    };
+    const undockTools = () => {
+      if (!docked) return;
+      docked.removeEventListener("click", onClick); docked.removeEventListener("change", onChange);
+      for (const [node, mark] of dockMarks) mark.replaceWith(node);
+      dockMarks.length = 0; docked = null; for (const pane of panes) pane.hidden = true;
+    };
+    const showPane = kind => {
+      for (const pane of panes) pane.hidden = pane.dataset.tablePane !== kind;
+      for (const tab of toolsNav.children) tab.setAttribute("aria-pressed", String(tab.dataset.sheet === kind));
+      if (kind === "history") by("log").scrollTop = by("log").scrollHeight;
+    };
     const onClick = e => {
-      const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b)) return;
+      const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b) && !(docked && docked.contains(b))) return;
+      if (docked && docked.contains(b) && b.dataset.sheet) { showPane(b.dataset.sheet); return; }
       if (b.dataset.pokerChips) {
         chipStyle = Number(b.dataset.pokerChips); showChips();
         try { localStorage.setItem(CHIP_KEY, String(chipStyle)); } catch {}
@@ -401,6 +432,8 @@
       era.update(index,focused);
       if (leaveDialog.open && (switched || !own || leaveHand !== s.hand)) leaveDialog.close();
       viewerId = viewer;
+      // Seated it gives up the seat, as the 3D view's Stand up does; only watching, it closes the table.
+      for (const w of el.querySelectorAll('[data-poker-action="walk"]')) { const t = viewer ? "Stand up" : "Walk the floor"; if (w.textContent !== t) w.textContent = t; }
       if(chairView)inspectedChair=-2;
       chairButton.hidden=index!==BL.pokerModels.LIGHTNING || !own || pendingStand;
       if(chairView && chairButton.hidden)setChairView(false);
@@ -591,11 +624,11 @@
       by("forget").hidden = !live?.recoverable;
       by("nickname").disabled = !!live?.recoverable;
       by("connect").disabled = viewBusy;
-      el.querySelector('[data-poker-action="quick"]').disabled = viewBusy;
+      quickButton.disabled = viewBusy;
       by("practice").disabled = viewBusy || !!live?.busy;
       by("live-label").textContent = viewBusy ? "Connecting to the live floor…" : live?.recoverable ? "Live tables · your Ooga name · recovery saved here" : live ? "Live tables · free chips · human opponents" : "Practice is ready now. Live tables need a connected poker service.";
       by("bots").hidden = by("pause").hidden = !!live; auto.parentElement.hidden = !!live;
-      el.querySelector('[data-poker-action="quick"]').hidden = !!live;
+      quickButton.hidden = !!live;
       if (live) {
         by("fair-status").textContent = `${fairName[live.phase] || "Connecting"}${live.total ? ` · ${live.checked}/${live.total} shuffles checked` : ""}`;
         by("proof-root").textContent = live.root ? "Record fingerprint: " + live.root : "";
@@ -617,7 +650,7 @@
     const nowPlaying = text => { nowLine.hidden = text === null; if (text !== null && nowLine.textContent !== text) nowLine.textContent = text; };
     // The dealer's face, painted once a visit from the room's own gorilla (every table's dealer looks the same).
     const setDealer = agent => BL.hud.renderFaceIcon(by("dealer-face"), null, agent, 144);
-    return { get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+    return { openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);
@@ -628,7 +661,7 @@
       closeEmoteMenu(); for (let i = 0; i < seats.length; i++) showEmote(i, "");
       emoteOn = false; emoteLabel(false); for (const b of emoteButtons) b.hidden = true;
       if (hud) window.removeEventListener("pointerdown", notePress, true);
-      el.removeEventListener("click", onClick); el.removeEventListener("input", onInput); el.removeEventListener("change", onChange);
+      undockTools(); el.removeEventListener("click", onClick); el.removeEventListener("input", onInput); el.removeEventListener("change", onChange);
       seatRoot.replaceChildren(); board.replaceChildren(); hand.replaceChildren(); potRoot.replaceChildren(); by("history").replaceChildren();
       el.removeAttribute("data-your-turn"); el.removeAttribute("data-connection");
       el.removeAttribute("data-hand-complete");

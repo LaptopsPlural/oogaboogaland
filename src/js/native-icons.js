@@ -35,6 +35,11 @@
       ["#b18aff", "M5 2h1v1H5z"],
       ["#b18aff", "M1 3h1v1H1zM9 3h1v1H9z", "cloud-wide"],
       ["#b18aff", "M2 3h1v1H2zM8 3h1v1H8z", "cloud-near"]]],
+    // The Ember Den's seat: a playing card with a black spade.
+    poker: ["poker-icon", "0 0 9 10", true, [
+      ["#2b1b10", "M1 0h7v1H1zM0 1h1v8H0zM8 1h1v8H8zM1 9h7v1H1z"],
+      ["#f3efe4", "M1 1h7v8H1z"],
+      ["#151312", "M4 2h1v1H4zM3 3h3v1H3zM2 4h5v2H2zM4 6h1v1H4zM3 7h3v1H3z"]]],
     // DSB Land's destination mark, the same paths as the island's `dsb-island-icon` (the suite holds them equal).
     dsb: ["dsb-island-icon", "0 0 64 48", false, [
       ["#195c78", "m3 30 9-8 30-6 18 12-5 11-23 7-24-6z"],

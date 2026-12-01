@@ -18,6 +18,10 @@
   const DENOMS = Object.freeze([1, 5, 25, 100, 500]), N = DENOMS.length, TOP = DENOMS[N - 1];
   const COLORS = Object.freeze(["#e7dfca", "#b83939", "#278d68", "#252b32", "#7547a0"]), SPOTS = ["#3a5ea8", "#f1eadc", "#f1eadc", "#e3bd52", "#f1eadc"];
   const INLAY = ["#d9d1bf", "#e9dfcb", "#e9dfcb", "#cfc6b3", "#e9dfcb"];
+  // The value printed on the inlay's top in the signs' 3x5 digits, in the chip's own colour (the ivory 1's in its spots'
+  // blue, which shows on the pale inlay): NUM_W of the inlay's width at most, each glyph cell NUM_PX of the chip's
+  // radius, a hair (NUM_H) proud of the inlay and under a chip GAP over it.
+  const INK = ["#3a5ea8", "#b83939", "#278d68", "#252b32", "#7547a0"], NUM_PX = 0.1, NUM_H = 0.0004;
   // A chip is CHIP_R round and CHIP_H thick (the room's chip at CARD_K). Every chip lies GAP over whatever it rests on
   // (the felt, or the chip under it), so no two faces share a plane and nothing flickers (#956).
   const CHIP_R = P.CHIP_R, CHIP_H = 0.055 * P.CARD_K, GAP = 0.0008, FELT = P.FELT_Y + 0.0015, STEP = CHIP_H + GAP;
@@ -87,6 +91,19 @@
       if (!lite) for (let k = 0; k < 6; k++) {
         const a = k / 6 * Math.PI * 2;
         parts.push(M.turnedY(M.box({ w: r * 0.26, h: h * 0.8, d: SPOT_D, color: SPOTS[d], offset: { x: 0, y: h * 0.5, z: r * Math.sqrt(1 - 0.13 * 0.13) - SPOT_D / 2 } }), a));
+      }
+      if (!lite) {
+        // Each row of each digit's glyph a run of cells at a time, centred on the inlay, read from the chip's +z side.
+        const text = String(DENOMS[d]), G = BL.signGlyphs.SIGN_GLYPHS, px = r * NUM_PX, cols = text.length * 4 - 1;
+        for (let i = 0; i < text.length; i++) {
+          const glyph = G[text[i]];
+          for (let row = 0; row < 5; row++) for (let col = 0; col < 3; col++) {
+            if (glyph[row][col] !== "1" || col > 0 && glyph[row][col - 1] === "1") continue;
+            let run = 1; while (col + run < 3 && glyph[row][col + run] === "1") run++;
+            const x0 = (i * 4 + col - cols / 2) * px, z0 = (row - 2.5) * px;
+            parts.push(M.box({ w: run * px, h: NUM_H, d: px, color: INK[d], offset: { x: x0 + run * px / 2, y: h + NUM_H / 2, z: z0 + px / 2 } }));
+          }
+        }
       }
       const geo = M.merge(...parts); geo.castShadow = false;
       return geo;

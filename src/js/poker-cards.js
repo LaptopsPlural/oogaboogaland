@@ -4,6 +4,8 @@
   "use strict";
   const BL = window.BL, M = BL.models, NS = "http://www.w3.org/2000/svg";
   const PAPER = "#fffdf6", RED = "#b72e3c", INK = "#202c36", GOLD = "#c6993e", BLUE = "#294e68";
+  // The Bananas tab's pixel banana (native-icons.js, loaded before this), its parts as [colour, path of unit rects].
+  const BANANA = BL.nativeIcons.ICONS.bananas[3], BANANA_CELL = 2.1, BANANA_AT = [-3.7, 4.0];
   const designs = new Array(53), meshes = new Array(53);
   const GLYPHS = {
     "2": [[[0, 2], [1, 0], [6, 0], [8, 2], [8, 4], [0, 12], [8, 12]]],
@@ -58,7 +60,10 @@
     };
     if (c === null) {
       frame(5, 5, 90, 130, 3, BLUE); frame(8, 8, 84, 124, 2, "#e9d9ac"); rect(10, 10, 80, 120, BLUE);
-      // Two-way woven diamonds, with a banana medallion at the centre.
+      // Two-way woven diamonds, with a banana medallion at the centre: two of the Bananas tab's own pixel bananas
+      // (native-icons.js `bananas`, cells BANANA_CELL units across) in a ring, their curves facing, the second the first
+      // turned about the card's middle, so the back reads the same either way up; BANANA_AT (the first's offset) keeps
+      // a clear gap between them and both inside the medallion.
       for (let row = 0; row < 10; row++) for (let col = 0; col < 6; col++) {
         const x = 16 + col * 13.5, y = 15 + row * 12;
         line([[x, y - 4], [x + 4, y], [x, y + 4], [x - 4, y], [x, y - 4]], 0.65, "#729aa3");
@@ -66,9 +71,8 @@
       oval(50, 70, 22, 27, GOLD); oval(50, 70, 20.5, 25.5, "#f4e8bf"); oval(50, 70, 18.5, 23.5, BLUE);
       for (let half = 0; half < 2; half++) {
         const first = shapes.length;
-        line([[43, 68], [49, 66], [54, 62], [56, 55]], 5, "#efc94e");
-        line([[43, 68], [49, 68], [55, 65], [58, 61]], 2, "#bd8f36");
-        rect(54, 53, 3, 3, "#89a765");
+        for (const [color, d] of BANANA) for (const m of d.matchAll(/M(-?[\d.]+) (-?[\d.]+)h(-?[\d.]+)v(-?[\d.]+)/g))
+          rect(50 + BANANA_AT[0] + (Number(m[1]) - 4.5) * BANANA_CELL, 70 + BANANA_AT[1] + (Number(m[2]) - 5) * BANANA_CELL, Number(m[3]) * BANANA_CELL, Number(m[4]) * BANANA_CELL, color);
         if (half) rotateFrom(first);
       }
     } else {

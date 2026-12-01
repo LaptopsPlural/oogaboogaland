@@ -491,6 +491,11 @@
           <span class="sheet-tab-face" data-native-icon="chat"><span class="tab-count" hidden></span>
           </span>
         </button>
+        <button type="button" class="sheet-toggle sheet-toggle-poker" role="tab" data-tab="poker"
+          aria-selected="false" id="poker-tab" aria-controls="poker-panel" aria-label="Ember Den" hidden>
+          <span class="sheet-tab-face" data-native-icon="poker">
+          </span>
+        </button>
         <button type="button" class="sheet-toggle sheet-toggle-cloud" role="tab" data-tab="cloud"
           aria-selected="false" id="cloud-tab" aria-controls="cloud-panel" aria-label="Ooga Chat" hidden>
           <span class="sheet-tab-face" data-native-icon="cloud"><span class="tab-count" hidden></span>
@@ -500,6 +505,16 @@
       <button type="button" class="sheet-expand" id="sheet-expand" data-dir="up" aria-label="Open panel" title="Open panel"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2 6l4-4 4 4M2 10.5l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
       <div class="sheet-body">
       <div class="sheet-content">
+      <!-- Seated at an Ember Den table in 3D: the seat's controls (poker-seated.js moves its four groups in here). -->
+      <section class="panel poker-tab" data-panel="poker" id="poker-panel" role="tabpanel" aria-labelledby="poker-tab" hidden>
+        <header class="panel-title">
+          <h2><span data-sign>Ember Den</span></h2>
+        </header>
+        <div class="slab poker-tab-body" data-poker-tab="body"></div>
+        <div class="panel-foot">
+          <div class="reactions poker-tab-emotes"><div class="reaction-bar"><div class="reaction-scroll"><div class="reaction-grid" data-poker-tab="emotes" role="group" aria-label="Emotes"></div></div></div></div>
+        </div>
+      </section>
       <section class="panel" data-panel="roster" id="roster-panel" role="tabpanel" aria-labelledby="sheet-toggle">
         <!-- The title, Sorted by and the list (#roster) are built here by roster-panel.js, shared with Ooga Chat. -->
         <div class="panel-foot">
@@ -2016,12 +2031,12 @@
       <section class="poker-seated" data-seated="root" aria-label="Seated at the table" hidden>
         <div class="poker-seated-info"><p class="poker-seated-head"><span data-seated="table">Table 1</span> · <span data-seated="street">Between hands</span></p><p data-seated="blinds">Blinds 5 / 10</p><p class="poker-seated-turn" data-seated="turn" role="status" aria-live="polite"></p></div>
         <div class="poker-seated-corner">
-          <div class="poker-seated-views" role="group" aria-label="View"><button type="button" data-seated-view="first" aria-pressed="true">First person</button><button type="button" data-seated-view="third" aria-pressed="false">Third person</button><button type="button" data-seated-view="2d" aria-pressed="false">Table panel</button><button type="button" data-seated-act="stand">Stand up</button></div>
-          <div class="poker-seated-tools" role="group" aria-label="Table options"><button type="button" data-seated-act="peek" aria-pressed="false">Peek</button><button type="button" data-seated-act="auto" aria-pressed="false">Auto deal</button><button type="button" data-seated-act="sitout" aria-pressed="false">Sit out</button><button type="button" data-seated-act="emote" aria-expanded="false">Emote</button><div class="poker-seated-emotes" data-seated="emotes" role="group" aria-label="Emotes" hidden></div></div>
+          <div class="poker-seated-views" role="group" aria-label="View"><button type="button" data-seated-view="first" aria-pressed="true">First person</button><button type="button" data-seated-view="2d" aria-pressed="false">Table panel</button><button type="button" data-seated-act="stand">Stand up</button></div>
+          <div class="poker-seated-tools" role="group" aria-label="Table options"><button type="button" data-seated-act="peek" aria-pressed="false">Peek</button><button type="button" data-seated-act="auto" aria-pressed="false">Auto deal</button><button type="button" data-seated-act="sitout" aria-pressed="false">Sit out</button><button type="button" data-seated-act="emote" aria-expanded="false" aria-label="Emote" title="Emote"><span class="poker-emote-face" aria-hidden="true">🙂</span></button><div class="poker-seated-emotes" data-seated="emotes" role="group" aria-label="Emotes" hidden></div></div>
         </div>
         <div class="poker-seated-board" data-seated="board" role="img" aria-label="Board" hidden></div>
-        <div class="poker-seated-between" data-seated="between" role="status" hidden><p class="poker-seated-between-title" data-seated="between-title"></p><p class="poker-seated-between-sub" data-seated="between-sub"></p><p class="poker-seated-between-next" data-seated="between-next"></p></div>
-        <div class="poker-seated-own"><div class="poker-seated-hand" data-seated="hand" aria-label="Your hand" hidden></div><dl><div><dt>Stack</dt><dd data-seated="stack">—</dd></div><div><dt>Pot</dt><dd data-seated="pot">0</dd></div><div><dt>To call</dt><dd data-seated="call">—</dd></div></dl><p class="poker-seated-result" data-seated="result" role="status"></p><div class="poker-seated-plan" data-seated="plan" role="group" aria-label="How you join the next hand" hidden><p data-seated="plan-note"></p><div><button type="button" data-seated-act="post" aria-pressed="false">Post the big blind</button><button type="button" data-seated-act="wait" aria-pressed="false">Wait for the big blind</button><button type="button" class="poker-primary" data-seated-act="back" hidden>I’m back</button></div></div></div>
+        <div class="poker-seated-between" data-seated="between" role="status" hidden><p class="poker-seated-between-title" data-seated="between-title"></p><p class="poker-seated-between-sub" data-seated="between-sub"></p><div class="poker-seated-between-cards" data-seated="between-cards" role="img" hidden></div><p class="poker-seated-between-next" data-seated="between-next"></p></div>
+        <div class="poker-seated-own"><div class="poker-seated-hand" data-seated="hand" aria-label="Your hand" hidden></div><dl><div><dt>Stack</dt><dd data-seated="stack">—</dd></div><div><dt>Pot</dt><dd data-seated="pot">0</dd></div><div><dt>To call</dt><dd data-seated="call">—</dd></div></dl><p class="poker-seated-result" data-seated="result" role="status"></p><div class="poker-seated-plan" data-seated="plan" role="group" aria-label="How you join the next hand" hidden><p data-seated="plan-note"></p><div><button type="button" data-seated-act="post" aria-pressed="false">Post the big blind</button><button type="button" data-seated-act="wait" aria-pressed="false">Wait for the big blind</button><button type="button" class="poker-primary" data-seated-act="back" hidden>I’m back</button><button type="button" class="poker-primary" data-seated-act="refill" hidden>Refill chips (free)</button></div></div></div>
         <div class="poker-seated-actions" data-seated="actions" role="group" aria-label="Your move" hidden>
           <p class="poker-seated-wait" data-seated="wait" hidden>Choose now: it plays when your turn comes</p>
           <div class="poker-seated-size"><div class="poker-seated-presets"><button type="button" data-seated-size="min">Min</button><button type="button" data-seated-size="half">½ pot</button><button type="button" data-seated-size="pot">Pot</button><button type="button" data-seated-size="all">All in</button></div><label><input type="range" data-seated="slider" min="0" max="1000" step="1" aria-label="Bet total for this round"><output data-seated="amount">0</output></label></div>
@@ -2032,9 +2047,9 @@
         <header class="poker-table-head">
           <canvas class="poker-crest" width="96" height="96" aria-hidden="true"></canvas>
           <div><p class="poker-kicker">THE EMBER DEN <span aria-hidden="true">/</span> <span data-poker="edition">Banana Club</span></p><div class="poker-table-title"><h3 data-poker="title" tabindex="-1">Table 01</h3><span class="poker-mode-badge" data-poker="mode-badge">PRACTICE</span></div><p data-poker="status">No-limit Hold’em · blinds 5 / 10</p></div>
-          <div class="poker-table-tools"><button type="button" data-poker="tools" aria-haspopup="dialog">Table tools</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden>Emote</button><button type="button" data-poker-action="seat-3d" hidden>Back to 3D</button><button type="button" data-poker-action="walk">Walk the floor</button><div class="poker-emote-menu" data-poker="emote-menu" role="group" aria-label="Emotes" hidden></div></div>
+          <div class="poker-table-tools"><button type="button" data-poker="tools" aria-haspopup="dialog">Table tools</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden aria-label="Emote" title="Emote"><span class="poker-emote-face" aria-hidden="true">🙂</span></button><button type="button" data-poker-action="seat-3d" hidden>Back to 3D</button><button type="button" data-poker-action="walk">Walk the floor</button><div class="poker-emote-menu" data-poker="emote-menu" role="group" aria-label="Emotes" hidden></div></div>
         </header>
-        <div class="poker-status-strip"><button type="button" data-poker="chair-view" aria-pressed="false" hidden>Chair view</button><span class="poker-connection" data-poker="connection">Practice · on your device</span><span class="poker-timer idle" data-poker="countdown" aria-label="Hand timing"></span><button type="button" data-poker="reconnect" data-poker-action="reconnect" hidden>Reconnect</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden>Emote</button></div>
+        <div class="poker-status-strip"><button type="button" data-poker="chair-view" aria-pressed="false" hidden>Chair view</button><span class="poker-connection" data-poker="connection">Practice · on your device</span><span class="poker-timer idle" data-poker="countdown" aria-label="Hand timing"></span><button type="button" data-poker="reconnect" data-poker-action="reconnect" hidden>Reconnect</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden aria-label="Emote" title="Emote"><span class="poker-emote-face" aria-hidden="true">🙂</span></button></div>
         <div class="poker-chair-look" data-poker="chair-look" role="group" tabindex="0" aria-label="Look around the table. Drag or use the arrow keys. Home faces the board." hidden>
           <output data-poker="chair-player" hidden></output>
           <span aria-hidden="true">Drag to look<span class="poker-look-keys"> · arrow keys</span></span>

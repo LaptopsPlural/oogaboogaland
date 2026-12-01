@@ -303,8 +303,9 @@
       // A check: the right hand lifts and raps the table twice; the left stays put.
       rx = SIT_ARMS - e * (0.15 + 0.35 * (0.5 - 0.5 * Math.cos(TAU * 2 * t))); ry = 0.25 * e;
     } else if (fidget === FIDGET.RIFFLE) {
-      // The right hand over its chips, riffling.
-      rx = SIT_ARMS - e * (0.1 + 0.05 * Math.sin(TAU * 6 * t)); ry = 0.15 * e; hx = 0.12 * e;
+      // The right hand over its chips, riffling: held at one height and only drifting a little from side to side, so it
+      // never bobs at the felt as a check's raps do.
+      rx = SIT_ARMS - 0.1 * e; ry = e * (0.15 + 0.04 * Math.sin(TAU * t)); hx = 0.12 * e;
     } else if (fidget === FIDGET.LOOK) {
       hy = e * (lookYaw > LOOK_MAX ? LOOK_MAX : lookYaw < -LOOK_MAX ? -LOOK_MAX : lookYaw);
     }

@@ -3,7 +3,7 @@
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const KEY = "oogaboogaland.sheet.v1", NAMES = ["bananas", "roster", "players", "chat", "cloud"], DOCKS = ["left", "right", "bottom"], TAB_EDGE = 41;
+  const KEY = "oogaboogaland.sheet.v1", NAMES = ["bananas", "roster", "players", "chat", "poker", "cloud"], DOCKS = ["left", "right", "bottom"], TAB_EDGE = 41;
   // A touch drawer's sticks need this much of the screen left over it.
   const STICK_ROOM = 320;
   // A phone's tabs start 16px in and stop short of the 44px chevron tab at the far right.
@@ -78,6 +78,8 @@
   // A first visit is a readable storage holding no saved layout, judged once a page. The director asks `welcome`
   // a beat after the world shows; any panel choice before then, here or by a shortcut, wins instead.
   let firstVisit = null, live = null;
+  // Tabs a scene offers while it needs them (`offer`): the Ember Den's seat (`poker`) while seated in 3D.
+  const offered = new Set();
   const create = ({ signal }) => {
     const root = document.getElementById("sheet"), parent = root.parentElement;
     const content = root.querySelector(".sheet-content"), nav = root.querySelector(".sheet-panels");
@@ -110,7 +112,7 @@
     // Online Oogas and The Commons (`chat`) are for signed-in visitors only; Ooga Chat (`cloud`, the last tab) only
     // where the room speaks its audience protocol (cloud-panel.js), so an older backend keeps the panels it had.
     const available = (name) => NAMES.includes(name) && (name === "cloud" ? !!BL.cloudPanel && BL.cloudPanel.available()
-      : name !== "players" && name !== "chat" || !!BL.net.state.me);
+      : name === "poker" ? offered.has(name) : name !== "players" && name !== "chat" || !!BL.net.state.me);
     const belled = () => !!BL.net.state.me;
     const isOpen = (w) => !folded && w.open && available(w.tab);
     // On a phone every tab folds into the main drawer; separate panels stay saved, hidden, for a larger screen.
@@ -120,7 +122,7 @@
       target.addEventListener(type, fn, { ...options, signal });
       listeners.push(() => target.removeEventListener(type, fn, options));
     };
-    let playing = null;
+    let playing = null, offerBefore = null;
     const save = () => {
       window.clearTimeout(saveTimer); saveTimer = 0;
       if (disposed || playing) return;
@@ -585,6 +587,26 @@
       },
       setPlaying,
       selectTab(name) { select(ownerOf(name) || main, name); },
+      // A scene's tab comes and goes with what it needs: offered, it shows on the rail and, with `open`, opens at once on
+      // the panel that holds it; taken back, that panel goes back to the tab and the open or closed state it had before.
+      offer(name, on, open = false) {
+        if (offered.has(name) === !!on) return;
+        finish();
+        if (on) {
+          offered.add(name);
+          const w = ownerOf(name) || main;
+          offerBefore = open ? { w, tab: w.tab, open: w.open, folded } : null;
+          if (open) select(w, name); else { refresh(); save(); }
+        } else {
+          offered.delete(name);
+          const before = offerBefore; offerBefore = null;
+          for (const w of windows) if (w.tab === name) {
+            w.tab = before && before.w === w && available(before.tab) ? before.tab : "roster";
+            if (before && before.w === w) { w.open = before.open; folded = before.folded; }
+          }
+          refresh(); save();
+        }
+      },
       fold() { finish(); firstVisit = false; folded = true; if (document.activeElement?.closest(".sheet")) document.activeElement.blur(); refresh(); save(); },
       escape() {
         const w = [...windows].reverse().find((w) => !w.node.hidden && w.node.dataset.open === "true" && w.node.getClientRects().length);
@@ -619,5 +641,7 @@
   };
   // Opens a tab on the live sheet (cloud-panel.js asks a chat's host there before the banner's Sign out).
   const selectTab = (name) => { if (live) live.selectTab(name); };
-  BL.sheet = { create, visible, tabFor, setBadge, note, unnote, watchViews, attending, welcome, selectTab };
+  // Offers or takes back a scene's own tab on the live sheet (poker-seated.js's `poker`).
+  const offer = (name, on, open) => { if (live) live.offer(name, on, open); else if (on) offered.add(name); else offered.delete(name); };
+  BL.sheet = { create, visible, tabFor, setBadge, note, unnote, watchViews, attending, welcome, selectTab, offer };
 })();

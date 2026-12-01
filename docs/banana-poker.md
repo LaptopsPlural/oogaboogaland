@@ -166,7 +166,11 @@ A spectator can watch the focused view, return to walking, and select another
 table. Taking a second seat requires leaving the first.
 
 **Walk the floor** and Escape ask seated players to confirm their departure.
-**Stay at table** keeps the hand open. Confirming returns you to the aisle.
+**Stay at table** keeps the hand open. Confirming stands your Ooga right behind
+the chair it sat in, facing the table (or on the open floor nearest that). At the
+practice tables your chips go with you: standing keeps your stack and rack for
+the page life, and your next seat, at any practice table, brings that count
+instead of a fresh 1,000 (a refill is still free once you are down to nothing).
 Practice folds at the next eligible turn and settles the hand immediately.
 Already all-in chips remain eligible. In a live hand, the connected worker
 finishes its card shares, folds at its next legal turn and releases the chair
@@ -801,12 +805,11 @@ turn (`pokerHud.preDecision`). These clocks run at practice tables only; a
 hosted table keeps its own (#967).
 
 Seated, the visitor plays from their Ooga's own view (`poker-seated.js`):
-first person from the chair or third person over its shoulder (V), with Peek to
-look at the hole cards (only while they hold cards: dealt in, not folded, the
-hand not over), a drag that looks the way it goes in first person, their
-Ooga turned in its chair to face the middle of the table in first person (the
-chairs stand square to the rail, up to 18 degrees off it; a peek turns it back
-square to its cards), the betting actions (F, C, R) on their turn, and a
+first person from the chair (or the table panel, T), with Peek to look at the
+hole cards (only while they hold cards: dealt in, not folded, the hand not
+over), a drag that looks the way it goes, their Ooga sitting square to its
+stretch of rail as every seated figure does, the betting actions (F, C, R) on
+their turn, and a
 turn marker over the acting seat at the tables near the view. While they wait
 to act in a hand the same betting panel stays up with "Choose now: it plays
 when your turn comes": Fold (Check/Fold while nothing is owed), Check or Call
@@ -815,7 +818,15 @@ the moment the turn arrives and dropped if the bet or the street changes first
 (the 2D panel's pre-actions, plus the raise). Between hands a card in the
 middle of the view says who took the pot, with what hand where the hands were
 shown, and how long until the next deal; it comes up only once the dealer has
-shown the result.
+shown the result. With more than one winner it settles pot by pot: the title is
+the pot alone ("Split pot" or "Side pots"), each pot stands under its label with
+its winners' cards, hands and shares, and the board is lit by one pot at a time.
+
+The visitor's hand and numbers (whose turn it is at their head) and the betting
+actions stay over the view; the table's facts, the view buttons, the seat's
+options (Peek, Auto deal, Sit out, Stand up) and the emotes are in the side
+sheet's Ember Den tab, offered while seated in 3D (opened at once beside a wide
+view, a tap away on a phone or tablet).
 
 An all in called with cards still to come is run out at the dealer's pace, not
 all at once: the flop, then 1.6 seconds before the turn and again before the
@@ -879,12 +890,12 @@ Computer opponents and live players' stand-ins do not emote. On a practice table
 the visitor's emote shows at their own seat on their own page only, since that
 table exists only there.
 
-The button shows only while the page has a live room connection that takes
-reactions and the visitor is driving an Ooga, which is when the room would
-accept one; with no backend, or signed out, it never appears, and if the
-connection drops it goes, taking an open menu with it. When the room refuses a
-send (the page's own limit, or the connection just dropped) the button reads
-"Not sent" until the menu next opens. The menu closes on a choice, on a press
+The button shows whenever the visitor is driving an Ooga. With a live room
+connection that takes reactions the emote goes to the room; with none (no
+backend, signed out, or the connection dropped) it plays at the visitor's own
+seat on this page alone, as a practice table's does. When the room refuses a
+send (the page's own limit) the button reads "Not sent" until the menu next
+opens. The menu closes on a choice, on a press
 outside it, when the table view closes, and on Escape; Escape closes the menu
 first and leaves the table view only on the next press.
 

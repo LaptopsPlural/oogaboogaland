@@ -234,13 +234,17 @@
   // `near`: enough that the farthest card's print layers, STEP apart (poker-cards.js), stay two 24-bit depth steps
   // apart (d² / (2^23 near) metres), allowing 0.8 for a view down the edge of the frame. 1 to 26 m from the table's
   // middle; at 70 m a card stands about 5 cm tall, under a pixel at that range on a 1080-line screen.
+  const CARD_LIFT = 0.007;
   const cardRise = (d, near) => { const far = d + FELT_A; return Math.max(1, far * far / (0.8 * 8388608 * near * BL.pokerCards.STEP * CARD_K)); };
   // A table's cards (the hole pairs, the board, the dealer's dealt cards and burn pile through its deal's `rise`, and
   // the tossed pair through `placeToss`) at that height, every frame.
+  // A card lying on the felt has its paper's middle CARD_LIFT over it, times the rise (whose thicker paper would
+  // otherwise sink into the felt): flat on it, just clear of the board's spot outlines (SLOT_PAD's frame, 4.5 mm up).
   const riseCards = (t, k) => {
     t.rise = k;
-    for (let j = 0; j < t.backs.length; j++) t.backs[j].scale.y = k;
-    for (let j = 0; j < t.board.length; j++) t.board[j].scale.y = CARD_K * k;
+    const y = FELT_Y + CARD_LIFT * k;
+    for (let j = 0; j < t.backs.length; j++) { t.backs[j].scale.y = k; t.backs[j].position.y = y; }
+    for (let j = 0; j < t.board.length; j++) { t.board[j].scale.y = CARD_K * k; t.board[j].position.y = y; }
     t.deal.rise(k);
   };
   // Banana Club is a white marble hall built from the marble kit, in the colours of its one preset (poker-themes.js).
@@ -478,6 +482,19 @@
     return M.merge(M.lathe({ segments, profile: [[1, y], [0.985, y]], color: GOLD, emissive: 0.2 }),
       M.lathe({ segments, profile: [[0.958, y], [0.952, y]], color: GOLD, emissive: 0.2 }));
   };
+  // The board's five card spots outlined on the felt in the pinstripe's gold: a thin frame SLOT_PAD outside each card,
+  // SLOT_LINE wide and lying flat at the pinstripe's height, so a card dealt there lies framed by it.
+  const SLOT_PAD = 0.012, SLOT_LINE = 0.008;
+  const slotOutlines = () => {
+    const y = FELT_Y + 0.004, hw = CARD_W / 2 + SLOT_PAD, hd = CARD_L / 2 + SLOT_PAD, parts = [];
+    const strip = (w, d, x, z) => parts.push(M.box({ w, h: 0.001, d, color: GOLD, emissive: 0.2, offset: { x, y, z } }));
+    for (const slot of ZONES.slots) {
+      strip(2 * hw, SLOT_LINE, slot.x, slot.z - hd + SLOT_LINE / 2); strip(2 * hw, SLOT_LINE, slot.x, slot.z + hd - SLOT_LINE / 2);
+      strip(SLOT_LINE, 2 * hd - 2 * SLOT_LINE, slot.x - hw + SLOT_LINE / 2, slot.z); strip(SLOT_LINE, 2 * hd - 2 * SLOT_LINE, slot.x + hw - SLOT_LINE / 2, slot.z);
+    }
+    const geo = M.merge(...parts); geo.castShadow = false;
+    return geo;
+  };
   // The stone top under the felt, 0.52 thick in the middle; its underside bevels up from 0.8 of its radius to a thin lip
   // at 0.7 from 0.9 out, so a seated Ooga's knees and shins, in under the table's edge, pass below it.
   const stoneTop = (color=T.stone[5],innerCap=0) => M.lathe({ segments: 48, profile: [[0, 0.52], [0.8, 0.52], [0.9, 0.7], [1, 0.7], [1, FELT_Y - 0.06], [innerCap, FELT_Y - 0.06]], color });
@@ -543,7 +560,7 @@
       shell: K.staticMesh(M.merge(...shell)), bars, shade, chair: ornateChair(), jacket,
       sleeve: box(0.4, 0.78, 0.43, "#292f33", 0, -0.29, 0.025),
       cuff: box(0.41, 0.12, 0.44, "#e6e1ce", 0, -0.73, 0.025),
-      base: pedestal(), stone: stoneTop(), rim: rail(), felt: disk(1, FELT_Y - 0.02, FELT_Y, T.felt), pinstripe: inlay(),
+      base: pedestal(), stone: stoneTop(), rim: rail(), felt: disk(1, FELT_Y - 0.02, FELT_Y, T.felt), pinstripe: inlay(), slots: slotOutlines(),
       back: BL.pokerCards.geometry(null), chip: disk(0.17, 0, 0.055, "#e2b43c"),
       button: M.merge(disk(0.16, 0, 0.055, "#ece3c7"), dealerMark(0.055)),
       vaultSign: BL.pokerIce.sign(lite),
@@ -683,17 +700,17 @@
       if(lite && i===0){ top.depthBias=.52; felt.depthBias=.19; }
       const pinstripe = node(i === HIGH_ROLLER ? geo.pinstripeGold : geo.pinstripe); pinstripe.scale.x = 4.02 * TABLE_K; pinstripe.scale.z = 2.44 * TABLE_K;
       const base = node(geo.base);
-      S.addChild(group, base, top, rim, felt, pinstripe);
+      S.addChild(group, base, top, rim, felt, pinstripe, node(geo.slots));
       // Every chair starts pushed in; `seatChair` and `stepChairs` move it with its seat.
       const chairs = [], chips = [], backs = [];
       for (let j = 0; j < SEATS.length; j++) {
         const s = SEATS[j], z = ZONES.seats[j], chair = node(geo.chair, s.tuckX, 0, s.tuckZ); chair.rotation.y = s.yaw; chairs.push(chair); S.addChild(group, chair);
         const pile = onFelt(geo.chip, z.stack.x, FELT_Y + 0.01, z.stack.z); pile.visible = false; chips.push(pile); S.addChild(group, pile);
-        const cards = S.createNode({ position: { x: z.cards.x, y: FELT_Y + 0.02, z: z.cards.z }, rotation: { x: 0, y: z.cards.yaw, z: 0 } });
+        const cards = S.createNode({ position: { x: z.cards.x, y: FELT_Y + CARD_LIFT, z: z.cards.z }, rotation: { x: 0, y: z.cards.yaw, z: 0 } });
         S.addChild(cards, ...pairOnFelt(geo.back)); cards.visible = false; backs.push(cards); S.addChild(group, cards);
       }
       // Deal left to right and print upright as seen from the gorilla's side of the table.
-      const board = ZONES.slots.map(slot => { const n = onFelt(geo.back, slot.x, FELT_Y + 0.03, slot.z); n.rotation.y = Math.PI; n.visible = false; S.addChild(group, n); return n; });
+      const board = ZONES.slots.map(slot => { const n = onFelt(geo.back, slot.x, FELT_Y + CARD_LIFT, slot.z); n.rotation.y = Math.PI; n.visible = false; S.addChild(group, n); return n; });
       const button = onFelt(geo.button); S.addChild(group, button); button.visible = false;
       const label = node(era.sign,SIGN_X,0,SIGN_Z);
       label.rotation.y = SIGN_YAW;
@@ -1053,6 +1070,6 @@
   const CHANDELIER_SLOT = TABLES.length, HALL_SLOTS = TABLES.length + 3;
   BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
     CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, ROW_GAP, GAMES, SEATS,
-    SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, card, cardRise, riseCards, build, walkable, planWalkable, crosses, setLite, nearestClear,
+    SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, card, CARD_LIFT, cardRise, riseCards, build, walkable, planWalkable, crosses, setLite, nearestClear,
     chairOut, seatChair, stepChairs, chairHip, seatFwd, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, sitPose, standPose };
 })();
