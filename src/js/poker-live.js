@@ -4,9 +4,9 @@
 (() => {
   "use strict";
   const BL = window.BL;
-  // The hosted tables (worker/src/games/poker.js, #962): only where the Worker offers the kind (/api/me's `games`) and
-  // the page asks for it with ?pokerHosted=1, so practice and the external path stay as they were until they go live.
-  const hosted = () => !!BL.net && BL.net.state.games.includes("poker") && new URLSearchParams(location.search).get("pokerHosted") === "1";
+  // The hosted tables (worker/src/games/poker.js, #962): every signed-in visitor where the Worker offers the kind
+  // (/api/me's `games`). They are the only tables a signed-in visitor plays: no practice while signed in.
+  const hosted = () => !!BL.net && !!BL.net.state.me && BL.net.state.games.includes("poker");
   const SUMMARY_MS = 20000;
   const blank = () => BL.pokerRules.create().snapshot();
   const fairOf = phase => phase === "waiting" ? "idle" : phase === "showdown" ? "complete" : "betting";

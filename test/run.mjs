@@ -47018,9 +47018,9 @@ const pokerPresenceChecks = () => {
   const remote = (id, fields) => Object.assign({ id, display: "Ann", zone: "poker", body: "ooga:ann", x: spot(k).x, y: P.CHAIR_Y, z: spot(k).z }, fields);
   const owner = new Array(N).fill(null);
   // One resolve: `seat` is what `seatOf` gives for chair k (every other chair gives null), live or not.
-  const resolve = (list, live, seat) => {
+  const resolve = (list, live, seat, followed) => {
     const remotes = new Map(list.map(r => [r.id, r]));
-    try { return P.resolve({ tables: T, seats: S, remotes, zone: "poker", live, heroId: "hero", seatOf: (t, s) => t === ks && s === kk ? seat : null }, owner); }
+    try { return P.resolve({ tables: T, seats: S, remotes, zone: "poker", live, heroId: "hero", followed, seatOf: (t, s) => t === ks && s === kk ? seat : null }, owner); }
     catch (err) { cardsUntouched = false; throw err; }
   };
   const honoured = (r, live, seat) => resolve([r], live, seat)[k] === r;
@@ -47031,6 +47031,14 @@ const pokerPresenceChecks = () => {
   const liveOpenSeat = honoured(ann, true, null);
   // A seat and a remote that both carry no name (empty, or none at all) are never a match.
   const liveNoName = honoured(remote(5, { display: "" }), true, entry({ name: "", id: "s1" })) || honoured(remote(5, { display: undefined }), true, entry({ name: undefined, id: "s1" }));
+  // Hosted tables (#962): at a table the page follows only through the lobby's summary, a seat's label or one the
+  // summary has not yet shown taken holds its sitter; at the table it follows neither does. A name the server cut to 32
+  // characters, or took from the login, still matches.
+  const held = (r, seat, followed) => resolve([r], true, seat, followed)[k] === r;
+  const summary = { label: held(ann, entry({ name: "Player 2", id: "seat-4" }), 0), open: held(ann, null, 0),
+    followedLabel: held(ann, entry({ name: "Player 2", id: "seat-4" }), ks), followedOpen: held(ann, null, ks), otherName: held(ann, entry({ name: "Bob", id: "seat-4" }), 0),
+    cut: held(remote(5, { display: "A".repeat(40) }), entry({ name: "A".repeat(32), id: "seat-4" }), ks), login: held(remote(5, { display: "Annie", login: "ann" }), entry({ name: "ann", id: "seat-4" }), ks) };
+  record("poker presence: live, a hosted table seen only in summary seats its players, the followed table by name alone", summary.label && summary.open && !summary.followedLabel && !summary.followedOpen && !summary.otherName && summary.cut && summary.login, JSON.stringify(summary));
   const practiceEmpty = honoured(ann, false, null);
   const practiceTaken = honoured(ann, false, entry({ name: "Ann", id: "s1" }));
   const low = remote(3), high = remote(9);

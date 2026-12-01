@@ -14,9 +14,10 @@ their own hole cards): see [game-host.md](game-host.md#ember-dens-tables-poker).
 That path needs no separate service, secret or setting: it rides the existing
 `GAMES` binding and `GameHost` class, `GAME_LIMITER` (and `GAME_WATCH_LIMITER` for
 signed-out watchers) and the routes already in
-`run_worker_first` (`/game/*`, `/api/*`). Pages follow it only with
-`?pokerHosted=1` until it replaces the service below; the encrypted-deck code
-and the `/poker/*` gateway stay until then.
+`run_worker_first` (`/game/*`, `/api/*`). Every signed-in page
+follows it, with no practice tables while signed in; signed-out pages keep
+practice, and the encrypted-deck code and the `/poker/*` gateway stay for them
+until it replaces the service below.
 
 ## Deployment boundary
 

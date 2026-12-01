@@ -106,11 +106,11 @@
   // Their footprints, half-widths along the side axis and half-depths along the forward one. The hole pair: two cards
   // HOLE_OFF either side of its middle. The chips: the widest stacking style, five denomination stacks in two rows.
   // A seat's own zones stand ZONE_OWN apart. The chips' back edge stands at least HAND_IN in from the felt's edge on the
-  // facing line, past the farthest any roster Ooga's posed fingers reach in over the felt (about 12.4 cm, the tallest's;
-  // the unit tier measures every one at every seat).
+  // facing line, past the farthest any roster Ooga's posed fingers reach in over the felt (about 12.4 cm, the tallest's; the unit
+  // tier measures every one at every seat) with a few centimetres more, so the chips stand plainly in front of the hand.
   const HOLE_OFF = 0.26 * CARD_K, PAIR_HW = HOLE_OFF + CARD_W / 2, PAIR_HD = CARD_L / 2, CHIP_D = 2 * CHIP_R;
   const STACK_HW = 1.5 * CHIP_D, STACK_HD = CHIP_D * (1 + Math.sqrt(3) / 2) / 2;
-  const HAND_IN = 0.15, BET_HW = 0.14, BET_HD = 0.1, BUTTON_H = 0.08, SORT_HW = 0.19, SORT_HD = 0.14, ZONE_OWN = 0.02;
+  const HAND_IN = 0.19, BET_HW = 0.14, BET_HD = 0.1, BUTTON_H = 0.08, SORT_HW = 0.19, SORT_HD = 0.14, ZONE_OWN = 0.02;
   // The three stacking styles (#957), each `{ hw, hd, columns }`: its footprint, standing in the `stack` zone at its
   // middle against its back edge (nearest the player), and its columns of touching chips, each `{ side, fwd, values }`:
   // its middle from the `stack` zone's, along the side axis (to the Ooga's left) and toward the middle, and its

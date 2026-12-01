@@ -1,5 +1,5 @@
 // The Ember Den's seating rule: which chair a remote player's sent position is, and which remote each chair is
-// honoured for. It reads a seat's occupancy, `bot`, `name` and `id` and a remote's `id`, `display`, `zone`, `body` and
+// honoured for. It reads a seat's occupancy, `bot`, `name` and `id` and a remote's `id`, `display`, `login`, `zone`, `body` and
 // position, nothing else, and it allocates nothing, so the scene can run it every frame.
 (() => {
   "use strict";
@@ -30,6 +30,15 @@
     }
     return -1;
   };
+  // A hosted seat carries its player's name as the server took it at their first join, up to 32 characters (their
+  // display name, else their login), and a table seen only in the summary carries a label ("Player 3") for every
+  // person; a name that is empty or missing never matches.
+  const LABEL = /^Player [1-9]$/;
+  const named = (name, rec, summary) => {
+    if (typeof name !== "string" || !name) return false;
+    if (summary && LABEL.test(name)) return true;
+    return !!rec.display && (name === rec.display || name.length === 32 && rec.display.length > 32 && rec.display.startsWith(name)) || !!rec.login && name === rec.login;
+  };
   // `input.remotes` is walked with `forEach` (the room's Map, or an array), never an iterator, through the one
   // `consider` made here, which reads the call's input and owner from these two while `resolve` runs.
   let cur = null, into = null;
@@ -37,10 +46,11 @@
     if (rec.zone !== cur.zone || !rec.body) return;
     const k = seatAt(cur.tables, cur.seats, rec.x, rec.y, rec.z);
     if (k < 0) return;
-    const n = cur.seats.length, seat = cur.seatOf((k / n) | 0, k % n);
-    // Live, only a human seat that is not the visitor's and carries the remote's name (a name that is empty or missing
-    // never matches); practising, only a chair this page has empty.
-    if (cur.live ? !seat || seat.bot || seat.id === cur.heroId || !rec.display || seat.name !== rec.display : seat) return;
+    const n = cur.seats.length, t = (k / n) | 0, seat = cur.seatOf(t, k % n);
+    // Live, only a human seat that is not the visitor's and carries the remote's name, or at a table this page only
+    // sees in the lobby's summary (`followed` is the one it follows) a seat named by its label alone or one the summary
+    // has not yet shown taken; practising, only a chair this page has empty.
+    if (cur.live ? !seat ? !(cur.followed >= 0 && t !== cur.followed) : seat.bot || seat.id === cur.heroId || !named(seat.name, rec, t !== cur.followed) : seat) return;
     if (!into[k] || rec.id < into[k].id) into[k] = rec;
   };
   const resolve = (input, owner) => {

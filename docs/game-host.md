@@ -298,9 +298,12 @@ player arriving at a full table takes a watcher's place.
 **The lobby.** `/api/games/poker` gives every table's public summary (`{ table, hand, phase, pot, board, seats: [{ name,
 bot, stack, inHand, folded }], people, free, watching, at }`), cached at the edge for 15 s.
 
-**The page.** `src/js/poker-live.js` follows a hosted table (`createHosted`) when the Worker offers `poker` and the page
-asks for it with `?pokerHosted=1`; otherwise it keeps to the external service as before, and practice tables are
-untouched. It holds one socket at a time, to the table the visitor watches or sits at (scene-poker.js's `watch`
+**The page.** `src/js/poker-live.js` follows a hosted table (`createHosted`) for every signed-in visitor where the Worker
+offers `poker`: the floor connects them as they arrive or sign in (a practice seat held first is settled and stood up),
+and practice is shut while they are signed in. Signed out, or with no Worker offering it, the floor keeps its practice
+tables and the external service as before. A remote player's own Ooga sits at their chair on every other page: at the
+table a page follows by the name the server gave their seat, at the others (seen only through the lobby's labels) by
+their seat alone (`poker-presence.js`). It holds one socket at a time, to the table the visitor watches or sits at (scene-poker.js's `watch`
 moves it), and shows the others from the lobby's summaries, read every 20 s while the page shows.
 
 **Not yet.** #962's verifiable dealing (the per-position commitments, player seeds, card openings and hand record);

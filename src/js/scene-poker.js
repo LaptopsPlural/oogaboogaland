@@ -263,7 +263,20 @@
     BL.net.state.released = null;
     // Nobody walks the floor without an Ooga: one no longer theirs goes back out, where the island hands them their own.
     if (denied && people.player === avatar) { pilot.release(true); hud.toast(denied); leaveFloor(); }
+    ensureLive();
   };
+  // A signed-in visitor plays only the live tables the Worker hosts (poker-live.js `hosted`): the floor connects them
+  // as they arrive or sign in, a practice seat they held first is settled and stood up, and practice stays shut.
+  const ensureLive = () => {
+    if (!panel || leaving || connecting || session.live || !BL.pokerLive.hosted()) return;
+    if (seatTable >= 0) {
+      const t = session.tables[seatTable];
+      while (t.playing) { const s = t.snapshot(), p = s.seats[s.turn]; if (p.id === HERO) t.act(HERO, "fold"); else BL.pokerRules.botAction(t, p.id); }
+      syncTable(seatTable); cashOut(t); seatTable = -1; pendingStand = false; placeInAisle(); setView(false);
+    }
+    connectLive().catch(error => panel?.notice(error.message));
+  };
+  const PRACTICE_ONLY = new Set(["quick", "join", "seat", "bots", "bot-add", "bot-remove", "bot-leave", "start", "refill", "auto", "pause", "fold", "call", "raise", "sitout", "practice"]);
   // The crowd's whole view of table i, from what every player sees: the pot, the phase, the hand, its winner (the first
   // non-refund pot's first, once the hand has a result) and whether anyone still in it is all in. Never a seat's cards.
   const publicState = (i, out) => {
@@ -1157,7 +1170,7 @@
 
       // On a live table a seat no human holds may keep a seated guest (`liveFigure`): a figure only, no rule seat,
       // gone the moment a player sits there.
-      const bot = !!p && p.bot, figure = !p && !!session.live && liveFigure(i, j);
+      const bot = !!p && p.bot, figure = !p && !!session.live && liveFigure(i, j) && !owner[i * 9 + j];
       // A remote honoured at this chair (`owner`, `pokerPresence.resolve`) holds it too, where this page has the seat empty.
       BL.pokerModels.seatChair(view, j, !!p || figure || !!owner[i * 9 + j], snap);
       const visibleActor = bot || figure || !!p && !!session.live && p.id !== HERO && !owner[i * 9 + j];
@@ -1326,6 +1339,7 @@
       if (name === "quick" || name === "join" || name === "seat" || name === "practice" || name === "connect") { if (carry.npc) putDown(); else dropRequest(); }
       // A seat saved by Quick seat is let go by any other way to a seat, by standing and by a mode switch.
       if (name === "join" || name === "seat" || name === "stand" || name === "practice" || name === "connect") quickWait = -1;
+      if (!session.live && BL.pokerLive.hosted() && PRACTICE_ONLY.has(name)) { ensureLive(); throw new Error("Signed-in players play the live tables. Connecting…"); }
       if (name === "connect") { connectLive().catch(error => panel?.notice(error.message)); return; }
       if (name === "reconnect") { connectLive(true).catch(error => panel?.notice(error.message)); return; }
       if (name === "return") { select(seatTable >= 0 ? seatTable : selected); return; }
@@ -1371,6 +1385,7 @@
       if (name === "chips") { if (!session.live) for (const t of session.tables) t.restyle(HERO, value); return; }
       if (session.live) {
         if (name === "practice") {
+          if (BL.pokerLive.hosted()) throw new Error("Signed-in players play the live tables");
           if (seatTable >= 0) throw new Error("Stand before returning to practice");
           for (let i = 0; i < TABLE_N; i++) forgetTable(i);
           session.live.dispose(); session = world.poker; HERO = "local-player"; pendingStand = false; selected = session.selected || 0;
@@ -1732,7 +1747,7 @@
       staged = new Array(TABLE_N).fill(null); stagedKey = new Float64Array(TABLE_N).fill(-1); shownList = new Array(TABLE_N).fill(null); histWas = new Array(TABLE_N).fill(null); resultIds = new Array(TABLE_N).fill(null); shownStage = 0;
     }
     owner = new Array(CHAIRS).fill(null); lastOwner = new Array(CHAIRS).fill(null); lastBody = new Array(CHAIRS).fill(null);
-    presenceInput = { tables: BL.pokerModels.TABLES, seats: BL.pokerModels.SEATS, remotes: BL.net.remotes, zone: null, live: false, heroId: null, seatOf };
+    presenceInput = { tables: BL.pokerModels.TABLES, seats: BL.pokerModels.SEATS, remotes: BL.net.remotes, zone: null, live: false, heroId: null, followed: -1, seatOf };
     emoteBy = new Array(CHAIRS).fill(null); emoteEmoji = new Array(CHAIRS).fill(""); emoteTime = new Float32Array(CHAIRS); emoteCount = new Int32Array(CHAIRS);
     gestureKind = new Uint8Array(CHAIRS); gestureT = new Float32Array(CHAIRS); shownChair = new Int16Array(9).fill(-1); shownCount = new Int32Array(9); heroChair = -1;
     nearTable = new Uint8Array(TABLE_N); lifted = new Float32Array(CHAIRS); flatGeo = new Array(CHAIRS * 2).fill(null); bentGeo = new Array(CHAIRS * 2).fill(null);
@@ -2013,6 +2028,7 @@
       seated: { get ui() { return seatedUi; }, get view() { return seatView; }, setView: setSeatView, get yaw() { return seatYaw; }, get pitch() { return seatPitch; }, get peek() { return peekK; },
         get near() { return nearTable; }, get lifted() { return lifted; }, get markers() { return markers; }, get heroChair() { return heroChair; } } } };
     if (new URLSearchParams(location.search).get("pokerLive") === "1") action("connect");
+    else ensureLive();
   };
   const update = (dt, elapsed) => {
     const now=Date.now();
@@ -2122,7 +2138,7 @@
       BL.net.sendPose(p.x, p.y - drivenHere.baseY, p.z, drivenHere.root.rotation.y, null, BL.crew.jetFlags(drivenHere), 0, visual, onChaise()?chaiseRest:0); BL.net.setHealth(drivenHere.health.value, drivenHere.health.stunned); }
     if (drivenHere && salon < 0 && !leaving && seatTable < 0) BL.visitSpot.note("poker", "", drivenHere);
     // Which remote each chair is honoured for, before the pool poses them by it.
-    presenceInput.zone = BL.net.state.zone; presenceInput.live = !!session.live; presenceInput.heroId = HERO;
+    presenceInput.zone = BL.net.state.zone; presenceInput.live = !!session.live; presenceInput.heroId = HERO; presenceInput.followed = session.live ? session.live.table : -1;
     BL.pokerPresence.resolve(presenceInput, owner);
     remotes.update(dt);
     // A remote the pool draws no body for (its cap, the visitor's own Ooga, any other it hides) holds no chair: that

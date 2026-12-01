@@ -635,13 +635,15 @@
       by("mode-badge").textContent = live ? "LIVE TABLE" : "PRACTICE";
       by("connection").textContent = connection === "practice" ? "Practice · on your device" : connection === "failed" ? "Connection stopped" : connection === "reconnecting" ? "Reconnecting · waiting for table" : connection === "connecting" ? "Connecting to live tables…" : ["betting", "complete"].includes(live.phase) ? "Connected · shuffle checked" : "Connected · " + (fairName[live.phase] || "waiting for players");
       by("reconnect").hidden = connection !== "failed";
-      by("connect").hidden = !!live; by("practice").hidden = !live;
+      // A signed-in visitor plays only the hosted live tables: no way back to practice, and the floor connects by itself.
+      const liveOnly = !!BL.pokerLive && BL.pokerLive.hosted();
+      by("connect").hidden = !!live || liveOnly; by("practice").hidden = !live || liveOnly;
       by("forget").hidden = !live?.recoverable;
       by("nickname").disabled = !!live?.recoverable;
       by("connect").disabled = viewBusy;
       quickButton.disabled = viewBusy;
       by("practice").disabled = viewBusy || !!live?.busy;
-      by("live-label").textContent = viewBusy ? "Connecting to the live floor…" : live?.recoverable ? "Live tables · your Ooga name · recovery saved here" : live ? "Live tables · free chips · human opponents" : "Practice is ready now. Live tables need a connected poker service.";
+      by("live-label").textContent = viewBusy ? "Connecting to the live floor…" : live?.recoverable ? "Live tables · your Ooga name · recovery saved here" : live ? "Live tables · free chips · human opponents" : liveOnly ? "Signed in · connecting you to the live tables…" : "Practice is ready now. Live tables need a connected poker service.";
       by("bots").hidden = by("pause").hidden = !!live; auto.parentElement.hidden = !!live;
       quickButton.hidden = !!live;
       if (live) {

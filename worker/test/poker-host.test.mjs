@@ -874,10 +874,10 @@ test("a table record kept before the presentation sequence loads with an empty o
 test("a table the page does not follow comes from its summary with no sequence, so the dealer places what it shows", async () => {
   const venue = { phase: "flop", hand: 4, pot: 60, board: [null, null, null],
     seats: Array.from({ length: 9 }, (_, k) => k === 2 || k === 5 ? { name: `Player ${k + 1}`, bot: false, stack: 970, roundBet: 0, totalBet: 30, inHand: true, folded: false } : null) };
-  const window = { BL: { pokerRules: RULES, pokerCarry: CARRY, net: { state: { games: ["poker"], me: null } },
+  const window = { BL: { pokerRules: RULES, pokerCarry: CARRY, net: { state: { games: ["poker"], me: { id: 7 } } },
     gameNet: { open: () => ({ id: 0, state: "live", send: () => true, close() {} }) } } };
   runInNewContext(readFileSync(new URL("../../src/js/poker-live.js", import.meta.url), "utf8"), {
-    window, URLSearchParams, setInterval, clearInterval, location: { search: "?pokerHosted=1" },
+    window, URLSearchParams, setInterval, clearInterval, location: { search: "" },
     fetch: async () => ({ ok: true, json: async () => ({ venues: { "table-2": venue } }) }),
   });
   let changes = 0;
@@ -975,12 +975,17 @@ test("a newcomer at a hosted table that is dealing waits for the big blind when 
 test("a hosted table's page draws the server's clock, never the rules' own, and sends post or wait to the host", async () => {
   const sent = [];
   let state = null;
-  const window = { BL: { pokerRules: RULES, pokerCarry: CARRY, net: { state: { games: ["poker"], me: null } },
+  const window = { BL: { pokerRules: RULES, pokerCarry: CARRY, net: { state: { games: ["poker"], me: { id: 7 } } },
     gameNet: { open: (kind, venue, opts) => { state = opts.state; return { id: 1, state: "live", send: (m) => { sent.push(m); return true; }, close() {} }; } } } };
   runInNewContext(readFileSync(new URL("../../src/js/poker-live.js", import.meta.url), "utf8"), {
-    window, URLSearchParams, setInterval, clearInterval, location: { search: "?pokerHosted=1" },
+    window, URLSearchParams, setInterval, clearInterval, location: { search: "" },
     fetch: async () => ({ ok: true, json: async () => ({ venues: {} }) }),
   });
+  // Every signed-in page where the Worker offers poker plays the hosted tables, with no flag; a signed-out one does not.
+  window.BL.net.state.me = null;
+  assert.equal(window.BL.pokerLive.hosted(), false);
+  window.BL.net.state.me = { id: 7 };
+  assert.equal(window.BL.pokerLive.hosted(), true);
   const live = window.BL.pokerLive.create(() => {}, () => {});
   try {
     await live.connect(0);
