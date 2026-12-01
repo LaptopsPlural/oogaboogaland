@@ -181,6 +181,12 @@ test("the deal follows poker-rules.js: two rounds from the dealer's left, then a
     queue = Array.from({ length: 51 }, (_, k) => 51 - k);
     now += FIRST_DEAL_MS;
     g.step(now);
+    // Two people: the deal is proved first (poker-proof.js). Both pages pass (hidden tabs), so it is dealt without seeds
+    // in the order the cards were laid out, which the queue above leaves in order.
+    const nonce = g.debug.proof.lay.nonce;
+    g.message(p1, { t: "seed", n: nonce, c: null }, now);
+    g.message(p2, { t: "seed", n: nonce, c: null }, now);
+    g.step(now);
     const hole = (id) => rules.snapshot(id).seats.find((s) => s && s.id === id).cards;
     assert.equal(rules.snapshot(null).dealer, 0);
     assert.deepEqual(hole("u1"), [0, 4]);

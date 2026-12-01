@@ -30,7 +30,11 @@
 // record and the accounts' records in one put, confirmed (no `allowUnconfirmed`) before the state that follows goes out,
 // so a page never hears of a change storage lost (a failed write resets the object to its last record); `wakeAt(now)`
 // names a moment the game must reach with nobody connected (a poker hand a person is dealt into), and the alarm wakes
-// the object then to `step` it, and again for the next, until nothing is due.
+// the object then to `step` it, and again for the next, until nothing is due; `kept` names key prefixes for records the
+// game keeps apart from its own (a poker table's hand records and misdeal log), each `{ prefix: ms }`: the game hands
+// them over with `keptWrites()` (`[key, value or null]`, the key's moment right after its prefix, `stamp`), they go out
+// with its record, the alarm deletes each `ms` after its moment, and the Worker reads them (`keptRead`, `keptRecent`).
+// A record found too old to resume is handed to the game's `voided(data, now)` first, which may keep word of it.
 import { DurableObject } from "cloudflare:workers";
 import { CLOSE_KICK, CLOSE_PROTOCOL, inspectReporter, playerFromHeaders, takeToken } from "./protocol.js";
 import { kindOf } from "./games.js";
@@ -38,6 +42,10 @@ import "../../src/js/game-wire.js";
 
 const WIRE = globalThis.BL.gameWire;
 const SAVE_MS = 5000, RESUME_MS = 10 * 60000, ACCOUNT = "account:", ACCOUNT_KEEP_MS = 30 * 86400000;
+// A kept key's moment: the 15 digits after its prefix.
+const keptAt = (key, prefix) => Number(key.slice(prefix.length, prefix.length + 15));
+// Storage takes at most 128 keys in one delete.
+const deleteAll = async (storage, keys) => { for (let i = 0; i < keys.length; i += 128) await storage.delete(keys.slice(i, i + 128)); };
 
 export class GameHost extends DurableObject {
   constructor(ctx, env) {
@@ -73,7 +81,13 @@ export class GameHost extends DurableObject {
       this.sweeping = alarmAt !== null;
       this.alarmAt = alarmAt || 0;
       if (saved && typeof saved === "object" && this.bind(saved.name) && Date.now() - saved.at < RESUME_MS) this.game.restore(saved.data, Date.now());
-      else if (saved) await ctx.storage.delete("game");
+      else if (saved) {
+        if (this.kind && this.game.voided && saved.data) {
+          this.game.voided(saved.data, Date.now());
+          await this.putKept(Date.now());
+        }
+        await ctx.storage.delete("game");
+      }
       // The sockets that slept with the object join its game again, so a kind that counts who follows it (a poker
       // table, the island's world) runs for them, each account with its record.
       for (const p of this.sockets.values()) {
@@ -108,6 +122,12 @@ export class GameHost extends DurableObject {
       const at = kept && Number.isFinite(kept.at) ? kept.at : 0;
       if (now - at >= ACCOUNT_KEEP_MS) await this.ctx.storage.delete(key);
       else next = Math.min(next, at + ACCOUNT_KEEP_MS);
+    }
+    // Kept records past their time, read by key range alone; then the oldest left sets the next sweep.
+    for (const [prefix, ms] of Object.entries((this.kind && this.kind.kept) || {})) {
+      const old = await this.ctx.storage.list({ prefix, end: prefix + String(Math.max(0, now - ms)).padStart(15, "0") });
+      if (old.size) await deleteAll(this.ctx.storage, [...old.keys()]);
+      for (const key of (await this.ctx.storage.list({ prefix, limit: 1 })).keys()) next = Math.min(next, keptAt(key, prefix) + ms);
     }
     if (next < Infinity) this.sweep(next);
   }
@@ -310,6 +330,46 @@ export class GameHost extends DurableObject {
     return true;
   }
 
+  // The kept records' prefix a key is under, or "".
+  keptPrefix(key) {
+    if (typeof key !== "string" || !this.kind.kept) return "";
+    for (const prefix of Object.keys(this.kind.kept)) if (key.startsWith(prefix)) return prefix;
+    return "";
+  }
+
+  // The kept records the game handed over: written or deleted, each swept when its time is up. Its own put, for when
+  // nothing else is being saved (a void hand found as the object starts).
+  async putKept(now) {
+    const put = {}, gone = [];
+    this.takeKept(now, put, gone);
+    if (Object.keys(put).length) await this.ctx.storage.put(put);
+    if (gone.length) await deleteAll(this.ctx.storage, gone);
+  }
+
+  takeKept(now, put, gone) {
+    if (!this.game || !this.game.keptWrites) return;
+    for (const [key, value] of this.game.keptWrites()) {
+      const prefix = this.keptPrefix(key);
+      if (!prefix) continue;
+      if (value === null) { gone.push(key); delete put[key]; continue; }
+      put[key] = value;
+      this.sweep(keptAt(key, prefix) + this.kind.kept[prefix]);
+    }
+  }
+
+  // Called by the Worker (game-summaries.js): one kept record by its key, or null.
+  async keptRead(name, key) {
+    if (!this.bind(name) || !this.keptPrefix(key)) return null;
+    return (await this.ctx.storage.get(key)) ?? null;
+  }
+
+  // Called by the Worker: a prefix's newest kept records, at most 50.
+  async keptRecent(name, prefix, limit = 50) {
+    if (!this.bind(name) || !this.kind.kept || !Object.hasOwn(this.kind.kept, prefix)) return [];
+    const n = Math.min(50, Math.max(1, Number.isInteger(limit) ? limit : 50));
+    return [...(await this.ctx.storage.list({ prefix, reverse: true, limit: n })).values()];
+  }
+
   // Called by the Worker for the lobby (game-summaries.js): the game's short public summary, or null.
   async summary(name) {
     if (!this.bind(name) || !this.game.summary) return null;
@@ -368,9 +428,14 @@ export class GameHost extends DurableObject {
     if (data !== null) put.game = { name: this.name, at: now, data };
     else if (this.stored) gone.push("game");
     this.stored = data !== null;
+    const kept = {};
+    this.takeKept(now, this.kind.durable ? put : kept, gone);
     const jobs = [];
     if (this.kind.durable) { if (Object.keys(put).length) jobs.push(this.ctx.storage.put(put)); }
-    else if (data !== null) jobs.push(this.ctx.storage.put("game", put.game, { allowUnconfirmed: true }));
+    else {
+      if (data !== null) jobs.push(this.ctx.storage.put("game", put.game, { allowUnconfirmed: true }));
+      if (Object.keys(kept).length) jobs.push(this.ctx.storage.put(kept, { allowUnconfirmed: true }));
+    }
     if (gone.length) jobs.push(this.ctx.storage.delete(gone.length === 1 ? gone[0] : gone));
     if (data !== null) this.sweep(now + RESUME_MS);
     return Promise.all(jobs).then(() => true, (error) => {

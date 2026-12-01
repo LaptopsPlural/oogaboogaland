@@ -51,9 +51,10 @@
 import "../../../src/js/math.js";
 import "../../../src/js/poker-rules.js";
 import "../../../src/js/poker-carry.js";
+import "../../../src/js/poker-proof.js";
 import { createPlay } from "./poker-play.js";
 
-const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry;
+const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry, PROOF = globalThis.BL.pokerProof;
 /** The floor's tables: the rules' one count of them (poker-rules.js `TABLES`). */
 export const TABLE_COUNT = RULES.TABLES;
 export const VENUES = Object.freeze(Array.from({ length: TABLE_COUNT }, (_, i) => `table-${i + 1}`));
@@ -64,6 +65,21 @@ export const HAND_GAP_MS = 6000, FIRST_DEAL_MS = 2000, AWAY_MS = 30000;
 // now and then a tank on a big spot. Every range ends inside ACTION_MS, so no NPC ever times out.
 const THINK_EASY = [400, 1200], THINK_CALL = [800, 2000], THINK_BIG = [1600, 4000], TANK = [4000, 5800], TANK_CHANCE = 0.08;
 const ACTIONS = new Set(["fold", "check", "call", "raise"]);
+// Verifiable dealing (#962, docs/poker-verifiable-deal.md), only for a hand two or more people would be dealt into.
+// From PROOF_LEAD before the deal the table lays its cards out (poker-proof.js `lay`) and publishes the hash of their
+// fingerprints; each seated person's connected page commits to a seed (`seed`) within COMMIT_MS, or passes while its
+// tab is hidden, then reveals it (`reveal`) within REVEAL_MS; the seeds set the deal order. A commitment that comes late
+// is left out. A reveal that never comes, or does not match, throws the hand away before anything is dealt (a misdeal),
+// since carrying on without it would let the table choose between deals it can already see; so does a deal no
+// commitment came for while someone was asked. A seat whose seed caused a misdeal is not asked again for PAUSE_HANDS
+// hands, doubling with every repeat (at most PAUSE_MAX), and plays on meanwhile. Each hand's public record (the
+// fingerprints, the seeds, every card opened with its salt) is kept HAND_KEEP_MS, at most HANDS_KEPT a table; each
+// misdeal or void hand, MISDEAL_KEEP_MS, at most MISDEALS_KEPT, under a reason from REASONS alone (game-host.js `kept`).
+export const COMMIT_MS = 3000, REVEAL_MS = 3000, PROOF_LEAD = COMMIT_MS + REVEAL_MS, PAUSE_HANDS = 3, PAUSE_MAX = 96;
+export const HAND_KEEP_MS = 86400000, HANDS_KEPT = 500, MISDEAL_KEEP_MS = 30 * 86400000, MISDEALS_KEPT = 1000;
+export const REASONS = Object.freeze(["reveal-missing", "reveal-invalid", "no-seeds", "restored-stale", "save-failed", "deploy"]);
+/** A moment in a kept key: fixed width, so keys sort by time. */
+export const stamp = (at) => String(Math.max(0, Math.floor(at))).padStart(15, "0");
 // No seat asked for (`pending`), and any seat.
 const NONE = -2, ANY = -1;
 
@@ -74,6 +90,9 @@ const parse = (m) => {
   if (m.t === "sit") return { t: "sit", seat: Number.isInteger(m.seat) && m.seat >= 0 && m.seat < SEATS ? m.seat : ANY, plan: m.plan === "wait" ? "wait" : "post" };
   if (m.t === "plan") return m.plan === "post" || m.plan === "wait" ? { t: "plan", plan: m.plan } : null;
   if (m.t === "stand" || m.t === "refill") return { t: m.t };
+  // A seed's commitment (null: the page passes, its tab hidden) and its reveal, for the hand laid out under nonce `n`.
+  if (m.t === "seed") return PROOF.isHex(m.n, PROOF.NONCE) && (m.c === null || PROOF.isHex(m.c, PROOF.HASH)) ? { t: "seed", n: m.n, c: m.c } : null;
+  if (m.t === "reveal") return PROOF.isHex(m.n, PROOF.NONCE) && PROOF.isHex(m.s, PROOF.SEED) ? { t: "reveal", n: m.n, s: m.s } : null;
   if (m.t === "act") {
     if (!ACTIONS.has(m.a) || !Number.isSafeInteger(m.h) || m.h < 1 || !Number.isSafeInteger(m.v) || m.v < 0) return null;
     if (m.a === "raise" && !(Number.isSafeInteger(m.n) && m.n > 0 && m.n <= MAX_STACK)) return null;
@@ -87,7 +106,7 @@ const keptStack = (kept) => kept && Number.isSafeInteger(kept.stack) && kept.sta
 const draw = (range) => range[0] + Math.random() * (range[1] - range[0]);
 /** A person's name in the rules and wherever a signed-out page looks: their seat's label. */
 const label = (at) => `Player ${at + 1}`;
-const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan"];
+const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan", "seedPause", "seedMisses"];
 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
@@ -105,6 +124,12 @@ const create = (now, env, name = "") => {
   const turn = { version: -1, seat: -1, id: "", npc: false, startAt: 0, actionAt: 0, bankAt: 0, dueAt: 0, act: "", amount: 0 };
   // What every page's dealer shows, on this clock (poker-play.js).
   const shown = createPlay();
+  // The next hand's deal being proved (`proof`: its private layout, the windows and each asked seat's part), the hand in
+  // play's private layout and order (`dealt`, for opening its cards) and public record (`record`); the last hand
+  // recorded and the last misdeal, for the pages; the kept records' keys, oldest first, and writes for the host.
+  let proof = null, dealt = null, record = null, lastHand = "", misdealAt = 0, misdealReason = "", misdealSeq = 0;
+  let handKeys = [], misdealKeys = [];
+  const misdealTimes = [], keptOut = [];
   // An NPC's decision: the rules' own botAction against a table that only records what it would do.
   const decision = { a: "", n: 0 };
   const proxy = { snapshot: (viewer) => rules.snapshot(viewer), act: (_id, a, n) => { decision.a = a; decision.n = n || 0; } };
@@ -138,6 +163,118 @@ const create = (now, env, name = "") => {
     keep(q, stack);
   };
 
+  // An action at the table, written into the hand's record when it is one being proved.
+  const act = (id, a, n) => {
+    const seat = rules.snapshot(null).turn;
+    rules.act(id, a, n);
+    if (record) record.actions.push([seat, a, a === "raise" ? n : 0]);
+  };
+  const store = (key, value) => keptOut.push([key, value]);
+  // People the next hand would deal in: seated with chips on the felt, not standing or sitting out.
+  const dealable = () => {
+    const seats = rules.snapshot(null).seats;
+    let n = 0;
+    for (const q of people.values()) {
+      const s = seats.find((x) => x && x.id === q.seatId);
+      if (s && s.stack > 0 && s.state !== "sittingOut" && !q.standing && !q.forgotten) n++;
+    }
+    return n;
+  };
+  const beginProof = (at) => {
+    const asked = [];
+    for (const q of people.values()) {
+      const seat = seatOf(q);
+      if (seat < 0 || q.standing || q.forgotten) continue;
+      asked.push({ seat, id: q.id, state: !q.connected ? "away" : q.seedPause > 0 ? "paused" : "asked", commitment: null, seed: null });
+    }
+    asked.sort((a, b) => a.seat - b.seat);
+    proof = { lay: PROOF.lay(index), phase: "commit", commitEnd: at + COMMIT_MS, revealEnd: 0, asked, mix: null, perm: null };
+  };
+  // A seat whose seed threw a hand away is not asked again for a while; its pause doubles with each repeat.
+  const pause = (e) => {
+    const q = people.get(e.id);
+    if (!q) return;
+    q.seedMisses = (q.seedMisses | 0) + 1;
+    q.seedPause = Math.min(PAUSE_MAX, PAUSE_HANDS * 2 ** (q.seedMisses - 1));
+  };
+  /** A misdeal or a void hand, into the table's public log under one of REASONS; anything else throws. */
+  const misdeal = (at, reason, stage, seats, voided = null) => {
+    if (!REASONS.includes(reason)) throw new Error(`No such misdeal: ${reason}`);
+    const key = `misdeal:${stamp(at)}:${misdealSeq++}`;
+    // A void hand names the hand it was and opens its whole deck (`voided`: hand, nonce, openings).
+    store(key, { v: 1, at, table: index, hand: rules.snapshot(null).hand + (stage === "before-deal" ? 1 : 0), stage, reason, seats, ...voided });
+    misdealKeys.push(key);
+    while (misdealKeys.length > MISDEALS_KEPT) store(misdealKeys.shift(), null);
+    misdealTimes.push(at);
+    while (misdealTimes.length && at - misdealTimes[0] > 86400000) misdealTimes.shift();
+    misdealAt = at; misdealReason = reason;
+  };
+  const settleProof = () => {
+    const seeds = [];
+    for (const e of proof.asked) if (e.state === "revealed") { seeds.push([e.seat, e.seed]); const q = people.get(e.id); if (q) q.seedMisses = 0; }
+    proof.mix = PROOF.mix(index, proof.lay.nonce, proof.lay.deck, seeds);
+    proof.perm = PROOF.permutation(proof.mix);
+    proof.phase = "done";
+  };
+  // The windows run on: true when the proof moved (a window closed, a misdeal, the order settled).
+  const advanceProof = (at) => {
+    if (!proof || proof.phase === "done") return false;
+    if (proof.phase === "commit") {
+      if (at < proof.commitEnd && proof.asked.some((e) => e.state === "asked")) return false;
+      const committed = proof.asked.filter((e) => e.state === "committed"), silent = proof.asked.filter((e) => e.state === "asked");
+      if (!committed.length) {
+        // Asked, and not one commitment came: the table may not deal by itself while someone could have given a seed.
+        if (silent.length) { for (const e of silent) pause(e); misdeal(at, "no-seeds", "before-deal", silent.map((e) => e.seat)); beginProof(at); return true; }
+        settleProof();
+        return true;
+      }
+      for (const e of silent) e.state = "late";
+      proof.phase = "reveal"; proof.revealEnd = at + REVEAL_MS;
+      return true;
+    }
+    if (at < proof.revealEnd && proof.asked.some((e) => e.state === "committed")) return false;
+    const bad = proof.asked.filter((e) => e.state === "committed" || e.state === "invalid");
+    if (bad.length) {
+      for (const e of bad) pause(e);
+      misdeal(at, bad.some((e) => e.state === "invalid") ? "reveal-invalid" : "reveal-missing", "before-deal", bad.map((e) => e.seat));
+      beginProof(at);
+      return true;
+    }
+    settleProof();
+    return true;
+  };
+  // An opening of the card dealt `card`: its deal slot, the layout position the order took it from, and its salt.
+  const openSlot = (card) => { const slot = dealt.order.indexOf(card), position = dealt.perm[slot]; return { slot, position, card, salt: dealt.lay.salts[position] }; };
+  // Every card gone public since the last look (the board, the hands shown at a showdown) opened in the record.
+  const openNew = () => {
+    if (!record) return;
+    const s = rules.snapshot(null), have = new Set(record.openings.map((o) => o.card));
+    const add = (c) => { if (c !== null && !have.has(c)) { record.openings.push(openSlot(c)); have.add(c); } };
+    for (const c of s.board) add(c);
+    if (s.phase === "showdown" && s.result && s.result.revealed) for (const x of s.seats) if (x && x.inHand && !x.folded) for (const c of x.cards) add(c);
+  };
+  const openRecord = (now) => {
+    const s = rules.snapshot(null);
+    return { v: PROOF.VERSION, table: index, hand: s.hand, at: now, nonce: dealt.lay.nonce, fingerprints: dealt.lay.fingerprints.slice(), deck: dealt.lay.deck,
+      mix: dealt.mix, seedless: dealt.mix === null, seeds: dealt.seeds,
+      button: s.dealer, blinds: { small: s.smallBlind, big: s.bigBlind, amounts: [RULES.SMALL, RULES.BIG] },
+      // People by seat alone: no name or account id is kept with a record.
+      seats: s.seats.map((x) => x ? { name: x.bot ? x.name : null, bot: x.bot, stack: x.stack + x.totalBet, inHand: x.inHand } : null),
+      actions: [], openings: [], result: null };
+  };
+  const closeRecord = () => {
+    if (!record) return;
+    openNew();
+    const s = rules.snapshot(null);
+    record.result = s.result ? { revealed: s.result.revealed, awards: s.result.awards.slice(), pots: s.result.pots.map((p) => ({ amount: p.amount, winners: p.winners.slice() })) } : null;
+    const key = `hand:${stamp(record.at)}:${record.nonce}`;
+    store(key, record);
+    handKeys.push(key);
+    while (handKeys.length > HANDS_KEPT) store(handKeys.shift(), null);
+    lastHand = `${record.at}-${record.nonce}`;
+    record = null; dealt = null;
+  };
+
   const startHand = (now) => {
     nextHandAt = 0;
     for (const q of people.values()) {
@@ -150,10 +287,19 @@ const create = (now, env, name = "") => {
     for (const q of people.values()) if (q.plan && seatOf(q) >= 0) rules.choose(q.seatId, q.plan);
     CARRY.preseat(rules, index);
     for (const s of rules.snapshot(null).seats) if (s && s.bot && s.stack === 0) rules.refill(s.id);
-    try { rules.start(); live = true; } catch { nextHandAt = now + HAND_GAP_MS; }
+    const proved = proof && proof.phase === "done" ? proof : null;
+    proof = null;
+    const order = proved ? PROOF.dealOrder(proved.lay.cards, proved.perm) : undefined;
+    try { rules.start(order); live = true; } catch { nextHandAt = now + HAND_GAP_MS; return; }
+    for (const q of people.values()) if (q.seedPause > 0 && seatOf(q) >= 0) q.seedPause--;
+    if (!proved) { dealt = null; record = null; return; }
+    dealt = { lay: proved.lay, perm: proved.perm, order, mix: proved.mix,
+      seeds: proved.asked.map((e) => ({ seat: e.seat, state: e.state, commitment: e.commitment, seed: e.state === "revealed" ? e.seed : null })) };
+    record = openRecord(now);
   };
   const handEnded = (now) => {
     live = false;
+    closeRecord();
     // (a runout's waits come before the result is shown, so the gap is counted past them: the result gets its time)
     nextHandAt = now + HAND_GAP_MS + shown.paused;
     for (const q of people.values()) {
@@ -187,16 +333,17 @@ const create = (now, env, name = "") => {
   };
   const afterChange = (now) => {
     shown.read(rules.snapshot(null), now);
+    openNew();
     if (live && !rules.playing) handEnded(now);
     syncTurn(now);
   };
   // Checks if the seat may, else folds: a clock run out, or a player who has asked to stand.
-  const passive = (id) => { const l = rules.snapshot(id).legal; if (l) rules.act(id, l.check ? "check" : "fold"); };
+  const passive = (id) => { const l = rules.snapshot(id).legal; if (l) act(id, l.check ? "check" : "fold"); };
   // The turn come due: an NPC's decision, a connected player's action clock running into their bank, or a clock run out
   // (or a stand asked for) checking or folding. True when the table moved.
   const play = (now) => {
     if (turn.npc) {
-      try { rules.act(turn.id, turn.act, turn.amount); } catch { passive(turn.id); }
+      try { act(turn.id, turn.act, turn.amount); } catch { passive(turn.id); }
       return true;
     }
     const q = personAt(turn.id), mine = q && !q.standing && !q.forgotten;
@@ -224,6 +371,22 @@ const create = (now, env, name = "") => {
     game.history = game.history.map(swap);
     if (game.result) game.result.names = game.result.names.map((n) => n && names.has(n) ? names.get(n) : n);
   };
+  // What a page sees of the dealing's proof: the next hand's windows and who was asked (and this page's own part), the
+  // hand in play's deck hash and, for its player, their own two cards' openings; the last record's id; the last misdeal.
+  const proofState = (q, seat) => {
+    const out = { last: lastHand || null, misdeal: misdealAt ? { at: misdealAt, reason: misdealReason } : null, next: null, hand: null };
+    if (proof) {
+      const mine = q ? proof.asked.find((e) => e.id === q.id) : null;
+      out.next = { phase: proof.phase === "done" ? "ready" : proof.phase, nonce: proof.lay.nonce, deck: proof.lay.deck, commitEnd: proof.commitEnd, revealEnd: proof.revealEnd,
+        seats: proof.asked.map((e) => ({ seat: e.seat, state: e.state })), you: mine ? { seat: mine.seat, state: mine.state } : null };
+    }
+    if (dealt && record) {
+      const own = seat >= 0 ? rules.snapshot(q.seatId).seats[seat] : null;
+      out.hand = { nonce: record.nonce, deck: record.deck, seedless: record.seedless,
+        mine: own && own.inHand ? own.cards.filter((c) => c !== null).map(openSlot) : null };
+    }
+    return out;
+  };
   const stateFor = (p) => {
     const q = p && !p.watcher ? people.get(p.id) || null : null;
     const game = rules.snapshot(q ? q.seatId : null), seat = q ? game.seats.findIndex((s) => s && s.id === q.seatId) : -1;
@@ -236,6 +399,7 @@ const create = (now, env, name = "") => {
       clock: turn.seat >= 0 ? { seat: turn.seat, startAt: turn.startAt, actionAt: turn.actionAt, bankAt: turn.npc ? turn.actionAt : turn.bankAt } : null,
       // The presentation's events with their ids and times (poker-play.js), so a page starts at the moment shown now.
       play: shown.events,
+      proof: proofState(q, seat),
       you: q ? { seat, stack: seat >= 0 ? game.seats[seat].stack : q.stack, bank: q.bank, pending: q.pending !== NONE, standing: q.standing, ack: q.ack } : null
     };
   };
@@ -301,11 +465,24 @@ const create = (now, env, name = "") => {
         keep(q, stackOf(q));
         return true;
       }
+      if (m.t === "seed" || m.t === "reveal") {
+        const e = proof && proof.lay.nonce === m.n ? proof.asked.find((x) => x.id === q.id) : null;
+        if (!e) return false;
+        if (m.t === "seed") {
+          if (proof.phase !== "commit" || e.state !== "asked") return false;
+          if (m.c === null) e.state = "passed"; else { e.state = "committed"; e.commitment = m.c; }
+        } else {
+          if (proof.phase !== "reveal" || e.state !== "committed") return false;
+          if (PROOF.seedCommit(index, proof.lay.nonce, proof.lay.deck, e.seat, m.s) === e.commitment) { e.state = "revealed"; e.seed = m.s; } else e.state = "invalid";
+        }
+        advanceProof(at);
+        return true;
+      }
       if (!seated) return false;
       // Read: the page hears the state again (`you.ack`), whether the act was taken or refused.
       q.ack = m.v;
       if (m.v !== rules.version || m.h !== rules.snapshot(null).hand || turn.id !== q.seatId || q.standing) return true;
-      try { rules.act(q.seatId, m.a, m.n); } catch { return true; }
+      try { act(q.seatId, m.a, m.n); } catch { return true; }
       if (at > turn.actionAt) q.bank = Math.max(0, q.bank - (at - turn.actionAt));
       afterChange(at);
       return true;
@@ -318,7 +495,10 @@ const create = (now, env, name = "") => {
           // Woken with nobody here (`wakeAt`): the hand is over, and no other is dealt.
           if (!connected) break;
           if (!nextHandAt) nextHandAt = at + FIRST_DEAL_MS;
-          if (at < nextHandAt) break;
+          // The next hand's deal is proved first when two or more people would be dealt in (`beginProof`).
+          if (!proof && at >= nextHandAt - PROOF_LEAD && dealable() >= 2) { beginProof(at); changed = true; }
+          if (advanceProof(at)) changed = true;
+          if (at < nextHandAt || proof && proof.phase !== "done") break;
           startHand(at);
           changed = true;
           afterChange(at);
@@ -336,7 +516,9 @@ const create = (now, env, name = "") => {
     },
     running: () => connected > 0,
     nextTickIn(at) {
-      const due = rules.playing ? turn.seat >= 0 ? turn.dueAt : at + TICK_MS : nextHandAt || at + FIRST_DEAL_MS;
+      let due = rules.playing ? turn.seat >= 0 ? turn.dueAt : at + TICK_MS : nextHandAt || at + FIRST_DEAL_MS;
+      if (!rules.playing && proof && proof.phase !== "done") due = Math.min(due, proof.phase === "commit" ? proof.commitEnd : proof.revealEnd);
+      else if (!rules.playing && !proof && nextHandAt) due = Math.min(due, nextHandAt - PROOF_LEAD);
       return Math.max(1, due - at);
     },
     stateFor,
@@ -351,7 +533,9 @@ const create = (now, env, name = "") => {
     /** The table's record while a person is seated (null otherwise): enough to carry on the same hand after a restart. */
     save() {
       if (![...people.values()].some((q) => seatOf(q) >= 0)) return null;
-      return { v: 1, rules: rules.dump(), people: [...people.values()].map((q) => PERSON.map((k) => q[k])), turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump() };
+      return { v: 1, rules: rules.dump(), people: [...people.values()].map((q) => PERSON.map((k) => q[k])), turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(),
+        // The proof's private parts (layout, salts, seeds) are kept only while their hand needs them, for recovery.
+        proof, dealt, record, lastHand, misdealAt, misdealReason, handKeys, misdealKeys };
     },
     restore(data, at) {
       if (!data || data.v !== 1) return;
@@ -362,11 +546,28 @@ const create = (now, env, name = "") => {
         // Every socket went with the old object: whoever was here is away from now, until their page joins again.
         if (q.connected) q.awayAt = at;
         q.connected = false;
+        q.seedPause |= 0; q.seedMisses |= 0;
         people.set(q.id, q);
       }
       Object.assign(turn, data.turn);
       if (data.shown) shown.load(data.shown);
       nextHandAt = data.nextHandAt; live = data.live; pausedAt = data.pausedAt || at;
+      proof = data.proof || null; dealt = data.dealt || null; record = data.record || null; lastHand = data.lastHand || "";
+      misdealAt = data.misdealAt || 0; misdealReason = data.misdealReason || "";
+      handKeys = Array.isArray(data.handKeys) ? data.handKeys : []; misdealKeys = Array.isArray(data.misdealKeys) ? data.misdealKeys : [];
+      // Every page went with the old object: a proof under way starts over with them.
+      if (proof && proof.phase !== "done") proof = null;
+    },
+    /** The kept records written or dropped since the last call, as [key, value or null] pairs (game-host.js `kept`). */
+    keptWrites: () => keptOut.splice(0),
+    /** A record too old to resume (game-host.js): a hand it had dealt verifiably is void, and the log opens its whole
+     * deck, so nobody has to trust that it was not thrown away for how it would have run. */
+    voided(data, at) {
+      if (!data || !data.dealt || !data.record) return;
+      const d = data.dealt;
+      handKeys = Array.isArray(data.handKeys) ? data.handKeys : []; misdealKeys = Array.isArray(data.misdealKeys) ? data.misdealKeys : [];
+      misdeal(at, "restored-stale", "after-deal", [], { hand: data.record.hand, nonce: data.record.nonce,
+        openings: d.lay.cards.map((card, position) => ({ position, card, salt: d.lay.salts[position] })) });
     },
     /** The accounts' records changed since the last call, as [account id, record] pairs (game-host.js writes them). */
     accountWrites() {
@@ -400,9 +601,11 @@ const create = (now, env, name = "") => {
     /** What the Inspector shows of a table: never a card. */
     inspect() {
       const s = rules.snapshot(null);
-      return { hand: s.hand, phase: s.phase, people: s.seats.filter((x) => x && !x.bot).length, npcs: s.seats.filter((x) => x && x.bot).length, watching: connected };
+      return { hand: s.hand, phase: s.phase, people: s.seats.filter((x) => x && !x.bot).length, npcs: s.seats.filter((x) => x && x.bot).length, watching: connected,
+        // Misdeals and void hands in the last day: an unusual rate is the owner's to look into.
+        misdeals: misdealTimes.length, proving: proof ? proof.phase : null };
     },
-    debug: { rules, people, turn }
+    debug: { rules, people, turn, get proof() { return proof; }, get record() { return record; }, misdeal }
   };
 };
 
@@ -412,8 +615,10 @@ export const poker = {
   // the Worker serves the tables' summaries for the lobby (`lobby`, game-summaries.js).
   // `durable`: the host writes the game's record and the accounts' records together, confirmed before the state goes out.
   watchers: true, accounts: true, lobby: true, durable: true,
+  // Kept records (game-host.js `kept`), each prefix swept that long after the moment in its key.
+  kept: { "hand:": HAND_KEEP_MS, "misdeal:": MISDEAL_KEEP_MS },
   // At most 24 watchers a table; the other sockets are signed-in players', and a player takes a watcher's place.
-  limits: { sockets: 48, watchers: 24, chars: 96 },
+  limits: { sockets: 48, watchers: 24, chars: 160 },
   buckets: { poker: { rate: 4, burst: 8 } },
   bucketOf: () => "poker",
   parse, create

@@ -309,10 +309,13 @@
       if (own) s.rack -= own;
       s.stack += add; log(`${s.name} refills ${own === add ? "from their rack" : "free play chips"}`);
     };
-    const start = () => {
+    // `order`, for a hosted table dealing verifiably (poker-proof.js), is the deck in the order the rules take it, worked
+    // out from the table's committed layout and its players' seeds; without one the rules shuffle their own.
+    const start = order => {
       if (playing()) throw new Error("A hand is already running");
       if (seats.filter(s => s && s.stack > 0 && s.state !== "sittingOut").length < 2) throw new Error("At least two funded players are needed");
-      const fresh = sealed ? Array.from({ length: 52 }, (_, i) => i) : shuffledDeck(); // Fail before mutating any hand or balance.
+      if (order !== undefined && (sealed || !Array.isArray(order) || order.length !== 52 || new Set(order).size !== 52 || order.some(c => !Number.isInteger(c) || c < 0 || c > 51))) throw new Error("Invalid deal order");
+      const fresh = sealed ? Array.from({ length: 52 }, (_, i) => i) : order ? order.slice() : shuffledDeck(); // Fail before mutating any hand or balance.
       before = seats.map(s => s?.stack ?? null); beforeDealer = dealer; known = new Map();
       deck = fresh; cursor = 0; board = []; sequence = []; result = null; lastPot = 0; hand++; phase = "preflop";
       currentBet = BIG; lastRaise = BIG;
