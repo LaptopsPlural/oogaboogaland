@@ -20,6 +20,8 @@
   // Where the island's side asks to go through, how near, and how near the mouth a visitor must be before the clean
   // room's code is asked for.
   const ACTION = 0.9, REACH = 1.9, NEAR_SQ = 400;
+  // Coming out with a third-person view, the Ooga walks on at most to `ROOM_LEFT` short of the room's mouth.
+  const ROOM_LEFT = 1.2;
   const smooth = (t) => t * t * (3 - 2 * t);
 
   // A picture `w` by `h` metres facing +z, painted once on `px` pixels a metre by `paint(g, W, H)`, as bright as
@@ -125,7 +127,7 @@
     return {
       // Lit from within, the wall casts no shadow: a post's would only streak the leaf sliding behind it.
       frame: noShadow(merge(...frame)), trim: noShadow(merge(...trim)), leaf: noShadow(merge(...leaf)), logo, signY, plateX, plateZ: D.depth / 2 + 0.032,
-      plates: [picture(plateW, signH, 220, plate("ENTROPYLAB", "FULLY OFFLINE · AIR-GAPPED")), picture(plateW, signH, 220, plate("LAB FLOOR", "SUIT UP BEFORE YOU GO DOWN"))],
+      plates: [picture(plateW, signH, 220, plate("ENTROPYLAB", "FULLY OFFLINE · AIR-GAPPED")), picture(plateW, signH, 220, plate("LAB FLOOR", "SUIT UP DOWNSTAIRS"))],
       lamps: [lamp(INK.led), lamp(INK.amber), lamp(INK.red)],
       backdrop: picture(D.half * 2, D.top, 96, glimpse, 0.85)
     };
@@ -218,7 +220,7 @@
 
     const bind = (v) => {
       visit = v;
-      walk = BL.arcadeDoors.walk({ door, frame, sign: -1, pilot: v.pilot, crew: v.crew, camera: v.camera, prepare, onThrough, followMin: v.followMin, shut: true, half: DOOR.half, keepView: true });
+      walk = BL.arcadeDoors.walk({ door, frame, sign: -1, pilot: v.pilot, crew: v.crew, camera: v.camera, prepare, onThrough, followMin: v.followMin, shut: true, half: DOOR.half, keepView: true, keptReach: m.room.to - m.room.from - DOOR.inset - ROOM_LEFT });
       door.set(false);
       door.light(0);
       setBarrier(true);

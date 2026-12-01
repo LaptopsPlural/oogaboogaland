@@ -17,8 +17,11 @@
   // how long a walk may run before it lets go.
   const OPEN = 1.55, OPEN_S = 0.85, FAR = 3.4, TOUCH = 1.25, GRACE = 0.5, ARRIVE = 2.4, SPEED = 0.55, AHEAD = 1.6, LIMIT = 9, VIEW_CLEAR = 1.2, HAND = 0.15, GLIDE = 0.45, LET_GO_PITCH = 0.12, CLEAR_BACK = 0.7;
   // A view kept behind its Ooga (`keepView`): how far past open doors the Ooga and that view each come before the other
-  // scene takes over, and the farthest the Ooga goes for a view too far back to follow it through.
-  const BODY_THROUGH = 0.4, VIEW_THROUGH = 0.6, DEEP = 4.6;
+  // scene takes over, the farthest the Ooga goes for a view too far back to follow it through (the camera's own
+  // collision brings a view left behind the doors in after it), and how far on it walks on the far side, the same
+  // whatever the view's distance unless the far side asks for room for the view behind it (`keptReach`, as far as it
+  // may walk), and how far in front of the doors that view then stands.
+  const BODY_THROUGH = 0.4, VIEW_THROUGH = 0.6, DEEP = 1.6, KEPT_ARRIVE = 1.8, KEPT_CLEAR = 0.5;
   const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)");
   const smooth = (t) => t * t * (3 - 2 * t);
   // How far off the middle a walk may start: inside the doorway, the widest Ooga's shoulders clear of its posts.
@@ -67,7 +70,7 @@
   // swoops into the Ooga's eyes. The Ooga is walked through as before while their own camera follows it, the other
   // scene gives that same view back as it takes over, and through open doors it takes over only once the Ooga and
   // the view are both past them, which needs the far side's room copied beyond these doors as far as `DEEP`.
-  const walk = ({ door, frame: F, sign, pilot, crew, camera, prepare, onThrough, onState = () => {}, followMin = 3, shut = false, half = AM.DOOR.half, keepView = false }) => {
+  const walk = ({ door, frame: F, sign, pilot, crew, camera, prepare, onThrough, onState = () => {}, followMin = 3, shut = false, half = AM.DOOR.half, keepView = false, keptReach = KEPT_ARRIVE }) => {
     const walkHalf = half - 0.4;
     const state = { phase: "idle", wanted: false, x: 0, z: 0, seen: false, t: 0, cave: null, ready: false, failed: false, busy: false, settle: false, yaw: 0, dist: 4.5, third: false,
       lens: null, glide: 1, heading: 0, focused: false, returnView: null, from: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, to: { x: 0, y: 0, z: 0, yaw: 0, pitch: 0 }, fromFov: 0, pitch: 0, head: null };
@@ -174,7 +177,7 @@
         const to = -sign * (state.stopAt + AHEAD) + F.plane;
         const dx = F.x + F.sr * to + F.cr * across * 0.5 - p.x, dz = F.z + F.cr * to - F.sr * across * 0.5 - p.z, m = Math.hypot(dx, dz) || 1;
         crew.steer(dx / m, dz / m, 0, 1, 0, SPEED);
-        if (d >= state.stopAt && viewPast >= VIEW_CLEAR || state.t > LIMIT) { letGo(player); set("idle"); }
+        if (d >= state.stopAt && (state.third || viewPast >= VIEW_CLEAR) || state.t > LIMIT) { letGo(player); set("idle"); }
         return;
       }
       if (state.settle) {
@@ -232,12 +235,15 @@
       // Far enough on that the view handed back, at its nearest behind the Ooga, stands clear of the doors.
       const kept = crossing.view, distance = kept && kept.view !== "first-person" ? kept.distance : followMin, third = keepView && !!kept && kept.view !== "first-person";
       Object.assign(state, { t: 0, cave: player, yaw, heading: yaw + Math.PI, focused: !!crossing.focused, returnView: kept ? { ...kept } : null, ready: true, seen: false, dist: crossing.dist, pitch: crossing.pitch, lens: third ? null : "eyes", glide: 1, fromFov: 0, third,
-        stopAt: Math.max(ARRIVE, distance * Math.cos(kept ? kept.pitch : LET_GO_PITCH) + CLEAR_BACK) });
+        stopAt: third ? clamp(distance * Math.cos(kept.pitch) + KEPT_CLEAR, KEPT_ARRIVE, keptReach) : Math.max(ARRIVE, distance * Math.cos(kept ? kept.pitch : LET_GO_PITCH) + CLEAR_BACK) });
       door.set(false);
       door.away(-sign);
       if (!crossing.shut) door.set(true);
       if (third) {
-        // The view the visitor had on the other side, as it stood to those doors, following the Ooga on from here.
+        // The view the visitor had on the other side, as it stood to those doors, following the Ooga on from here: no
+        // farther back than lets it stand in front of the doors once the Ooga has walked as far as it may.
+        const room = (state.stopAt - KEPT_CLEAR) / Math.cos(kept.pitch);
+        if (state.returnView.distance > room) state.returnView.distance = Math.max(followMin, room);
         pilot.adopt(state.returnView, false);
         pilot.setExternalControl(true, null, true);
       } else {

@@ -23,6 +23,8 @@
   const REDUCED = window.matchMedia("(prefers-reduced-motion: reduce)");
   const PITCH = [-0.2, 1.3], DIST = [3, 26];
   const FOLLOW = { y: 0.9, min: 3, max: 7, pitch: [0.25, 0.8] };
+  // How far into the lobby the doors walk an Ooga in with a third-person view, room enough for that view behind it.
+  const KEPT_REACH = 4;
   const view = (x, y, z, yaw, pitch, dist) => ({ yaw, pitch, dist, target: { x, y, z } });
   // `lobby` stands at the overlook and looks down the hall, as an arrival does.
   const VIEW_NAMES = { lobby: "Lobby", airlock: "Airlock", floor: "Lab floor", deck: "Deck" };
@@ -437,7 +439,7 @@
       people.parkWeapons(avatar);
       pilot.refreshCombat();
       doorWalk = BL.arcadeDoors.walk({ door: doors, frame: { x: 0, z: 0, sr: 0, cr: 1, ry: 0, plane: DOOR_Z, floor: DECK.y }, sign: 1, pilot, crew: people, camera,
-        prepare: readyIsland(ctx), onThrough: throughDoors, followMin: FOLLOW.min, half: D.half, keepView: true });
+        prepare: readyIsland(ctx), onThrough: throughDoors, followMin: FOLLOW.min, half: D.half, keepView: true, keptReach: KEPT_REACH });
       if (crossing) {
         // On in through the doors as far to their side and as far short of them as the Ooga stood on the island.
         const x = clamp(crossing.across, -D.half + 0.5, D.half - 0.5), z = DOOR_Z - crossing.past;
