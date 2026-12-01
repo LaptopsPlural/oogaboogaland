@@ -259,8 +259,8 @@
   const paintCall = (row, on) => { if (row.callOn !== on) { row.callOn = on; row.call.hidden = !on; } };
   const paintMark = (row, look, login, self, host, hand = "") => {
     if (row.handShown !== hand) {
-      row.handShown = hand; row.hand.textContent = hand; row.hand.hidden = !hand;
-      const words = hand && BL.reactionPolicy.HANDS.includes(hand) ? "Hand raised" : `Pinned emoji ${hand}`;
+      row.handShown = hand; BL.reactionPolicy.show(row.hand, hand); row.hand.hidden = !hand;
+      const words = hand && BL.reactionPolicy.HANDS.includes(hand) ? "Hand raised" : `Pinned emoji ${BL.reactionPolicy.name(hand)}`;
       row.hand.title = words; row.hand.setAttribute("aria-label", words);
     }
     const blocked = !!login && BL.voice.mutedLocally(row.id), duelMuted = !self && V.mutedByDuel(row.id);
@@ -293,7 +293,7 @@
   const popRow = (row, emoji) => {
     if (!row || !row.li.isConnected) return;
     if (row.reacting) row.reacting.cancel();
-    row.react.textContent = emoji; row.react.hidden = false;
+    BL.reactionPolicy.show(row.react, emoji); row.react.hidden = false;
     const run = row.reacting = BL.reactionBar.pop(row.react);
     run.onfinish = () => {
       if (row.reacting !== run) return;

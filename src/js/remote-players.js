@@ -18,7 +18,8 @@
 // over the visitor's own head for their own (id 0), rises a little and fades over REACT_TIME, the newest replacing the
 // one before; a raised hand (`rec.hand`, `net.state.hand` for the visitor's own) stands there until it is lowered, never
 // moving: a reaction pops up in front of it and rises on over it, and a chat bubble stands over it, never under it.
-// Under Calm a reaction only fades. Drawn on the overlay as text, nothing built or kept.
+// Under Calm a reaction only fades. Drawn on the overlay as text (a custom reaction, #730, as its picture, the policy's
+// `image`), nothing built or kept.
 // `pick` finds the nearest live body along a sight line, mesh by mesh, through a weapon-target list of the pool's own
 // (never the scene's input targets, so a live player is seen by a view's crosshair without being tapped, possessed,
 // struck or shot); a body that is not shown (another zone, the visitor's own name) is never found, and the scene's
@@ -828,6 +829,12 @@
     // A reaction `emoji` `left` seconds before it goes, and the raised hand, over the point (x, y). The hand never moves;
     // a reaction starts on it, drawn after it so in front, and rises clear of it. Emoji stand centred with no letter
     // spacing, in a state of their own, so a nameplate's type around them is left as it was.
+    // One emoji, or a custom reaction's picture once it has loaded, `size` pixels across, centred on (x, y).
+    const glyph = (ctx, emoji, x, y, size) => {
+      if (!BL.reactionPolicy.custom(emoji)) return ctx.fillText(emoji, x, y);
+      const art = BL.reactionPolicy.image(emoji);
+      if (art) ctx.drawImage(art, x - size / 2, y - size / 2, size, size);
+    };
     const drawReaction = (ctx, x, y, emoji, left, hand) => {
       ctx.save();
       ctx.letterSpacing = "0px";
@@ -835,7 +842,7 @@
       ctx.textBaseline = "middle";
       if (hand) {
         ctx.font = HAND_FONT;
-        ctx.fillText(hand, x, y - REACT_LIFT);
+        glyph(ctx, hand, x, y - REACT_LIFT, 20);
       }
       if (left > 0) {
         const age = REACT_TIME - left, calm = CALM.matches, k = 1 - age / REACT_TIME;
@@ -847,7 +854,7 @@
         ctx.font = EMOJI_FONT;
         ctx.translate(x, y - REACT_LIFT - start - rise);
         ctx.scale(scale, scale);
-        ctx.fillText(emoji, 0, 0);
+        glyph(ctx, emoji, 0, 0, 26);
       }
       ctx.restore();
     };

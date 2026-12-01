@@ -6,7 +6,8 @@
 // hand, handTone, handEmoji, customHand }, read live), `sendReaction(emoji)`, `setHand(on, tone, emoji)` and
 // `subscribe(fn)`. A tap sends that emoji for a moment; the right slot stays up until tapped again (`setHand`),
 // defaulting to the raised hand. A long press on any slot (or a right click, the context-menu key or Shift+F10) opens
-// the picker, floating in the middle of the screen: every emoji in emoji-data.js under its group, a search by name, a
+// the picker, floating in the middle of the screen: the custom reactions first (the policy's `CUSTOM`, #730, drawn as
+// their pictures), then every emoji in emoji-data.js under its group, a search by name, a
 // skin tone (applied to every bar emoji and the hand that takes one), a heart colour (any heart in a slot shows and goes
 // out in it; red until changed) and Reset. Choosing one puts it in that slot, swapping with the slot that already held
 // it so the ten stay distinct; choosing a heart sets the heart colour too, and the slot keeps "a heart". The right slot
@@ -25,11 +26,13 @@
   const HEART_NAMES = ["Red", "Pink", "Orange", "Yellow", "Green", "Blue", "Light blue", "Purple", "Brown", "Black", "Grey", "White"];
   const asSlot = (emoji) => HEARTS.includes(emoji) ? HEART : emoji;
   const HOLD_MS = 450, MOVE_PX = 10, PERSISTENT = P.DEFAULTS.length;
-  const GROUP_ICONS = { "Smileys & Emotion": "😀", "People & Body": "👋", "Animals & Nature": "🐻", "Food & Drink": "🍔", "Travel & Places": "✈️",
+  const GROUP_ICONS = { "Ooga": P.CUSTOM[0], "Smileys & Emotion": "😀", "People & Body": "👋", "Animals & Nature": "🐻", "Food & Drink": "🍔", "Travel & Places": "✈️",
     "Activities": "⚽", "Objects": "💡", "Symbols": "💯", "Flags": "🏁" };
   const TONE_NAMES = ["No skin tone", "Light skin tone", "Medium-light skin tone", "Medium skin tone", "Medium-dark skin tone", "Dark skin tone"];
+  // The picker's groups: Ooga's own reactions ahead of Unicode's.
+  const GROUPS = [{ name: "Ooga", emoji: P.CUSTOM.map((id) => [id, P.name(id)]) }, ...BL.emojiData.groups];
   const names = new Map();
-  for (const group of BL.emojiData.groups) for (const [emoji, name] of group.emoji) names.set(emoji, name);
+  for (const group of GROUPS) for (const [emoji, name] of group.emoji) names.set(emoji, name);
 
   const read = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
   const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* private window: kept for the page */ } };
@@ -173,14 +176,14 @@
       for (const bar of bars) {
         bar.buttons.forEach((b, i) => {
           const e = slots[i], text = shown(e);
-          if (b.textContent !== text) b.textContent = text;
+          P.show(b, text);
           b.setAttribute("aria-label", label(e));
           b.title = `${label(e)} · long-press to change`;
         });
         const up = net.state.hand, text = up ? net.state.handEmoji || P.HANDS[net.state.handTone] : persistentEmoji();
-        if (bar.hand.textContent !== text) bar.hand.textContent = text;
+        P.show(bar.hand, text);
         bar.hand.setAttribute("aria-pressed", String(up));
-        const words = P.HANDS.includes(text) ? up ? "Lower your hand" : "Raise your hand" : `${up ? "Unpin" : "Pin"} ${text}`;
+        const words = P.HANDS.includes(text) ? up ? "Lower your hand" : "Raise your hand" : `${up ? "Unpin" : "Pin"} ${P.name(text)}`;
         bar.hand.setAttribute("aria-label", words);
         bar.hand.title = `${words}: stays over your Ooga until toggled off${net.state.customHand ? " · long-press to change" : ""}`;
         bar.hand.setAttribute("aria-haspopup", net.state.customHand ? "dialog" : "false");
@@ -288,9 +291,9 @@
       nav.className = "reaction-picker-nav"; nav.setAttribute("role", "group"); nav.setAttribute("aria-label", "Emoji groups");
       grid.className = "reaction-picker-grid";
       const all = [], toneable = [], sections = [];
-      BL.emojiData.groups.forEach((group, g) => {
+      GROUPS.forEach((group, g) => {
         const jump = document.createElement("button"), heading = document.createElement("h4"), set = document.createElement("div");
-        jump.type = "button"; jump.className = "reaction-picker-jump"; jump.dataset.group = String(g); jump.textContent = GROUP_ICONS[group.name] || group.emoji[0][0];
+        jump.type = "button"; jump.className = "reaction-picker-jump"; jump.dataset.group = String(g); P.show(jump, GROUP_ICONS[group.name] || group.emoji[0][0]);
         jump.setAttribute("aria-label", group.name); jump.title = group.name;
         nav.append(jump);
         heading.className = "reaction-picker-group"; heading.textContent = group.name;
@@ -299,7 +302,7 @@
         for (const [emoji, name, light] of group.emoji) {
           const b = document.createElement("button");
           b.type = "button"; b.className = "reaction-choice"; b.dataset.e = emoji; b.title = name; b.setAttribute("aria-label", name);
-          b.textContent = emoji;
+          P.show(b, emoji);
           set.append(b);
           const item = { b, emoji, name: name.toLowerCase() };
           all.push(item); items.push(item);
@@ -327,7 +330,7 @@
         tone = Number(b.dataset.tone);
         save();
         paintTones();
-        p.current.textContent = shown(selected(pickSlot));
+        P.show(p.current, shown(selected(pickSlot)));
         // A raised hand takes the new tone at once.
         syncPersistent();
         paint();
@@ -338,7 +341,7 @@
         heart = Number(b.dataset.heart);
         save();
         paintTones();
-        p.current.textContent = shown(selected(pickSlot));
+        P.show(p.current, shown(selected(pickSlot)));
         syncPersistent();
         paint();
       });
@@ -404,7 +407,7 @@
       if (!available || slot === PERSISTENT && !net.state.customHand) return;
       if (!picker) picker = build();
       pickSlot = slot; pickBar = bar;
-      picker.current.textContent = shown(selected(slot));
+      P.show(picker.current, shown(selected(slot)));
       picker.current.title = label(selected(slot));
       picker.search.value = "";
       picker.search.dispatchEvent(new Event("input"));
@@ -452,7 +455,8 @@
   };
   // A reaction popping up over whoever sent it, the same on Online Oogas' rows (players.js) and Ooga Chat's tiles
   // (audience-tiles.js), as it does over their Ooga: it pops in, rises a little and fades over 2.6 s, and under Calm only
-  // fades. `pop(el)` plays it on `el` and returns the animation; the caller shows the emoji and hides it on finish.
+  // fades. `pop(el)` plays it on `el` and returns the animation; the caller shows the emoji (the policy's `show`) and
+  // hides it on finish.
   const POP_TIMING = { duration: 2600, easing: "linear" }, CALM = window.matchMedia("(prefers-reduced-motion: reduce)");
   const POP = [
     { opacity: 1, transform: "translateY(0) scale(0.4)" },

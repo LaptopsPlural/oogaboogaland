@@ -213,7 +213,7 @@
     const showEmote = (seat, emoji) => {
       const n = seats[seat];
       if (!n || !emoji && !n.emoji) return;
-      if (emoji !== n.emoji) { n.emoji = emoji; n.emote.textContent = emoji; n.emote.hidden = !emoji; }
+      if (emoji !== n.emoji) { n.emoji = emoji; BL.reactionPolicy.show(n.emote, emoji); n.emote.hidden = !emoji; }
       if (emoji) n.emote.dataset.beat = n.emote.dataset.beat === "a" ? "b" : "a";
     };
     if (hud) { window.addEventListener("pointerdown", notePress, true); hud.dismissOutside(emoteMenu, () => { if (!pressOnEmote) closeEmoteMenu(); pressOnEmote = false; }); }

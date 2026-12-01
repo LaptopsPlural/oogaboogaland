@@ -50239,6 +50239,7 @@ const persistentPanel = (BL, net, saved = new Map()) => {
   let nextTimer = 1, focused = null;
   const make = () => ({ on: {}, children: [], dataset: {}, attrs: {}, hidden: false, disabled: false, textContent: "", className: "", value: "", parent: null,
     append(...items) { for (const c of items) if (typeof c !== "string") { c.parent = this; this.children.push(c); } },
+    replaceChildren(...items) { this.children = []; this.textContent = ""; this.append(...items); }, get ownerDocument() { return context.document; },
     addEventListener(type, fn) { (this.on[type] ||= []).push(fn); }, removeEventListener() {}, dispatchEvent() {}, focus() { focused = this; }, contains() { return true; },
     setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k] ?? null; },
     querySelector: () => make(),
@@ -50303,9 +50304,13 @@ const persistentSlotChecks = async BL => {
   const slots = JSON.stringify(p.R.slots), replaced = net.state.handEmoji === "🍌";
   rest(); p.hold(0, "mouse"); choose("🍌");
   const independent = net.state.handEmoji === "🍌" && p.R.slots[0] === "🍌" && slots !== JSON.stringify(p.R.slots);
+  // A custom reaction (#730) from the picker's Ooga group is pinned as any emoji, drawn as its picture and named in words.
+  rest(); p.hold(10, "mouse"); choose("ooga:btc");
+  const custom = net.state.handEmoji === "ooga:btc" && frames("hand").at(-1).e === "ooga:btc"
+    && p.bars.every(bar => bar.buttons[10].dataset.custom === "ooga:btc" && bar.buttons[10].children[0].className === "reaction-art" && bar.buttons[10].getAttribute("aria-label") === "Unpin Orange Bitcoin");
   // The server can refuse an optimistic update: show its actual active glyph, not the saved next choice.
   message({ t: "hand", id: 71, on: true, tone: 0, e: "💯" });
-  const correction = p.bars.every(bar => bar.buttons[10].textContent === "💯") && pressed();
+  const correction = p.bars.every(bar => bar.buttons[10].textContent === "💯" && !bar.buttons[10].dataset.custom) && pressed();
   rest(); welcome();
   const reconnect = frames("hand").at(-1).e === "💯" && net.remotes.get(5).handEmoji === "🍌" && net.remotes.get(6).handEmoji === "";
   message({ t: "hand", id: 5, on: true, tone: 0, e: "👍" });
@@ -50319,9 +50324,9 @@ const persistentSlotChecks = async BL => {
   const older = !net.state.customHand && net.state.hand && net.state.handEmoji === "" && !Object.hasOwn(frames("hand").at(-1), "e");
   p.hold(10, "touch"); const gated = !p.R.stats().open;
   message({ t: "kick", reason: "revoked" });
-  record("rule: persistent customization supports cancellation, keyboard, tone, heart, independent slots, reset, saved choice, authoritative corrections, reconnect and old rooms",
-    cancelled.every(Boolean) && keyboard && toned && heart && replaced && independent && correction && reconnect && remote && reset && stored && older && gated && !net.state.hand,
-    JSON.stringify({ cancelled, keyboard, toned, heart, replaced, independent, correction, reconnect, remote, reset, stored, older, gated }));
+  record("rule: persistent customization supports cancellation, keyboard, tone, heart, independent slots, custom reactions, reset, saved choice, authoritative corrections, reconnect and old rooms",
+    cancelled.every(Boolean) && keyboard && toned && heart && replaced && independent && custom && correction && reconnect && remote && reset && stored && older && gated && !net.state.hand,
+    JSON.stringify({ cancelled, keyboard, toned, heart, replaced, independent, custom, correction, reconnect, remote, reset, stored, older, gated }));
   net.dispose();
 };
 

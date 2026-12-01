@@ -121,7 +121,9 @@ test("reactions: from anyone in the zone, each occurrence its own event and life
   assert.deepEqual({ participantId: seen[0].participantId, zone: seen[0].zone, emoji: seen[0].emoji, life: seen[0].expiresAt - seen[0].at },
     { participantId: "x:77", zone: "main", emoji: "🔥", life: REACTION_MS }, "an X listener reacts too");
   assert.equal(events(far).length, 0, "the other zone sees nothing");
-  for (const bad of ["<b>x</b>", "hello", "🔥🔥", ""]) {
+  await say(a, x, { type: "reaction", requestId: 3, emoji: "ooga:trash" });
+  assert.equal(events(amy).at(-1).emoji, "ooga:trash", "a custom reaction (#730) goes out as any other");
+  for (const bad of ["<b>x</b>", "hello", "🔥🔥", "", "ooga:", "ooga:pizza", "OOGA:btc", "ooga:btc "]) {
     await say(a, x, { type: "reaction", requestId: 10 + bad.length, emoji: bad });
     assert.equal(x.sent.filter((m) => m.type === "result").at(-1).error.code, "malformed", bad);
   }
@@ -147,6 +149,9 @@ test("hands over the wire: a listener's is refused, a speaker's is in everyone's
   assert.equal(row.hand, P.toned(P.HAND, 3));
   await say(a, amy, { type: "hand", requestId: 3, on: true, emoji: "🎤" });
   assert.equal(bea.sent.filter((m) => m.type === "delta").at(-1).upsert[0].hand, "🎤", "a pinned emoji (hand-emoji-v1)");
+  await say(a, amy, { type: "hand", requestId: 31, on: true, emoji: "ooga:btc" });
+  assert.equal(bea.sent.filter((m) => m.type === "delta").at(-1).upsert[0].hand, "ooga:btc", "a pinned custom reaction (#730)");
+  await say(a, amy, { type: "hand", requestId: 32, on: true, emoji: "🎤" });
   await say(a, amy, { type: "hand", requestId: 4, on: true, tone: 9 });
   assert.equal(amy.sent.filter((m) => m.type === "result").at(-1).error.code, "malformed");
   const woken = await h.make();

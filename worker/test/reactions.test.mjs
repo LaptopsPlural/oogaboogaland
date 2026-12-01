@@ -15,10 +15,10 @@ const { REACT_FEATURE, HAND_EMOJI_FEATURE, REACT_BURST, REACT_HZ, MESSAGE_MAX, p
 const policy = globalThis.BL.reactionPolicy;
 
 test("a reaction is one emoji the policy knows, in any of its skin tones; the hand is a boolean; anything else is ignored", () => {
-  for (const e of [...policy.DEFAULTS, policy.HAND, policy.toned(policy.HAND, 5), "🧑🏽‍🤝‍🧑🏽", "🇯🇵", "❤️"]) {
+  for (const e of [...policy.DEFAULTS, policy.HAND, policy.toned(policy.HAND, 5), "🧑🏽‍🤝‍🧑🏽", "🇯🇵", "❤️", ...policy.CUSTOM]) {
     assert.deepEqual(parseClientMessage(JSON.stringify({ t: "react", e })), { t: "react", e }, e);
   }
-  for (const e of ["hello", "😂😂", "❤", "", " 😂", 7, null, "x".repeat(policy.MAX + 1), "😂".padEnd(30, "!")]) {
+  for (const e of ["hello", "😂😂", "❤", "", " 😂", 7, null, "x".repeat(policy.MAX + 1), "😂".padEnd(30, "!"), "ooga:", "ooga:pizza", "OOGA:btc", "ooga:btc😂", "constructor", "toString"]) {
     assert.equal(parseClientMessage(JSON.stringify({ t: "react", e })), null, JSON.stringify(e));
   }
   assert.deepEqual(parseClientMessage('{"t":"hand","on":true}'), { t: "hand", on: true, tone: 0, e: "" });
@@ -30,6 +30,14 @@ test("a reaction is one emoji the policy knows, in any of its skin tones; the ha
   assert.ok(policy.HANDS.every(policy.valid), "every hand is a reaction the room knows");
   assert.equal(parseClientMessage(JSON.stringify({ t: "react", e: "😂", pad: "x".repeat(MESSAGE_MAX) })), false, "an oversized frame closes as any other");
   assert.ok(policy.DEFAULTS.length === 10 && new Set(policy.DEFAULTS).size === 10, "ten distinct defaults");
+  // The custom reactions (#730): a short approved list of ids, each with its own picture, taking no skin tone.
+  assert.deepEqual(policy.CUSTOM, ["ooga:btc", "ooga:trash"]);
+  for (const id of policy.CUSTOM) {
+    assert.equal(policy.toned(id, 4), id, id);
+    assert.equal(policy.takesTone(id), false, id);
+    assert.ok(policy.name(id) && policy.name(id) !== id, id);
+    assert.deepEqual(parseClientMessage(JSON.stringify({ t: "hand", on: true, e: id })), { t: "hand", on: true, tone: 0, e: id }, id);
+  }
 });
 
 const roomClass = (extra = {}) => {

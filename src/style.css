@@ -2263,6 +2263,10 @@ body[data-active-scene="block"] .mode-hud {
 .reaction:disabled { opacity: 0.4; cursor: default; transform: none; background: none; }
 .reaction[data-picking="true"] { background: rgba(216, 137, 43, 0.22); box-shadow: inset 0 0 0 2px var(--accent); }
 
+/* A custom reaction (#730, reaction-policy.js `show`) is a picture the size of the emoji type around it, wherever an
+   emoji stands: the bars, the picker, rows, tiles and seats. */
+.reaction-art { display: inline-block; width: 1.1em; height: 1.1em; vertical-align: -0.15em; pointer-events: none; user-select: none; -webkit-user-drag: none; }
+
 .reaction-divider {
   flex: none;
   align-self: stretch;

@@ -465,10 +465,11 @@
       const label = make("span", "roster-label", p.display);
       label.title = `@${p.login}`;
       const hand = p.hand ? p.handEmoji || BL.reactionPolicy.HANDS[p.handTone || 0] : "";
-      const raised = make("span", "players-hand", hand);
+      const raised = make("span", "players-hand");
+      BL.reactionPolicy.show(raised, hand);
       raised.hidden = !hand;
       raised.setAttribute("role", "img");
-      raised.setAttribute("aria-label", hand && BL.reactionPolicy.HANDS.includes(hand) ? "Hand raised" : `Pinned emoji ${hand}`);
+      raised.setAttribute("aria-label", hand && BL.reactionPolicy.HANDS.includes(hand) ? "Hand raised" : `Pinned emoji ${BL.reactionPolicy.name(hand)}`);
       const voice = make("button", "roster-voice", BL.nativeIcons.voice());
       voice.type = "button";
       if (r.listener || r.app) {

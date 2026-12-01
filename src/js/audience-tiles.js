@@ -98,8 +98,8 @@
       set(entry.word, "textContent", t.reconnecting ? "Reconnecting…" : t.rank === "host" ? "Host" : t.rank === "cohost" ? "Co-host" : speaker ? "Speaker" : "Listener");
       if ((entry.li.dataset.reconnecting || "") !== (t.reconnecting ? "true" : "")) { if (t.reconnecting) entry.li.dataset.reconnecting = "true"; else delete entry.li.dataset.reconnecting; }
       picture(entry, t.face);
-      set(entry.hand, "textContent", t.hand);
-      set(entry.hand, "title", t.hand ? `${t.display} has ${t.hand} up` : "");
+      BL.reactionPolicy.show(entry.hand, t.hand);
+      set(entry.hand, "title", t.hand ? `${t.display} has ${BL.reactionPolicy.name(t.hand)} up` : "");
       set(entry.voice, "hidden", !speaker || t.reconnecting);
       if (speaker) {
         BL.nativeIcons.setVoiceLook(entry.voice, t.look);
@@ -163,7 +163,7 @@
       const entry = tiles.get(id);
       if (!entry || !entry.li.isConnected) return;
       if (entry.reacting) entry.reacting.cancel();
-      entry.popped.textContent = emoji; entry.popped.hidden = false;
+      BL.reactionPolicy.show(entry.popped, emoji); entry.popped.hidden = false;
       const run = entry.reacting = BL.reactionBar.pop(entry.popped);
       run.onfinish = () => {
         if (entry.reacting !== run) return;
