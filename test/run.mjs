@@ -39216,6 +39216,24 @@ scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandho
   record("poker Canvas: the fully revealed chapel stays within its texture draw budget",
     result.open && result.peak>0 && result.peak<50000,JSON.stringify(result));
 } }] });
+scene("poker", { label: "lounge ready", query: "character=portlandhodl", steps: [{ name: "Bookcase opens on a readied lounge", why: "regression: the first frame after the bookcase opened packed and uploaded the whole lounge, a freeze of about a second", run: async b => {
+  const result = await b.evaluate(`(() => {
+    const D = BL.scenes.poker.debug, P = D.poker, at = P.salons.targets[0].position, gl = document.getElementById("scene").getContext("webgl2");
+    D.pilot.navigate({ position: { x: at.x, y: 0, z: at.z + 1.45 }, yaw: 0, pitch: 0.17, dist: 3 });
+    for (let i = 0; i < 4000 && !P.salons.heirlooms; i++) __ooga.advance(1 / 60, 1 / 60);
+    for (let i = 0; i < 900; i++) __ooga.advance(1 / 60, 1 / 60);
+    const ready = !!P.salons.heirlooms, upload = gl.bufferData;
+    let bytes = 0;
+    gl.bufferData = function (target, data, usage) { if (usage === gl.STATIC_DRAW) bytes += data.byteLength ?? data; return upload.apply(gl, arguments); };
+    D.pilot.action();
+    __ooga.advance(1 / 60, 1 / 60);
+    for (let i = 0; i < 120 && !P.salons.shelf.ready; i++) __ooga.advance(1 / 60, 1 / 60);
+    delete gl.bufferData;
+    return { ready, open: P.salons.shelf.opened, bytes };
+  })()`);
+  record("poker lounge: opening the bookcase uploads no more than a mesh or two, the rest readied on approach",
+    result.ready && result.open && result.bytes < 2e6, JSON.stringify(result));
+} }] });
 scene("poker", { label: "salons", query: "character=portlandhodl", steps: [{ name: "Ember Den room keys and return trips", why: "playthrough: use the room controls at walking height and revisit with the saved keys", run: async b => {
   const route = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, P = D.poker, route = [];
@@ -39485,11 +39503,15 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
   const esc = async () => { for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await b.sleep(60); };
   const state = () => b.evaluate(`(() => { const d = document.querySelector('[data-poker="room-leave"]'); __ooga.advance(1 / 30, 1 / 30);
     return { open: d.open, stay: document.activeElement === d.querySelector('[data-poker="room-stay"]'), room: __ooga.scene === "poker", back: document.activeElement === document.getElementById("scene") }; })()`);
+  // Focus comes back on the dialog's `close`, its own task that a loaded machine delivers hundreds of ms after `open` goes
+  // false: wait for it (after the scene's listener, so once focus is back), never a fixed time.
+  await b.evaluate(`(() => { window.__roomCloses = 0; document.querySelector('[data-poker="room-leave"]').addEventListener("close", () => window.__roomCloses++); })()`);
+  const closed = n => b.evaluate(`new Promise(done => { const t0 = performance.now(), look = () => window.__roomCloses >= ${n} || performance.now() - t0 > 3000 ? done(true) : setTimeout(look, 5); look(); })`);
   await b.evaluate(`(() => { BL.scenes.poker.debug.pilot.navigate({ position: { x: 0, y: 0, z: 20 }, yaw: 0, pitch: .15, dist: 3 }); __ooga.advance(.2, 1 / 30); document.getElementById("scene").focus(); })()`);
   await esc(); const asked = await state();
-  await esc(); const escaped = await state();
-  await esc(); await b.evaluate(`document.querySelector('[data-poker="room-stay"]').click()`); await b.sleep(60); const stayed = await state();
-  await esc(); for (const type of ["mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type, x: 6, y: 6, button: "left", clickCount: 1 }); await b.sleep(60); const outside = await state();
+  await esc(); await closed(1); const escaped = await state();
+  await esc(); await b.evaluate(`document.querySelector('[data-poker="room-stay"]').click()`); await closed(2); const stayed = await state();
+  await esc(); for (const type of ["mousePressed", "mouseReleased"]) await b.send("Input.dispatchMouseEvent", { type, x: 6, y: 6, button: "left", clickCount: 1 }); await closed(3); const outside = await state();
   await esc(); await b.evaluate(`document.querySelector('[data-poker="room-confirm"]').click()`);
   const left = await b.evaluate(`(() => { const B = __ooga, t0 = performance.now(); while ((B.transitioning || B.scene === "poker") && performance.now() - t0 < 20000) B.advance(1 / 30, 1 / 30); return B.scene; })()`);
   record("rule: Escape on foot asks before leaving the Ember Den, Stay focused; Escape, Stay or a press outside keeps the player in the room with focus back, and Leave goes to ₿IFRÖST",

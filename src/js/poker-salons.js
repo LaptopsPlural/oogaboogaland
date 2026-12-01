@@ -237,7 +237,7 @@
     };
   };
   const origin = i => i < 0 ? { x: 0, y: 0, z: 0 } : ROOMS[i];
-  const build = (lite, vaultDoor, den, onLoungeReady) => {
+  const build = (lite, vaultDoor, den, onLoungeReady, prepare) => {
     let glyph, hearth, heirlooms, entry, wind, landscapes, exterior, canvasInterior;
     const glasswork={};
     const chairs=[],windowLight=S.createNode({visible:false});
@@ -291,6 +291,11 @@
       const occluders=chairs.concat(table,toys,heirlooms.treeOccluders,heirlooms.items.filter(prop=>prop.footprint).map(prop=>prop.node));
       landscapes=BL.pokerTimelineGlass.install(room,r,windowLight,windows,rect,occluders,lite,g.lawn.ground,lighting.signal,glasswork);
       gather(entrance);
+      // Pack and upload each mesh now, a slice a frame: the first frame to draw the room otherwise does them all at once.
+      for(const set of [surfaces,interiorSurfaces])for(const geometry of set){
+        prepare(geometry);
+        yield* BL.buildTasks.pause(slice);
+      }
       onLoungeReady?.(heirlooms,landscapes,chairs,entry);
     };
     const lounge=BL.doorReady.create({code:"poker",scope:"poker",steps:buildLounge});
@@ -400,7 +405,7 @@
       for(const child of n.children)gather(child,set);
     };
     const approach=(position,id)=>{
-      if(heirlooms || id!==-1 || BL.offlineLoungePack)return;
+      if(lounge.ready || id!==-1 || BL.offlineLoungePack)return;
       const door=DOORS[0],dx=position.x-door[2],dz=position.z-door[3];
       if(dx*dx+dz*dz<64 && Math.abs(position.y)<6)lounge.step(4);
     };

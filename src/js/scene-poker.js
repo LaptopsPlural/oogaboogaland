@@ -1850,7 +1850,7 @@
       chairs.forEach(chair=>{input.add(chair,{kind:"loungeChair",chair});targets.push(chair);});
       input.add(entry.target,{kind:"salon",index:0,pickRay:ray=>salon===0?entry.pickRay(ray):Infinity});targets.push(entry.target);
     };
-    salons = BL.pokerSalons.build(ctx.renderer.kind === "canvas2d", room.hall.vaultDoor, game.state.emberDen,registerLounge); S.addChild(root, salons.root);
+    salons = BL.pokerSalons.build(ctx.renderer.kind === "canvas2d", room.hall.vaultDoor, game.state.emberDen,registerLounge,ctx.renderer.prepareGeometry); S.addChild(root, salons.root);
     blockLight = BL.pokerBlockLight.create(room,salons.shelf);
     salons.targets.forEach((n, index) => { input.add(n, { kind: "salon", index, pickRay: index === 0 ? salons.shelf.pickRay : undefined }); targets.push(n); });
     cosmos = Themes.hang({ canvas: ctx.renderer.kind === "canvas2d", sparse: ctx.renderer.kind === "canvas2d" || ctx.renderer.quality === "low" });
@@ -2248,6 +2248,8 @@
     // The exterior walkway overlaps the chapel entrance in world coordinates.
     const chapelView=salon===0 || salon<0 && !promenade && salons.shelf.opened && chapelEye;
     room.glazing.walkway.visible=!chapelView;
+    // Behind the closed bookcase the nave's walls and glass hide the hall, as the vault's ice does.
+    if(salon<=0)room.root.visible=!(salon===0 && chapelEye && !salons.shelf.opened && !exterior);
     terraceScope.root.visible=salon!==1 && !chapelView;
     if (room.floor.gloss) room.floor.gloss.visible = salon < 0 || salon === 2;
     room.hall.aquarium.root.visible = salon < 0 || salon === 2;

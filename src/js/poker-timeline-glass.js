@@ -8,9 +8,13 @@
     ["NOVEMBER 2012","FIRST HALVING"],["AUGUST 2017","SEGWIT ACTIVATES"],["NOVEMBER 2021","TAPROOT"]
   ];
   const M=BL.models,S=BL.scene;
-  const canvas=(width,height)=>{
-    const c=document.createElement("canvas");c.width=width;c.height=height;return c;
+  // `read` keeps a canvas the bake reads back on the CPU, so reading it never waits for the GPU.
+  const canvas=(width,height,read=false)=>{
+    const c=document.createElement("canvas");c.width=width;c.height=height;
+    if(read)c.getContext("2d",{willReadFrequently:true});
+    return c;
   };
+  const fitGlass=(surface,kind)=>BL.buildTasks.run(BL.pokerGlassMaterial.fitSteps(surface,kind,{budget:5,until:0,work:0}),"poker");
   // One set of texture coordinates across the whole elevation. The real passage
   // cuts only the robe at the foot of the composition.
   const doorwayWall=(width,height,bottom,emissive)=>{
@@ -93,8 +97,7 @@
     image.then(tile=>{
       if(!tile)return;
       glass.imageSurface={canvas:tile,rect:[-width/2,base,width,height-base],smooth:true,version:1};
-      BL.pokerGlassMaterial.fit(glass.imageSurface,entrance?"entrance":"hearth");
-      node.visible=true;
+      return fitGlass(glass.imageSurface,entrance?"entrance":"hearth").then(()=>{node.visible=true;});
     });
     return image;
   };
@@ -175,8 +178,7 @@
     vaultImage.then(tile=>{
       if(!tile)return;
       glass.imageSurface={canvas:tile,rect:[-width/2,-depth/2,width,depth],smooth:true,tessellated:true,version:1};
-      BL.pokerGlassMaterial.fit(glass.imageSurface,"roof");
-      node.visible=true;
+      return fitGlass(glass.imageSurface,"roof").then(()=>{node.visible=true;});
     });
     return vaultImage;
   };
@@ -208,10 +210,10 @@
     ctx.globalAlpha=.44;ctx.drawImage(transmission,0,0,lit.width,lit.height);
     const overhead=(x,y,z)=>toPixel(x,y,z,0,0);
     ctx.globalAlpha=1;ctx.globalCompositeOperation="destination-out";
-    shadow(ctx,room.geometry,0,0,0,1,overhead,6.5);
+    yield* shadow(ctx,room.geometry,0,0,0,1,overhead,6.5,slice);
     for(const node of occluders){
       yield* BL.buildTasks.pause(slice);
-      shadow(ctx,node.geometry,node.position.x,node.position.z,node.rotation.y,node.scale.x,overhead,Infinity);
+      yield* shadow(ctx,node.geometry,node.position.x,node.position.z,node.rotation.y,node.scale.x,overhead,Infinity,slice);
     }
     const c=floor.getContext("2d");c.save();c.globalCompositeOperation="lighter";c.drawImage(lit,0,0);c.restore();
   };
@@ -315,10 +317,10 @@
     }
     if(!wall)projectHearth(ctx,hearth,r,toPixel);
     const mask=canvas(image.width,image.height),ink=mask.getContext("2d");
-    shadow(ink,room.geometry,0,0,0,1,toPixel,6.5);
+    yield* shadow(ink,room.geometry,0,0,0,1,toPixel,6.5,slice);
     for(const node of occluders){
       yield* BL.buildTasks.pause(slice);
-      shadow(ink,node.geometry,node.position.x,node.position.z,node.rotation.y,node.scale.x,toPixel,Infinity);
+      yield* shadow(ink,node.geometry,node.position.x,node.position.z,node.rotation.y,node.scale.x,toPixel,Infinity,slice);
     }
     ctx.resetTransform();ctx.globalCompositeOperation="destination-out";
     ctx.globalAlpha=1;ctx.filter="blur(.9px)";ctx.drawImage(mask,0,0);
@@ -339,7 +341,7 @@
   // light. A small neutral component models the leaf cuticle reflecting the glass colour.
   const groundLight=(image,ground,r)=>{
     const ctx=image.getContext("2d"),w=image.width,h=image.height,pixels=ctx.getImageData(0,0,w,h),p=pixels.data;
-    const sample=canvas(w,h).getContext("2d"),turf=ground.imageSurface.canvas;
+    const sample=canvas(w,h,true).getContext("2d"),turf=ground.imageSurface.canvas;
     const width=r.w-.36,depth=r.d-.36,rx=.18*turf.width/r.w,rz=.18*turf.height/r.d;
     sample.drawImage(turf,rx,rz,turf.width-2*rx,turf.height-2*rz,0,0,w,h);
     const leaf=sample.getImageData(0,0,w,h).data,glass=BL.pokerCathedral.studioRadius**2;
@@ -360,7 +362,7 @@
   };
   // Project the furniture and full-size shrine silhouettes along the same rays.
   // Only source-facing polygons contribute so overlapping closed meshes form a union.
-  const shadow=(ctx,geometry,px,pz,yaw,scale,toPixel,maxHeight)=>{
+  const shadow=function* (ctx,geometry,px,pz,yaw,scale,toPixel,maxHeight,slice){
     const v=geometry.verts,uv=new Float32Array(v.length/3*2),c=Math.cos(yaw),s=Math.sin(yaw);
     for(let i=0,j=0;i<v.length;i+=3,j+=2){
       const p=toPixel(px+scale*(c*v[i]+s*v[i+2]),scale*v[i+1],pz+scale*(c*v[i+2]-s*v[i]),dx,dz);
@@ -382,7 +384,7 @@
       for(let j=1;j<ids.length;j++)ctx.lineTo(uv[ids[j]*2],uv[ids[j]*2+1]);
       ctx.closePath();
       // Bound the native rasterizer work for interleaved branches and foliage.
-      if(++polygons===256){ctx.fill();ctx.beginPath();polygons=0;}
+      if(++polygons===256){ctx.fill();ctx.beginPath();polygons=0;yield* BL.buildTasks.pause(slice);}
     }
     if(polygons)ctx.fill();
   };
@@ -432,7 +434,7 @@
   const incident=(windows,panes,rect,r,hearth,roof)=>{
     const lit=windows.map((node,i)=>({p:node.position,filter:panes[i].filter}))
       .filter(w=>w.p.x*source.x>0).sort((a,b)=>a.p.z-b.p.z);
-    const size=192,map=canvas(size*(lit.length+2),size),c=map.getContext("2d");
+    const size=192,map=canvas(size*(lit.length+2),size,true),c=map.getContext("2d");
     c.fillStyle="black";c.fillRect(0,0,map.width,size);
     for(let i=0;i<lit.length;i++){
       c.save();c.beginPath();c.rect(i*size,0,size,size);c.clip();
@@ -464,7 +466,7 @@
           yield* BL.buildTasks.pause(slice);
           panes.push(pane(img,i,node.geometry,rect,landscape));
         }
-        const floor=canvas(512,Math.round(512*depth/width)),wall=canvas(512,Math.round(512*height/width));
+        const floor=canvas(512,Math.round(512*depth/width),true),wall=canvas(512,Math.round(512*height/width));
         const floorPixel=(x,y,z,rx,rz)=>[(.5+(x+rx*(y-floorY))/width)*floor.width,(.5+(z+rz*(y-floorY))/depth)*floor.height];
         // The wall faces -z, so its local right is the room's -x.
         const wallPixel=(x,y,z,rx,rz)=>{

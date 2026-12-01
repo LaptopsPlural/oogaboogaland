@@ -9,7 +9,7 @@
     const tile=document.createElement("canvas");
     const w=tile.width=Math.max(2,Math.round(source.width*scale));
     const h=tile.height=Math.max(2,Math.round(source.height*scale));
-    const ctx=tile.getContext("2d");ctx.drawImage(source,0,0,w,h);
+    const ctx=tile.getContext("2d",{willReadFrequently:true});ctx.drawImage(source,0,0,w,h);
     const pixels=ctx.getImageData(0,0,w,h).data,count=w*h;
     const value=new Uint8Array(count),came=new Float32Array(count);
     const regions=new Int32Array(count),stack=new Int32Array(count);
@@ -66,6 +66,5 @@
     surface.glazing={map:yield* relief(src,kind,slice),fire:new Float32Array([room.x,room.y+1.85,room.z-room.d/2+2.2]),
       sky:kind==="roof"?1.04:kind==="hearth"?.99:kind==="entrance"?.84:kind==="shade"?.86:.96};
   };
-  const fit=(surface,kind)=>fitSteps(surface,kind,null).next();
-  window.BL.pokerGlassMaterial={fit,fitSteps};
+  window.BL.pokerGlassMaterial={fitSteps};
 })();
