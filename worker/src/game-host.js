@@ -148,7 +148,8 @@ export class GameHost extends DurableObject {
     if (!kind) return false;
     this.name = name;
     this.kind = kind;
-    this.game = kind.create(Date.now(), this.env, name);
+    // A kind that finishes work later (a blind poker table's proof checks) says so through `changed`.
+    this.game = kind.create(Date.now(), this.env, name, { changed: () => this.later() });
     return true;
   }
 
@@ -192,6 +193,7 @@ export class GameHost extends DurableObject {
     this.flush();
     this.send(server, { t: "welcome", you: id, kind: this.kind.id, now, tickMs: this.kind.tickMs });
     this.send(server, this.stateMessage(now, p));
+    this.sendOutbox();
     this.schedule();
     return new Response(null, { status: 101, webSocket: client });
   }
@@ -213,6 +215,7 @@ export class GameHost extends DurableObject {
     const changed = this.game.message(p, msg, now);
     if (changed) this.save(now);
     this.flush();
+    this.sendOutbox();
     if (changed) this.broadcastState(now);
     this.schedule();
   }
@@ -330,6 +333,25 @@ export class GameHost extends DurableObject {
     return true;
   }
 
+  // Something the game finished outside a call (`changed`): saved, its messages sent, the state out, the tick set.
+  later() {
+    const now = Date.now();
+    this.save(now);
+    this.flush();
+    this.sendOutbox();
+    this.broadcastState(now);
+    this.schedule();
+  }
+
+  // The game's messages for particular pages (`outbox()`: [[account ids], message]).
+  sendOutbox() {
+    if (!this.game || !this.game.outbox) return;
+    for (const [ids, msg] of this.game.outbox()) {
+      const text = JSON.stringify(msg);
+      for (const id of ids) { const p = this.sockets.get(id); if (p) this.send(p.ws, text); }
+    }
+  }
+
   // The kept records' prefix a key is under, or "".
   keptPrefix(key) {
     if (typeof key !== "string" || !this.kind.kept) return "";
@@ -392,6 +414,7 @@ export class GameHost extends DurableObject {
     this.inspect.peak("late", now - this.tickDue);
     if (changed || now - this.savedAt >= SAVE_MS) this.save(now);
     this.flush();
+    this.sendOutbox();
     if (this.sockets.size) {
       if (this.game.motion(this.frame, now)) this.broadcast(this.bytes.slice(0, WIRE.encode(this.frame, this.bytes)));
       if (changed || this.ticks % this.kind.stateEvery === 0) this.broadcastState(now);

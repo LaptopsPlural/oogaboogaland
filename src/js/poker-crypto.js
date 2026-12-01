@@ -3,7 +3,9 @@
 // This BigInt implementation is NOT constant time or independently audited.
 (() => {
   "use strict";
-  const BL = window.BL = window.BL || {};
+  // Loadable on the page and, for the hosted blind tables (worker/src/games/poker-blind.js), in the Worker.
+  const scope = typeof window === "undefined" ? globalThis : window;
+  const BL = scope.BL = scope.BL || {};
   const DOMAIN = "ooga-poker-switch-v1";
   const P = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
   const N = 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n;
@@ -219,7 +221,21 @@
     if (result.some(c => !c[0][2])) throw new Error("Degenerate deck");
     return result.map(wire);
   };
-  BL.pokerCrypto = Object.freeze({ DOMAIN, ready, canonical, digest, nonce, player, signatureValid, shareValid, aggregate, initialDeck, openPublic, shuffle, verifyShuffle,
+  // A shuffle's output deck from its transcript, its proofs NOT checked: only the wiring and the encodings' shape. The
+  // hosted blind tables' relay derives the deck this way (checking 260 switches costs seconds of CPU), while every
+  // seated page checks the proofs in full with `verifyShuffle` before it acknowledges the deck.
+  const POINT = /^04[0-9a-f]{128}$/;
+  const applyShuffle = async (deck, transcript) => {
+    if (!Array.isArray(deck) || deck.length !== 52 || !Array.isArray(transcript?.gates) || transcript.gates.length !== gateCount(52)) throw new Error("Invalid shuffle size");
+    let at = 0;
+    return walkNetwork(deck, null, async () => {
+      const gate = transcript.gates[at++];
+      if (!gate || !Array.isArray(gate.out) || gate.out.length !== 2 || !gate.out.every(c => Array.isArray(c) && c.length === 2 && c.every(x => POINT.test(x)))) throw new Error("Invalid switch");
+      if (!Array.isArray(gate.proof) || gate.proof.length !== 6 || !gate.proof.every(x => typeof x === "string" && /^[0-9a-f]{64}$/.test(x))) throw new Error("Invalid switch");
+      return gate.out;
+    });
+  };
+  BL.pokerCrypto = Object.freeze({ DOMAIN, ready, canonical, digest, nonce, player, signatureValid, shareValid, aggregate, initialDeck, openPublic, shuffle, verifyShuffle, applyShuffle,
     // Public math and routing, also used by interoperability/known-answer checks.
     math: Object.freeze({ P, N, G, O, add, sub, mul, same, encode, decode, route, walkNetwork, gateCount }) });
 })();

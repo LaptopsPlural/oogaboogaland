@@ -53,6 +53,7 @@ import "../../../src/js/poker-rules.js";
 import "../../../src/js/poker-carry.js";
 import "../../../src/js/poker-proof.js";
 import { createPlay } from "./poker-play.js";
+import { createBlind, parseBlind } from "./poker-blind.js";
 
 const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry, PROOF = globalThis.BL.pokerProof;
 /** The floor's tables: the rules' one count of them (poker-rules.js `TABLES`). */
@@ -77,7 +78,10 @@ const ACTIONS = new Set(["fold", "check", "call", "raise"]);
 // misdeal or void hand, MISDEAL_KEEP_MS, at most MISDEALS_KEPT, under a reason from REASONS alone (game-host.js `kept`).
 export const COMMIT_MS = 3000, REVEAL_MS = 3000, PROOF_LEAD = COMMIT_MS + REVEAL_MS, PAUSE_HANDS = 3, PAUSE_MAX = 96;
 export const HAND_KEEP_MS = 86400000, HANDS_KEPT = 500, MISDEAL_KEEP_MS = 30 * 86400000, MISDEALS_KEPT = 1000;
-export const REASONS = Object.freeze(["reveal-missing", "reveal-invalid", "no-seeds", "restored-stale", "save-failed", "deploy"]);
+export const REASONS = Object.freeze(["reveal-missing", "reveal-invalid", "no-seeds", "restored-stale", "save-failed", "deploy", "blind-missing", "blind-proof"]);
+// The tables (by index) that deal blind when two or more people are dealt in (#974, poker-blind.js): the table never sees
+// a hidden card, at the cost of a slower start to each hand. Every other table deals verifiably (above).
+export const BLIND_TABLES = Object.freeze([6, 7]);
 /** A moment in a kept key: fixed width, so keys sort by time. */
 export const stamp = (at) => String(Math.max(0, Math.floor(at))).padStart(15, "0");
 // No seat asked for (`pending`), and any seat.
@@ -90,6 +94,7 @@ const parse = (m) => {
   if (m.t === "sit") return { t: "sit", seat: Number.isInteger(m.seat) && m.seat >= 0 && m.seat < SEATS ? m.seat : ANY, plan: m.plan === "wait" ? "wait" : "post" };
   if (m.t === "plan") return m.plan === "post" || m.plan === "wait" ? { t: "plan", plan: m.plan } : null;
   if (m.t === "stand" || m.t === "refill") return { t: m.t };
+  if (m.t.startsWith("bl-")) return parseBlind(m);
   // A seed's commitment (null: the page passes, its tab hidden) and its reveal, for the hand laid out under nonce `n`.
   if (m.t === "seed") return PROOF.isHex(m.n, PROOF.NONCE) && (m.c === null || PROOF.isHex(m.c, PROOF.HASH)) ? { t: "seed", n: m.n, c: m.c } : null;
   if (m.t === "reveal") return PROOF.isHex(m.n, PROOF.NONCE) && PROOF.isHex(m.s, PROOF.SEED) ? { t: "reveal", n: m.n, s: m.s } : null;
@@ -108,7 +113,7 @@ const draw = (range) => range[0] + Math.random() * (range[1] - range[0]);
 const label = (at) => `Player ${at + 1}`;
 const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan", "seedPause", "seedMisses"];
 
-const create = (now, env, name = "") => {
+const create = (now, env, name = "", host = null) => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
   // With racks: chips of a person's own that do not fit on the felt under TABLE_MAX wait beside it (poker-rules.js).
   const rules = RULES.create({ racks: true });
@@ -130,6 +135,9 @@ const create = (now, env, name = "") => {
   let proof = null, dealt = null, record = null, lastHand = "", misdealAt = 0, misdealReason = "", misdealSeq = 0;
   let handKeys = [], misdealKeys = [];
   const misdealTimes = [], keptOut = [];
+  // A blind table's dealing (poker-blind.js), set up once `misdeal` and the people are defined (below).
+  let blind = null;
+  const blindOut = [];
   // An NPC's decision: the rules' own botAction against a table that only records what it would do.
   const decision = { a: "", n: 0 };
   const proxy = { snapshot: (viewer) => rules.snapshot(viewer), act: (_id, a, n) => { decision.a = a; decision.n = n || 0; } };
@@ -209,6 +217,12 @@ const create = (now, env, name = "") => {
     while (misdealTimes.length && at - misdealTimes[0] > 86400000) misdealTimes.shift();
     misdealAt = at; misdealReason = reason;
   };
+  if (BLIND_TABLES.includes(index)) blind = createBlind({ table: index, rules,
+    changed: () => { if (host) host.changed(); },
+    misdeal: (at, reason, stage, seats) => misdeal(at, reason, stage, seats),
+    stand: (seat) => { const s = rules.snapshot(null).seats[seat], q = s ? personAt(s.id) : null; if (q) q.standing = true; } });
+  // Who a blind hand is set up for: every funded seat not sitting out, and whether a person holds it.
+  const blindRoster = () => rules.snapshot(null).seats.flatMap((s, seat) => s && s.stack > 0 && s.state !== "sittingOut" ? [{ seat, person: !s.bot }] : []);
   const settleProof = () => {
     const seeds = [];
     for (const e of proof.asked) if (e.state === "revealed") { seeds.push([e.seat, e.seed]); const q = people.get(e.id); if (q) q.seedMisses = 0; }
@@ -275,8 +289,8 @@ const create = (now, env, name = "") => {
     record = null; dealt = null;
   };
 
-  const startHand = (now) => {
-    nextHandAt = 0;
+  // Between hands: who stands, who sits, plans applied, the NPCs seated and refilled, before a deal is set up.
+  const prepareSeats = (now) => {
     for (const q of people.values()) {
       const seated = seatOf(q) >= 0;
       if (seated && (q.standing || q.forgotten || !q.connected && now - q.awayAt >= AWAY_MS)) standUp(q);
@@ -287,6 +301,16 @@ const create = (now, env, name = "") => {
     for (const q of people.values()) if (q.plan && seatOf(q) >= 0) rules.choose(q.seatId, q.plan);
     CARRY.preseat(rules, index);
     for (const s of rules.snapshot(null).seats) if (s && s.bot && s.stack === 0) rules.refill(s.id);
+  };
+  const startHand = (now, mode = "") => {
+    nextHandAt = 0;
+    if (mode === "blind") {
+      try { rules.start("blind"); live = true; } catch { blind.end(); nextHandAt = now + HAND_GAP_MS; return; }
+      dealt = null; record = null;
+      blind.dealt(now);
+      return;
+    }
+    prepareSeats(now);
     const proved = proof && proof.phase === "done" ? proof : null;
     proof = null;
     const order = proved ? PROOF.dealOrder(proved.lay.cards, proved.perm) : undefined;
@@ -300,6 +324,7 @@ const create = (now, env, name = "") => {
   const handEnded = (now) => {
     live = false;
     closeRecord();
+    if (blind) blind.end();
     // (a runout's waits come before the result is shown, so the gap is counted past them: the result gets its time)
     nextHandAt = now + HAND_GAP_MS + shown.paused;
     for (const q of people.values()) {
@@ -312,7 +337,8 @@ const create = (now, env, name = "") => {
   // The clock for the turn now open, set when the table's version moves on to a new turn: it opens once the cards dealt
   // for it are on the felt. Absolute, so nothing that comes later (a reconnect, a restart) moves it.
   const syncTurn = (now) => {
-    if (!rules.playing) { turn.version = -1; turn.seat = -1; turn.id = ""; return; }
+    // A blind hand waiting on card shares: no turn is open, so no clock runs and nobody acts.
+    if (!rules.playing || blind && blind.active && blind.waiting) { turn.version = -1; turn.seat = -1; turn.id = ""; return; }
     if (rules.version === turn.version) return;
     const s = rules.snapshot(null), who = s.seats[s.turn];
     turn.version = rules.version; turn.seat = s.turn; turn.id = who ? who.id : ""; turn.npc = !!who && who.bot;
@@ -334,6 +360,7 @@ const create = (now, env, name = "") => {
   const afterChange = (now) => {
     shown.read(rules.snapshot(null), now);
     openNew();
+    if (blind && blind.active && rules.playing) blind.moved(now);
     if (live && !rules.playing) handEnded(now);
     syncTurn(now);
   };
@@ -400,6 +427,8 @@ const create = (now, env, name = "") => {
       // The presentation's events with their ids and times (poker-play.js), so a page starts at the moment shown now.
       play: shown.events,
       proof: proofState(q, seat),
+      // A blind table's setup or shares: the phase, its window, and what this seat owes (poker-blind.js `view`).
+      blind: blind ? blind.view(seat) : null,
       you: q ? { seat, stack: seat >= 0 ? game.seats[seat].stack : q.stack, bank: q.bank, pending: q.pending !== NONE, standing: q.standing, ack: q.ack } : null
     };
   };
@@ -413,6 +442,7 @@ const create = (now, env, name = "") => {
       if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), connected: false, awayAt: 0,
         stack: keptStack(kept), bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post" });
       q.connected = true; q.awayAt = 0;
+      if (blind && blind.active && seatOf(q) >= 0) blindOut.push([[q.id], blind.history()]);
     },
     leave(p, at) {
       connected = Math.max(0, connected - 1);
@@ -439,7 +469,8 @@ const create = (now, env, name = "") => {
           return true;
         }
         q.plan = m.plan;
-        if (rules.playing) { q.pending = m.seat; return true; }
+        // A blind hand being set up deals only the seats it has keys for: a new seat waits for the next.
+        if (rules.playing || blind && blind.active) { q.pending = m.seat; return true; }
         return sitDown(q, m.seat);
       }
       // Post or wait for the big blind: kept with the person and applied between hands (here, or as the next hand
@@ -453,7 +484,7 @@ const create = (now, env, name = "") => {
       }
       if (m.t === "stand") {
         if (!seated) { const asked = q.pending !== NONE; q.pending = NONE; return asked; }
-        if (!rules.playing) { standUp(q); return true; }
+        if (!rules.playing && !(blind && blind.active)) { standUp(q); return true; }
         q.standing = true;
         if (turn.id === q.seatId) turn.dueAt = at;
         return true;
@@ -464,6 +495,11 @@ const create = (now, env, name = "") => {
         rules.refill(q.seatId);
         keep(q, stackOf(q));
         return true;
+      }
+      if (m.t.startsWith("bl-")) {
+        const seat = seatOf(q);
+        if (blind && seat >= 0) blind.message(seat, m, at);
+        return false;
       }
       if (m.t === "seed" || m.t === "reveal") {
         const e = proof && proof.lay.nonce === m.n ? proof.asked.find((x) => x.id === q.id) : null;
@@ -495,8 +531,24 @@ const create = (now, env, name = "") => {
           // Woken with nobody here (`wakeAt`): the hand is over, and no other is dealt.
           if (!connected) break;
           if (!nextHandAt) nextHandAt = at + FIRST_DEAL_MS;
+          // A blind table sets up its hand for two or more people (poker-blind.js); it deals once every page agrees the deck.
+          if (blind && (blind.active || at >= nextHandAt && dealable() >= 2)) {
+            if (!blind.active) {
+              prepareSeats(at);
+              const roster = blindRoster();
+              if (roster.filter((r) => r.person).length >= 2) { blind.begin(at, roster); changed = true; }
+            }
+            if (blind.active) {
+              if (blind.step(at)) { changed = true; nextHandAt = at + FIRST_DEAL_MS; continue; }
+              if (!blind.ready) break;
+              startHand(at, "blind");
+              changed = true;
+              afterChange(at);
+              continue;
+            }
+          }
           // The next hand's deal is proved first when two or more people would be dealt in (`beginProof`).
-          if (!proof && at >= nextHandAt - PROOF_LEAD && dealable() >= 2) { beginProof(at); changed = true; }
+          if (!blind && !proof && at >= nextHandAt - PROOF_LEAD && dealable() >= 2) { beginProof(at); changed = true; }
           if (advanceProof(at)) changed = true;
           if (at < nextHandAt || proof && proof.phase !== "done") break;
           startHand(at);
@@ -504,6 +556,7 @@ const create = (now, env, name = "") => {
           afterChange(at);
           continue;
         }
+        if (blind && blind.active && blind.step(at)) { changed = true; afterChange(at); continue; }
         syncTurn(at);
         if (turn.seat < 0 || at < turn.dueAt) break;
         if (!play(at)) continue;
@@ -517,6 +570,7 @@ const create = (now, env, name = "") => {
     running: () => connected > 0,
     nextTickIn(at) {
       let due = rules.playing ? turn.seat >= 0 ? turn.dueAt : at + TICK_MS : nextHandAt || at + FIRST_DEAL_MS;
+      if (blind && blind.active) due = Math.min(due, at + TICK_MS);
       if (!rules.playing && proof && proof.phase !== "done") due = Math.min(due, proof.phase === "commit" ? proof.commitEnd : proof.revealEnd);
       else if (!rules.playing && !proof && nextHandAt) due = Math.min(due, nextHandAt - PROOF_LEAD);
       return Math.max(1, due - at);
@@ -535,7 +589,7 @@ const create = (now, env, name = "") => {
       if (![...people.values()].some((q) => seatOf(q) >= 0)) return null;
       return { v: 1, rules: rules.dump(), people: [...people.values()].map((q) => PERSON.map((k) => q[k])), turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(),
         // The proof's private parts (layout, salts, seeds) are kept only while their hand needs them, for recovery.
-        proof, dealt, record, lastHand, misdealAt, misdealReason, handKeys, misdealKeys };
+        proof, dealt, record, lastHand, misdealAt, misdealReason, handKeys, misdealKeys, blind: blind ? blind.dump() : null };
     },
     restore(data, at) {
       if (!data || data.v !== 1) return;
@@ -555,8 +609,20 @@ const create = (now, env, name = "") => {
       proof = data.proof || null; dealt = data.dealt || null; record = data.record || null; lastHand = data.lastHand || "";
       misdealAt = data.misdealAt || 0; misdealReason = data.misdealReason || "";
       handKeys = Array.isArray(data.handKeys) ? data.handKeys : []; misdealKeys = Array.isArray(data.misdealKeys) ? data.misdealKeys : [];
+      if (blind) blind.load(data.blind || null);
+      // A blind hand not yet dealt is set up again with the pages that come back.
       // Every page went with the old object: a proof under way starts over with them.
       if (proof && proof.phase !== "done") proof = null;
+    },
+    /** Messages for particular pages, as [[account ids], message] (a blind table's events, game-host.js `outbox`). */
+    outbox() {
+      const out = blindOut.splice(0);
+      if (blind) for (const [seats, msg] of blind.outbox()) {
+        const ids = [];
+        for (const seat of seats) { const st = rules.snapshot(null).seats[seat], q = st ? personAt(st.id) : null; if (q && q.connected) ids.push(q.id); }
+        if (ids.length) out.push([ids, msg]);
+      }
+      return out;
     },
     /** The kept records written or dropped since the last call, as [key, value or null] pairs (game-host.js `kept`). */
     keptWrites: () => keptOut.splice(0),
@@ -605,7 +671,7 @@ const create = (now, env, name = "") => {
         // Misdeals and void hands in the last day: an unusual rate is the owner's to look into.
         misdeals: misdealTimes.length, proving: proof ? proof.phase : null };
     },
-    debug: { rules, people, turn, get proof() { return proof; }, get record() { return record; }, misdeal }
+    debug: { rules, people, turn, get proof() { return proof; }, get record() { return record; }, misdeal, get blind() { return blind; } }
   };
 };
 
@@ -618,7 +684,8 @@ export const poker = {
   // Kept records (game-host.js `kept`), each prefix swept that long after the moment in its key.
   kept: { "hand:": HAND_KEEP_MS, "misdeal:": MISDEAL_KEEP_MS },
   // At most 24 watchers a table; the other sockets are signed-in players', and a player takes a watcher's place.
-  limits: { sockets: 48, watchers: 24, chars: 160 },
+  // A blind table's shuffle transcript is a few hundred KB (260 proved switches); every other message is short.
+  limits: { sockets: 48, watchers: 24, chars: 400000 },
   buckets: { poker: { rate: 4, burst: 8 } },
   bucketOf: () => "poker",
   parse, create

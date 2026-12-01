@@ -197,7 +197,7 @@ test("one person with NPCs, or NPCs alone, deal at once with no proof", () => {
 
 test("a misdeal is only ever one of the listed reasons, each kept in the log", () => {
   const { g } = table();
-  assert.deepEqual([...REASONS], ["reveal-missing", "reveal-invalid", "no-seeds", "restored-stale", "save-failed", "deploy"]);
+  assert.deepEqual([...REASONS], ["reveal-missing", "reveal-invalid", "no-seeds", "restored-stale", "save-failed", "deploy", "blind-missing", "blind-proof"]);
   assert.throws(() => g.debug.misdeal(1, "felt-like-it", "after-deal", []), /No such misdeal/);
 });
 
