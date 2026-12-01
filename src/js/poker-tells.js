@@ -223,7 +223,7 @@
   // The sitting pose's arms and a level head; +x on the head bows it, -x on an arm brings it forward and up, +y turns
   // the right arm (at -x) toward the middle and -y the left, and +y on the head turns it to the figure's left.
   const SIT_ARMS = -0.9, TAU = Math.PI * 2, LOOK_MAX = 1.0;
-  const PEEK_BOW = 0.45, PEEK_OUT_X = 0.7, POLE_Y = -1, POLE_Z = -0.5;
+  const PEEK_BOW = 0.45, PEEK_LEAN = 0.32, PEEK_OUT_X = 0.7, POLE_Y = -1, POLE_Z = -0.5;
   // One arm of a look: its fist from where the sitting pose has it (the forearm bent `fore`, as it was) toward the
   // point (x, y, z) in the figure's own frame by `e`, through the crew's arm solver, the elbow easing out to `side`.
   const reachOne = (cave, arm, forearm, out, fore, e, x, y, z, side) => {
@@ -234,10 +234,12 @@
   };
   // A look held at `e` (0 to 1) over the sitting pose, for whoever takes one: the visitor's own Ooga, another player's
   // while its pose carries the flag, and a chair's own (`peekLift`). The fists go `w` either side of the point (x, y, z),
-  // given in the figure's own frame (its root's), and the head bows to it. A body with no elbows swings its arms in.
-  const peek = (cave, e, x, y, z, w) => {
+  // given in the figure's own frame (its root's), and the head bows to it, the body leaning in by `lean` of PEEK_LEAN
+  // (0 keeps it upright). A body with no elbows swings its arms in.
+  const peek = (cave, e, x, y, z, w, lean = 1) => {
     const p = cave.parts;
-    if (p.head) p.head.rotation.x = PEEK_BOW * e;
+    leanIn(cave, PEEK_LEAN * e * lean);
+    if (p.head) p.head.rotation.x = PEEK_BOW * e + PEEK_LEAN * e * lean;
     if (!cave.modelled || !p.armL || !p.armR || !p.forearmL || !p.forearmR) {
       if (p.armL) { p.armL.rotation.x = SIT_ARMS - 0.62 * e; p.armL.rotation.y = -0.3 * e; }
       if (p.armR) { p.armR.rotation.x = SIT_ARMS - 0.62 * e; p.armR.rotation.y = 0.3 * e; }
@@ -249,9 +251,41 @@
     reachOne(cave, p.armL, p.forearmL, r.l, r.foreL, e, x + w, y, z, 1);
     reachOne(cave, p.armR, p.forearmR, r.r, r.foreR, e, x - w, y, z, -1);
   };
+  // A look leans the upper body over the pair, turned about the hip (the root's origin) so the legs stay in the chair:
+  // the torso, the shoulders and the head go forward and down by `a`, from where they sat (kept in `peekLean` the
+  // first time), so the fists reach either side of the pair. Whatever is in hand (a guest's clutch or glass, on the
+  // club's place) is set down meanwhile, since both hands are busy.
+  const LEAN_PARTS = ["torso", "armL", "armR", "head"];
+  const leanIn = (cave, a) => {
+    const p = cave.parts;
+    let L = cave.peekLean;
+    if (!L) L = cave.peekLean = { base: new Float32Array(8), on: false, club: false };
+    if (!L.on) {
+      L.on = true;
+      for (let n = 0; n < 4; n++) { const q = p[LEAN_PARTS[n]]; if (q) { L.base[n * 2] = q.position.y; L.base[n * 2 + 1] = q.position.z; } }
+      L.club = !!(p.club && p.club.visible);
+    }
+    const c = Math.cos(a), sn = Math.sin(a);
+    for (let n = 0; n < 4; n++) {
+      const q = p[LEAN_PARTS[n]]; if (!q) continue;
+      const py = L.base[n * 2], pz = L.base[n * 2 + 1];
+      q.position.y = py * c - pz * sn; q.position.z = py * sn + pz * c;
+    }
+    if (p.torso) p.torso.rotation.x = a;
+    if (p.club && L.club) p.club.visible = false;
+  };
+  const leanOut = cave => {
+    const L = cave.peekLean, p = cave.parts;
+    if (!L || !L.on) return;
+    L.on = false;
+    for (let n = 0; n < 4; n++) { const q = p[LEAN_PARTS[n]]; if (q) { q.position.y = L.base[n * 2]; q.position.z = L.base[n * 2 + 1]; } }
+    if (p.torso) p.torso.rotation.x = 0;
+    if (p.club && L.club) p.club.visible = true;
+  };
   // The arms a look placed, given back to the sitting pose: its turns let go and the forearms bent as they were.
   const unreach = cave => {
     const r = cave.peekReach, p = cave.parts;
+    leanOut(cave);
     if (!r || !r.on) return;
     r.on = false;
     if (p.armL.quaternion === r.l) p.armL.quaternion = null;

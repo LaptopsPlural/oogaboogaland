@@ -1,8 +1,8 @@
 // Room 3, Satoshi's Temple: dusk over misty mountains drawn like an ink painting, a full moon rising beside the hall
 // with cranes crossing and the first stars, and one quiet line under the moon with the latest block. Through a torii
 // and up a stone path lined with stone lanterns and hedges to the main hall, where Satoshi sits on a Corten plinth
-// under a scroll with an ensō: a replica of Valentina Picozzi's statue in Lugano, made with her permission, half as
-// large again as life, its polished steel panels all but vanishing face on and closing into one seated figure from an
+// under a scroll with an ensō: OBL's Satoshi figure, inspired by Valentina Picozzi's sculpture in Lugano. At about
+// one and a half times life size, its polished steel panels all but vanish face on and close into one seated figure from an
 // angle. A tatami deck of cushions before it, incense smoking, a gong, a singing bowl; a five-tier pagoda hung with
 // wind bells in a bamboo grove; a bell tower over an arched bridge across a koi pond with a waterfall; a raked rock
 // garden; cherry and maple trees shedding petals. Walkers step up what is low (the hall's steps, the bridge, the

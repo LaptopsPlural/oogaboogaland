@@ -193,12 +193,13 @@
     return meshes[key] = M.merge(paper, print);
   };
   // A hole card bent for a peek, face down: the far half lies flat on the felt and the near half (toward -z, its
-  // player's side) curls up from a line BEND_AT ahead of the card's middle, round BEND_R, by BEND_MAX at step BENDS
+  // player's side) curls up from a line BEND_AT ahead of the card's middle over BEND_ARC of its length, so a slight
+  // bend is a long gentle roll and a full one a tighter curl, by BEND_MAX at step BENDS
   // (step 1 to BENDS; a flat card is `geometry`). The back is printed on top all along, the inside of the curl; under
   // the curled half, which faces the player, `c`'s face is printed the right way up for them, or with `c` null
   // nothing is, so anyone else's bent card shows paper there. The curl is BEND_SEGS flat strips, every printed shape cut
   // at their edges, so each face stays flat. One mesh a card a step, made when first drawn and kept (53 by BENDS).
-  const BENDS = 10, BEND_AT = 0.02, BEND_R = 0.13, BEND_MAX = 1.75, BEND_SEGS = 8, bends = new Array(53 * (BENDS + 1));
+  const BENDS = 10, BEND_AT = 0.02, BEND_ARC = 0.3, BEND_MAX = 2.4, BEND_SEGS = 16, bends = new Array(53 * (BENDS + 1));
   const bendAngle = step => BEND_MAX * step / BENDS;
   // The paper's outline, as `geometry` draws it.
   const OUTLINE = [];
@@ -218,7 +219,7 @@
   const bent = (c, step) => {
     const key = (c === null ? 52 : c) * (BENDS + 1) + step;
     if (bends[key]) return bends[key];
-    const geo = M.geometry(), angle = bendAngle(step), arc = BEND_R * angle;
+    const geo = M.geometry(), angle = bendAngle(step), arc = BEND_ARC, BEND_R = arc / angle;
     // The strips' edges as distances along the card from the bend's line toward its near edge, and the angle each
     // strip stands at: the flat half, the curl's strips, then the straight run to the near edge.
     const edge = [-1], lean = [0];

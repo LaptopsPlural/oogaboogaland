@@ -84,7 +84,8 @@ GitHub's contribution graph, within the OogaBoogaX repositories alone:
   author. A rebased or amended patch counts once.
 - **Pull requests**, **reviews** and **issues** opened count as they happen.
 - **Comments** and **merges** are activity, not contributions: the strip shows
-  them on a line of their own, outside the total, and the snapshot carries a
+  them after the contribution kinds on the same line, quieter and outside the
+  total, and the snapshot carries a
   `merges` count and leaderboard of their own.
 
 Oogatron keeps both from one store: every distinct event is activity

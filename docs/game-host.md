@@ -278,8 +278,11 @@ person's chips are never cut to fit the table's `TABLE_MAX`, so what does not fi
 beside it, kept with the stack (the record holds felt and rack together), and a table where one person has won every
 chip racks some of theirs to let the NPCs refill and deal. Written when a player sits, stands or refills and at every
 hand's end; one untouched for 30 days goes back to the buy-in. A reload keeps the seat (the newer socket replaces the older); a player whose page
-has been gone 30 s stands at the next hand's start, their stack kept. DELETE /api/me drops the account's seat and record
-at every table.
+has been gone 30 s stands at the next hand's start, their stack kept, and an NPC with the table's starting stack takes the chair,
+counting among a host's NPCs (one who asks to stand leaves it empty; the last person gone leaves the table to its
+own NPCs). DELETE /api/me drops the account's seat and record at every table, an NPC
+taking that chair too. A seated page that signs out plays on at a practice table built from the live one, every other
+player an NPC holding their chips (scene-poker.js `toPractice`).
 
 **Recovery and settlement.** While a person is seated the table keeps a game record (`save`): the rules' whole state
 (`dump`: deck, position in it, board, bets, who has acted, the history), the people (seat, stack, time bank, standing,
@@ -305,6 +308,21 @@ tables and the external service as before. A remote player's own Ooga sits at th
 table a page follows by the name the server gave their seat, at the others (seen only through the lobby's labels) by
 their seat alone (`poker-presence.js`). It holds one socket at a time, to the table the visitor watches or sits at (scene-poker.js's `watch`
 moves it), and shows the others from the lobby's summaries, read every 20 s while the page shows.
+
+**A table's rules.** The first person to sit at a hosted table nobody sits at hosts it: their page opens Set up your
+table (blinds from the rules' `BLINDS`, 5/10 to 50/100; a starting stack from `STACKS`, 1,000 to 10,000, which a
+person with no chips kept there sits down with, everyone refills to and the host's opponents bring, the table's felt
+limit growing to nine seats of it, `setStack`, up to `FELT_MAX`, which poker-chips.js sizes its pool from; time to act
+from `ACT_CHOICES`, 10 to 45 s; 0 to `NPC_MAX` computer opponents) and sends `setup { blinds, act, bots, stack }`, which
+only the host may. The page draws the server's turn clock (`clock`, converted by poker-live.js into the panel's form in
+seconds on the server's clock, `now`) on the acting seat, over the visitor's cards and, on their own turn, across the
+top of the betting buttons in first person. The blinds and opponents change
+between hands, the clock from the next turn; the host can change them again from Table rules. With no opponents and
+nobody else seated the dealer waits. A host who stands hands the table to the person seated longest, and the last to
+stand returns it to its defaults and the practice tables' opponents. Every state carries `setup` and the host's `you.host`.
+A person's chip stacking style (`style`, or `sit`'s `style`) is laid over their seat in every state and the lobby's
+summary, never put in the rules, so it bumps no version and voids no move in flight. The server deals by itself, so the
+page shows no Deal button at these tables.
 
 **Not yet.** #962's verifiable dealing (the per-position commitments, player seeds, card openings and hand record);
 the page playing `play` back (its dealer, #955); the practice game standing in for an NPC-only table nobody is near, with the switch to the live hand as

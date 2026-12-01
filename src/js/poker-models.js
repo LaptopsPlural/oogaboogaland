@@ -96,8 +96,8 @@
   // it, however messy or high it piles: cards and chips scatter only inside their zone and pile higher rather than
   // spread past its edge, and a pot pushed to a winner crosses into that one seat's zones only as it is pushed. A
   // seat's (`ZONES.seats[j]`), laid from its seated Ooga's posed hands (the unit tier measures every roster Ooga's at
-  // every seat): `cards` (its two hole cards between the arms, at `hole[0]` and `hole[1]`, the second lifted over the
-  // first, as near the felt's edge as the pair's footprint allows), `stack` (its chips, in front of its left hand, in
+  // every seat): `cards` (its two hole cards between the arms, at `hole[0]` and `hole[1]`, the first lifted over the
+  // second, as near the felt's edge as the pair's footprint allows), `stack` (its chips, in front of its left hand, in
   // any of the three stacking styles of `ZONES.styles`), `bet` (its bet, just beyond its cards on its facing line),
   // `button` (the dealer button when the seat deals, just beyond the bet) and `sort` (a pot pushed to it, beyond its
   // chips, while it sorts it onto them). The middle's: `board` (its five `slots`, BOARD_GAP apart), `pot` (the pot and
@@ -155,19 +155,20 @@
       // edge as far as the pair's footprint allows. The chip group in front of the left hand, ZONE_OWN to the side of
       // the cards, HAND_IN in from the edge, past the fingers. The bet just beyond the cards on the facing line, the
       // button just beyond the bet, and the sorting pile just beyond the chips and the cards, beside the bet.
+      // The first hole card on the Ooga's left (+x on the side axis), the second on its right, as they are dealt.
       const cards = at(PAIR_HD, 0, PAIR_HW, PAIR_HD);
       const stack = at(HAND_IN + STACK_HD, PAIR_HW + ZONE_OWN + STACK_HW, STACK_HW, STACK_HD);
       const bet = at(depth(cards) + cards.hd + ZONE_OWN + BET_HD, 0, BET_HW, BET_HD);
       const button = at(depth(bet) + bet.hd + ZONE_OWN + BUTTON_H, 0, BUTTON_H, BUTTON_H);
       const sort = at(Math.max(depth(stack) + stack.hd, depth(cards) + cards.hd) + ZONE_OWN + SORT_HD, BET_HW + ZONE_OWN + SORT_HW, SORT_HW, SORT_HD);
-      const hole = Object.freeze([-1, 1].map(k => Object.freeze({ x: cards.x + sx * k * HOLE_OFF, z: cards.z + sz * k * HOLE_OFF })));
+      const hole = Object.freeze([1, -1].map(k => Object.freeze({ x: cards.x + sx * k * HOLE_OFF, z: cards.z + sz * k * HOLE_OFF })));
       return Object.freeze({ cards, stack, bet, sort, button, hole });
     });
     const middle = (x, z, hw, hd) => { while (!corners(x, z, 0, hw, hd, onFeltEdge)) z += 0.005; return zone(x, z, 0, hw, hd); };
     const slots = Object.freeze(Array.from({ length: 5 }, (_, j) => Object.freeze({ x: (2 - j) * BOARD_PITCH, z: BOARD_Z })));
     return Object.freeze({ seats: Object.freeze(seats), board: zone(0, BOARD_Z, 0, 2 * BOARD_PITCH + CARD_W / 2, CARD_L / 2), slots,
       pot: zone(0, BOARD_Z + CARD_L / 2 + 0.04 + 0.3, 0, 0.65, 0.3),
-      deck: middle(0.3, -FELT_B + ZONE_EDGE + 0.18, 0.2, 0.18), burn: middle(-0.2, -FELT_B + ZONE_EDGE + 0.2, 0.23, 0.2),
+      deck: middle(0.3, -FELT_B + ZONE_EDGE + 0.2, 0.2, 0.2), burn: middle(-0.2, -FELT_B + ZONE_EDGE + 0.2, 0.23, 0.2),
       styles: STYLES, edge: ZONE_EDGE, gap: ZONE_GAP, own: ZONE_OWN });
   })();
   // Two banks at x +-11 of four rows ROW_GAP apart about the room's middle: 15 m, so each cross aisle between rows is
@@ -223,12 +224,13 @@
   };
   // A card, chip or button laid on the felt: at CARD_K of its size every way.
   const onFelt = (geo, x = 0, y = 0, z = 0) => { const n = node(geo, x, y, z); n.scale.x = n.scale.y = n.scale.z = CARD_K; return n; };
-  // Two cards fanned on the felt, the second lying on the first: STACK over it (poker-cards.js), and on Canvas 2D sorted
-  // as one stack with it, its layers after the first card's, so it stays on top from every side.
+  // Two cards fanned on the felt, the first (on its player's left) lying on the second: STACK over it (poker-cards.js),
+  // so in a peek the left card's curl stands clear of the right one's corner and both corners read; on Canvas 2D sorted
+  // as one stack with it, its layers after the second card's, so it stays on top from every side.
   const pairOnFelt = geo => {
-    const low = onFelt(geo, -0.26 * CARD_K), high = onFelt(geo, 0.26 * CARD_K, BL.pokerCards.STACK * CARD_K);
-    high.layerAnchor = low; high.layerBase = BL.pokerCards.LEVELS + 1;
-    return [low, high];
+    const first = onFelt(geo, 0.26 * CARD_K, BL.pokerCards.STACK * CARD_K), second = onFelt(geo, -0.26 * CARD_K);
+    first.layerAnchor = second; first.layerBase = BL.pokerCards.LEVELS + 1;
+    return [first, second];
   };
   // How many times its height a card is drawn at distance d from the table's middle, for an eye whose near plane is
   // `near`: enough that the farthest card's print layers, STEP apart (poker-cards.js), stay two 24-bit depth steps

@@ -6,8 +6,8 @@
 // contributions in the newest oogatron reading, this browser's choice), the away rows behind their Show away button.
 // The strip: their Ooga's face, their contributions (commits on the default branch, PRs, reviews and issues, as
 // GitHub's graph counts them) and the day of their first contribution side by side (its year shortened to ’26 on
-// every strip at once when the roster's longest total and longest date would not fit), then those kinds, their
-// comments and merges on a line of their own (activity, outside the total), and a chip for each repository they
+// every strip at once when the roster's longest total and longest date would not fit), then those kinds and, on the
+// same line in a quieter colour, their comments and merges (activity, outside the total), and a chip for each repository they
 // contributed to (not the org's `.github`) with their contributions there, linking to that repository's issues and
 // pull requests that involve them. A section's rows are made once and kept for the page life, reused on every visit.
 // The hooks are what differs between the pages: `roster` (the contributors: `name`, `display`), `stateFor(c)` and
@@ -234,8 +234,7 @@
     };
     const buildStats = (row) => {
       const box = doc.createElement("div"), faceCanvas = doc.createElement("canvas"), facts = doc.createElement("dl");
-      const total = doc.createElement("dd"), since = doc.createElement("dd"), kinds = doc.createElement("p"), also = doc.createElement("p");
-      const repos = doc.createElement("div");
+      const total = doc.createElement("dd"), since = doc.createElement("dd"), kinds = doc.createElement("p"), repos = doc.createElement("div");
       box.className = "roster-stats"; box.id = `roster-stats-${row.rosterIndex}-${row.contributor.name}`;
       faceCanvas.className = "roster-stats-face"; faceCanvas.setAttribute("role", "img"); faceCanvas.setAttribute("aria-label", `${row.contributor.display}'s Ooga`);
       facts.className = "roster-stats-facts";
@@ -246,11 +245,10 @@
         facts.append(pair);
       }
       kinds.className = "roster-stats-kinds";
-      also.className = "roster-stats-kinds roster-stats-also";
       // Links in a group, not list items: the roster's own rows are its <li>s.
       repos.className = "roster-stats-repos"; repos.setAttribute("role", "group"); repos.setAttribute("aria-label", "Repositories");
-      box.append(faceCanvas, facts, kinds, also, repos);
-      const strip = row.nodes.stats = { box, face: faceCanvas, facts, total, since, kinds, also, repos, long: "", short: "", fitWidth: 0 };
+      box.append(faceCanvas, facts, kinds, repos);
+      const strip = row.nodes.stats = { box, face: faceCanvas, facts, total, since, kinds, repos, long: "", short: "", fitWidth: 0 };
       row.li.append(box);
       own.sinceFits.set(facts, strip);
       if (!own.sinceResize) own.sinceResize = new ResizeObserver((entries) => {
@@ -296,19 +294,17 @@
       }
       strip.total.textContent = statCount(sum);
       fitSince();
-      // Each count stays on one line with its label (and the dot after it), so the line wraps only between them.
-      const line = (p, items, lead) => {
-        p.replaceChildren();
-        if (items.length && lead) p.append(lead);
-        items.forEach((text, k) => {
-          const item = doc.createElement("span");
-          item.textContent = k < items.length - 1 ? `${text} ·` : text;
-          p.append(item, k < items.length - 1 ? " " : "");
-        });
-        p.hidden = !items.length;
-      };
-      line(strip.kinds, kinds);
-      line(strip.also, also, "Also ");
+      // One line: the contributions, then comments and merges in a quieter colour. Each count stays on one line with
+      // its label (and the dot after it), so the line wraps only between them.
+      const items = kinds.length + also.length;
+      strip.kinds.replaceChildren();
+      for (let k = 0; k < items; k++) {
+        const item = doc.createElement("span"), text = k < kinds.length ? kinds[k] : also[k - kinds.length];
+        if (k >= kinds.length) item.className = "roster-stats-also";
+        item.textContent = k < items - 1 ? `${text} ·` : text;
+        strip.kinds.append(item, k < items - 1 ? " " : "");
+      }
+      strip.kinds.hidden = !items;
       const repoList = [];
       for (const repo of data && Array.isArray(data.repos) ? data.repos : []) {
         if (UNLISTED_REPOS.has(repo.name)) continue;

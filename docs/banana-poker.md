@@ -85,10 +85,10 @@ When you walk in, every practice table nobody is playing at already has two to
 five computer opponents in evening dress, spread round it, and they play real
 hands among themselves whether or not you sit down. The count is fixed per table
 (2, 4, 5, 3, then again), so two neighbouring tables never hold the same number.
-No table ever holds more than five of them, so at least four seats stay open for
-real players: the table's **Computer opponents − N +** counter (in the table
+A table may hold up to eight of them (`NPC_MAX`), every seat but one, the one a
+player needs: the table's **Computer opponents − N +** counter (in the table
 panel, and in the Ember Den tab while seated) and **Play a practice hand** stop
-at five. + seats one in the next free chair and − takes back the latest; both
+at eight. + seats one in the next free chair and − takes back the latest; both
 work between hands only, and neither shows at a live table. A table of
 computer opponents deals its next hand five seconds after the last ends, or nine
 when you are more than 25 m from it. A paused practice is left as it was.

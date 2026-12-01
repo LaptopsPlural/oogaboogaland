@@ -31,7 +31,7 @@
   const SEATS = R.SEATS, POTS = SEATS - 1, BET = SEATS, POT = SEATS * 2, BUCKETS = POT + POTS;
   // Up to TOTAL (nine buy-ins) stacks and pots look generous (`spread`: a few of each colour, the rest in the top
   // chip); a bet is the fewest chips (`greedy`). Past TOTAL a table goes `dense` (every bucket the fewest chips), which
-  // the pool holds up to MAX_TOTAL, at least the rules' TABLE_MAX, the most chips a table can hold.
+  // the pool holds up to MAX_TOTAL, at least the rules' FELT_MAX, the most chips any table can hold.
   const TOTAL = R.SEATS * R.BUY_IN, SPREAD = [0, 8, 8, 6];
   const spread = (v, out) => {
     let r = v;
@@ -55,11 +55,11 @@
   const SPREAD_LOW = lowMax(spread), GREEDY_LOW = lowMax(greedy);
   // The pool, the larger of two cases, each with SPARE for chips still shrinking away: up to TOTAL, nine stacks and
   // eight pots spread, nine bets greedy and every top chip at the table; dense, every bucket greedy and the top chips of
-  // TABLE_MAX. MAX_TOTAL is what the pool holds dense.
+  // FELT_MAX. MAX_TOTAL is what the pool holds dense.
   const SPARE = 48;
-  const CAP = Math.max(SEATS * SPREAD_LOW + POTS * SPREAD_LOW + SEATS * GREEDY_LOW + TOTAL / TOP, BUCKETS * GREEDY_LOW + Math.ceil(R.TABLE_MAX / TOP)) + SPARE;
+  const CAP = Math.max(SEATS * SPREAD_LOW + POTS * SPREAD_LOW + SEATS * GREEDY_LOW + TOTAL / TOP, BUCKETS * GREEDY_LOW + Math.ceil(R.FELT_MAX / TOP)) + SPARE;
   const MAX_TOTAL = (CAP - SPARE - BUCKETS * GREEDY_LOW) * TOP;
-  if (MAX_TOTAL < R.TABLE_MAX) throw new Error("Poker chips: the pool must hold a table's most chips");
+  if (MAX_TOTAL < R.FELT_MAX) throw new Error("Poker chips: the pool must hold a table's most chips");
   const compose = (b, v, dense, out) => (b >= BET && b < POT || dense ? greedy : spread)(v, out);
 
   // Stacking styles (pokerRules.STYLES of them, #957), laid out by pokerModels.ZONES.styles, by key in style order:

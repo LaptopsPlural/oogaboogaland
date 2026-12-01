@@ -19,7 +19,7 @@
     if (!s || !Array.isArray(s.seats) || s.seats.length !== snap.seats.length) return { ...snap, fairPhase: "idle" };
     snap.phase = typeof s.phase === "string" ? s.phase : "waiting"; snap.hand = Number(s.hand) || 0; snap.pot = Number(s.pot) || 0;
     snap.board = Array.isArray(s.board) ? s.board.slice(0, 5) : [];
-    snap.seats = s.seats.map((x, k) => x ? { id: x.bot ? BL.pokerCarry.botId(i, k) : `seat-${k}`, name: String(x.name), bot: !!x.bot, stack: Number(x.stack) || 0,
+    snap.seats = s.seats.map((x, k) => x ? { id: x.bot ? BL.pokerCarry.botId(i, k) : `seat-${k}`, name: String(x.name), bot: !!x.bot, style: Number.isInteger(x.style) ? x.style : 0, stack: Number(x.stack) || 0,
       inHand: !!x.inHand, folded: !!x.folded, roundBet: Number(x.roundBet) || 0, totalBet: Number(x.totalBet) || 0, lastAction: "", cards: x.inHand ? [null, null] : [] } : null);
     return { ...snap, fairPhase: fairOf(snap.phase) };
   };
@@ -39,9 +39,12 @@
         const s = msg.s;
         if (!s || s.v !== 1 || s.table !== i) return;
         if (pending >= 0 && (s.game.version !== pending || s.you && s.you.ack === pending)) pending = -1;
-        // The server keeps the turn's clocks itself (`s.clock`); the rules' own practice clock, which it never ticks, is
-        // left out, so the panel draws no clock that stands still.
-        last = s; snapshots[i] = { ...s.game, clock: null, fairPhase: fairOf(s.game.phase) }; revisions[i]++; changed();
+        // The server keeps the turn's clocks itself (`s.clock`, ms on its clock): they stand in for the rules' own practice
+        // clock, which it never ticks, as the panel and seated view draw one, in seconds on the server's clock (`now`), with
+        // the table's own action clock (`span`, the host's time to act).
+        const c = s.clock;
+        last = s; snapshots[i] = { ...s.game, clock: c ? { seat: c.seat, actEnd: c.actionAt / 1000, bankEnd: c.bankAt / 1000, bankLeft: (c.bankAt - c.actionAt) / 1000,
+          span: s.setup ? s.setup.act : BL.pokerRules.ACT_TIME } : null, fairPhase: fairOf(s.game.phase) }; revisions[i]++; changed();
       } });
       changed();
     };
@@ -71,8 +74,12 @@
       action(name, value, expectedVersion) {
         if (name === "watch") { if (Number.isInteger(value) && value >= 0 && value < count && value !== selected) follow(value); return; }
         const plan = value && value.plan === "wait" ? "wait" : "post";
-        if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan });
-        else if (name === "join" || name === "quick") send({ t: "sit", plan });
+        const style = value && Number.isInteger(value.style) ? { style: value.style } : null;
+        if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan, ...style });
+        else if (name === "join" || name === "quick") send({ t: "sit", plan, ...style });
+        // The visitor's chip stacking style, shown on their seat at once; and their table's rules, when they host it.
+        else if (name === "chips") send({ t: "style", style: value });
+        else if (name === "setup") send({ t: "setup", blinds: value.blinds, act: value.act, bots: value.bots, stack: value.stack });
         else if (name === "post" || name === "wait") send({ t: "plan", plan: name });
         else if (name === "depart" || name === "stand") send({ t: "stand" });
         else if (name === "refill") send({ t: "refill" });
@@ -84,6 +91,8 @@
       get identity() { return link && link.id > 0 ? `u${link.id}` : ""; },
       get table() { return selected; }, get account() { return account; },
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },
+      // The followed table's rules (`{ blinds, act, bots, hosted }`, worker/src/games/poker.js) and whether the visitor hosts it.
+      get setup() { return last && last.setup || null; }, get host() { return !!(last && last.you && last.you.host); },
       get fairness() { return { phase: last ? fairOf(last.game.phase) : "idle" }; },
       get connection() { return failed || link && link.state === "refused" ? "failed" : link && link.state === "live" ? "live" : "connecting"; },
       // A move in flight; a dropped link lets it go, since the state after the reconnect answers for the table.
@@ -91,9 +100,11 @@
       get deadline() { return last && last.clock ? last.clock.bankAt : null; },
       // The open turn's clocks and the hand's timed events (worker/src/games/poker-play.js), on the server's clock.
       get clock() { return last ? last.clock : null; }, get play() { return last ? last.play || [] : []; },
+      // The server's clock, s, the snapshots' `clock` is kept in.
+      now: () => link ? link.serverNow() / 1000 : 0,
       get connected() { return !!link && link.state === "live" && !failed; },
       // A seat may post or wait for the big blind here (the external tables take no such choice).
-      plans: true,
+      plans: true, serverDeals: true,
       disconnect(message) { failed = true; if (link) link.close(); changed(); notice(message); },
       dispose() { clearInterval(summaryTimer); if (link) link.close(); link = null; } };
   };

@@ -38479,6 +38479,9 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
     const sync = () => { P.action("pause"); P.action("pause"); };
     const look = c => { const p = c.parts; return { rx: p.armR.rotation.x, ry: p.armR.rotation.y, lx: p.armL.rotation.x, ly: p.armL.rotation.y, hx: p.head.rotation.x, hy: p.head.rotation.y }; };
     const sitting = o => o.rx === -0.9 && o.lx === -0.9 && o.ry === 0 && o.ly === 0 && o.hx === 0 && o.hy === 0;
+    // The visitor's own seated Ooga sits so too, but its head turns where they look from the chair.
+    const looking = o => { const L = BL.scenes.poker.debug.poker.seated, x = Math.min(0.9, Math.max(-0.5, -L.pitch)), y = Math.min(1, Math.max(-1, -L.yaw));
+      return o.rx === -0.9 && o.lx === -0.9 && o.ry === 0 && o.ly === 0 && Math.abs(o.hx - x) < 1e-6 && Math.abs(o.hy - y) < 1e-6; };
     const nearest = (node, list) => { let best = -1, d = Infinity; list.forEach((n, j) => { const e = Math.hypot(node.position.x - n.position.x, node.position.z - n.position.z); if (e < d) { d = e; best = j; } }); return best; };`;
   const was = await b.evaluate(`(() => { const P = BL.scenes.poker.debug.poker; return { selected: P.selected, paused: P.session.paused, board: document.getElementById("board-modal").open }; })()`);
   try {
@@ -38622,7 +38625,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         const R = BL.pokerRules;
         out.hold = { quiet, big, ok: !!quiet && !!big && quiet.gap >= 0.4 * 0.75 - 0.05 && quiet.gap <= R.ACT_TIME + T.DIP_MAX && big.gap >= 1.6 * 0.75 - 0.1 && big.gap <= R.ACT_TIME + T.DIP_MAX };
         // An emote chosen mid-toss: the clap poses the Ooga (hands meeting, head level), the toss runs on unseen, and
-        // after both it sits plainly. The fold (once the hole cards have landed) sends the visitor's own two cards from its
+        // after both it sits plainly, its head where the visitor looks (seatHead). The fold (once the hole cards have landed) sends the visitor's own two cards from its
         // seat to the burn pile.
         out.emote = { ok: false };
         if (toMyTurn()) {
@@ -38635,7 +38638,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           B.advance(BL.pokerEmotes.GESTURE_TIME + 0.2, 1 / 30);
           const after = look(cave);
           out.emote = { tossing, clapping, after, ok: tossing.kind === TELL.TOSS && tossing.arms.ry > 0 && tossing.arms.ly === 0 && tossing.from === seat && tossing.cards === 2
-            && clapping.kind === TELL.TOSS && clapping.arms.ry > 0 && clapping.arms.ly === -clapping.arms.ry && clapping.arms.hx === 0 && clapping.arms.hy === 0 && sitting(after) };
+            && clapping.kind === TELL.TOSS && clapping.arms.ry > 0 && clapping.arms.ly === -clapping.arms.ry && clapping.arms.hx === 0 && clapping.arms.hy === 0 && looking(after) };
         }
         // Standing up mid-toss: the Ooga stands with no arm turned, its chair forgets the toss and the pair is gone; once
         // the seat is released (the hand played out under the pending stand), another table is chosen and nothing turns.
@@ -38935,10 +38938,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const [swapId, swapName, swapSeat] = bots[0];
     t0.leave(swapId); t0.join("guest-x", "Guest", false, swapSeat); figures(); rooted.push(onRoot(), view0.actors[swapSeat] ? 1 : 0);
     t0.leave("guest-x"); t0.join(swapId, swapName, true, swapSeat); const back = figures(); rooted.push(onRoot());
-    // Re-pinned (Ask Ooga To Move): Add bots stops at five computer opponents a table, so four seats stay open for
-    // players; it seated eight before.
-    const dressed = { before, gone, after, rooted, ok: bots.length === 5 && cast.length === 5 && cast.every(n => n.endsWith("/ember-den") && !walking.has(n)) &&
-      new Set(cast).size === 5 && gone.every(n => n === null) && after.join() === before.join() && back.join() === before.join() && rooted.join() === "5,0,5,4,0,5" };
+    // Add bots fills every seat but the visitor's: eight computer opponents (NPC_MAX), each with a figure of its own.
+    const dressed = { before, gone, after, rooted, ok: bots.length === 8 && cast.length === 8 && cast.every(n => n.endsWith("/ember-den") && !walking.has(n)) &&
+      new Set(cast).size === 8 && gone.every(n => n === null) && after.join() === before.join() && back.join() === before.join() && rooted.join() === "8,0,8,7,0,8" };
     // Each seat's face as the panel shows it: null when hidden, else how many pixels carry ink (alpha above 0) and an
     // FNV-1a hash of every pixel, so two faces differ when any pixel does. Read through a willReadFrequently copy, since
     // repeated readbacks of the page's own canvases warn on the console. A coarse step: only the scene's 0.8 s practice
@@ -39337,7 +39339,7 @@ const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at the emp
     return { j, prompt, playing, at: me ? me.id : null, state: me ? me.state : null, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), plan: !el.querySelector('[data-poker="seat-plan"]').hidden };
   })()`);
   record("poker seats: Y at the empty chair faced sits the Ooga in exactly that chair, mid-hand too, waiting out the hand with Post or Wait offered",
-    r.j >= 0 && r.prompt.shown && /^Y · Sit down/.test(r.prompt.text) && r.at === "local-player" && r.selected === 3 && r.seated && (!r.playing || r.state === "waiting" && r.plan), JSON.stringify(r));
+    r.j >= 0 && r.prompt.shown && /^Table \d+ · .+, seat \d+$/.test(r.prompt.text) && r.at === "local-player" && r.selected === 3 && r.seated && (!r.playing || r.state === "waiting" && r.plan), JSON.stringify(r));
 } };
 // A hosted seat given back after the Ooga stands in Cold Storage: the page signed in, the poker table's link faked (the
 // one thing no page here can reach), so `seat(on)` is the server's own state message saying who sits where, sent
@@ -40077,6 +40079,94 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     return { view, shown, alone, hand: n.snapshot().hand };
   })()`);
   record("poker seated: a table that has not dealt yet waits for players and then deals to a visitor seated in 3D", dealt.view !== "2d" && dealt.shown && dealt.alone.hand === 0 && dealt.alone.auto && dealt.hand >= 1, JSON.stringify(dealt));
+  // Regression: signing out while seated at a live table left the page holding the dead live session and its seat,
+  // whose Leave table then went nowhere. Now the game goes on at a practice table built from it: the same chair with the
+  // same chips (racked ones still racked), the other live player and the bot computer opponents with theirs, none cashed
+  // out however near the limit, the hand in play's bets back in the stacks, and the table dealing on; Leave table then
+  // stands up.
+  const signedOut = await b.evaluate(`(async () => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, N = BL.net, G = BL.gameNet;
+    P.action("depart"); B.advance(1 / 30, 1 / 30);
+    const was = { me: N.state.me, games: N.state.games, open: G.open, fetch: window.fetch }, practice = P.session, I = P.selected;
+    let onState = null;
+    const link = { state: "live", id: 5, refused: "", send: () => link.state === "live", close: () => { link.state = "closed"; } };
+    try {
+      N.state.me = { id: 5, login: "poker-leaver" }; N.state.games = ["poker"];
+      G.open = (kind, venue, h) => { onState = h.state; return link; };
+      window.fetch = () => Promise.resolve(new Response("{}", { status: 404 }));
+      P.action("connect");
+      for (let k = 0; k < 50 && P.session === practice; k++) await new Promise(r => setTimeout(r, 0));
+      // Near the table's limit, as Watchtower's case: the visitor 1,000 with 1,000 racked, an NPC 18,000, another player 1,000.
+      const r = BL.pokerRules.create({ racks: true }); r.join("u5", "Leaver", false, 0, 0, 1000); r.join(BL.pokerCarry.botId(I, 1), "Bot 2", true, 1, undefined, 18000); r.join("u9", "Other", false, 2, 0, 1000); r.start();
+      const game = r.snapshot("u5"); game.seats[0].rack = 1000;
+      const chipsIn = game.seats.reduce((n, p) => n + (p ? p.stack + p.totalBet + (p.rack || 0) : 0), 0), npcIn = game.seats[1].stack + game.seats[1].totalBet;
+      onState({ s: { v: 1, table: I, game, you: { seat: 0 } } }); B.advance(1 / 30, 1 / 30);
+      const live = { connected: P.session !== practice, seated: P.seated.ui.shown, playing: game.phase !== "waiting" };
+      N.state.me = null; N.state.games = was.games; P.accountChanged(); B.advance(1 / 30, 1 / 30);
+      const t = P.session.tables[I], seats = t.snapshot().seats, held = p => p ? p.stack + p.totalBet + (p.rack || 0) : 0;
+      const after = { practice: P.session === practice, gone: !P.session.live, hud: P.seated.ui.shown, selected: P.selected, ids: seats.slice(0, 3).map(p => p && p.id), bots: [seats[1]?.bot, seats[2]?.bot],
+        mine: held(seats[0]), rack: seats[0].rack, npc: held(seats[1]), npcIn, chips: seats.reduce((n, p) => n + held(p), 0), chipsIn, linkClosed: link.state === "closed" };
+      B.advance(10, 0.2); after.hand = t.snapshot().hand;
+      document.querySelector('[data-seated-act="stand"]').click(); document.querySelector('[data-poker="confirm-leave"]').click(); B.advance(1 / 30, 1 / 30);
+      after.left = !t.snapshot().seats.some(p => p?.id === "local-player") && !P.seated.ui.shown;
+      return { live, after };
+    } finally { N.state.me = was.me; N.state.games = was.games; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  const so = signedOut.after;
+  record("poker seated: signing out at a live table carries the game on locally, the other players as computer opponents, and Leave table still stands up",
+    signedOut.live.connected && signedOut.live.seated && signedOut.live.playing && so.practice && so.gone && so.hud && so.ids[0] === "local-player" && so.bots[0] && so.bots[1]
+    && so.mine === 2000 && so.rack === 1000 && so.npc === so.npcIn && so.chips === so.chipsIn && so.linkClosed && so.hand >= 1 && so.left, JSON.stringify(signedOut));
+  // And at a hosted table's highest limit (FELT_MAX), the visitor with nothing on the felt and 1,000 racked beside an
+  // opponent holding the whole felt: nobody's chips made room for anybody.
+  const full = await b.evaluate(`(async () => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, N = BL.net, G = BL.gameNet, R = BL.pokerRules;
+    const was = { me: N.state.me, games: N.state.games, open: G.open, fetch: window.fetch }, practice = P.session, I = P.selected;
+    let onState = null;
+    const link = { state: "live", id: 5, refused: "", send: () => link.state === "live", close: () => { link.state = "closed"; } };
+    try {
+      N.state.me = { id: 5, login: "poker-leaver" }; N.state.games = ["poker"];
+      G.open = (kind, venue, h) => { onState = h.state; return link; };
+      window.fetch = () => Promise.resolve(new Response("{}", { status: 404 }));
+      P.action("connect");
+      for (let k = 0; k < 50 && P.session === practice; k++) await new Promise(r => setTimeout(r, 0));
+      const r = R.create({ racks: true }); r.setStack(R.STACKS[R.STACKS.length - 1]);
+      r.join("u5", "Leaver", false, 0, 0, 1000); r.join(BL.pokerCarry.botId(I, 1), "Bot 2", true, 1, undefined, R.FELT_MAX - 1000);
+      const game = r.snapshot("u5"); game.seats[0].stack = 0; game.seats[0].rack = 1000; game.seats[1].stack = R.FELT_MAX;
+      onState({ s: { v: 1, table: I, game, you: { seat: 0 } } }); B.advance(1 / 30, 1 / 30);
+      N.state.me = null; N.state.games = was.games; P.accountChanged(); B.advance(1 / 30, 1 / 30);
+      const seats = P.session.tables[I].snapshot().seats;
+      return { seated: P.seated.ui.shown, mine: seats[0] && { id: seats[0].id, stack: seats[0].stack, rack: seats[0].rack }, npc: seats[1] && seats[1].stack + seats[1].totalBet + seats[1].rack, max: R.FELT_MAX };
+    } finally { N.state.me = was.me; N.state.games = was.games; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  record("poker seated: a live table carried into practice at its highest limit keeps every opponent's chips, the visitor's racked ones racked",
+    full.seated && full.mine && full.mine.id === "local-player" && full.mine.stack === 0 && full.mine.rack === 1000 && full.npc === full.max, JSON.stringify(full));
+  // A carried table counts its hands from 1 again: a live table that had finished its hand 1 must not leave practice
+  // hand 1's result unhandled (its Den win, a big win's doors, the dealer's rest before the next deal).
+  const again = await b.evaluate(`(async () => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, N = BL.net, G = BL.gameNet, R = BL.pokerRules;
+    const was = { me: N.state.me, games: N.state.games, open: G.open, fetch: window.fetch }, I = P.selected;
+    document.querySelector('[data-seated-act="stand"]')?.click(); document.querySelector('[data-poker="confirm-leave"]')?.click(); B.advance(1 / 30, 1 / 30);
+    const practice = P.session;
+    let onState = null;
+    const link = { state: "live", id: 5, refused: "", send: () => link.state === "live", close: () => { link.state = "closed"; } };
+    try {
+      N.state.me = { id: 5, login: "poker-leaver" }; N.state.games = ["poker"];
+      G.open = (kind, venue, h) => { onState = h.state; return link; };
+      window.fetch = () => Promise.resolve(new Response("{}", { status: 404 }));
+      P.action("connect");
+      for (let k = 0; k < 50 && P.session === practice; k++) await new Promise(r => setTimeout(r, 0));
+      const r = R.create({ racks: true }), bot = BL.pokerCarry.botId(I, 1);
+      r.join("u5", "Leaver", false, 0, 0, 1000); r.join(bot, "Bot 2", true, 1); r.start();
+      for (let k = 0; k < 40 && r.playing; k++) { const s = r.snapshot(); if (s.seats[s.turn].id === "u5") r.act("u5", "fold"); else R.botAction(r, bot); }
+      const game = r.snapshot("u5");
+      onState({ s: { v: 1, table: I, game, you: { seat: 0 } } }); B.advance(1 / 30, 1 / 30);
+      const live = { hand: game.hand, result: !!game.result, completed: P.completed[I] };
+      N.state.me = null; N.state.games = was.games; P.accountChanged(); B.advance(1 / 30, 1 / 30);
+      const t = P.session.tables[I], carried = P.completed[I];
+      for (let k = 0; k < 600 && !(t.snapshot().result && t.snapshot().hand === 1); k++) { const l = t.snapshot("local-player").legal; if (l) t.act("local-player", "fold"); B.advance(0.2, 0.2); }
+      B.advance(1, 0.1);
+      return { live, carried, hand: t.snapshot().hand, done: P.completed[I] };
+    } finally { N.state.me = was.me; N.state.games = was.games; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  record("poker seated: a table carried from a live one that had finished hand 1 handles its own hand 1's result",
+    again.live.result && again.live.hand === 1 && again.live.completed === 1 && again.carried === 0 && again.done === 1, JSON.stringify(again));
 } };
 scene("poker", { label: "seated", query: "character=portlandhodl", steps: [pokerSeatedStep] });
 const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: inspect every table's theme and use the mobile seat and bet sheets", run: async b => {
@@ -44165,7 +44255,7 @@ const pokerCardLayerChecks = (BL) => {
   }
   record("poker tables: the felt, the pinstripe and the era dressing on the felt keep 3.5 mm between faces of different colours that overlap",
     !close.length, JSON.stringify({ close: close.length, first: close.slice(0, 3) }));
-  // A hole card or tossed card lying on its pair clears the lower card's print, sorts after it on Canvas 2D, and keeps
+  // A hole card or tossed card lying on its pair (the first on the second) clears the lower card's print, sorts after it on Canvas 2D, and keeps
   // clear when the room raises a far table's cards; every card stands clear of the felt.
   const rooms = [];
   try {
@@ -44175,7 +44265,7 @@ const pokerCardLayerChecks = (BL) => {
     for (const t of room.tables) for (const k of [1, P.cardRise(70, NEAR)]) {
       P.riseCards(t, k); t.placeToss(0, 0);
       for (const pair of [...t.backs, t.toss]) {
-        const [low, high] = pair.children, s = pair.scale.y;
+        const [high, low] = pair.children, s = pair.scale.y;
         stacked &&= (high.position.y + bottom * K - low.position.y - top * K) * s >= C.STEP * K * s * (1 - 1e-6) && high.layerAnchor === low && high.layerBase > C.LEVELS;
       }
       for (const pair of t.backs) felt &&= pair.position.y + bottom * K * pair.scale.y > P.FELT_Y + 0.005;
@@ -46814,11 +46904,11 @@ const pokerSeatingChecks = (BL) => {
     const allBots = first.every(t => t.snapshot().seats.every(p => !p || p.bot));
     const same = JSON.stringify(second.map(taken)) === JSON.stringify(seats);
     record("poker opponents: every practice table is pre-seated with two to five computer opponents spread round it, at least four seats open, a different count from the tables one and two along, and the same seats on a second build",
-      counts.every(n => n >= 2 && n <= C.NPC_MAX && N - n >= 4) && spread && neighbours && allBots && same && C.NPC_MAX === 5, JSON.stringify({ counts, seats, spread, neighbours, same }));
+      counts.every(n => n >= 2 && n <= 5 && N - n >= 4) && spread && neighbours && allBots && same && C.NPC_MAX === N - 1, JSON.stringify({ counts, seats, spread, neighbours, same }));
   }
   {
     // "Quick seat" asks for opponents up to four players and "Add bots" for three at a time: from an empty table, a
-    // pre-seated one and one the visitor sits at, pressed again and again, never more than five computer opponents.
+    // pre-seated one and one the visitor sits at, pressed again and again, never more than eight computer opponents (NPC_MAX).
     const rows = [];
     for (let i = 0; i < R.TABLES; i++) {
       const empty = R.create(), pre = R.create(), visited = R.create();
@@ -46826,15 +46916,15 @@ const pokerSeatingChecks = (BL) => {
       for (const t of [empty, pre, visited]) { for (let k = 0; k < 5; k++) C.addBots(t, i, 3); C.addBots(t, i, Math.max(0, 4 - t.snapshot().seats.filter(Boolean).length)); }
       rows.push([empty, pre, visited].map(botsOf));
     }
-    record("poker opponents: Quick seat and Add bots never seat more than five computer opponents, so four seats always stay free of them",
+    record("poker opponents: Quick seat and Add bots never seat more than eight computer opponents, so one seat always stays free of them",
       rows.every(r => r.every(n => n <= C.NPC_MAX)) && rows.every(r => r[0] === C.NPC_MAX), JSON.stringify(rows));
   }
   {
-    // The bot counter (Computer opponents − N +): + seats one at a time up to five, then shuts with its reason; −
+    // The bot counter (Computer opponents − N +): + seats one at a time up to eight, then shuts with its reason; −
     // takes back the most recently added first, down to none; both refuse during a hand.
     const t = R.create(), i = 1, order = [], counts = [];
     t.join("local-player", "You");
-    for (let k = 0; k < 7; k++) { const before = taken(t); C.addBots(t, i, 1); const sat = taken(t).find(j => !before.includes(j)); if (sat !== undefined) order.push(sat); counts.push(botsOf(t)); }
+    for (let k = 0; k < 10; k++) { const before = taken(t); C.addBots(t, i, 1); const sat = taken(t).find(j => !before.includes(j)); if (sat !== undefined) order.push(sat); counts.push(botsOf(t)); }
     const top = C.botCounter(t.snapshot().seats, false);
     t.start(); const during = C.botCounter(t.snapshot().seats, true), refused = !C.removeBot(t, i) && botsOf(t) === C.NPC_MAX;
     playOut(t);
@@ -46843,8 +46933,8 @@ const pokerSeatingChecks = (BL) => {
     // A bot sent away from its seat (Remove bot) and one added after: − takes back the new one, not an older one.
     C.addBots(t, i, 2); const middle = order[0]; C.freeSeat(t, middle); const before = taken(t); C.addBots(t, i, 1);
     const fresh = taken(t).find(j => !before.includes(j)); C.removeBot(t, i); const latest = !t.snapshot().seats[fresh] && botsOf(t) === 1;
-    record("poker bot counter: + adds one bot at a time to five and stops with its reason, − removes the latest first down to none, and neither works mid-hand",
-      JSON.stringify(counts) === "[1,2,3,4,5,5,5]" && !top.add && top.remove && /5 is the most/.test(top.note) && !during.add && !during.remove && during.note === "Change bots between hands" && refused
+    record("poker bot counter: + adds one bot at a time to eight and stops with its reason, − removes the latest first down to none, and neither works mid-hand",
+      JSON.stringify(counts) === "[1,2,3,4,5,6,7,8,8,8]" && !top.add && top.remove && /8 is the most/.test(top.note) && !during.add && !during.remove && during.note === "" && during.addWhy === "Change bots between hands" && during.removeWhy === during.addWhy && refused
         && JSON.stringify(gone) === JSON.stringify(order.slice().reverse()) && bottom.count === 0 && !bottom.remove && bottom.add && !!t.snapshot().seats.find(p => p?.id === "local-player") && latest,
       JSON.stringify({ counts, order, gone, top, during, bottom, fresh, latest }));
   }
@@ -46884,7 +46974,7 @@ const pokerSeatingChecks = (BL) => {
       out.end = [C.mustWait(t), C.freeSeat(t, seat)];
     } catch (e) { out.error = e.message; }
     record("poker ask to move: the pre-seat, the opponents' buttons and Ask Ooga To Move never read a seat's cards",
-      reads === 0 && !out.error && out.pre === 3 && out.add === 2 && out.mid.join() === "true,true,false" && out.end.join() === "false,true", JSON.stringify({ reads, ...out }));
+      reads === 0 && !out.error && out.pre === 3 && out.add === Math.min(3, C.NPC_MAX - 3) && out.mid.join() === "true,true,false" && out.end.join() === "false,true", JSON.stringify({ reads, ...out }));
   }
 };
 // The Ember Den's tells and fidgets (poker-tells.js) in a bare context, beside the play-chip rules (poker-rules.js) for
@@ -55045,10 +55135,10 @@ const pokerChipChecks = (BL) => {
       fn(v, comp); if (valueOf(comp) !== v || comp.some(n => n < 0 || !Number.isInteger(n))) exact = false;
       if (v <= C.TOTAL) { const low = comp[0] + comp[1] + comp[2] + comp[3]; if (fn === C.spread) spreadLow = Math.max(spreadLow, low); else greedyLow = Math.max(greedyLow, low); }
     }
-    const cap = Math.max((SEATS + C.POTS) * spreadLow + SEATS * greedyLow + C.TOTAL / 500, C.BUCKETS * greedyLow + R.TABLE_MAX / 500) + 48;
+    const cap = Math.max((SEATS + C.POTS) * spreadLow + SEATS * greedyLow + C.TOTAL / 500, C.BUCKETS * greedyLow + R.FELT_MAX / 500) + 48;
     const palette = C.COLORS.join() === "#e7dfca,#b83939,#278d68,#252b32,#7547a0";
     record("poker chips: every amount composes exactly in 1, 5, 25, 100 and 500 (ivory, red, green, charcoal, purple), and the pool's cap is worked out from them and the rules' table limit",
-      exact && palette && C.TOTAL === 9000 && C.SPREAD_LOW === spreadLow && C.GREEDY_LOW === greedyLow && C.CAP === cap && C.MAX_TOTAL >= R.TABLE_MAX, JSON.stringify({ exact, palette, spreadLow, greedyLow, cap: C.CAP, max: C.MAX_TOTAL, limit: R.TABLE_MAX }));
+      exact && palette && C.TOTAL === 9000 && C.SPREAD_LOW === spreadLow && C.GREEDY_LOW === greedyLow && C.CAP === cap && C.MAX_TOTAL >= R.FELT_MAX, JSON.stringify({ exact, palette, spreadLow, greedyLow, cap: C.CAP, max: C.MAX_TOTAL, limit: R.FELT_MAX }));
   }
   // A seat and a table as the rules snapshot them.
   const seat = (id, stack, extra = {}) => ({ id, name: id, bot: true, style: R.chipStyle(undefined, id, id), stack, inHand: stack > 0, folded: false, roundBet: 0, totalBet: 0, lastAction: "", cards: [null, null], ...extra });

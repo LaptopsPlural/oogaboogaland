@@ -1,4 +1,4 @@
-// The shape of Satoshi's Temple statue (a replica of Valentina Picozzi's statue in Lugano, made with her permission),
+// The shape of Satoshi's Temple statue (OBL's Satoshi figure, inspired by Valentina Picozzi's sculpture in Lugano),
 // as a signed-distance figure: the Temple (timechain-room-temple.js) cuts its steel plates from it, and Cold Storage
 // (poker-ice.js) bakes its ice copy from it. Shared by both deferred groups, so it loads with the page.
 (() => {

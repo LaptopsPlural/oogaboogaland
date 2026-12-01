@@ -325,17 +325,20 @@
   const BUILD = {
     regular: {
       // `shoulder` is the height the trunk's clothes reach: over it is the neck.
-      armX: 5.3, handScale: 1, shoulder: 8.45, skirt: [3.85, 2.3], thigh: 3.85,
-      leg: [[0, 1.75, 1.9, 0.5], [-1.6, 1.85, 2, 0.55, 0, 0.05], [-2.8, 1.65, 1.8, 0.5, 0, 0.1], [-3.4, 1.6, 1.8, 0.5, 0, 0.15], [-3.8, 1.64, 1.82, 0.45, 0, 0.06],
-        [-4.6, 1.5, 1.64, 0.45, 0, -0.03], [-5.6, 1.4, 1.5, 0.4], [-6.1, 1.35, 1.45, 0.4]],
+      // The legs just touch (`legX`, each leg's middle from the body's) and are no wider than that, so their outer
+      // edges stand only a little past the trunk's bottom edge. The thigh's top ring is drawn in toward the other leg
+      // (its `cx`), so the inner thigh runs straight up from where the legs touch while the outer one still tapers.
+      armX: 5.3, handScale: 1, legX: 1.75, shoulder: 8.45, skirt: [3.85, 2.3], thigh: 3.5,
+      leg: [[0, 1.705, 1.9, 0.5, 0.045], [-1.6, 1.75, 2, 0.55, 0, 0.05], [-2.8, 1.56, 1.8, 0.5, 0, 0.1], [-3.4, 1.51, 1.8, 0.5, 0, 0.15], [-3.8, 1.55, 1.82, 0.45, 0, 0.06],
+        [-4.6, 1.42, 1.64, 0.45, 0, -0.03], [-5.6, 1.32, 1.5, 0.4], [-6.1, 1.28, 1.45, 0.4]],
       // The anklet stands clear of the calf above it and the instep below, so its wraps cover the ankle whole.
-      knee: [-3.95, -2.85, 1, 2], ankle: [-5.05, 1.68, 1.84],
+      knee: [-3.95, -2.85, 0.95, 2], ankle: [-5.05, 1.59, 1.84],
       // The foot is a block its whole length: as tall at the toes as a toe, its top rising from them to the instep,
       // and drawn in a little toward the heel.
       // `toe` is how tall the foot is at the toes and `sole` how thick a boot's sole is. A bare foot's toes run back
       // toward its outer side (`toes`: how far its front falls back from the big toe to the last toe, and how far the
       // last toe's outer corner is cut back), so the little toe is the shortest, as a foot's is.
-      foot: [[-7, 1.9, 2.75, 0.4, 0, 0.8, [0.65, 1.7]], [-6.15, 1.9, 2.75, 0.45, 0, 0.8, [0.65, 1.7]], [-5.55, 1.5, 1.75, 0.45, 0, -0.05]], toe: 0.85, sole: 0.28, toes: [0.3, 0.95],
+      foot: [[-7, 1.7, 2.75, 0.4, 0, 0.8, [0.65, 1.7]], [-6.15, 1.7, 2.75, 0.45, 0, 0.8, [0.65, 1.7]], [-5.55, 1.42, 1.75, 0.45, 0, -0.05]], toe: 0.85, sole: 0.28, toes: [0.3, 0.95],
       // The shoulder's rings are tilted as a sleeve's are (SLEEVE), so its top and bottom are level when the arm hangs
       // at rest.
       arm: [[-0.55, 0.95, 1.05, 0.45, 0, 0, null, SLEEVE], [-0.9, 1.5, 1.55, 0.55, 0, 0, null, SLEEVE], [-1.8, 1.75, 1.8, 0.65, 0, 0, null, SLEEVE],
@@ -347,7 +350,7 @@
       // front corners cut wide, and runs back to the collar.
       // The trunk widens a little toward its foot, so the thighs meet its sides there rather than standing out past it.
       torso: [[-0.4, 3.8, 2.15, 0.65], [1, 3.6, 2.15, 0.65], [2, 3.45, 2.15, 0.65], [4, 3.4, 2.15, 0.65], [5.15, 3.7, 2.25, 0.7], [5.4, 3.9, 2.38, 0.95, 0, 0.13],
-        [5.72, 4.05, 2.47, 1.1, 0, 0.22], [7.05, 4.3, 2.48, 1.15, 0, 0.2], [7.85, 4.05, 2.35, 0.9, 0, 0.05], [8.45, 2.6, 2, 0.7], [9.05, 2, 1.7, 0.6]],
+        [5.72, 4.05, 2.47, 1.1, 0, 0.22], [7.05, 4.3, 2.48, 1.15, 0, 0.2], [7.85, 4.05, 2.35, 0.9, 0, 0.05], [8.45, 2.6, 2, 0.7], [9.05, 2, 1.7, 0.6], [9.65, 2, 1.7, 0.6]],
       nipple: [2.65, 6.15],
       chest: [5.72, 7.05, 2.69, 2.68], belt: [0.72, 2.28, 3.92, 2.55]
     },
@@ -375,7 +378,7 @@
       // them as a column, drawing in only a little to her chin.
       torso: [[-0.4, 2.9, 1.9, 0.6], [1.2, 3.1, 2.05, 0.6], [2.6, 2.25, 1.6, 0.5], [4.2, 2.55, 1.7, 0.55], [4.75, 2.72, 1.8, 0.6, 0, 0.03], [5.05, 2.85, 1.95, 0.68, 0, 0.16],
         [5.4, 2.95, 2.15, 0.76, 0, 0.35], [5.75, 3, 2.2, 0.8, 0, 0.4], [6.2, 3, 2.215, 0.8, 0, 0.415], [6.6, 3, 2.19, 0.78, 0, 0.39], [6.95, 3, 2.09, 0.74, 0, 0.29],
-        [7.25, 3, 1.93, 0.7, 0, 0.13], [7.8, 2.85, 1.65, 0.7], [8.1, 1.7, 1.38, 0.54], [9.05, 1.4, 1.3, 0.5]],
+        [7.25, 3, 1.93, 0.7, 0, 0.13], [7.8, 2.85, 1.65, 0.7], [8.1, 1.7, 1.38, 0.54], [9.05, 1.4, 1.3, 0.5], [9.65, 1.4, 1.3, 0.5]],
       chest: [5.45, 6.65, 2.56, 2.62], belt: [1.4, 2.7, 3.08, 2.14]
     }
   };
@@ -687,10 +690,12 @@
     // How far behind the body's middle its back lies, half way up it: where a weapon slung across it rests.
     const upper = B.torso.findIndex((ring) => ring[0] > 4.5), below = B.torso[upper - 1], above = B.torso[upper], part = (4.5 - below[0]) / (above[0] - below[0]);
     const spine = below[2] - (below[5] || 0) + (above[2] - (above[5] || 0) - below[2] + (below[5] || 0)) * part;
+    // A ring's sideways offset (`cx`) is toward the other leg on the right one, so the left one mirrors it.
+    const legRings = [B.leg, B.leg.map((r) => r[4] ? [r[0], r[1], r[2], r[3], -r[4], ...r.slice(5)] : r)];
     const leg = (side = 0) => {
-      const g = geometry();
-      if (paint) paintedLoft(g, B.leg, paint.leg[side].breaks, paint.leg[side].pick, paint.tone, skin, paint.print);
-      else loft(g, B.leg, o.legs || skin);
+      const g = geometry(), rings = legRings[side];
+      if (paint) paintedLoft(g, rings, paint.leg[side].breaks, paint.leg[side].pick, paint.tone, skin, paint.print);
+      else loft(g, rings, o.legs || skin);
       if (B.knee) {
         // The kneecap is in whatever the leg wears there, so a trouser leg has a knee in its own cloth.
         const [worn, lit] = paint ? paint.tone(paint.leg[side].pick(0, (B.knee[0] + B.knee[1]) / 2, 1)) : [o.legs || skin, 0];
@@ -700,10 +705,11 @@
       // below (a boot, its sole and foot, anklets, toes) goes down whole, never taller.
       const shinFrom = g.verts.length, longer = slim ? 0 : SHIN;
       if (o.boot) {
-        // A boot: a shaft up the shin, a sole, and a foot as blunt and tall at the toe as a bare one.
-        const a = B.ankle, f = B.foot;
-        if (o.boot.shaft !== false) loft(g, [[a[0] + 1.1, a[1] + 0.3, a[2] + 0.3, 0.35], [-6, a[1] + 0.3, a[2] + 0.3, 0.35]], o.boot.color);
-        loft(g, [[-7, f[0][1] + 0.06, f[0][2] + 0.06, 0.35, 0, f[0][5]], [-7 + B.sole, f[0][1] + 0.06, f[0][2] + 0.06, 0.35, 0, f[0][5]]], o.boot.sole);
+        // A boot: a shaft up the shin, a sole, and a foot as blunt and tall at the toe as a bare one, none of it wider
+        // than leaves the two boots `FEET_GAP` apart (`wide`), as legs standing close together put them.
+        const a = B.ankle, f = B.foot, wide = (B.legX || 2) - FEET_GAP / 2;
+        if (o.boot.shaft !== false) loft(g, [[a[0] + 1.1, Math.min(a[1] + 0.3, wide), a[2] + 0.3, 0.35], [-6, Math.min(a[1] + 0.3, wide), a[2] + 0.3, 0.35]], o.boot.color);
+        loft(g, [[-7, Math.min(f[0][1] + 0.06, wide), f[0][2] + 0.06, 0.35, 0, f[0][5]], [-7 + B.sole, Math.min(f[0][1] + 0.06, wide), f[0][2] + 0.06, 0.35, 0, f[0][5]]], o.boot.sole);
         loft(g, [[-7 + B.sole, f[0][1], f[0][2], 0.35, 0, f[0][5]], [f[1][0] + 0.05, f[1][1], f[1][2], 0.4, 0, f[1][5]], [f[2][0] + 0.05, f[2][1] + 0.12, f[2][2] + 0.12, 0.4, 0, f[2][5]]], o.boot.color);
         if (o.boot.detail) o.boot.detail(g, B);
       } else {
@@ -724,7 +730,7 @@
     // feet are a left and a right (`sided`), each with its little toe on its outer side.
     const alike = (a, b) => a.faces.length === b.faces.length && a.faces.every((f, i) => { const c = b.faces[i].color; return f.color[0] === c[0] && f.color[1] === c[1] && f.color[2] === c[2]; });
     const pair = (make, sided = false) => { const right = scaled(make(0), u), left = paint || sided ? scaled(make(1), u) : right; return [right, !sided && alike(right, left) ? right : left]; };
-    const [armR, armL] = pair(arm), [forearmR, forearmL] = pair(forearm), [legR, legL] = pair(leg, !o.boot), hands = o.hands || [skin, skin];
+    const [armR, armL] = pair(arm), [forearmR, forearmL] = pair(forearm), [legR, legL] = pair(leg, true), hands = o.hands || [skin, skin];
     const handR = scaled(hand(-1, hands[0], hs, wristOf), u), handL = scaled(hand(1, hands[1], hs, wristOf), u);
     // Each hand's twin with its first finger out straight (`hand`'s `point`), made only when something first asks for
     // it (the Block Party's disco point) and kept with the hand from then on.

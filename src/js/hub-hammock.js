@@ -479,8 +479,8 @@
     // A part is laid by its outline at rest, never by a passing state that differs between this page, other pages and
     // a guest's own copy at the moment each parks it: every magazine banana shown (a full rifle, as every Ooga starts)
     // whatever the rounds and at its resting size (`models.GUN_BANANA_SCALE`, as the crew sets it once a reload's pop has
-    // settled), no muzzle flash or flame, and a nunchaku folded, where the crew and the remote pool both settle it
-    // while parked (folded at once here, so every page also draws it so from the start). Shown states and the
+    // settled), no muzzle flash or flame, a weapon's hangers laid flat (`crew.layHangers`) and a nunchaku folded, where
+    // the crew and the remote pool both settle it while parked (folded at once here, so every page also draws it so from the start). Shown states and the
     // bananas' drawn sizes are put back once measured.
     const steadied = [], steadiedShown = [], bananaScales = [];
     let steadiedBananas = null;
@@ -493,6 +493,7 @@
       steadied.length = steadiedShown.length = bananaScales.length = 0;
       steadiedBananas = null;
       if (index === 0 && parts.chuk) cave.chukAngle = parts.chuk.rotation.x = BL.crew.CHUK_FOLD;
+      if (index === 0) BL.crew.layHangers(cave);
       if (index === 1) {
         const rest = BL.models.GUN_BANANA_SCALE, h = cave.traits.height;
         steadiedBananas = parts.gunBananas;

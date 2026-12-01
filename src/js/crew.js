@@ -1158,6 +1158,66 @@
     else math.quat.fromAxisAngle(turn, lz / flat, 0, -lx / flat, Math.atan2(flat, ly));
     chuk.quaternion = turn;
   };
+  // Weights hung from a weapon (`parts.hangers`: nodes under the club, each with `hang`, how far below its own place,
+  // the pivot, its weight hangs in the club's units): each is a weight on its cord as the nunchaku's free stick is,
+  // but never flung: it keeps the way it was moving, falls under its own weight, loses a little of its swing each
+  // moment and is held to its cord's length, so it hangs straight down when the weapon is still and swings behind it
+  // as it moves or strikes. Cords only pull, so it never swings higher than HANG_MAX from straight down. A node's own
+  // geometry hangs along its -y. Off the body (laid under a hammock), each lies folded along the weapon, pressed flat
+  // across it (its x, the way a weapon laid on its broad face stands up) so its cords lie on the ground, and, where it
+  // is marked `flat`, its first child (a dish) is turned a quarter about z to lie flat with it (`layHangers`, which the
+  // hammock calls before it measures what it lays) and, once it lies, lowered by the node's `flatDrop` (metres) to the
+  // ground beside the weapon, until the weapon is taken up again. The child is found on the node itself, since a copied
+  // body copies its nodes. State is kept on the node; nothing allocates.
+  const HANG_LAID = 0.12;
+  const layHangers = (cave) => {
+    const list = cave.parts.hangers;
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) {
+      list[i].quaternion = null;
+      list[i].scale.x = HANG_LAID;
+      if (list[i].hangAt) list[i].hangAt[6] = 0;
+      if (list[i].flat) list[i].children[0].rotation.z = Math.PI / 2;
+    }
+  };
+  const HANG_DRAG = 2.4, HANG_MAX = 70 * Math.PI / 180, HANG_COS = Math.cos(HANG_MAX), HANG_SIN = Math.sin(HANG_MAX);
+  const swingHangers = (cave, dt) => {
+    const parts = cave.parts, list = parts.hangers, club = parts.club, W = club.world;
+    if (club.parent !== parts.armR && club.parent !== parts.armL && club.parent !== cave.root) {
+      layHangers(cave);
+      // The weapon lies on its broad face, its x standing up or down: the dish goes down, whichever that is.
+      const down = W[1] > 0 ? -1 : 1;
+      for (let i = 0; i < list.length; i++) if (list[i].flat && list[i].flatDrop) list[i].children[0].position.x = down * list[i].flatDrop / HANG_LAID;
+      return;
+    }
+    const sx = Math.hypot(W[0], W[1], W[2]) || 1, sy = Math.hypot(W[4], W[5], W[6]) || 1, sz = Math.hypot(W[8], W[9], W[10]) || 1;
+    const step = Math.min(dt, CHUK_STEP), keep = Math.max(0, 1 - HANG_DRAG * step);
+    for (let i = 0; i < list.length; i++) {
+      const node = list[i], p = node.position, length = node.hang * sy;
+      node.scale.x = 1;
+      if (node.flat) { node.children[0].rotation.z = 0; node.children[0].position.x = 0; }
+      const at = node.hangAt || (node.hangAt = new Float64Array(7)), turn = node.hangTurn || (node.hangTurn = math.quat.create());
+      const px = W[0] * p.x + W[4] * p.y + W[8] * p.z + W[12], py = W[1] * p.x + W[5] * p.y + W[9] * p.z + W[13], pz = W[2] * p.x + W[6] * p.y + W[10] * p.z + W[14];
+      if (!at[6] || Math.hypot(at[0] - px, at[1] - py, at[2] - pz) > length * 3) { at[3] = at[0] = px; at[4] = at[1] = py - length; at[5] = at[2] = pz; }
+      const nx = at[0] + (at[0] - at[3]) * keep, ny = at[1] + (at[1] - at[4]) * keep - CHUK_FALL * step * step, nz = at[2] + (at[2] - at[5]) * keep;
+      let dx = nx - px, dy = ny - py, dz = nz - pz;
+      const far = Math.hypot(dx, dy, dz) || 1;
+      dx /= far; dy /= far; dz /= far;
+      if (-dy < HANG_COS) {
+        const flat = Math.hypot(dx, dz);
+        if (flat < 1e-6) { dx = 0; dz = 0; dy = -1; } else { dx = dx / flat * HANG_SIN; dz = dz / flat * HANG_SIN; dy = -HANG_COS; }
+      }
+      at[3] = at[0]; at[4] = at[1]; at[5] = at[2];
+      at[0] = px + dx * length; at[1] = py + dy * length; at[2] = pz + dz * length;
+      at[6] = 1;
+      // The turn that lays the node's -y along the cord, in the club's own frame.
+      const mx = -(dx * W[0] + dy * W[1] + dz * W[2]) / sx, my = -(dx * W[4] + dy * W[5] + dz * W[6]) / sy, mz = -(dx * W[8] + dy * W[9] + dz * W[10]) / sz;
+      const flat = Math.hypot(mx, mz);
+      if (flat < 1e-6) math.quat.fromAxisAngle(turn, 1, 0, 0, my > 0 ? 0 : Math.PI);
+      else math.quat.fromAxisAngle(turn, mz / flat, 0, -mx / flat, Math.atan2(flat, my));
+      node.quaternion = turn;
+    }
+  };
   // A skater's board (`parts.board` with a `ride`, on a modelled body). Running, he rides it: the board comes off
   // his back and under his feet, its wheels on the ground, and he stands on its deck, side on to the way he is
   // going with his feet apart along it and his arms out, looking ahead. The deck's height goes onto `baseY`, the
@@ -1326,11 +1386,17 @@
   math.quat.fromEuler(CAST_REST_L, -0.2, 0, 0.1);
   // The weapon in the right fist, at its middle, square to the forearm bent by `flex`, the hand turned on its forearm
   // as it hangs, so the weapon stands in the elbow's plane: in the arm's frame, the forearm's bend, then the hand's hold.
+  // A weapon's `combatTurn` turns it that much more about its own length in this hold (Joe's scales, front to back).
+  const COMBAT_TURN = math.quat.create();
   const restInFist = (cave, flex, tip = 0) => {
-    const club = cave.parts.club, e = cave.elbow;
+    const club = cave.parts.club, e = cave.elbow, turn = club.geometry.combatTurn;
     cave.handTurnR = Math.PI / 2;
     math.quat.fromAxisAngle(cave.axeRotation, 1, 0, 0, -flex - tip);
     math.quat.multiply(cave.axeRotation, cave.axeRotation, SWING_CLUB);
+    if (turn) {
+      math.quat.fromAxisAngle(COMBAT_TURN, 0, 1, 0, turn);
+      math.quat.multiply(cave.axeRotation, cave.axeRotation, COMBAT_TURN);
+    }
     club.quaternion = cave.axeRotation;
     setVec(club.position, 0, e.y - e.length * Math.cos(flex), e.z + e.length * Math.sin(flex));
   };
@@ -8421,6 +8487,7 @@
       if (cave.animation.due) {
         poseShoulder(cave, cave.animation.dt);
         if (cave.parts.chuk) poseNunchaku(cave, cave.animation.dt);
+        if (cave.parts.hangers) swingHangers(cave, cave.animation.dt);
         if (cave === player) posePeek(cave, cave.animation.dt);
         poseWeapon(cave);
         if (cave.slamTuck || cave.slamNod || cave.spellLook) {
@@ -8710,5 +8777,5 @@
       }
     };
   };
-  BL.crew = { create, createPets, hatRide, refreshHatRide, refreshBody, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { create, createPets, hatRide, refreshHatRide, refreshBody, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

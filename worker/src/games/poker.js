@@ -14,9 +14,19 @@
 // Nothing here logs or reports a card (only the table's own record in storage holds them, `save`), and an NPC's think
 // time (which would hint at its decision) is never sent.
 //
+// The table's rules (`setup`): the first person to sit at a table nobody sits at hosts it and chooses its blinds (one of
+// the rules' BLINDS), its action clock (ACT_CHOICES seconds) and how many NPCs play (0 to the carry's NPC_MAX), with
+// `setup { blinds, act, bots, stack }` (`stack` the starting stack, one of the rules' STACKS: what a person with no chips
+// kept here sits down with, what everyone refills to and what the host's NPCs bring); the blinds and NPCs change between hands, the clock from the next turn. Until someone
+// hosts, the table keeps the practice tables' NPCs (`preseat`). A host who stands hands the table to the person seated
+// longest; with nobody left the table goes back to its defaults. A table whose host sent its NPCs away deals only once
+// two people are funded: the rules refuse to start with fewer, and the host tries again HAND_GAP_MS on.
+// `style { style }` (or `sit`'s `style`) is a person's chip stacking style, shown on their seat at once: it is laid over
+// the rules' snapshot (`stateFor`), never put in the rules, so it bumps no version and voids no move in flight.
+//
 // A page sends `sit { seat }` (signed in only; between hands, or taken at the next hand's start), `stand` (at once
 // between hands, else at the next hand's start, its remaining turns checked or folded at once, until a `sit` takes it
-// back), `refill` (back to BUY_IN between hands) and `act { a, n, h, v }` (fold, check, call, or raise to `n`, in hand
+// back), `refill` (back to the table's starting stack between hands) and `act { a, n, h, v }` (fold, check, call, or raise to `n`, in hand
 // `h`, chosen at the table's version `v`). An act whose version is not the table's now is refused, so a repeated tap or a
 // late message never plays a later turn (the seat that closes a street often opens the next); the page hears a refusal
 // as the state again with `you.ack` set to that version, and holds its buttons until then. One token bucket, POKER.
@@ -47,7 +57,8 @@
 // wakes above make unlikely; it is then void, its players' records holding their stacks from before it. An NPC-only
 // table keeps no record. `forget` drops an account's seat and its record
 // (DELETE /api/me); the host sweeps a record nobody has written or joined with for 30 days. Stacks are a table's own:
-// an account has one at each table it has sat at. A player whose page has gone stands at a hand's start once it has been gone AWAY_MS.
+// an account has one at each table it has sat at. A player whose page has gone stands at a hand's start once it has been gone AWAY_MS,
+// and an NPC takes the chair (`replace`), as one does for an account deleted.
 import "../../../src/js/math.js";
 import "../../../src/js/poker-rules.js";
 import "../../../src/js/poker-carry.js";
@@ -64,6 +75,10 @@ export const HAND_GAP_MS = 6000, FIRST_DEAL_MS = 2000, AWAY_MS = 30000;
 // now and then a tank on a big spot. Every range ends inside ACTION_MS, so no NPC ever times out.
 const THINK_EASY = [400, 1200], THINK_CALL = [800, 2000], THINK_BIG = [1600, 4000], TANK = [4000, 5800], TANK_CHANCE = 0.08;
 const ACTIONS = new Set(["fold", "check", "call", "raise"]);
+/** The action clocks a table's host may choose, seconds; the default is ACTION_MS's. */
+export const ACT_CHOICES = Object.freeze([10, 15, 20, 30, 45]);
+const ACT_DEFAULT = ACTION_MS / 1000;
+const styleOf = (v) => Number.isInteger(v) && v >= 0 && v < RULES.STYLES ? v : -1;
 // No seat asked for (`pending`), and any seat.
 const NONE = -2, ANY = -1;
 
@@ -71,7 +86,14 @@ const NONE = -2, ANY = -1;
 const parse = (m) => {
   if (!m || typeof m !== "object" || Array.isArray(m) || typeof m.t !== "string") return false;
   // A sit may say whether to post the big blind or wait for it (poker-rules.js `PLANS`); `plan` changes that while waiting.
-  if (m.t === "sit") return { t: "sit", seat: Number.isInteger(m.seat) && m.seat >= 0 && m.seat < SEATS ? m.seat : ANY, plan: m.plan === "wait" ? "wait" : "post" };
+  if (m.t === "sit") return { t: "sit", seat: Number.isInteger(m.seat) && m.seat >= 0 && m.seat < SEATS ? m.seat : ANY, plan: m.plan === "wait" ? "wait" : "post", style: styleOf(m.style) };
+  if (m.t === "style") { const style = styleOf(m.style); return style < 0 ? null : { t: "style", style }; }
+  if (m.t === "setup") {
+    if (!Number.isInteger(m.blinds) || m.blinds < 0 || m.blinds >= RULES.BLINDS.length || !ACT_CHOICES.includes(m.act)
+      || !Number.isInteger(m.bots) || m.bots < 0 || m.bots > CARRY.NPC_MAX) return null;
+    if (!RULES.STACKS.includes(m.stack)) return null;
+    return { t: "setup", blinds: m.blinds, act: m.act, bots: m.bots, stack: m.stack };
+  }
   if (m.t === "plan") return m.plan === "post" || m.plan === "wait" ? { t: "plan", plan: m.plan } : null;
   if (m.t === "stand" || m.t === "refill") return { t: m.t };
   if (m.t === "act") {
@@ -87,7 +109,7 @@ const keptStack = (kept) => kept && Number.isSafeInteger(kept.stack) && kept.sta
 const draw = (range) => range[0] + Math.random() * (range[1] - range[0]);
 /** A person's name in the rules and wherever a signed-out page looks: their seat's label. */
 const label = (at) => `Player ${at + 1}`;
-const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan"];
+const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan", "style", "since"];
 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
@@ -99,6 +121,12 @@ const create = (now, env, name = "") => {
   // Account id → its record to write ({ stack }), taken by the host (`accountWrites`).
   const writes = new Map();
   let connected = 0, pausedAt = 0, nextHandAt = 0, live = false;
+  // The table's rules as its host chose them: `host` their account id (0, nobody), `blinds` an index into the rules'
+  // BLINDS, `act` the action clock, s, and `bots` the NPCs wanted (-1: the practice tables' own, `preseat`).
+  // (`reset`: the last host has gone and the practice tables' own NPCs are owed, from the next time no hand plays)
+  const setup = { host: 0, blinds: 0, act: ACT_DEFAULT, bots: -1, stack: BUY_IN, reset: false };
+  // When each person sat down, for who hosts next (`since`).
+  let sat = 0;
   // The turn on the clock: the table's version it began at, its seat and seat id, whether an NPC holds it, when its
   // clock opens (its cards down, `shown.down`), when its action clock and bank run out, and when it is played (an NPC's decision `act`/`amount` after its think time, or a
   // person's clock running out).
@@ -125,31 +153,84 @@ const create = (now, env, name = "") => {
     if (at < 0) at = seats.indexOf(null);
     if (at < 0) { const bot = seats.findIndex((s) => s && s.bot); if (bot >= 0 && CARRY.freeSeat(rules, bot)) at = bot; }
     if (at < 0) return false;
-    const stack = q.stack > 0 ? q.stack : BUY_IN;
+    const stack = q.stack > 0 ? q.stack : setup.stack;
     rules.join(q.seatId, label(at), false, at, undefined, stack, q.plan === "wait" ? "wait" : "post");
-    q.stack = stack; q.pending = NONE; q.standing = false;
+    q.stack = stack; q.pending = NONE; q.standing = false; q.since = ++sat;
     keep(q, stack);
+    // The first person at a table nobody sits at hosts it, its rules as they stand, its NPCs as many as sit now.
+    if (!setup.host) { setup.host = q.id; setup.bots = rules.snapshot(null).seats.filter((x) => x && x.bot).length; }
     return true;
+  };
+  // The host gone from their seat: the person seated longest hosts, or with nobody seated the table is as it was made.
+  const rehost = () => {
+    const host = people.get(setup.host);
+    if (host && seatOf(host) >= 0) return;
+    let next = null;
+    for (const q of people.values()) if (seatOf(q) >= 0 && !q.forgotten && (!next || q.since < next.since)) next = q;
+    if (next) { setup.host = next.id; return; }
+    setup.host = 0; setup.blinds = 0; setup.act = ACT_DEFAULT; setup.bots = -1; setup.stack = BUY_IN; setup.reset = true;
+    applySetup();
+  };
+  // The blinds and NPCs the setup asks for, between hands: NPCs sent away or seated to its count (the practice tables'
+  // own without a host), and the blinds from the next hand.
+  // The felt's limit follows the starting stack at once, hand or no hand (it reads no hand), so a seat taken or a refill
+  // before the next deal racks nothing under the old one.
+  const applySetup = () => {
+    rules.setStack(setup.stack);
+    if (rules.playing) return;
+    const [small, big] = RULES.BLINDS[setup.blinds];
+    rules.setBlinds(small, big);
+    if (setup.bots < 0) {
+      // The last host gone: the NPCs a host added, and any holding other than a buy-in, leave, once, and the practice
+      // tables' own are seated, so the next host starts from those.
+      if (setup.reset) {
+        setup.reset = false;
+        const list = CARRY.npcSeats[index % CARRY.npcSeats.length];
+        rules.snapshot(null).seats.forEach((s, k) => { if (s && s.bot && (!list.includes(k) || s.stack + (s.rack || 0) !== BUY_IN)) rules.leave(s.id); });
+      }
+      CARRY.preseat(rules, index); return;
+    }
+    const bots = () => rules.snapshot(null).seats.filter((x) => x && x.bot).length;
+    for (let n = bots(); n > setup.bots; n--) if (!CARRY.removeBot(rules, index)) break;
+    if (bots() < setup.bots) CARRY.addBots(rules, index, setup.bots - bots(), setup.stack);
   };
   const standUp = (q) => {
     const stack = stackOf(q);
     rules.leave(q.seatId);
     q.stack = stack; q.standing = false;
     keep(q, stack);
+    if (q.id === setup.host) rehost();
+  };
+  // A person who has gone (their page away AWAY_MS, or their account deleted) stands, and an NPC with the table's
+  // starting stack of its own takes the chair, so the game goes on as it was; their chips stay theirs, and a person may
+  // take the chair back (`sitDown`). At a hosted table it counts among the host's NPCs, so the host's count keeps it
+  // (never past NPC_MAX, every seat but one: a person is seated whenever there is a host). The last person gone leaves
+  // no game to carry on: the table goes back to its own NPCs (`rehost`), and nobody takes the chair. One who asked to
+  // stand leaves the chair empty too.
+  const replace = (q) => {
+    const at = seatOf(q);
+    standUp(q);
+    if (at < 0 || !setup.host || rules.snapshot(null).seats[at]) return;
+    rules.join(CARRY.botId(index, at), `Bot ${at + 1}`, true, at, undefined, setup.stack);
+    // (a count asked for that the free chairs could not all seat may already be NPC_MAX)
+    if (setup.bots >= 0) setup.bots = Math.min(CARRY.NPC_MAX, setup.bots + 1);
   };
 
   const startHand = (now) => {
     nextHandAt = 0;
+    // A reset owed since the last host left mid-hand, before anyone waiting sits down and hosts.
+    if (setup.reset) applySetup();
     for (const q of people.values()) {
       const seated = seatOf(q) >= 0;
-      if (seated && (q.standing || q.forgotten || !q.connected && now - q.awayAt >= AWAY_MS)) standUp(q);
+      if (seated && (q.forgotten || !q.standing && !q.connected && now - q.awayAt >= AWAY_MS)) replace(q);
+      else if (seated && q.standing) standUp(q);
       else if (!seated && q.pending !== NONE && q.connected) sitDown(q, q.pending);
       if ((q.forgotten || !q.connected) && seatOf(q) < 0) people.delete(q.id);
     }
     // A post or wait chosen during the last hand, applied before this one is dealt.
     for (const q of people.values()) if (q.plan && seatOf(q) >= 0) rules.choose(q.seatId, q.plan);
-    CARRY.preseat(rules, index);
-    for (const s of rules.snapshot(null).seats) if (s && s.bot && s.stack === 0) rules.refill(s.id);
+    applySetup();
+    for (const s of rules.snapshot(null).seats) if (s && s.bot && s.stack === 0) rules.refill(s.id, setup.stack);
     try { rules.start(); live = true; } catch { nextHandAt = now + HAND_GAP_MS; }
   };
   const handEnded = (now) => {
@@ -170,7 +251,7 @@ const create = (now, env, name = "") => {
     if (rules.version === turn.version) return;
     const s = rules.snapshot(null), who = s.seats[s.turn];
     turn.version = rules.version; turn.seat = s.turn; turn.id = who ? who.id : ""; turn.npc = !!who && who.bot;
-    turn.startAt = Math.max(now, shown.down); turn.actionAt = turn.startAt + ACTION_MS; turn.bankAt = turn.actionAt;
+    turn.startAt = Math.max(now, shown.down); turn.actionAt = turn.startAt + setup.act * 1000; turn.bankAt = turn.actionAt;
     if (!who) return;
     if (who.bot) {
       decision.a = "";
@@ -228,7 +309,8 @@ const create = (now, env, name = "") => {
     const q = p && !p.watcher ? people.get(p.id) || null : null;
     const game = rules.snapshot(q ? q.seatId : null), seat = q ? game.seats.findIndex((s) => s && s.id === q.seatId) : -1;
     if (p && !p.watcher) named(game);
-    // No account id but the viewer's own leaves the table.
+    // Each person's chosen stacking style over the rules' own (`style`), then no account id but the viewer's own leaves the table.
+    game.seats.forEach((s, k) => { const o = s && !s.bot ? personAt(s.id) : null; if (o && o.style >= 0) s.style = o.style; });
     game.seats.forEach((s, k) => { if (s && !s.bot && (!q || s.id !== q.seatId)) s.id = `seat-${k}`; });
     return {
       v: 1, table: index, game, watching: connected, nextHandAt: rules.playing ? 0 : nextHandAt,
@@ -236,7 +318,10 @@ const create = (now, env, name = "") => {
       clock: turn.seat >= 0 ? { seat: turn.seat, startAt: turn.startAt, actionAt: turn.actionAt, bankAt: turn.npc ? turn.actionAt : turn.bankAt } : null,
       // The presentation's events with their ids and times (poker-play.js), so a page starts at the moment shown now.
       play: shown.events,
-      you: q ? { seat, stack: seat >= 0 ? game.seats[seat].stack : q.stack, bank: q.bank, pending: q.pending !== NONE, standing: q.standing, ack: q.ack } : null
+      // The table's rules (`setup`): its blinds, action clock (s) and NPC count, whether someone hosts it, and to its
+      // host that they do.
+      setup: { blinds: setup.blinds, act: setup.act, bots: setup.bots, stack: setup.stack, hosted: !!setup.host },
+      you: q ? { host: q.id === setup.host, seat, stack: seat >= 0 ? game.seats[seat].stack : q.stack, bank: q.bank, pending: q.pending !== NONE, standing: q.standing, ack: q.ack } : null
     };
   };
 
@@ -247,7 +332,7 @@ const create = (now, env, name = "") => {
       if (p.watcher) return;
       let q = people.get(p.id);
       if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), connected: false, awayAt: 0,
-        stack: keptStack(kept), bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post" });
+        stack: kept ? keptStack(kept) : 0, bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post", style: -1, since: 0 });
       q.connected = true; q.awayAt = 0;
     },
     leave(p, at) {
@@ -266,7 +351,15 @@ const create = (now, env, name = "") => {
       const q = p.watcher ? null : people.get(p.id);
       if (!q) return false;
       const seated = seatOf(q) >= 0;
+      if (m.t === "style") { const changed = q.style !== m.style; q.style = m.style; return changed && seated; }
+      if (m.t === "setup") {
+        if (q.id !== setup.host || !seated) return false;
+        setup.blinds = m.blinds; setup.act = m.act; setup.bots = m.bots; setup.stack = m.stack;
+        applySetup();
+        return true;
+      }
       if (m.t === "sit") {
+        if (m.style >= 0) q.style = m.style;
         // Seated: a sit takes back a stand asked for in this hand.
         if (seated) {
           if (!q.standing) return false;
@@ -295,9 +388,9 @@ const create = (now, env, name = "") => {
         return true;
       }
       if (m.t === "refill") {
-        if (!seated) { if (q.stack >= BUY_IN) return false; q.stack = BUY_IN; keep(q, BUY_IN); return true; }
-        if (rules.playing || feltOf(q) >= BUY_IN) return false;
-        rules.refill(q.seatId);
+        if (!seated) { if (q.stack >= setup.stack) return false; q.stack = setup.stack; keep(q, setup.stack); return true; }
+        if (rules.playing || feltOf(q) >= setup.stack) return false;
+        rules.refill(q.seatId, setup.stack);
         keep(q, stackOf(q));
         return true;
       }
@@ -351,7 +444,7 @@ const create = (now, env, name = "") => {
     /** The table's record while a person is seated (null otherwise): enough to carry on the same hand after a restart. */
     save() {
       if (![...people.values()].some((q) => seatOf(q) >= 0)) return null;
-      return { v: 1, rules: rules.dump(), people: [...people.values()].map((q) => PERSON.map((k) => q[k])), turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump() };
+      return { v: 1, rules: rules.dump(), people: [...people.values()].map((q) => PERSON.map((k) => q[k])), turn: { ...turn }, nextHandAt, live, pausedAt, shown: shown.dump(), setup: { ...setup }, sat };
     },
     restore(data, at) {
       if (!data || data.v !== 1) return;
@@ -367,6 +460,11 @@ const create = (now, env, name = "") => {
       Object.assign(turn, data.turn);
       if (data.shown) shown.load(data.shown);
       nextHandAt = data.nextHandAt; live = data.live; pausedAt = data.pausedAt || at;
+      // A record from before tables had rules: nobody hosts, and the first to sit again does.
+      if (data.setup) Object.assign(setup, data.setup);
+      sat = Number.isSafeInteger(data.sat) ? data.sat : 0;
+      for (const q of people.values()) { if (!Number.isInteger(q.style)) q.style = -1; if (!Number.isSafeInteger(q.since)) q.since = 0; }
+      if (!data.setup) rehost();
     },
     /** The accounts' records changed since the last call, as [account id, record] pairs (game-host.js writes them). */
     accountWrites() {
@@ -382,7 +480,7 @@ const create = (now, env, name = "") => {
       if (!q) return false;
       q.forgotten = true; q.pending = NONE;
       if (seatOf(q) < 0) { people.delete(id); return false; }
-      if (!rules.playing) { standUp(q); people.delete(id); return true; }
+      if (!rules.playing) { replace(q); people.delete(id); return true; }
       if (turn.id === q.seatId) turn.dueAt = at;
       return true;
     },
@@ -393,7 +491,8 @@ const create = (now, env, name = "") => {
       const seats = s.seats.map((x) => {
         if (!x) { free++; return null; }
         if (!x.bot) seated++;
-        return { name: x.name, bot: x.bot, stack: x.stack, roundBet: x.roundBet, totalBet: x.totalBet, inHand: x.inHand, folded: x.folded };
+        const o = !x.bot ? personAt(x.id) : null;
+        return { name: x.name, bot: x.bot, style: o && o.style >= 0 ? o.style : x.style, stack: x.stack, roundBet: x.roundBet, totalBet: x.totalBet, inHand: x.inHand, folded: x.folded };
       });
       return { v: 1, table: index, hand: s.hand, phase: s.phase, pot: s.pot, board: s.board, seats, people: seated, free, watching: connected, at };
     },
@@ -402,7 +501,7 @@ const create = (now, env, name = "") => {
       const s = rules.snapshot(null);
       return { hand: s.hand, phase: s.phase, people: s.seats.filter((x) => x && !x.bot).length, npcs: s.seats.filter((x) => x && x.bot).length, watching: connected };
     },
-    debug: { rules, people, turn }
+    debug: { rules, people, turn, setup }
   };
 };
 

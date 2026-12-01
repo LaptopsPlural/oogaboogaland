@@ -659,7 +659,7 @@
       line: "The name on the whitepaper and on the first Bitcoin software. Who stood behind it is not known.",
       gave: "The paper, the first software, the first block", missing: "A face: the name is all there is",
       about: "Satoshi Nakamoto is the name signed to the whitepaper and to the first Bitcoin software. Whether it stands for one person or for several has never been established, and this room does not guess. What is known is what was published under the name. The domain bitcoin.org was registered on 18 August 2008. The paper went to the cryptography mailing list on 31 October 2008. The genesis block is dated 3 January 2009 and carries that day's headline from The Times. Bitcoin 0.1 was announced to the same list on 8 January 2009, and block 1 followed the next day. For two years Satoshi wrote the code and answered the list and the forum, then stepped back: the last forum post is dated 12 December 2010, the software passed to Gavin Andresen and the other developers, and emails their recipients have since published run on to April 2011.",
-      specs: [["Known as", "Satoshi Nakamoto, a pseudonym; identity unknown"], ["bitcoin.org", "registered 18 Aug 2008"], ["Whitepaper", "cryptography list, 31 Oct 2008"], ["Genesis block", "3 Jan 2009, 18:15:05 UTC"], ["Its headline", "The Times 03/Jan/2009 Chancellor on brink of second bailout for banks"], ["Bitcoin 0.1", "announced 8 Jan 2009; block 1 on 9 Jan"], ["Last forum post", "bitcointalk, 12 Dec 2010"], ["Handed on", "to Gavin Andresen and the developers; last known emails, April 2011"], ["The statue", "by Valentina Picozzi; the original stands in Lugano. Recreated for the Temple in Ooga Booga Land by wicked, with her permission"]],
+      specs: [["Known as", "Satoshi Nakamoto, a pseudonym; identity unknown"], ["bitcoin.org", "registered 18 Aug 2008"], ["Whitepaper", "cryptography list, 31 Oct 2008"], ["Genesis block", "3 Jan 2009, 18:15:05 UTC"], ["Its headline", "The Times 03/Jan/2009 Chancellor on brink of second bailout for banks"], ["Bitcoin 0.1", "announced 8 Jan 2009; block 1 on 9 Jan"], ["Last forum post", "bitcointalk, 12 Dec 2010"], ["Handed on", "to Gavin Andresen and the developers; last known emails, April 2011"], ["The statue", "Wicked's Satoshi figure for Ooga Booga Land, inspired by Valentina Picozzi's sculpture in Lugano."]],
       note: "The figure is the Temple's statue, the one this room's hologram is thrown from, here to turn by hand.", sources: [SRC.pdf, SRC.thread, SRC.block0, SRC.release, SRC.complete] },
     { key: "whitepaper", year: 2008.8, when: "31 OCT 2008", title: "THE WHITEPAPER", name: "Bitcoin: A Peer-to-Peer Electronic Cash System", link: "named", plinth: "centre",
       line: "Nine pages posted to the cryptography mailing list. Eight references, most of them in this room.",
@@ -1517,8 +1517,8 @@
     return lightPicture(cv, size, size, bright);
   });
   // ---------- the hologram over the middle ----------
-  // The Temple's statue (timechain-room-temple.js: its replica of Valentina Picozzi's statue of Satoshi in Lugano,
-  // made with her permission) stands in the air over the middle plinth as a hologram, alone there, thrown up by an
+  // The Temple's Satoshi figure (inspired by Valentina Picozzi's sculpture in Lugano)
+  // stands in the air over the middle plinth as a hologram, alone there, thrown up by an
   // emitter set into the plinth's top: the Temple's own built model, its shape untouched, `tall` metres high, its
   // foot `foot` over the plinth, turning once in `turn` seconds about its own middle so it faces everyone round the
   // room in turn. A display treatment alone: the Temple's surface is drawn as it is, each face given the hologram's
