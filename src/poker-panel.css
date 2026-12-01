@@ -132,6 +132,20 @@ body[data-poker-seated] #poker:not([data-chair-view]) .poker-seat.empty:not(.npc
 #poker:not([data-chair-view]) .poker-result { grid-area:slot;margin:0;padding:4px 6px;height:100%;min-height:0;max-height:100%;width:100%;overflow:auto;overscroll-behavior:contain;pointer-events:auto;text-align:left;font:12px/1.5 var(--poker-number-font); }
 #poker:not([data-chair-view])[data-hand-complete="true"] .poker-turn-help { visibility:hidden; }
 #poker:not([data-chair-view]) .poker-decision:has(.poker-notice:not(:empty)) .poker-result { visibility:hidden; }
+/* A practice table's bot counter (style.css .poker-bots) stands at the foot of the action area with the setup's buttons
+   in one row over it, in the setup's own 94px, between hands only: during a hand that area is the betting controls' or
+   the pre-actions' (placed in its free cell), and the dock's fixed height never changes. */
+#poker:not([data-chair-view]) .poker-decision > .poker-bots { grid-area:act;align-self:end; }
+#poker:not([data-chair-view]) .poker-decision:has(> .poker-setup[hidden]) > .poker-bots { display:none; }
+#poker:not([data-chair-view]) .poker-decision:has(> .poker-bots:not([hidden])) > .poker-setup { height:44px;margin-bottom:50px; }
+#poker:not([data-chair-view]) .poker-decision:has(> .poker-bots:not([hidden])) > .poker-setup .poker-buttons { display:flex;flex-wrap:nowrap; }
+#poker:not([data-chair-view]) .poker-decision:has(> .poker-bots:not([hidden])) > .poker-setup .poker-buttons button { flex:1 1 0;min-width:0;padding:4px 6px; }
+/* The phone's landscape dock is a 270px column: the counter's keys narrow so its label keeps one line. */
+@media (max-height:520px) and (orientation:landscape) {
+ #poker:not([data-chair-view]) .poker-bots { grid-template-columns:minmax(0,1fr) 36px 22px 36px;column-gap:4px; }
+ #poker:not([data-chair-view]) .poker-bots > button { width:36px; }
+ #poker:not([data-chair-view]) .poker-bots-label { letter-spacing:0.04em; }
+}
 
 @media (min-width:721px) and (max-height:900px) {
  #poker:not([data-chair-view]) .poker-focus { padding:12px 20px; }

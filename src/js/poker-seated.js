@@ -56,6 +56,12 @@
       // never has to leave the first person for it; Stand up goes last with the seat's own options.
       const stand = pane.querySelector('[data-seated-act="stand"]'), group = pane.querySelector(".poker-seated-tools");
       // The tab outlives a visit, so what goes into it is made on the first visit and found again after.
+      // The practice table's bot counter, as the 2D panel's: "Computer opponents − N +", with why an end is shut.
+      if (group && !group.querySelector(".poker-bots")) {
+        const bots = document.createElement("div"); bots.className = "poker-bots"; bots.dataset.seated = "bots"; bots.setAttribute("role", "group"); bots.setAttribute("aria-label", "Computer opponents");
+        bots.innerHTML = '<span class="poker-bots-label">Computer opponents</span><button type="button" data-seated-act="bot-remove" aria-label="Remove a computer opponent">\u2212</button><output data-seated="bots-count" aria-live="polite">0</output><button type="button" data-seated-act="bot-add" aria-label="Add a computer opponent">+</button><p class="poker-bots-note" data-seated="bots-note"></p>';
+        group.append(bots);
+      }
       if (group && !group.querySelector('[data-seated-act="tools"]')) { const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = "tools"; b.textContent = "Table tools"; group.append(b); }
       if (stand && group) group.append(stand);
       // Table tools in the tab itself, in place of the seat's own controls, with an arrow back to them.
@@ -94,6 +100,7 @@
     const foldB = find('[data-seated-act="fold"]'), callB = find('[data-seated-act="call"]'), raiseB = find('[data-seated-act="raise"]');
     const peekB = find('[data-seated-act="peek"]'), autoB = find('[data-seated-act="auto"]'), sitB = find('[data-seated-act="sitout"]');
     const plan = by("plan"), planNote = by("plan-note"), postB = find('[data-seated-act="post"]'), waitB = find('[data-seated-act="wait"]'), backB = find('[data-seated-act="back"]'), refillB = find('[data-seated-act="refill"]');
+    const botsEl = by("bots"), botsCount = by("bots-count"), botsNote = by("bots-note"), botAddB = find('[data-seated-act="bot-add"]'), botRemoveB = find('[data-seated-act="bot-remove"]');
     const emoteB = find('[data-seated-act="emote"]'), viewBs = findAll("[data-seated-view]");
     const sizeBs = findAll("[data-seated-size]");
     // In the tab the emotes are always shown, so the button that opened them over the view goes.
@@ -408,7 +415,8 @@
       const button = s.dealer >= 0 ? " · button seat " + (s.dealer + 1) : "";
       write(blinds, "blinds", "Blinds 5 / 10" + button);
       const acting = s.turn >= 0 ? s.seats[s.turn] : null;
-      write(turn, "turn", mine ? "Your turn" : acting ? (acting.name || "Seat " + (s.turn + 1)) + " to act" : s.result ? "" : "Waiting for the deal");
+      const alone = !opts.live && !!me && s.seats.every(p => !p || p === me);
+      write(turn, "turn", mine ? "Your turn" : acting ? (acting.name || "Seat " + (s.turn + 1)) + " to act" : alone ? "Add a bot or wait for players" : s.result ? "" : "Waiting for the deal");
       write(stack, "stack", me ? chips(me.stack) : "—");
       write(pot, "pot", chips(s.pot));
       write(call, "call", mine ? l.call ? chips(Math.min(l.call, me.stack)) : "Check" : "—");
@@ -450,6 +458,13 @@
         postB.setAttribute("aria-pressed", String(me.plan === "post")); waitB.setAttribute("aria-pressed", String(me.plan === "wait"));
       }
       sitB.setAttribute("aria-pressed", String(state === "sittingOut")); sitB.hidden = !!opts.live || !me;
+      if (botsEl) {
+        botsEl.hidden = !!opts.live;
+        const b = BL.pokerCarry.botCounter(s.seats, s.phase !== "waiting" && s.phase !== "showdown");
+        write(botsCount, "botsCount", String(b.count)); write(botsNote, "botsNote", b.note);
+        botAddB.disabled = !b.add || !!opts.held; botRemoveB.disabled = !b.remove || !!opts.held;
+        botAddB.title = b.addWhy; botRemoveB.title = b.removeWhy;
+      }
       // Labels: every seated player but the visitor, at the table being shown.
       labelsWanted = !!opts.labels;
       labelFonts();

@@ -403,6 +403,9 @@
     return Object.freeze(Array.from({ length: n }, (_, k) => (start + Math.round(k * SEAT_COUNT / n)) % SEAT_COUNT));
   }));
   const botId = (table, seat) => `bot-${table}-${seat}`;
+  // The order each table's computer opponents sat down in, by rules table, so the counter's − takes back the latest.
+  const order = new WeakMap();
+  const seated = (table, id) => { let list = order.get(table); if (!list) order.set(table, list = []); const i = list.indexOf(id); if (i >= 0) list.splice(i, 1); list.push(id); };
   const botsAt = seats => { let n = 0; for (let i = 0; i < seats.length; i++) if (seats[i] && seats[i].bot) n++; return n; };
   // Seats table `t`'s pattern opponents (rules table `table`) in its free pattern seats, skipping a seat `skip(seat)`
   // names, while it holds fewer than NPC_MAX; only between hands. Returns how many sat down.
@@ -413,7 +416,7 @@
     for (let k = 0; k < list.length && bots < NPC_MAX; k++) {
       const s = list[k];
       if (seats[s] || skip && skip(s)) continue;
-      table.join(botId(t, s), `Bot ${s + 1}`, true, s); bots++; added++;
+      table.join(botId(t, s), `Bot ${s + 1}`, true, s); seated(table, botId(t, s)); bots++; added++;
     }
     return added;
   };
@@ -422,10 +425,32 @@
   const addBots = (table, t, count) => {
     const seats = table.snapshot().seats, list = npcSeats[t % npcSeats.length];
     let bots = botsAt(seats), added = 0;
-    const sit = s => { if (added < count && bots < NPC_MAX && !seats[s]) { table.join(botId(t, s), `Bot ${s + 1}`, true, s); seats[s] = true; bots++; added++; } };
+    const sit = s => { if (added < count && bots < NPC_MAX && !seats[s]) { table.join(botId(t, s), `Bot ${s + 1}`, true, s); seated(table, botId(t, s)); seats[s] = true; bots++; added++; } };
     for (let k = 0; k < list.length; k++) sit(list[k]);
     for (let s = 0; s < SEAT_COUNT; s++) sit(s);
     return added;
+  };
+  // The opponent seated last at table `t` (the order preseat and addBots seated them in, past any that has stood since),
+  // so "−" takes back what "+" added; one this page never seated is taken in the reverse of addBots' seat order (the
+  // free seats past the pattern from the top, then the pattern's own from its end). Between hands only, with the rules'
+  // own `leave`: true when one stood.
+  const removeBot = (table, t) => {
+    if (table.playing) return false;
+    const seats = table.snapshot().seats, list = npcSeats[t % npcSeats.length], ids = order.get(table) || [];
+    while (ids.length) { const id = ids.pop(); if (seats.some(p => p && p.bot && p.id === id)) { table.leave(id); return true; } }
+    const take = s => { const p = seats[s]; if (!p || !p.bot) return false; table.leave(p.id); return true; };
+    for (let s = SEAT_COUNT - 1; s >= 0; s--) if (!list.includes(s) && take(s)) return true;
+    for (let k = list.length - 1; k >= 0; k--) if (take(list[k])) return true;
+    return false;
+  };
+  // The bot counter's state, for the table panel's and the seated tab's "Computer opponents − N +", from a table's
+  // seats and whether a hand is under way: the count, whether each end may be pressed and why not.
+  const BETWEEN = "Change bots between hands", MOST = NPC_MAX + " is the most \u00b7 " + (SEAT_COUNT - NPC_MAX) + " seats stay open for players";
+  const botCounter = (seats, playing) => {
+    const count = botsAt(seats), full = seats.every(Boolean);
+    const addWhy = playing ? BETWEEN : count >= NPC_MAX ? MOST : full ? "No open seat" : "";
+    const removeWhy = playing ? BETWEEN : count === 0 ? "No bots at this table" : "";
+    return { count, add: !addWhy, remove: !removeWhy, addWhy, removeWhy, note: playing ? BETWEEN : count >= NPC_MAX ? MOST : full ? addWhy : "" };
   };
   // Every busted computer opponent refilled, between hands. A table too near pokerRules.TABLE_MAX for a full refill makes
   // the room itself (`makeRoom` there): its richest computer opponent cashes out, or the visitor racks chips.
@@ -443,7 +468,7 @@
   };
 
   BL.pokerCarry = Object.freeze({
-    NPC_MAX, NPC_COUNTS, npcSeats, botId, preseat, addBots, refillBots, isBot, mustWait, freeSeat,
+    NPC_MAX, NPC_COUNTS, npcSeats, botId, preseat, addBots, removeBot, botCounter, refillBots, isBot, mustWait, freeSeat,
     LIFT_TIME, GRIP_AT, HOIST_FROM, WIND_TIME, RELEASE_TIME, RELEASE_AT, LEG_SHARE, HANDS, LIE_DEPTH, MIDDLE,
     STAND_ARMS, SIT_ARMS, SIT_LEGS, HOLD_HEAD, CARRIED_ARMS, CARRIED_LEGS, CARRIED_HEAD, CARRY_SPEED, CARRY_SPEED_SHARE, BOB,
     FIXED, MAX_SUBSTEPS, GRAVITY, SPEED_MIN, SPEED_MAX, MAX_THROW, REMOVE_DIST, TUMBLE, BODY_CLEAR,

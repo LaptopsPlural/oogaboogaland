@@ -92,6 +92,7 @@
     const amount = by("amount"), slider = by("slider"), controls = by("controls"), raiseButton = by("raise");
     const presets = Array.from(el.querySelectorAll("[data-poker-size]"));
     const seatPlan = by("seat-plan"), planNote = by("plan-note"), planPost = by("plan-post"), planWait = by("plan-wait"), planBack = by("plan-back");
+    const botAdd = el.querySelector('[data-poker-action="bot-add"]'), botRemove = el.querySelector('[data-poker-action="bot-remove"]');
     const preRoot = by("pre"), preButtons = Array.from(preRoot.querySelectorAll("[data-pre]"));
     const auto = el.querySelector('[data-poker-option="auto"]'), sound = el.querySelector('[data-poker-option="sound"]');
     // The visitor's chip stacking style (poker-chips.js), kept in this browser; the scene seats the visitor with it.
@@ -320,6 +321,12 @@
           const choose = make("button","poker-primary",content); choose.type="button"; choose.dataset.chooseSeat=seat;
           choose.textContent = node.npc ? "Ask Ooga to move" : "Take this seat";
         }
+        // A computer opponent at a practice table can be sent away outright, between hands (the rules empty no seat mid-hand).
+        if (snapshot.seats[seat]?.bot && !live) {
+          const remove = make("button","",content); remove.type="button"; remove.dataset.removeBot=seat; remove.textContent="Remove bot";
+          const playing = snapshot.phase !== "waiting" && snapshot.phase !== "showdown";
+          remove.disabled = playing || paused; if (playing) make("p","poker-bots-note",content).textContent = "Change bots between hands";
+        }
       } else {
         sheetTitle.textContent = "Table tools";
       }
@@ -384,10 +391,13 @@
       else if (b.dataset.poker === "tools") openSheet("history");
       else if (b.dataset.poker === "close-sheet") closeSheet();
       else if (b.dataset.sheet) openSheet(b.dataset.sheet);
-      else if (b.dataset.chooseSeat !== undefined) {
+      else if (b.dataset.removeBot !== undefined) {
+        const seat = inspectedSeat, version = sheetVersion;
+        if (seat >= 0 && version === snapshot.version) { closeSheet(); action("bot-leave", seat, version); }
+      } else if (b.dataset.chooseSeat !== undefined) {
         const seat = inspectedSeat, version = sheetVersion;
         if (seat >= 0 && seats[seat].available && version === snapshot.version) { closeSheet(); action(seats[seat].npc ? "ask" : "seat", seat, version); }
-      } else if (b.dataset.seat !== undefined && (phone.matches || !seats[Number(b.dataset.seat)].available)) openSheet("seat", Number(b.dataset.seat));
+      } else if (b.dataset.seat !== undefined && (phone.matches || !seats[Number(b.dataset.seat)].available || !live && snapshot.seats[Number(b.dataset.seat)]?.bot)) openSheet("seat", Number(b.dataset.seat));
       else if (b.dataset.poker === "emote") { pressOnEmote = false; if (!closeEmoteMenu()) openEmoteMenu(); }
       else if (b.dataset.emote) pickEmote(b.dataset.emote);
       else if (b.dataset.pre) action("pre", b.dataset.pre);
@@ -504,7 +514,7 @@
         // A practice seat can be taken mid-hand (it waits out the hand); a live one between hands.
         node.available = npc ? npc !== 2 && !blocked : !p && !viewer && (idle || !live) && !paused && !blocked;
         node.b.disabled = !p && !node.available;
-        node.b.setAttribute("aria-label", phone.matches ? `Seat ${i+1} · ${p?.name || "Open"} · Details` : npc ? `Ask ${p ? p.name : "the guest at seat " + (i + 1)} to move${npc === 2 ? ", after this hand" : ""}` : p ? `${p.name}, ${chips(p.stack)} chips${i === s.turn ? ", acting now" : ""}${p.lastAction ? ", " + p.lastAction : ""}` : `Take seat ${i + 1}`);
+        node.b.setAttribute("aria-label", phone.matches || p?.bot && !live ? `Seat ${i+1} · ${p?.name || "Open"} · Details` : npc ? `Ask ${p ? p.name : "the guest at seat " + (i + 1)} to move${npc === 2 ? ", after this hand" : ""}` : p ? `${p.name}, ${chips(p.stack)} chips${i === s.turn ? ", acting now" : ""}${p.lastAction ? ", " + p.lastAction : ""}` : `Take seat ${i + 1}`);
         cards(node.cards, p?.inHand ? p.folded ? [null, null] : p.cards : [], false, fresh);
         emphasize(node.cards, highlights?.seats[i] || 0, !!s.result?.revealed);
         const revealedHand = s.result?.revealed && p?.inHand && !p.folded && p.cards.length === 2 && p.cards.every(Number.isInteger) && s.board.length === 5 && s.board.every(Number.isInteger);
@@ -512,7 +522,12 @@
         node.bet.textContent = p?.roundBet ? chips(p.roundBet) : ""; node.bet.hidden = !p?.roundBet;
       }
       by("join").hidden = !!viewer; by("join").disabled = !idle && !!live || s.seats.every(Boolean) || paused || blocked;
-      by("bots").disabled = !idle || s.seats.every(Boolean) || s.seats.filter(p => p?.bot).length >= BL.pokerCarry.NPC_MAX || paused || blocked;
+      // The bot counter (practice only; setLive hides it at a live table): − N +, each end shut with its reason.
+      const bots = BL.pokerCarry.botCounter(s.seats, !idle);
+      by("bots-count").textContent = String(bots.count);
+      botRemove.disabled = !bots.remove || paused || blocked; botAdd.disabled = !bots.add || paused || blocked;
+      botRemove.title = bots.removeWhy; botAdd.title = bots.addWhy;
+      by("bots-note").textContent = bots.note;
       by("start").hidden = !own && !!live;
       by("start").disabled = !idle || s.seats.filter(p => p && (p.stack > 0 || p.bot && !live)).length < 2 || paused || blocked || !!live && !own;
       by("start").textContent = s.hand ? "Deal next hand" : "Deal hand";
@@ -547,7 +562,7 @@
         if (!legal.canRaise) { raiseButton.textContent = "Raise unavailable"; amount.value = slider.value = String(legal.max); by("bet-help").textContent = "You can call or fold. Raising is not available for this action."; }
       }
       const seatText = own && !pendingStand ? { waiting: "Seated · waiting for this hand to end", waitBB: "Seated · waiting for the big blind", postBB: "Seated · posting the big blind next hand", sittingOut: "Sitting out · press I’m back to play" }[own.state] : "";
-      const turnText = paused ? "Demo paused · resume when ready" : seatText && !legal ? seatText : pendingStand ? "Walking · your remaining turns check or fold" : legal ? `Your turn · ${legal.check ? "check for free or bet" : chips(legal.call) + " to call"}` : idle ? own?.stack === 0 ? "Out of chips? Your refill is free." : s.result ? "Hand complete" : "Take a seat, add bots, deal a hand" : own?.folded ? "You folded · watching the hand" : own?.inHand && !own.stack ? "You’re all in · waiting for the result" : `${s.seats[s.turn]?.name || "Dealer"} to act`;
+      const turnText = paused ? "Demo paused · resume when ready" : seatText && !legal ? seatText : pendingStand ? "Walking · your remaining turns check or fold" : legal ? `Your turn · ${legal.check ? "check for free or bet" : chips(legal.call) + " to call"}` : idle ? own?.stack === 0 ? "Out of chips? Your refill is free." : !live && own && s.seats.every(p => !p || p === own) ? "Add a bot or wait for players" : s.result ? "Hand complete" : "Take a seat, add bots, deal a hand" : own?.folded ? "You folded · watching the hand" : own?.inHand && !own.stack ? "You’re all in · waiting for the result" : `${s.seats[s.turn]?.name || "Dealer"} to act`;
       const turnLabel = blocked ? live?.connection === "failed" ? "Connection stopped" : live?.connection === "reconnecting" ? "Reconnecting to your table…" : live?.busy ? "Sending your move…" : "Connecting to live tables…" : live && !["idle", "complete", "betting"].includes(s.fairPhase) ? fairName[s.fairPhase] || "Preparing the hand" : live && idle && !s.result ? own ? "Ready when you are" : "There’s a seat for you" : turnText;
       if (by("turn").textContent !== turnLabel) by("turn").textContent = turnLabel;
       if (by("sheet-turn-label").textContent !== turnLabel) by("sheet-turn-label").textContent = turnLabel;

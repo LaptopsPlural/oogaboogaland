@@ -82,12 +82,17 @@ five computer opponents in evening dress, spread round it, and they play real
 hands among themselves whether or not you sit down. The count is fixed per table
 (2, 4, 5, 3, then again), so two neighbouring tables never hold the same number.
 No table ever holds more than five of them, so at least four seats stay open for
-real players: **Add bots** and **Play a practice hand** stop at five. A table of
+real players: the table's **Computer opponents − N +** counter (in the table
+panel, and in the Ember Den tab while seated) and **Play a practice hand** stop
+at five. + seats one in the next free chair and − takes back the latest; both
+work between hands only, and neither shows at a live table. A table of
 computer opponents deals its next hand five seconds after the last ends, or nine
 when you are more than 25 m from it. A paused practice is left as it was.
 
-A computer opponent's seat card in the table view reads **Ask Ooga To Move**.
-Press it between hands and your Ooga walks to that chair, lifts the guest over
+A computer opponent's seat card in the table view reads **Ask Ooga To Move**,
+and opens a card with **Ask Ooga to move** and **Remove bot**. Remove bot sends
+that opponent away outright, between hands. Choose Ask Ooga to move between
+hands and your Ooga walks to that chair, lifts the guest over
 its head and gives you the controls back: you walk on carrying it, slower, while
 it squirms. Aim with the camera at a window: the pane a throw would go through
 is outlined in gold, and the bar at the bottom says what is wrong otherwise

@@ -1412,6 +1412,15 @@
         seatTable = selected; pendingStand = false; sit(index); setView(true);
       } else if (name === "bots") {
         if (!BL.pokerCarry.addBots(table, selected, 3) && !table.playing) throw new Error("Five computer opponents is the most a table seats, so four seats stay open for players.");
+      } else if (name === "bot-add" || name === "bot-remove" || name === "bot-leave") {
+        // The bot counter's + and −, and a bot seat's Remove bot: practice tables only, between hands only.
+        if (session.live) return;
+        if (table.playing) throw new Error("Change bots between hands");
+        if (name === "bot-add" && !BL.pokerCarry.addBots(table, selected, 1)) throw new Error(BL.pokerCarry.botCounter(table.snapshot().seats, false).addWhy || "No open seat");
+        // A walk over to ask a bot at this table to move is let go: the bot it was for may be the one going.
+        if (name !== "bot-add" && carry.table === selected && !carry.npc) dropRequest();
+        if (name === "bot-remove") BL.pokerCarry.removeBot(table, selected);
+        if (name === "bot-leave") BL.pokerCarry.freeSeat(table, value);
       }
       else if (name === "start") { BL.pokerCarry.refillBots(table); table.start(); }
       else if (name === "refill") {

@@ -38182,7 +38182,7 @@ const pokerTrip = (() => {
       // Leave seated at a practice table whose hand has just ended, so the visit the trip comes back to opens with the
       // visitor in that seat and the table showing that result: the one case the music's dip must ignore on entry.
       const click = a => document.querySelector('[data-poker-action="' + a + '"]').click(), t = P.session.tables[1];
-      P.select(1); click("join"); click("bots"); click("start");
+      P.select(1); click("join"); for (let k = 0; k < 3; k++) click("bot-add"); click("start");
       let guard = 0; while (t.playing && guard++ < 500) { if (t.snapshot("local-player").legal) click("call"); __ooga.advance(0.81, 1 / 30); }
       // A moment for the tells to take the result in, so a winner's cheer is running (held by the pause) as the visit is
       // left; how many run is in the round-trip record's detail (before.tellsRunning), the contract itself the trip's.
@@ -38742,7 +38742,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const Pr = BL.pokerPresence, hipAt = BL.pokerModels.sitY(cave.traits.height);
     const seat = P.session.tables[0].snapshot().seats.findIndex(p => p?.id === "local-player");
     const sitting = { sat, stood, chair: Pr.CHAIR_Y, hipAt, ok: offered && stayed && released && switched && sat.leg === -1.35 && sat.arm === -0.9 && Math.abs(sat.hip - hipAt) < 1e-9 && seat >= 0 && Pr.seatAt(BL.pokerModels.TABLES, BL.pokerModels.SEATS, sat.x, sat.lift, sat.z) === seat && stood.leg === 0 && Math.abs(stood.lift) < 1e-3 && document.body.hasAttribute("data-poker-seated") };
-    for (let i = 0; i < 4; i++) click("bots");
+    for (let i = 0; i < 9; i++) click("bot-add");
     // Each seat's figure as drawn: a bot's name, "none" for a bot with no figure up, "shown" for anything else drawn.
     const C = BL.pokerCrowdModels, t0 = P.session.tables[0], walking = new Set(C.castFor(Math.floor(Date.now() / 86400000), Infinity).map(m => m.traits.name));
     // Every figure ever drawn at the table, and how many of them are still on its root: a seat changing hands keeps one.
@@ -38793,7 +38793,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     await new Promise(r => setTimeout(r, Math.max(20, 750 - (performance.now() - dealtAt))));
     const dealtFor = performance.now() - dealtAt, dealt = document.querySelector(".poker-dealer").hasAttribute("data-dealing");
     const last = P.session.tables.length - 1, tableTenBefore = P.session.tables[last].snapshot().hand;
-    click("stand"); P.select(last); click("bots"); click("start"); B.advance(1, 1 / 30);
+    click("stand"); P.select(last); for (let k = 0; k < 3; k++) click("bot-add"); click("start"); B.advance(1, 1 / 30);
     // The tier the last stepped frame's update counted the colonnade by, read in the same synchronous evaluate as the
     // count: the governor steps the tier only on displayed frames (the director's \`frame\`), never inside \`advance\`,
     // so the two cannot disagree.
@@ -38880,7 +38880,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   const scale = await b.evaluate(`(() => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, M = BL.pokerModels, S = BL.scene, t = P.session.tables[0], view = P.room.tables[0];
     const cave = D.pilot.player, crowd = P.crowd;
-    if (!t.playing && t.snapshot().seats.filter(p => p && p.bot).length < 2) { P.select(0); for (let i = 0; i < 2; i++) document.querySelector('[data-poker-action="bots"]').click(); B.advance(0.5, 1 / 30); }
+    if (!t.playing && t.snapshot().seats.filter(p => p && p.bot).length < 2) { P.select(0); for (let i = 0; i < 6; i++) document.querySelector('[data-poker-action="bot-add"]').click(); B.advance(0.5, 1 / 30); }
     const vertsOf = g => g.verts || BL.compactGeometry?.storageOf(g)?.verts;
     // Every vertex under a node in the world, through \`fn(x, y, z, node)\`.
     const each = (top, fn) => { S.updateWorld(BL.scenes.poker.root, null); S.traverseVisible(top, n => { const v = n.geometry && vertsOf(n.geometry); if (!v) return; const m = n.world;
@@ -39940,7 +39940,7 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
     P.session.autoDeal[${T}] = false; let g = 0; while (t.playing && g++ < 200) B.advance(0.8, 0.2);
     for (const p of t.snapshot().seats) if (p) t.leave(p.id);
     B.advance(0.9, 1 / 30);
-    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); document.querySelector('[data-poker-action="bots"]').click(); B.advance(1 / 30, 1 / 30);
+    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); for (let k = 0; k < 3; k++) document.querySelector('[data-poker-action="bot-add"]').click(); B.advance(1 / 30, 1 / 30);
     // The bots take the longest names a seat holds (32 characters), one with no break in it, so every label, plaque and
     // result names them at full length.
     const LONG = ${JSON.stringify(POKER_LONG_NAMES)};
@@ -46470,6 +46470,25 @@ const pokerSeatingChecks = (BL) => {
     }
     record("poker opponents: Quick seat and Add bots never seat more than five computer opponents, so four seats always stay free of them",
       rows.every(r => r.every(n => n <= C.NPC_MAX)) && rows.every(r => r[0] === C.NPC_MAX), JSON.stringify(rows));
+  }
+  {
+    // The bot counter (Computer opponents − N +): + seats one at a time up to five, then shuts with its reason; −
+    // takes back the most recently added first, down to none; both refuse during a hand.
+    const t = R.create(), i = 1, order = [], counts = [];
+    t.join("local-player", "You");
+    for (let k = 0; k < 7; k++) { const before = taken(t); C.addBots(t, i, 1); const sat = taken(t).find(j => !before.includes(j)); if (sat !== undefined) order.push(sat); counts.push(botsOf(t)); }
+    const top = C.botCounter(t.snapshot().seats, false);
+    t.start(); const during = C.botCounter(t.snapshot().seats, true), refused = !C.removeBot(t, i) && botsOf(t) === C.NPC_MAX;
+    playOut(t);
+    const gone = []; while (C.removeBot(t, i)) gone.push(order.find(j => !t.snapshot().seats[j]?.bot && !gone.includes(j)));
+    const bottom = C.botCounter(t.snapshot().seats, false);
+    // A bot sent away from its seat (Remove bot) and one added after: − takes back the new one, not an older one.
+    C.addBots(t, i, 2); const middle = order[0]; C.freeSeat(t, middle); const before = taken(t); C.addBots(t, i, 1);
+    const fresh = taken(t).find(j => !before.includes(j)); C.removeBot(t, i); const latest = !t.snapshot().seats[fresh] && botsOf(t) === 1;
+    record("poker bot counter: + adds one bot at a time to five and stops with its reason, − removes the latest first down to none, and neither works mid-hand",
+      JSON.stringify(counts) === "[1,2,3,4,5,5,5]" && !top.add && top.remove && /5 is the most/.test(top.note) && !during.add && !during.remove && during.note === "Change bots between hands" && refused
+        && JSON.stringify(gone) === JSON.stringify(order.slice().reverse()) && bottom.count === 0 && !bottom.remove && bottom.add && !!t.snapshot().seats.find(p => p?.id === "local-player") && latest,
+      JSON.stringify({ counts, order, gone, top, during, bottom, fresh, latest }));
   }
   {
     // Table three (five opponents) deals; a request for one of them made mid-hand must wait (the rules refuse to empty
