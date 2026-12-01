@@ -62,9 +62,13 @@
   // into a pocket, the dice on the felt, and the crowd's roar and murmur round a table, each `[band Hz, taps, gap, length,
   // level, attack]`, all well under the chips' level, so they sit low under the music.
   const GAME_CUES = Object.freeze({ wood: [1050, 1, 0, 0.055, 0.34, 0.002], rattle: [3400, 3, 0.07, 0.025, 0.2, 0.002], drop: [2600, 2, 0.05, 0.03, 0.28, 0.002], dice: [1500, 2, 0.04, 0.04, 0.28, 0.002],
-    roar: [750, 1, 0, 0.7, 0.12, 0.08], murmur: [480, 1, 0, 0.8, 0.07, 0.15] });
+    roar: [750, 1, 0, 0.7, 0.12, 0.08], murmur: [480, 1, 0, 0.8, 0.07, 0.15],
+    // Cold Storage's tube: a low whoosh as an Ooga comes up through the floor.
+    tube: [240, 1, 0, 0.35, 0.3, 0.06],
+    // Its frozen coin: the ice block cracking apart, then the bolt's long rush as the coin carries the Ooga away.
+    ice: [4300, 4, 0.04, 0.05, 0.34, 0.002], bolt: [900, 1, 0, 1.4, 0.26, 0.5] });
   // Which pool each cue plays on.
-  const CUE_KINDS = Object.freeze({ wood: "noise", chip: "noise", heel: "noise", glass: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise" });
+  const CUE_KINDS = Object.freeze({ wood: "noise", chip: "noise", heel: "noise", glass: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise", tube: "noise", ice: "noise", bolt: "noise" });
   // The room's own cues: a chip at a random table every `CHIP_MIN` to `CHIP_MAX` seconds, a glass at a random bar wing
   // every `GLASS_MIN` to `GLASS_MAX`.
   const CHIP_MIN = 1.5, CHIP_MAX = 4, GLASS_MIN = 6, GLASS_MAX = 14;

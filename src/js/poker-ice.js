@@ -278,36 +278,76 @@
     }
     return ice(M.merge(...parts), lite);
   };
-  const cavern = (r, lite) => {
+  // Behind each alcove (`alcoves`, room-local { x, z }, x at the alcove's mouth) the shell is pushed back to `DENT`
+  // from the middle, fully within `reach` along the wall and below 2.4 m, easing out over the next half metre and up to
+  // 3.1 m, so the alcove sits in the wall's thickness; foot plates and icicles that would stand in it are left out.
+  const DENT = 6.7, reach = 1.2;
+  const ease = t => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+  const dent = (alcoves, x, y, z) => {
+    for (const al of alcoves) {
+      if (Math.sign(x) !== Math.sign(al.x)) continue;
+      const k = ease((reach + 0.5 - Math.abs(z - al.z)) / 0.5) * ease((3.1 - y) / 0.7);
+      if (k > 0 && Math.abs(x) < DENT) x += Math.sign(x) * (DENT - Math.abs(x)) * k;
+    }
+    return x;
+  };
+  const inAlcove = (alcoves, x, y, z) => alcoves.some(al => Math.sign(x) === Math.sign(al.x) && Math.abs(z - al.z) < reach + 0.5 && y < 3.1);
+  const cavern = (r, lite, alcoves = []) => {
     const g = M.geometry(),
       parts = [g],
       random = BL.math.mulberry32(5617);
     const ribs = lite ? 12 : 24,
       cuts = lite ? 13 : 23,
-      rows = [];
+      rows = [], spots = [];
     // Successive unequal cross sections form a continuous inward-facing shell; folded strata run along it.
     for (let j = 0; j <= cuts; j++) {
       const z = (j / cuts - 0.5) * (r.d + 2.6),
-        row = [];
+        row = [], spot = [];
       for (let i = 0; i <= ribs; i++) {
         const a = (Math.PI * i) / ribs,
           wave = Math.sin(z * 1.17 + 2.3 * a),
           bend = Math.sin(4 * a - z * 0.57);
         const x = -Math.cos(a) * (r.w / 2 - 0.28 + 0.2 * wave + 0.23 * bend);
         const y = -0.16 + Math.sin(a) * (r.h - 0.1 + 0.33 * wave + 0.29 * bend);
-        row.push(M.pushVert(g, x, y, z));
+        row.push(M.pushVert(g, dent(alcoves, x, y, z), y, z));
+        spot.push([x, y, z]);
       }
       rows.push(row);
+      spots.push(spot);
     }
     const facet = (ids, t) => M.face(g, ids, rgb(palette[t]), { emissive: 0.32 + t * 0.035 });
+    // Canvas 2D sorts whole faces, so under `lite` a shell triangle reaching into a dent is cut `SPLIT` ways a side
+    // before denting: no long facet from the dent's back out to the plain wall then sorts over an alcove's arch. Every
+    // cut triangle uses the same count and the dent is nil on the edges they share with uncut ones, so nothing cracks.
+    const SPLIT = 4;
+    const inDent = (p, q, s) => lite && alcoves.some(al => [p, q, s].some(v => Math.sign(v[0]) === Math.sign(al.x)) &&
+      Math.min(p[1], q[1], s[1]) < 3.1 && Math.min(p[2], q[2], s[2]) < al.z + reach + 0.5 && Math.max(p[2], q[2], s[2]) > al.z - reach - 0.5);
+    const cut = (p, q, s, t) => {
+      const ids = [];
+      for (let u = 0; u <= SPLIT; u++)
+        for (let v = 0; v <= SPLIT - u; v++) {
+          const at = k => p[k] + ((q[k] - p[k]) * u + (s[k] - p[k]) * v) / SPLIT, y = at(1), z = at(2);
+          ids.push(M.pushVert(g, dent(alcoves, at(0), y, z), y, z));
+        }
+      const id = (u, v) => ids[u * (SPLIT + 1) - (u * (u - 1)) / 2 + v];
+      for (let u = 0; u < SPLIT; u++)
+        for (let v = 0; v < SPLIT - u; v++) {
+          facet([id(u, v), id(u + 1, v), id(u, v + 1)], t);
+          if (u + v < SPLIT - 1) facet([id(u + 1, v), id(u + 1, v + 1), id(u, v + 1)], t);
+        }
+    };
     for (let j = 0; j < cuts; j++)
       for (let i = 0; i < ribs; i++) {
         const a = rows[j],
           b = rows[j + 1],
+          A = spots[j],
+          B = spots[j + 1],
           fold = Math.sin(i * 1.12 + 0.75 * Math.sin(j * 0.46) + Math.cos(i * 0.36 - j * 0.21));
-        const c = fold > 0.78 ? 4 : fold > 0.1 ? 3 : fold > -0.65 ? 2 : 1;
-        facet([a[i], a[i + 1], b[i]], c);
-        facet([a[i + 1], b[i + 1], b[i]], random() > 0.82 ? Math.min(5, c + 1) : c);
+        const c = fold > 0.78 ? 4 : fold > 0.1 ? 3 : fold > -0.65 ? 2 : 1, d = random() > 0.82 ? Math.min(5, c + 1) : c;
+        if (inDent(A[i], A[i + 1], B[i])) cut(A[i], A[i + 1], B[i], c);
+        else facet([a[i], a[i + 1], b[i]], c);
+        if (inDent(A[i + 1], B[i + 1], B[i])) cut(A[i + 1], B[i + 1], B[i], d);
+        else facet([a[i + 1], b[i + 1], b[i]], d);
       }
     // Broken shelves fold across the ends of the chamber. A deep cleft sits just left of the plinth.
     for (const side of [-1, 1]) {
@@ -344,8 +384,8 @@
     // The foot of the ice collects broken plates, particularly around the recessed deposit boxes.
     for (const side of [-1, 1]) {
       for (let j = 0; j < (lite ? 9 : 18); j++) {
-        const z = -r.d / 2 + random() * r.d;
-        parts.push(shard(side * (r.w / 2 - 0.62), -0.16, z, 0.16 + random() * 0.36, 0.34 + random() * 0.87, -side * random() * 0.32, random));
+        const z = -r.d / 2 + random() * r.d, plate = shard(side * (r.w / 2 - 0.62), -0.16, z, 0.16 + random() * 0.36, 0.34 + random() * 0.87, -side * random() * 0.32, random);
+        if (!inAlcove(alcoves, side, 0, z)) parts.push(plate);
       }
       const dx = side * 3.64;
       parts.push(
@@ -359,8 +399,10 @@
         z = (random() - 0.5) * (r.d - 0.36);
       const roof = Math.sin(a) * (r.h - 0.1 + 0.33 * Math.sin(z * 1.17 + 2.3 * a) + 0.29 * Math.sin(4 * a - z * 0.57)) - 0.16;
       const x = -Math.cos(a) * (r.w / 2 - 0.28 + 0.2 * Math.sin(z * 1.17 + 2.3 * a) + 0.23 * Math.sin(4 * a - z * 0.57));
-      if (Math.abs(x) > 4.1 || roof > 4.12)
-        parts.push(shard(x, roof + 0.12, z, 0.045 + random() * 0.13, -0.2 - random() * 0.55, 0.075 * (random() - 0.5), random));
+      if (Math.abs(x) > 4.1 || roof > 4.12) {
+        const icicle = shard(x, roof + 0.12, z, 0.045 + random() * 0.13, -0.2 - random() * 0.55, 0.075 * (random() - 0.5), random);
+        if (!inAlcove(alcoves, x, roof, z)) parts.push(icicle);
+      }
     }
     // Two frozen pendant crowns grow directly from the cave roof above the side seats.
     for(const side of [-1,1]){
@@ -393,14 +435,37 @@
       }
     facet(pedestal[pedestal.length - 1].slice().reverse(), 4);
     // The top of the glacial floor uses the same fracture field. The flat collision floor is immediately beneath.
-    const floor = [
-      [-r.w / 2, 0.003, r.d / 2 + 0.9],
-      [r.w / 2, 0.003, r.d / 2 + 0.9],
-      [r.w / 2, 0.003, -r.d / 2 - 0.9],
-      [-r.w / 2, 0.003, -r.d / 2 - 0.9]
-    ];
-    M.face(g, floor.map(p => M.pushVert(g, ...p)), rgb("#43586b"), { emissive: 0.28 });
+    // Under `lite` it stops at the alcoves' mouths, a strip on beneath each, so Canvas 2D's sort keeps it under them;
+    // each strip is cut short either side of its alcove, or seen from close by its long run sorts over the alcove.
+    const edges = lite && alcoves.length ? [-r.w / 2, Math.min(...alcoves.map(al => -Math.abs(al.x))), Math.max(...alcoves.map(al => Math.abs(al.x))), r.w / 2] : [-r.w / 2, r.w / 2];
+    for (let k = 1; k < edges.length; k++) {
+      const x0 = edges[k - 1], x1 = edges[k], al = lite && alcoves.find(al => Math.sign(al.x) === Math.sign(x0 + x1));
+      const zs = al ? [r.d / 2 + 0.9, al.z + reach, al.z - reach, -r.d / 2 - 0.9] : [r.d / 2 + 0.9, -r.d / 2 - 0.9];
+      for (let j = 1; j < zs.length; j++) {
+        const floor = [[x0, 0.003, zs[j - 1]], [x1, 0.003, zs[j - 1]], [x1, 0.003, zs[j]], [x0, 0.003, zs[j]]];
+        M.face(g, floor.map(p => M.pushVert(g, ...p)), rgb("#43586b"), { emissive: 0.28 });
+      }
+    }
     return ice(M.merge(...parts), lite);
+  };
+  // The tube's mouth in the Cold Storage floor: a dark well inside a jagged ring of rime about 0.7 m out. Flush with
+  // the floor, emissive only and casting nothing; `depthOffset` keeps it over the floor it lies on.
+  const tube = lite => {
+    const g = M.geometry(), n = lite ? 12 : 28, well = [], lip = [], rime = [];
+    for (let i = 0; i < n; i++) {
+      const a = -TAU * i / n, c = Math.cos(a), s = Math.sin(a), out = 0.7 + 0.05 * Math.sin(5 * a + 0.7) + 0.03 * Math.cos(11 * a);
+      well.push(M.pushVert(g, 0.46 * c, 0.012, 0.46 * s));
+      lip.push(M.pushVert(g, 0.53 * c, 0.012, 0.53 * s));
+      rime.push(M.pushVert(g, out * c, 0.012, out * s));
+    }
+    M.face(g, well, rgb("#060c12"), { emissive: 0.12 });
+    for (let i = 0; i < n; i++) {
+      const k = (i + 1) % n;
+      M.face(g, [well[i], lip[i], lip[k], well[k]], rgb("#2c5a75"), { emissive: 0.4 });
+      M.face(g, [lip[i], rime[i], rime[k], lip[k]], rgb(i % 2 ? "#b6def0" : "#dcf4fb"), { emissive: 0.6 });
+    }
+    g.castShadow = false; g.depthOffset = true;
+    return g;
   };
   const glyph = lite => ice(BL.factoryModels.smoothBitcoin(2.48, (2.48 * 0.32) / 1.9, "#9cd7eb", 0.49), lite);
   // A calved glacier with a snow lip, compressed blue bands and hanging splinters.
@@ -431,5 +496,152 @@
     }
     return ice(M.merge(...parts),lite);
   };
-  BL.pokerIce = Object.freeze({ door, sign, line, cavern, glyph, floe, shelfIce });
+  // ---- Cold Storage's two alcoves -------------------------------------------------------------------------------
+  // The coin's lock: the SHA-256 of the word carved small on the Satoshi plinth's foot (`GENESIS`), as lower-case hex.
+  // The padlock shows its first 8; the suite checks the constant against the word.
+  const PREIMAGE = "GENESIS", HASH = "901131d838b17aac0f7885b81e03cbdc9f5157a00343d30ab22083685ed1416a";
+  const HTLC = Object.freeze({ hash: HASH, shown: HASH.slice(0, 8) + "…" });
+  // A flat polygon wound to face `n`, whatever order its corners come in.
+  const facet = (g, pts, n, color, emissive) => {
+    let nx = 0, ny = 0, nz = 0;
+    for (let k = 0; k < pts.length; k++) { const p = pts[k], q = pts[(k + 1) % pts.length]; nx += (p[1] - q[1]) * (p[2] + q[2]); ny += (p[2] - q[2]) * (p[0] + q[0]); nz += (p[0] - q[0]) * (p[1] + q[1]); }
+    const ids = pts.map(p => M.pushVert(g, p[0], p[1], p[2]));
+    M.face(g, nx * n[0] + ny * n[1] + nz * n[2] < 0 ? ids.reverse() : ids, color, { emissive });
+  };
+  const noCast = g => { g.castShadow = false; return g; };
+  // Small raised lettering in the signs' alphabet, its front at z 0 and only `depth` deep.
+  const small = (text, cell, color, emissive, depth) => {
+    const g = line(text, cell, color, true).geometry, v = g.verts;
+    for (let i = 2; i < v.length; i += 3) v[i] *= depth / 0.08;
+    for (const f of g.faces) f.emissive = emissive;
+    return g;
+  };
+  // The Temple's statue (satoshi-figure.js: its replica of Valentina Picozzi's statue in Lugano, made with her
+  // permission) baked again in ice from the same shape, coarsely and in the Temple's own manner: upright plates across
+  // the figure's width, each row of a plate one slab per run of body, facing -z with its seat on y 0 at life size.
+  // About 1,900 faces, about 500 under `lite`; clear pale ice that glows a little and casts nothing.
+  const FIGURE = { full: { plates: 16, row: 0.03, dz: 0.02 }, lite: { plates: 9, row: 0.06, dz: 0.04 } };
+  const figure = lite => {
+    const { inside, near } = BL.satoshiFigure, { plates, row, dz } = lite ? FIGURE.lite : FIGURE.full;
+    const g = M.geometry(), W = 0.76, thick = W / plates * 0.62, rows = Math.ceil(0.9 / row), Z0 = -0.66, NZ = Math.ceil(0.96 / dz);
+    const tone = (y, lift) => { const t = Math.min(1, y / 0.9), c = [0, 1, 2].map(k => Math.round([116, 178, 206][k] + ([226, 246, 251][k] - [116, 178, 206][k]) * t)); return c.map(v => Math.min(255, Math.round(v * lift))); };
+    for (let i = 0; i < plates; i++) {
+      const x = -W / 2 + (i + 0.5) * W / plates, xa = x - thick / 2, xb = x + thick / 2, runs = [];
+      for (let r = 0; r < rows; r++) {
+        const y = (r + 0.5) * row, parts = near(x, y), list = [];
+        for (let k = 0; k < NZ;) {
+          if (!inside(x, y, Z0 + (k + 0.5) * dz, parts)) { k++; continue; }
+          let e = k + 1;
+          while (e < NZ && inside(x, y, Z0 + (e + 0.5) * dz, parts)) e++;
+          list.push([Z0 + k * dz, Z0 + e * dz]); k = e;
+        }
+        runs.push(list);
+      }
+      const covers = (list, za, zb) => list && list.some(([a, b]) => a <= (za + zb) / 2 && b >= (za + zb) / 2);
+      for (let r = 0; r < rows; r++) {
+        const y0 = r * row, y1 = y0 + row, glow = 0.42 + 0.06 * (i % 3);
+        for (const [za, zb] of runs[r]) {
+          facet(g, [[xb, y0, za], [xb, y0, zb], [xb, y1, zb], [xb, y1, za]], [1, 0, 0], tone(y1, 1), glow);
+          facet(g, [[xa, y0, za], [xa, y0, zb], [xa, y1, zb], [xa, y1, za]], [-1, 0, 0], tone(y1, 0.96), glow);
+          facet(g, [[xa, y0, za], [xb, y0, za], [xb, y1, za], [xa, y1, za]], [0, 0, -1], tone(y1, 0.84), glow);
+          facet(g, [[xa, y0, zb], [xb, y0, zb], [xb, y1, zb], [xa, y1, zb]], [0, 0, 1], tone(y1, 0.84), glow);
+          if (!covers(runs[r + 1], za, zb)) facet(g, [[xa, y1, za], [xb, y1, za], [xb, y1, zb], [xa, y1, zb]], [0, 1, 0], tone(y1, 1.08), glow + 0.08);
+          if (!covers(runs[r - 1], za, zb)) facet(g, [[xa, y0, za], [xb, y0, za], [xb, y0, zb], [xa, y0, zb]], [0, -1, 0], tone(y0, 0.7), glow);
+        }
+      }
+    }
+    return noCast(g);
+  };
+  // Canvas 2D sorts whole faces by their middles: cut each upright quad of `g` (two corners level at its foot, two at
+  // its head) at every whole `step` of height, so a tall jamb sorts a band at a time against the rime laid over it.
+  // The cuts are at the same heights on every piece, so where a jamb and a side wall share a plane the same one wins
+  // all the way up.
+  const bands = (g, step) => {
+    const v = g.verts, out = [], level = (y, at) => Math.abs(y - at) < 1e-6;
+    for (const f of g.faces) {
+      const ys = f.i.map(i => v[i * 3 + 1]), lo = Math.min(...ys), hi = Math.max(...ys), cuts = [];
+      for (let y = (Math.floor(lo / step) + 1) * step; y < hi - 0.05; y += step) if (y > lo + 0.05) cuts.push((y - lo) / (hi - lo));
+      const k = ys.findIndex((y, j) => level(y, lo) && level(ys[(j + 1) % ys.length], lo));
+      if (f.i.length !== 4 || !cuts.length || k < 0 || !ys.every(y => level(y, lo) || level(y, hi))) { out.push(f); continue; }
+      const [a, b, c, d] = [0, 1, 2, 3].map(j => f.i[(k + j) % 4]), at = (p, q, t) => M.pushVert(g, ...[0, 1, 2].map(x => v[p * 3 + x] + (v[q * 3 + x] - v[p * 3 + x]) * t));
+      let A = a, B = b;
+      for (const t of cuts) { const C = at(b, c, t), D = at(a, d, t); out.push({ ...f, i: [A, B, C, D] }); A = D; B = C; }
+      out.push({ ...f, i: [A, B, c, d] });
+    }
+    g.faces = out;
+    return g;
+  };
+  // An alcove's shell, front at z 0 and open toward +z, `DEPTH` deep: its back, sides, roof and floor, and a rime
+  // surround with icicles over the mouth. Cold Storage's walls are dented back behind it (`cavern`).
+  // Under `lite` its rime goes into `front` instead (the alcove functions' `front`, below).
+  const NICHE = { half: 0.78, depth: 0.9, h: 2.4 };
+  const niche = (lite, seed, front) => {
+    const { half, depth, h } = NICHE, parts = [], random = BL.math.mulberry32(seed), upright = g => lite ? bands(g, 0.5) : g;
+    parts.push(upright(chip(2 * half, h, 0.1, 0, h / 2, -depth - 0.05, palette[0], 0.04, 0.24)), chip(2 * half + 0.24, 0.14, depth + 0.1, 0, h + 0.07, -depth / 2 - 0.05, palette[1], 0.05),
+      chip(2 * half, 0.06, depth, 0, 0.03, -depth / 2, palette[2], 0.02, 0.3));
+    for (const side of [-1, 1]) parts.push(upright(chip(0.12, h, depth + 0.1, side * (half + 0.06), h / 2, -depth / 2 - 0.05, palette[1], 0.03)), upright(chip(0.24, h + 0.1, 0.2, side * (half + 0.12), (h + 0.1) / 2, -0.1, palette[4], 0.07, 0.34)));
+    const path = [];
+    for (let i = 0; i < 5; i++) path.push([-half - 0.12, 0.1 + i * 0.52, -0.02]);
+    for (let i = 0, n = lite ? 6 : 12; i <= n; i++) { const a = Math.PI * (1 - i / n); path.push([(half + 0.12) * Math.cos(a), h + 0.04 + 0.22 * Math.sin(a), -0.02]); }
+    for (let i = 4; i >= 0; i--) path.push([half + 0.12, 0.1 + i * 0.52, -0.02]);
+    rimeSeam(lite ? front : parts, path, 0.1, random);
+    for (let i = 0, n = lite ? 4 : 9; i < n; i++) {
+      const x = (2 * (i + 0.5) / n - 1) * half, length = 0.1 + random() * 0.32;
+      spray(parts, x, h + 0.01, -0.06, Math.PI + (random() - 0.5) * 0.3, length, 0.04 + 0.1 * length, random);
+    }
+    return M.merge(...parts);
+  };
+  // The Satoshi alcove: the shell, a carved ice plinth whose foot carries the word, and the figure's place on its top.
+  // Canvas 2D sorts whole faces by their middles: the foot's front face, centred behind the word, sorted over its far
+  // letters from either oblique, and the jambs' tall faces over the rime laid on them. So under `lite` the walls and jambs
+  // come in bands (`niche`) and the word and the rime come back apart as `front`, for the scene to sort `FRONT_BIAS` nearer;
+  // elsewhere `front` is null.
+  const PLINTH = { top: 0.84, z: -0.5 }, FRONT_BIAS = 0.2;
+  const satoshiAlcove = lite => {
+    const { z } = PLINTH;
+    const word = M.moved(small(PREIMAGE, 0.012, "#e8f7fb", 0.62, 0.012), 0, 0.075, z + 0.4), front = [];
+    const shell = M.merge(niche(lite, 6203, front), chip(1.12, 0.15, 0.8, 0, 0.075, z, palette[2], 0.04), chip(0.94, 0.63, 0.66, 0, 0.465, z, palette[3], 0.07),
+      chip(1.02, 0.07, 0.74, 0, 0.805, z, palette[5], 0.03, 0.36), ...(lite ? [] : [word]));
+    return { shell, front: lite ? M.merge(...front, word) : null };
+  };
+  // The figure on the plinth, about its middle (0.21 m behind its origin): turned to face the room (+z), and `TURN` on
+  // toward -x, the Satoshi alcove's way to the room's front, so its plates close into a figure from where most look.
+  const TURN = 0.45;
+  const satoshiFigure = lite => M.moved(M.turnedY(M.moved(figure(lite), 0, 0, 0.21), Math.PI - TURN), 0, PLINTH.top, PLINTH.z);
+  // The coin alcove's shell and pedestal; then, each its own geometry about its own middle for the scene to move: a
+  // thick orange coin with a raised ₿ on both faces, the clear ice block round it, a frosted padlock carrying the
+  // hash's first 8 hex, and lightning round the block (hidden until the scene lets it crackle).
+  const COIN = { y: 1.25, z: -0.48, block: [0.62, 0.6, 0.46] };
+  const coinAlcove = lite => {
+    const { z } = COIN, n = lite ? 14 : 32, front = [];
+    const shell = M.merge(niche(lite, 7351, front), chip(0.8, 0.14, 0.8, 0, 0.07, z, palette[2], 0.04), chip(0.6, 0.74, 0.6, 0, 0.51, z, palette[3], 0.06), chip(0.74, 0.08, 0.74, 0, 0.92, z, palette[5], 0.03, 0.36));
+    const disc = M.turnedX(M.lathe({ profile: [[0, -0.036], [0.188, -0.036], [0.2, -0.024], [0.2, 0.024], [0.188, 0.036], [0, 0.036]], color: "#f7931a", segments: n, emissive: 0.5 }), Math.PI / 2);
+    const rim = M.turnedX(M.lathe({ profile: [[0.16, 0.034], [0.172, 0.044], [0.184, 0.034]], color: "#ffb347", segments: n, emissive: 0.6 }), Math.PI / 2);
+    const mark = () => M.moved(BL.factoryModels.smoothBitcoin(0.2, 0.016, "#ffcf7a", 0.68), 0, 0, 0.036);
+    const coin = noCast(M.merge(disc, rim, M.turnedY(M.merge(rim), Math.PI), mark(), M.turnedY(mark(), Math.PI)));
+    const [bw, bh, bd] = COIN.block, block = noCast(M.bevelBox({ w: bw, h: bh, d: bd, color: "#c4ecf7", bevel: 0.035, emissive: 0.3 }));
+    block.glassOpacity = 0.3; block.glassGrazing = 0.55;
+    const arc = [];
+    for (let i = 0, k = lite ? 6 : 10; i <= k; i++) { const a = Math.PI * i / k; arc.push(M.beam(0.075 * Math.cos(a), 0.1 + 0.08 * Math.sin(a), 0, 0.075 * Math.cos(a + Math.PI / k), 0.1 + 0.08 * Math.sin(a + Math.PI / k), 0, 0.026, "#d6ebf2", 0.4)); }
+    arc.pop();
+    const padlock = noCast(M.merge(M.bevelBox({ w: 0.3, h: 0.2, d: 0.06, color: "#e2f3f8", bevel: 0.02, emissive: 0.42 }), ...arc,
+      M.moved(small(HTLC.shown.slice(0, 8), 0.0075, "#245572", 0.2, 0.006), 0, -0.045, 0.03), M.box({ w: 0.022, h: 0.04, d: 0.008, color: "#16384c", offset: { x: 0, y: 0.035, z: 0.031 } })));
+    // Seven forked bolts from the block's edges out to the alcove's walls and pedestal, in the alcove's frame.
+    const random = BL.math.mulberry32(2140), strokes = [];
+    for (let b = 0; b < (lite ? 4 : 7); b++) {
+      const a = TAU * (b + random() * 0.5) / (lite ? 4 : 7), steps = lite ? 3 : 5;
+      let x = 0.33 * Math.cos(a), y = COIN.y + 0.32 * Math.sin(a), q = z + (random() - 0.5) * 0.3;
+      const tx = 0.72 * Math.cos(a), ty = COIN.y + 0.95 * Math.sin(a), tq = z - 0.2 + random() * 0.4;
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps, j = s < steps ? 0.09 : 0, nx = x + (tx - x) / (steps - s + 1) + (random() - 0.5) * j, ny = y + (ty - y) / (steps - s + 1) + (random() - 0.5) * j, nq = q + (tq - q) / (steps - s + 1);
+        strokes.push(M.beam(x, y, q, nx, ny, nq, lite ? 0.02 : 0.013 * (1.4 - t * 0.6), "#d4f1ff"));
+        if (s === 2 && !lite) strokes.push(M.beam(nx, ny, nq, nx + (random() - 0.5) * 0.3, ny + (random() - 0.5) * 0.3, nq, 0.008, "#d4f1ff"));
+        x = nx; y = ny; q = nq;
+      }
+    }
+    const bolts = noCast(M.merge(...strokes));
+    for (const f of bolts.faces) f.emissive = 1;
+    return { shell, front: lite ? M.merge(...front) : null, coin, coinIce: block, padlock, bolts };
+  };
+  BL.pokerIce = Object.freeze({ door, sign, line, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
 })();

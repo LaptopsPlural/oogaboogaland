@@ -727,5 +727,40 @@
     paintCredit(b); b.version = 1;
     return b;
   };
-  BL.pokerHud = { create, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE };
+  // Cold Storage's frozen coin (scene-poker.js): the padlock's dialog (#htlc-lock: the hash, one input, Unlock and Close)
+  // and the pretend card (#htlc-pay: a carved PAY 1 SAT, one line, one button). Nothing here pays or sends anything:
+  // Unlock hands the words to the scene's `check`, Pay calls the scene's `pay`. `closed` hears a close by a button,
+  // Escape or a press outside once neither is open, after the input has let go of the keys; `hold` closes both for the
+  // bolt without it. One a visit.
+  const htlc = (hud, hash, { check, pay, closed }) => {
+    const lock = document.getElementById("htlc-lock"), card = document.getElementById("htlc-pay"), form = lock.querySelector("[data-htlc='form']");
+    const input = lock.querySelector("[data-htlc='input']"), wrong = lock.querySelector("[data-htlc='wrong']"), payButton = card.querySelector("[data-htlc='pay']");
+    lock.querySelector("[data-htlc='hash']").textContent = hash;
+    let held = false, gone = false;
+    const onClose = () => { input.blur(); if (!gone && !held && !lock.open && !card.open) closed(); };
+    const onSubmit = e => { e.preventDefault(); check(input.value); };
+    const onClick = e => {
+      const b = e.target.closest("button"); if (!b) return;
+      b.blur();
+      if (b.dataset.htlc === "close") lock.close();
+      else if (b === payButton) pay();
+    };
+    form.addEventListener("submit", onSubmit); lock.addEventListener("click", onClick); card.addEventListener("click", onClick);
+    lock.addEventListener("close", onClose); card.addEventListener("close", onClose);
+    hud.dismissOutside(lock, () => lock.close()); hud.dismissOutside(card, () => card.close());
+    const openLock = () => { held = false; wrong.hidden = true; input.value = ""; lock.showModal(); input.focus(); };
+    // The card opens before the padlock closes, so the padlock's close never reads as the visitor walking away. It takes
+    // the focus itself, not Pay's: an Enter held through Unlock, or a Space held from the act, would repeat onto the
+    // button and pay at once. Tab reaches Pay.
+    const openPay = () => { held = false; card.showModal(); if (lock.open) lock.close(); card.focus(); };
+    const refuse = line => { wrong.textContent = line; wrong.hidden = false; input.select(); };
+    const hold = () => { held = true; input.blur(); if (lock.open) lock.close(); if (card.open) card.close(); };
+    const dispose = () => {
+      gone = true; hold();
+      form.removeEventListener("submit", onSubmit); lock.removeEventListener("click", onClick); card.removeEventListener("click", onClick);
+      lock.removeEventListener("close", onClose); card.removeEventListener("close", onClose);
+    };
+    return { openLock, openPay, refuse, hold, dispose, get lockOpen() { return lock.open; }, get shown() { return lock.open || card.open; } };
+  };
+  BL.pokerHud = { create, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE };
 })();

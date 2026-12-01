@@ -16013,6 +16013,24 @@ body[data-poker-seated="true"] .poker-seat.empty:not(.npc) :is(.poker-player,.po
 .poker-leave p { margin:12px 0 20px; line-height:1.5; }
 .poker-leave div { display:flex; flex-wrap:wrap; gap:8px; }
 #poker .poker-leave button { flex:1; min-height:44px; }
+/* Cold Storage's frozen coin: the padlock's dialog and the pretend card, frosted ice on the room's own tokens. The hash
+   wraps anywhere rather than truncate; the card's words are carved in the signs' alphabet, never a code to scan. */
+#poker .htlc-card { --pk-surface:#1b2f3c; --pk-deep:#0e1c25; --pk-accent:#a9d8ee; --pk-bright:#e4f6ff; --pk-ink:#0e2230; --pk-line:#a9d8ee66;
+  pointer-events:auto; width:min(25rem,calc(100% - 2rem)); max-height:calc(100dvh - 2rem); overflow:auto; box-sizing:border-box; padding:20px;
+  color:var(--pk-text); background:linear-gradient(160deg,#24404f,var(--pk-surface) 55%,var(--pk-deep)); border:1px solid var(--pk-accent); border-radius:12px; box-shadow:0 0 22px #9fdcff33; }
+.htlc-card::backdrop { background:#050c10bf; }
+.htlc-card:focus { outline:none; }
+.htlc-card h3 { margin:0; font:500 24px Georgia,serif; color:var(--pk-bright); }
+.htlc-card p { margin:10px 0 0; line-height:1.45; }
+.htlc-hash { padding:8px 10px; font:600 13px/1.5 ui-monospace,monospace; letter-spacing:.04em; color:var(--pk-bright); background:#0b1820; border:1px solid var(--pk-line); border-radius:8px; overflow-wrap:anywhere; }
+.htlc-card form { margin:14px 0 0; }
+#poker .htlc-card input { box-sizing:border-box; width:100%; min-height:44px; padding:8px 10px; font:600 16px ui-monospace,monospace; letter-spacing:.08em; text-transform:uppercase; color:var(--pk-bright); background:#0b1820; border:1px solid var(--pk-accent); border-radius:8px; }
+.htlc-wrong { color:#ffc2a8; font-weight:700; }
+.htlc-card div { display:flex; flex-wrap:wrap; gap:8px; margin-top:16px; }
+#poker .htlc-card button { flex:1; min-height:44px; }
+.htlc-tablet { display:flex; justify-content:center; padding:18px 12px; background:linear-gradient(170deg,#6f7c80,#4e5a5f 60%,#3c4649); border:3px solid #2c3437; border-radius:10px; box-shadow:inset 0 2px 0 #ffffff2e, inset 0 -3px 0 #0005; }
+.htlc-tablet .sign { display:block; height:34px; width:auto; max-width:100%; color:#1f2729; filter:drop-shadow(0 1px 0 #ffffff40); }
+#htlc-pay p { text-align:center; }
 
 /* Keep secondary table information in the same dialog on every screen. */
 .poker-focus .poker-table-layout { display:block;max-width:1050px;margin-inline:auto; }

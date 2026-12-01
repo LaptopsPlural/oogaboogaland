@@ -2116,6 +2116,23 @@
               <details class="poker-rules"><summary>How to play</summary><p>Make the best five-card hand from your two private cards and the five community cards. Check when no bet is owed, call to match, raise to increase the bet, or fold to leave this hand.</p><p>The bet amount is your total for this round. Presets only choose an amount. All-ins create side pots; ties split pots. Banana chips are free, have no cash value and cannot be bought, transferred or redeemed. No rake.</p><p>Walk the floor asks before giving up your seat. In practice, Leave seat during a hand checks or folds your remaining turns and releases the seat afterward. Live players must stay connected after folding and leave between hands.</p><p>Live contributions and betting turns have a 90-second deadline. If it expires, the hand cancels and committed chips return. Signed-in recovery works on the same browser and device: reconnect before the deadline. Anonymous local-service keys are lost on reload. Use Forget recovery after standing to remove saved keys.</p><p>Voice follows the table you watch. Walking returns to floor voice. Spectators can join table conversations; private cards remain hidden.</p></details></div></section>
         <div class="poker-sheet-content"></div>
       </dialog>
+      <!-- Cold Storage's frozen coin (scene-poker.js, poker-hud.js `htlc`): the padlock opens for the words whose SHA-256 it
+           shows, checked on this page; the card after it is pretend, carved words with nothing a wallet could read. -->
+      <dialog class="htlc-card" id="htlc-lock" aria-labelledby="htlc-lock-title" aria-describedby="htlc-lock-help">
+        <h3 id="htlc-lock-title">Frosted padlock</h3>
+        <p id="htlc-lock-help">It opens for the word whose SHA-256 is frosted on it.</p>
+        <p class="htlc-hash" data-htlc="hash"></p>
+        <form data-htlc="form" autocomplete="off">
+          <input data-htlc="input" type="text" maxlength="64" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Preimage" placeholder="Preimage">
+          <p class="htlc-wrong" data-htlc="wrong" role="status" aria-live="polite" hidden></p>
+          <div><button type="submit" class="poker-primary">Unlock</button><button type="button" data-htlc="close">Close</button></div>
+        </form>
+      </dialog>
+      <dialog class="htlc-card" id="htlc-pay" tabindex="-1" aria-labelledby="htlc-pay-title" aria-describedby="htlc-pay-note">
+        <h3 class="htlc-tablet" id="htlc-pay-title"><span data-sign>PAY 1 SAT</span></h3>
+        <p id="htlc-pay-note">Pretend payment · nothing is sent</p>
+        <div><button type="button" class="poker-primary" data-htlc="pay">Pay 1 pretend sat</button></div>
+      </dialog>
     </div>
     <!-- The donation dialog (#donation-popup) is built here by donation-popup.js, shared with Ooga Chat. -->
     <div id="factory-donation-fields" hidden></div>
@@ -3002,6 +3019,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/timechain-data.js" data-defer="timechain"></script>
   <script src="js/timechain-blocks.js" data-defer="timechain"></script>
   <script src="js/timechain-charts.js" data-defer="timechain"></script>
+  <script src="js/satoshi-figure.js"></script>
   <script src="js/timechain-room-models.js" data-defer="timechain"></script>
   <script src="js/model-viewer.js" data-defer="timechain"></script>
   <script src="js/timechain-room-planetarium.js" data-defer="timechain"></script>

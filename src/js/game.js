@@ -486,7 +486,8 @@
       else return;
       save(state);
     };
-    const api = { state, recordDen, recordDenWin, expireDenWins, resetAll, recordDonation, rememberHandle, tipsWithin, recordHandFed, recordRace, recordCup, recordJump, recordDrop, recordOrbit, recordBlock, recordMine, recordRaid, raidUnlocked, setRaidCheat, setRaidStart, settleRaid, recordCloudHopper, playCloudHopper, cloudHopperBest, cloudHopperPlayer, recordArcade, arcadeBest, addTickets, spendTickets, redeem, setOrbitBuild, setIdentity, forecast, formatDuration };
+    const coldStorageOpen = () => { const den = state.emberDen; return den.pass || den.bigWin || den.visits >= 21; };
+    const api = { state, recordDen, coldStorageOpen, recordDenWin, expireDenWins, resetAll, recordDonation, rememberHandle, tipsWithin, recordHandFed, recordRace, recordCup, recordJump, recordDrop, recordOrbit, recordBlock, recordMine, recordRaid, raidUnlocked, setRaidCheat, setRaidStart, settleRaid, recordCloudHopper, playCloudHopper, cloudHopperBest, cloudHopperPlayer, recordArcade, arcadeBest, addTickets, spendTickets, redeem, setOrbitBuild, setIdentity, forecast, formatDuration };
     return api;
   };
   BL.game = { create, RAID_CHEATS, RAID_LOOKS, RAID_STAGES, raidCheated, ARCADE_KINDS: Object.keys(ARCADE_MAX), SATS_PER_BANANA, bananasFor, formatLarge, formatThree, formatFeeRate };

@@ -62,6 +62,14 @@
   // Where whoever walked in stands: a step inside the gate, facing the core (yaw 0 turns the Ooga to PI), seen over
   // its shoulder looking horizontally across the hall.
   const ARRIVAL = { yaw: 0, pitch: 0, dist: FOLLOW.max, position: { x: 0, y: LAYOUT.entrance.y, z: LAYOUT.entrance.z + 1 } };
+  // In by the bolt from the poker room's ice cave (place "conduit"): out at the foot of Channel C's conduit, on its
+  // deck CONDUIT_OUT into the hall from the capacitor the conduit rises from (CONDUIT_CAP in from the bay's station, as
+  // factory-models.js seats the conduit; the widest Ooga clear there, with 1.2 m free every way it can walk), facing the
+  // hall, with a hop of CONDUIT_HOP seconds that the crew's own jump settles onto the deck. It stands CONDUIT_ASIDE
+  // toward the deck's front, so the view over its shoulder clears the capacitor behind it.
+  const CONDUIT_BAY = LAYOUT.bays[2], CONDUIT_SIDE = Math.sign(CONDUIT_BAY.x), CONDUIT_CAP = 1.2, CONDUIT_OUT = 2, CONDUIT_ASIDE = 1.35, CONDUIT_HOP = 0.4;
+  const CONDUIT_ARRIVAL = { yaw: -CONDUIT_SIDE * Math.PI / 2 - Math.PI, pitch: ARRIVAL.pitch, dist: ARRIVAL.dist,
+    position: { x: FM.stationX(CONDUIT_BAY) - CONDUIT_SIDE * (CONDUIT_CAP + CONDUIT_OUT), y: CONDUIT_BAY.y, z: FM.stationZ(CONDUIT_BAY) + CONDUIT_ASIDE } };
   // The Lightning Jet Hangar's door, while the hangar is open (`FM.hangarEntry`): its shield's opening in the door's
   // frame, as wide as the arch, in the hall's cyan; and where whoever comes back out of the hangar stands, on the landing
   // before the door facing back along the walkway, the view toward the doorway behind it, far enough out (OUT_SLACK)
@@ -189,6 +197,8 @@
   let shared = null, feed = null, mock = null, unsubscribe = null, leaving = false, exitHeld = false, toHangar = false, hangarHeld = false, dust = null;
   // The Ooga the visitor walked in as: one playable actor from the shared crew, and the world it carries.
   let people = null, avatar = null, playerWorld = null, unsubscribeAccount = null, remotes = null, footsteps = null;
+  // Whether this visit came in out of Channel C's conduit (CONDUIT_ARRIVAL).
+  let conduitIn = false;
   // The hall's sound (factory-audio.js): what its bed follows, written in place each frame, and where its machines,
   // Kortik's board and the hall's other stations stand.
   let audio = null;
@@ -1987,7 +1997,13 @@
       // shield, it comes on through the gate's in its light instead, and walks on to that step.
       if (crossing) walkIn(crossing);
       else if (fromHangar && scene.hangar) walkInHangar(fromHangar);
-      else {
+      else if (ctx.place === "conduit") {
+        const p = CONDUIT_ARRIVAL.position;
+        pilot.navigate(CONDUIT_ARRIVAL);
+        avatar.hopV = BL.pilot.WALK.gravity * CONDUIT_HOP / 2; avatar.jumps = 1;
+        fx.burst(p.x, p.y + 1, p.z, 16, SPARKS_CYAN, 2.6);
+        conduitIn = true;
+      } else {
         const stood = stoodAt(ctx);
         pilot.navigate(stood ? { yaw: stood.yaw - Math.PI, pitch: arrival.pitch, dist: arrival.dist, position: stood } : arrival);
       }
@@ -2002,6 +2018,7 @@
     footsteps = BL.footsteps.create();
     // The hall's own sound: its machines at work and every event where it happens (factory-audio.js).
     audio = BL.factoryAudio.create(SPOTS);
+    if (conduitIn) audio.cue("portal", CONDUIT_ARRIVAL.position.x, CONDUIT_ARRIVAL.position.y + 1.2, CONDUIT_ARRIVAL.position.z);
     lightUp();
     LIGHT_BASE.set(RENDER_OPTS.lights);
 
@@ -2044,7 +2061,8 @@
     factoryScene.input = input;
     factoryScene.debug = {
       hud, camera, controls: pilot.controls, pilot, crew: people, cavemen: people ? people.cavemen : null, demoTip, fx,
-      factory: { node: shared, feed, mock, greeter, kortik, walk, get audio() { return audio; }, get scene() { return scene; }, simulate(seconds, dt = 1 / 30) { for (let t = 0; t < seconds; t += dt) shared.tick(dt); } }
+      factory: { node: shared, feed, mock, greeter, kortik, walk, get audio() { return audio; }, get scene() { return scene; }, simulate(seconds, dt = 1 / 30) { for (let t = 0; t < seconds; t += dt) shared.tick(dt); } },
+      conduit: { bay: CONDUIT_BAY.letter, at: CONDUIT_ARRIVAL.position, get arrived() { return conduitIn; } }
     };
   };
 
@@ -2556,6 +2574,7 @@
     hud.closeBoard();
     hud.dispose();
     scene = shared = feed = mock = hud = hooks = input = pilot = fx = agentPlay = dust = people = avatar = playerWorld = canvas = null;
+    conduitIn = false;
     factoryScene.input = factoryScene.debug = null;
     return { targets: count };
   };

@@ -698,6 +698,13 @@
   // (door-ready.js), and the meshes that has uploaded so far, which the island keeps live until the hall's visit does.
   const FACTORY_NEAR2 = 225, factoryWarm = new Set();
   let factoryReady = null;
+  // ₿IFRÖST's secret way, the glowing ring under the islet's back (bifrost-isle.js `secret`): a played Ooga jetting up
+  // into it while Cold Storage is open is held there (`cave`, at x, feet, z) while the poker room's code is readied
+  // (`pokerReady`, door-ready.js), `wait` seconds at most as at the Factory's shield, then goes to Cold Storage; while it
+  // is sealed it says so once (`sealed`) until the Ooga next stands on ground.
+  const secretWay = { cave: null, x: 0, feet: 0, z: 0, wait: 0, sealed: false };
+  // Never warmed with `approach()`: the poker room has no warm steps today, so nearing the disc only prefetches its code.
+  let pokerReady = null;
   // Tess, the island's guide, for the visit (`hub-guide.js`).
   let islandGuide = null;
   let reuseHub = false, heldHub = false, heldDebug = null;
@@ -3530,7 +3537,7 @@
   // solid; the field, the deck's light and the dressing are not. The field and its window hang in their own group straight
   // under the root, in the portal's frame, as the factory's do.
   const buildBifrostIsle = function* (archLamp, slice) {
-    const I = BL.bifrostIsle, site = I.site(I.spot(island)), p = site.portal;
+    const I = BL.bifrostIsle, site = I.site(I.spot(island), renderer.kind === "canvas2d"), p = site.portal;
     for (const node of site.roots) addChild(root, node);
     placed.push(...site.roots);
     addTerrainSection(site.islet.geometry.cutawaySource, site.node, site.node.position.y);
@@ -7090,7 +7097,9 @@
       else BL.bifrostIsle.update(b.site, dt, b.effectsTime, NaN, NaN, NaN);
     }
     b.heimdall.update(dt, elapsed, at ? at.x : orbit.tx, at ? at.y - player.baseY : orbit.ty, at ? at.z : orbit.tz, !!player);
+    if (secretWay.cave) return secretHold(dt, player);
     if (!player || entering || bifrostWalk?.active || copyOn) return;
+    if (BL.scenes.poker && secretPortal(player)) return;
     const sr = Math.sin(p.ry), cr = Math.cos(p.ry);
     const along = (at.x - p.x) * sr + (at.z - p.z) * cr, across = (at.x - p.x) * cr - (at.z - p.z) * sr;
     const feet = at.y - player.baseY - p.floorY;
@@ -7102,6 +7111,49 @@
     b.snap = true;
     pilot.controls.reset(); input.reset(); pilot.setActive(false); hud.tooltip.hide();
     go("bifrost");
+  };
+  // The secret way under ₿IFRÖST's islet: only a played Ooga on its jetpack, thrusting and rising, with its body's middle
+  // within the disc's radius of its axis and a metre of its face, goes in. Cold Storage open, it is held there as the
+  // poker room readies; sealed, one line says so, once until the Ooga stands on ground, and the fall goes on as ever.
+  const secretPortal = (player) => {
+    const q = bifrostIsle.site.secret, s = secretWay, p = player.root.position, feet = p.y - player.baseY;
+    if (player.hop === 0 && player.hopV <= 0) s.sealed = false;
+    const dx = p.x - q.x, dy = feet + player.bodyHeight / 2 - q.y, dz = p.z - q.z, along = dx * q.nx + dy * q.ny + dz * q.nz, d2 = dx * dx + dy * dy + dz * dz;
+    const open = game.coldStorageOpen();
+    if (open && d2 <= 225) BL.deferred.prefetchScene("poker");
+    if (Math.abs(along) > 1 || d2 - along * along > q.radius * q.radius || !player.jet || !player.jet.thrust || player.hopV <= 0) return false;
+    if (!open) {
+      if (!s.sealed) { s.sealed = true; hud.toast("Cold Storage is still sealed"); }
+      return false;
+    }
+    s.cave = player; s.x = p.x; s.feet = feet; s.z = p.z; s.wait = 0;
+    entering = true;
+    world.pilot = player.traits.name;
+    pilot.controls.reset(); input.reset(); pilot.setActive(false); hud.tooltip.hide();
+    pokerReady.commit();
+    return true;
+  };
+  // Held at the disc until the poker room is ready, then into Cold Storage, held through the switch as at the gate; code
+  // that fails to arrive, or a wait that runs out, says so and gives the Ooga back where it hangs.
+  const secretHold = (dt, player) => {
+    const s = secretWay, cave = s.cave, p = cave.root.position, lift = s.feet - (p.y - cave.baseY), G = BL.factoryWindow.GLIDE;
+    if (player !== cave) return secretLetGo(false);
+    cave.hop = Math.max(0, cave.hop + lift); p.y += lift; p.x = s.x; p.z = s.z;
+    cave.hopV = cave.leap.vx = cave.leap.vz = 0;
+    pokerReady.step(G.hurry);
+    s.wait += dt;
+    if (pokerReady.ready && !game.coldStorageOpen()) secretLetGo(false);
+    else if (pokerReady.ready) {
+      s.cave = null;
+      bifrostDeparting = true;
+      if (!go("poker", "cold-storage", true)) secretLetGo(false);
+    } else if (pokerReady.failed || s.wait > G.wait) secretLetGo(!BL.deferred.stale);
+  };
+  const secretLetGo = (say) => {
+    secretWay.cave = null; secretWay.wait = 0; world.pilot = null;
+    entering = bifrostDeparting = false;
+    pilot.controls.reset(); input.reset(); pilot.setActive(true);
+    if (say) hud.toast("Cold Storage could not be opened · try again");
   };
   // The Lightning Factory looks back out through its own end of this tunnel, so on the way in the island is
   // photographed once from the shield, looking out, while the screen is dark: the mouth's own dressing is hidden,
@@ -12462,6 +12514,7 @@
     if (bifrostIsle) {
       const b = bifrostIsle, p = b.site.portal, h = b.site.heimdall;
       b.phase = BL.labPhase.create(b.group, p, p.opening, p.fieldZ, BIFROST_TINT);
+      pokerReady = BL.doorReady.create({ code: "poker-scene", scope: "poker" });
       b.heimdall = BL.bifrostHeimdall.create({ parent: root, x: h.x, y: h.y, z: h.z, heading: h.heading, fx });
       placed.push(b.heimdall.root, b.heimdall.plinth);
       cloudOffMap.push(b.heimdall.root, b.heimdall.plinth);
@@ -13263,6 +13316,7 @@
     hubScene.debug.tess = islandGuide;
     hubScene.debug.factoryReady = factoryReady;
     hubScene.debug.factoryWalk = factoryWalk;
+    hubScene.debug.secretPortal = { get site() { return bifrostIsle ? bifrostIsle.site.secret : null; }, get sealedSaid() { return secretWay.sealed; }, get ready() { return pokerReady; } };
     hubScene.debug.petReactions = petReactions;
     // Tess wears every tier of her detail in her first frames, so each is on the GPU before she comes close: build
     // them here, a mesh a slice, rather than in her first frame.
@@ -13373,6 +13427,8 @@
     // approach readies again whatever it needs.
     if (factoryReady) factoryReady.reset();
     factoryWarm.clear();
+    if (pokerReady) pokerReady.reset();
+    secretWay.cave = null; secretWay.wait = 0; secretWay.sealed = false;
     if (reuseHub && !destroy) return suspendHub();
     // A den half built goes with the visit; its finished meshes are the builders' caches, released with the hub's.
     headquarters?.denSite.ready.reset();
@@ -13515,7 +13571,7 @@
     if (bcaMouth) bcaMouth.phase.dispose();
     if (arcadeMouth) arcadeMouth.entrance.dispose();
     if (labDoor) labDoor.entrance.dispose();
-    factoryMouth = factoryReady = arcadeMouth = labDoor = bcaMouth = coilCharge = null;
+    factoryMouth = factoryReady = pokerReady = arcadeMouth = labDoor = bcaMouth = coilCharge = null;
     if (bifrostIsle) {
       if (bifrostIsle.window) bifrostIsle.window.dispose();
       bifrostIsle.phase.dispose();
