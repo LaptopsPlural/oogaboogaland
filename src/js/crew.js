@@ -1168,7 +1168,10 @@
   // is marked `flat`, its first child (a dish) is turned a quarter about z to lie flat with it (`layHangers`, which the
   // hammock calls before it measures what it lays) and, once it lies, lowered by the node's `flatDrop` (metres) to the
   // ground beside the weapon, until the weapon is taken up again. The child is found on the node itself, since a copied
-  // body copies its nodes. State is kept on the node; nothing allocates.
+  // body copies its nodes. Slung on the back, each is held still, hanging down the weapon's length and leaned HANG_SLUNG
+  // in toward its shaft. Its drag works against its swing about its pivot, not its motion through the world, so it
+  // follows the weapon as it is carried about and only sways a little behind it. State is kept on the node; nothing
+  // allocates.
   const HANG_LAID = 0.12;
   const layHangers = (cave) => {
     const list = cave.parts.hangers;
@@ -1180,10 +1183,23 @@
       if (list[i].flat) list[i].children[0].rotation.z = Math.PI / 2;
     }
   };
-  const HANG_DRAG = 2.4, HANG_MAX = 70 * Math.PI / 180, HANG_COS = Math.cos(HANG_MAX), HANG_SIN = Math.sin(HANG_MAX);
+  const HANG_DRAG = 7, HANG_MAX = 55 * Math.PI / 180, HANG_COS = Math.cos(HANG_MAX), HANG_SIN = Math.sin(HANG_MAX);
+  const HANG_SLUNG = 0.6, HANG_SLUNG_COS = Math.cos(HANG_SLUNG), HANG_SLUNG_SIN = Math.sin(HANG_SLUNG);
   const swingHangers = (cave, dt) => {
     const parts = cave.parts, list = parts.hangers, club = parts.club, W = club.world;
-    if (club.parent !== parts.armR && club.parent !== parts.armL && club.parent !== cave.root) {
+    if (club.parent === cave.root) {
+      for (let i = 0; i < list.length; i++) {
+        const node = list[i], p = node.position, turn = node.hangTurn || (node.hangTurn = math.quat.create());
+        node.scale.x = 1;
+        if (node.flat) { node.children[0].rotation.z = 0; node.children[0].position.x = 0; }
+        if (node.hangAt) node.hangAt[6] = 0;
+        const out = Math.hypot(p.x, p.z) || 1, mx = p.x / out * HANG_SLUNG_SIN, mz = p.z / out * HANG_SLUNG_SIN;
+        math.quat.fromAxisAngle(turn, mz / HANG_SLUNG_SIN, 0, -mx / HANG_SLUNG_SIN, Math.atan2(HANG_SLUNG_SIN, HANG_SLUNG_COS));
+        node.quaternion = turn;
+      }
+      return;
+    }
+    if (club.parent !== parts.armR && club.parent !== parts.armL) {
       layHangers(cave);
       // The weapon lies on its broad face, its x standing up or down: the dish goes down, whichever that is.
       const down = W[1] > 0 ? -1 : 1;
@@ -1196,10 +1212,13 @@
       const node = list[i], p = node.position, length = node.hang * sy;
       node.scale.x = 1;
       if (node.flat) { node.children[0].rotation.z = 0; node.children[0].position.x = 0; }
-      const at = node.hangAt || (node.hangAt = new Float64Array(7)), turn = node.hangTurn || (node.hangTurn = math.quat.create());
+      const at = node.hangAt || (node.hangAt = new Float64Array(10)), turn = node.hangTurn || (node.hangTurn = math.quat.create());
       const px = W[0] * p.x + W[4] * p.y + W[8] * p.z + W[12], py = W[1] * p.x + W[5] * p.y + W[9] * p.z + W[13], pz = W[2] * p.x + W[6] * p.y + W[10] * p.z + W[14];
-      if (!at[6] || Math.hypot(at[0] - px, at[1] - py, at[2] - pz) > length * 3) { at[3] = at[0] = px; at[4] = at[1] = py - length; at[5] = at[2] = pz; }
-      const nx = at[0] + (at[0] - at[3]) * keep, ny = at[1] + (at[1] - at[4]) * keep - CHUK_FALL * step * step, nz = at[2] + (at[2] - at[5]) * keep;
+      if (!at[6] || Math.hypot(at[0] - px, at[1] - py, at[2] - pz) > length * 3) { at[3] = at[0] = px; at[4] = at[1] = py - length; at[5] = at[2] = pz; at[7] = px; at[8] = py; at[9] = pz; }
+      // Its swing is what it moves less what its pivot moved; the drag takes from that, and the rest it follows.
+      const mx0 = px - at[7], my0 = py - at[8], mz0 = pz - at[9], follow = 1 - keep;
+      const nx = at[0] + (at[0] - at[3]) * keep + mx0 * follow, ny = at[1] + (at[1] - at[4]) * keep + my0 * follow - CHUK_FALL * step * step, nz = at[2] + (at[2] - at[5]) * keep + mz0 * follow;
+      at[7] = px; at[8] = py; at[9] = pz;
       let dx = nx - px, dy = ny - py, dz = nz - pz;
       const far = Math.hypot(dx, dy, dz) || 1;
       dx /= far; dy /= far; dz /= far;
