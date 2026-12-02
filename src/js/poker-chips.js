@@ -14,10 +14,17 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene, P = BL.pokerModels, R = BL.pokerRules;
   // The mockup's chips (#957): ivory 1, red 5, green 25, charcoal 100, purple 500, each a body in its colour with six
-  // edge spots and a raised inlay.
-  const DENOMS = Object.freeze([1, 5, 25, 100, 500]), N = DENOMS.length, TOP = DENOMS[N - 1];
-  const COLORS = Object.freeze(["#e7dfca", "#b83939", "#278d68", "#252b32", "#7547a0"]), SPOTS = ["#3a5ea8", "#f1eadc", "#f1eadc", "#e3bd52", "#f1eadc"];
+  // edge spots and a raised inlay; and the high chips, yellow 1K, orange 5K and black-and-gold 10K (`HIGH`), dressed
+  // up: a raised rim and a ring round the inlay, eight edge spots and a ring of pips, the 10K's gold lit.
+  const DENOMS = Object.freeze([1, 5, 25, 100, 500, 1000, 5000, 10000]), N = DENOMS.length, TOP = DENOMS[N - 1];
+  const COLORS = Object.freeze(["#e7dfca", "#b83939", "#278d68", "#252b32", "#7547a0", "#eab72a", "#f07d12", "#111115"]), SPOTS = ["#3a5ea8", "#f1eadc", "#f1eadc", "#e3bd52", "#f1eadc"];
   const INLAY = ["#d9d1bf", "#e9dfcb", "#e9dfcb", "#cfc6b3", "#e9dfcb"];
+  const HIGH = [
+    { rim: "#fff1c2", spot: "#fff6dc", inlay: "#fff6dc", pip: "#1b1b1f", ink: "#1b1b1f", inkGlow: 0, glow: 0 },
+    { rim: "#ffd35a", spot: "#fff3dc", inlay: "#fff3dc", pip: "#3b1d08", ink: "#a8460a", inkGlow: 0, glow: 0.15 },
+    { rim: "#e6b53c", spot: "#e6b53c", inlay: "#1a1a20", pip: "#e6b53c", ink: "#f2c64e", inkGlow: 0.6, glow: 0.4 }];
+  // The value as printed: 1K, 5K and 10K past a thousand.
+  const label = d => DENOMS[d] >= 1000 ? DENOMS[d] / 1000 + "K" : String(DENOMS[d]);
   // The value printed on the inlay's top in the signs' 3x5 digits, in the chip's own colour (the ivory 1's in its spots'
   // blue, which shows on the pale inlay): NUM_W of the inlay's width at most, each glyph cell NUM_PX of the chip's
   // radius, a hair (NUM_H) proud of the inlay and under a chip GAP over it.
@@ -33,34 +40,50 @@
   // chip); a bet is the fewest chips (`greedy`). Past TOTAL a table goes `dense` (every bucket the fewest chips), which
   // the pool holds up to MAX_TOTAL, at least the rules' FELT_MAX, the most chips any table can hold.
   const TOTAL = R.SEATS * R.BUY_IN, SPREAD = [0, 8, 8, 6];
-  const spread = (v, out) => {
+  // A table's bet step (`pokerRules.unitOf`, `step`): no colour at or under it is added for show, so a higher-blind
+  // table's stacks and pots carry no 1s or 5s but those an amount needs.
+  const spread = (v, out, step = 1) => {
     let r = v;
     for (let d = 0; d < N - 1; d++) {
       const ratio = DENOMS[d + 1] / DENOMS[d];
       let c = (r % DENOMS[d + 1]) / DENOMS[d];
-      const extra = SPREAD[d] > c ? Math.floor((SPREAD[d] - c) / ratio) : 0, room = Math.floor((r - c * DENOMS[d]) / DENOMS[d + 1]);
+      const extra = DENOMS[d] > step && SPREAD[d] > c ? Math.floor((SPREAD[d] - c) / ratio) : 0, room = Math.floor((r - c * DENOMS[d]) / DENOMS[d + 1]);
       c += (extra < room ? extra : room) * ratio;
       out[d] = c; r -= c * DENOMS[d];
     }
     out[N - 1] = r / TOP;
     return out;
   };
-  const greedy = (v, out) => {
+  // The fewest chips under colour `t`, the highest the amount holds at least `few` of (or under the top colour, for an
+  // amount too small for that many of the 5s).
+  const capped = (v, out, few) => {
+    let t = N - 1;
+    while (t > 0 && v < few * DENOMS[t]) t--;
+    if (t === 0) t = N - 1;
     let r = v;
-    for (let d = N - 1; d >= 0; d--) { out[d] = Math.floor(r / DENOMS[d]); r -= out[d] * DENOMS[d]; }
+    for (let d = N - 1; d >= 0; d--) { out[d] = d > t ? 0 : Math.floor(r / DENOMS[d]); r -= out[d] * DENOMS[d]; }
     return out;
   };
+  // A bet: the fewest chips, in colours it holds at least two of, so a pushed stack's chips go in as they are (a 1,000
+  // all in as two 500s, not one 1K).
+  const greedy = (v, out) => capped(v, out, 2);
   // The most chips below the top colour either composition ever gives, worked out once over every amount to TOTAL.
-  const lowMax = fn => { const c = new Int32Array(N); let most = 0; for (let v = 0; v <= TOTAL; v++) { fn(v, c); let n = 0; for (let d = 0; d < N - 1; d++) n += c[d]; if (n > most) most = n; } return most; };
+  const lowMax = fn => { const c = new Int32Array(N); let most = 0; for (let v = 0; v <= Math.max(TOTAL, TOP - 1); v++) { fn(v, c); let n = 0; for (let d = 0; d < N - 1; d++) n += c[d]; if (n > most) most = n; } return most; };
   const SPREAD_LOW = lowMax(spread), GREEDY_LOW = lowMax(greedy);
+  // Past TOTAL (`dense`) a stack or a pot stands as a stack: in the highest colour it holds at least FEW of, the rest
+  // the fewest chips under it, so 10,000 is ten 1Ks rather than one 10K; one too small for five 5s the fewest chips.
+  // A bet is always the fewest chips.
+  const FEW = 5;
+  const stacked = (v, out) => capped(v, out, FEW);
+  // The most chips a dense pile or bet ever holds, over every amount to the rules' FELT_MAX.
+  const DENSE_MOST = (() => { const c = new Int32Array(N); let most = 0; for (let v = 0; v <= R.FELT_MAX; v++) for (let f = 0; f < 2; f++) { (f ? greedy : stacked)(v, c); let n = 0; for (let d = 0; d < N; d++) n += c[d]; if (n > most) most = n; } return most; })();
   // The pool, the larger of two cases, each with SPARE for chips still shrinking away: up to TOTAL, nine stacks and
-  // eight pots spread, nine bets greedy and every top chip at the table; dense, every bucket greedy and the top chips of
-  // FELT_MAX. MAX_TOTAL is what the pool holds dense.
+  // eight pots spread, nine bets greedy and every top chip at the table; dense, every bucket its most. It holds any
+  // table to MAX_TOTAL, the rules' FELT_MAX.
   const SPARE = 48;
-  const CAP = Math.max(SEATS * SPREAD_LOW + POTS * SPREAD_LOW + SEATS * GREEDY_LOW + TOTAL / TOP, BUCKETS * GREEDY_LOW + Math.ceil(R.FELT_MAX / TOP)) + SPARE;
-  const MAX_TOTAL = (CAP - SPARE - BUCKETS * GREEDY_LOW) * TOP;
-  if (MAX_TOTAL < R.FELT_MAX) throw new Error("Poker chips: the pool must hold a table's most chips");
-  const compose = (b, v, dense, out) => (b >= BET && b < POT || dense ? greedy : spread)(v, out);
+  const CAP = Math.max(SEATS * SPREAD_LOW + POTS * SPREAD_LOW + SEATS * GREEDY_LOW + Math.ceil(TOTAL / TOP), BUCKETS * DENSE_MOST) + SPARE;
+  const MAX_TOTAL = R.FELT_MAX;
+  const compose = (b, v, dense, out, step = 1) => b >= BET && b < POT ? greedy(v, out) : dense ? stacked(v, out) : spread(v, out, step);
 
   // Stacking styles (pokerRules.STYLES of them, #957), laid out by pokerModels.ZONES.styles, by key in style order:
   // Five stacks (`rows`), Two towers (`towers`) and One tower (`tower`). Each colour stands in one column of its style
@@ -83,28 +106,50 @@
   // Chip geometry: one cached mesh per colour, so each colour is one draw call. Built at room size; lite (Canvas 2D)
   // drops the spots and uses fewer sides.
   const geometry = M.cached(() => {
+    // The printed value's glyphs, centred on the inlay a run of cells at a time, read from the chip's +z side, each cell
+    // `px` across and its top at `y`.
+    const numeral = (parts, d, px, y, color, emissive) => {
+      const text = label(d), G = BL.signGlyphs.SIGN_GLYPHS;
+      let cols = -1; for (const ch of text) cols += G[ch][0].length + 1;
+      let x = -cols / 2;
+      for (const ch of text) {
+        const glyph = G[ch], w = glyph[0].length;
+        for (let row = 0; row < 5; row++) for (let col = 0; col < w; col++) {
+          if (glyph[row][col] !== "1" || col > 0 && glyph[row][col - 1] === "1") continue;
+          let run = 1; while (col + run < w && glyph[row][col + run] === "1") run++;
+          const x0 = (x + col) * px, z0 = (row - 2.5) * px;
+          parts.push(M.box({ w: run * px, h: NUM_H, d: px, color, emissive, offset: { x: x0 + run * px / 2, y: y + NUM_H / 2, z: z0 + px / 2 } }));
+        }
+        x += w + 1;
+      }
+    };
     const make = lite => DENOMS.map((_, d) => {
-      const segments = lite ? 10 : 20, r = CHIP_R, h = CHIP_H, inR = r * 0.62, lip = h * 0.06;
+      const segments = lite ? 10 : d >= 5 ? 28 : 20, r = CHIP_R, h = CHIP_H, lip = h * 0.06, o = HIGH[d - 5];
       // The inlay stands lip proud of the body but within CHIP_H, so a chip GAP over it never cuts into it.
+      if (o) {
+        const inR = r * 0.6, g = o.glow, parts = [
+          M.lathe({ segments, profile: [[0, 0], [r, 0], [r, h - lip], [r * 0.95, h - lip]], color: COLORS[d] }),
+          M.lathe({ segments, profile: [[r * 0.95, h - lip], [r * 0.95, h - lip * 0.3], [r * 0.84, h - lip * 0.3], [r * 0.84, h - lip]], color: o.rim, emissive: g }),
+          M.lathe({ segments, profile: [[r * 0.84, h - lip], [inR, h - lip]], color: COLORS[d] }),
+          M.lathe({ segments, profile: [[inR, h - lip], [inR, h], [inR * 0.9, h]], color: o.rim, emissive: g }),
+          M.lathe({ segments, profile: [[inR * 0.9, h], [0, h]], color: o.inlay })];
+        if (!lite) {
+          for (let k = 0; k < 8; k++) parts.push(M.turnedY(M.box({ w: r * 0.22, h: h * 0.84, d: SPOT_D, color: o.spot, emissive: g, offset: { x: 0, y: h * 0.5, z: r * Math.sqrt(1 - 0.11 * 0.11) - SPOT_D / 2 } }), k / 8 * Math.PI * 2));
+          for (let k = 0; k < 12; k++) parts.push(M.turnedY(M.box({ w: r * 0.06, h: NUM_H, d: r * 0.1, color: o.pip, emissive: g, offset: { x: 0, y: h - lip + NUM_H / 2, z: r * 0.72 } }), (k + 0.5) / 12 * Math.PI * 2));
+          let cols = -1; for (const ch of label(d)) cols += BL.signGlyphs.SIGN_GLYPHS[ch][0].length + 1;
+          numeral(parts, d, Math.min(r * NUM_PX, inR * 1.5 / cols), h, o.ink, o.inkGlow);
+        }
+        const geo = M.merge(...parts); geo.castShadow = false;
+        return geo;
+      }
+      const inR = r * 0.62;
       const parts = [M.lathe({ segments, profile: [[0, 0], [r, 0], [r, h - lip], [inR, h - lip]], color: COLORS[d] }),
         M.lathe({ segments, profile: [[inR, h - lip], [inR, h], [0, h]], color: INLAY[d] })];
       if (!lite) for (let k = 0; k < 6; k++) {
         const a = k / 6 * Math.PI * 2;
         parts.push(M.turnedY(M.box({ w: r * 0.26, h: h * 0.8, d: SPOT_D, color: SPOTS[d], offset: { x: 0, y: h * 0.5, z: r * Math.sqrt(1 - 0.13 * 0.13) - SPOT_D / 2 } }), a));
       }
-      if (!lite) {
-        // Each row of each digit's glyph a run of cells at a time, centred on the inlay, read from the chip's +z side.
-        const text = String(DENOMS[d]), G = BL.signGlyphs.SIGN_GLYPHS, px = r * NUM_PX, cols = text.length * 4 - 1;
-        for (let i = 0; i < text.length; i++) {
-          const glyph = G[text[i]];
-          for (let row = 0; row < 5; row++) for (let col = 0; col < 3; col++) {
-            if (glyph[row][col] !== "1" || col > 0 && glyph[row][col - 1] === "1") continue;
-            let run = 1; while (col + run < 3 && glyph[row][col + run] === "1") run++;
-            const x0 = (i * 4 + col - cols / 2) * px, z0 = (row - 2.5) * px;
-            parts.push(M.box({ w: run * px, h: NUM_H, d: px, color: INK[d], offset: { x: x0 + run * px / 2, y: h + NUM_H / 2, z: z0 + px / 2 } }));
-          }
-        }
-      }
+      if (!lite) numeral(parts, d, r * NUM_PX, h, INK[d], 0);
       const geo = M.merge(...parts); geo.castShadow = false;
       return geo;
     });
@@ -163,7 +208,7 @@
   // (POTS x SEATS) and returns the number of piles.
   const settleInto = (s, cur, out, award) => {
     out.fill(0); award.fill(0);
-    const res = s.result, refund = res.pots.length === 1 && !res.revealed ? res.pots[0].winners[0] : -1;
+    const res = s.result, refund = res.pots.length === 1 && !res.revealed ? res.pots[0].winners[0] : -1, unit = R.chipOf(s.blinds ? s.blinds[0] : R.SMALL);
     let piles = 0, last = null;
     for (let j = 0; j < SEATS; j++) if (s.seats[j]) out[j] = s.seats[j].stack - res.awards[j];
     for (let p = 0; p < res.pots.length; p++) {
@@ -174,9 +219,10 @@
       let k = piles - 1;
       if (!same && piles < POTS) { k = piles++; last = winners; }
       out[POT + k] += pot.amount;
-      const share = Math.floor(pot.amount / winners.length), odd = pot.amount % winners.length;
-      // `settle` lists a pot's winners from left of the button: the odd chips go to the first.
-      for (let n = 0; n < winners.length; n++) award[k * SEATS + winners[n]] += share + (n < odd ? 1 : 0);
+      const share = Math.floor(pot.amount / winners.length / unit) * unit;
+      // `settle` lists a pot's winners from left of the button: the odd chips go to the first, the table's smallest chip at a time.
+      let left = pot.amount - share * winners.length;
+      for (let n = 0; n < winners.length; n++) { const odd = left < unit ? left : unit; left -= odd; award[k * SEATS + winners[n]] += share + odd; }
     }
     if (refund >= 0) {
       const keep = Math.min(cur[BET + refund], res.awards[refund]);
@@ -223,8 +269,11 @@
     const style = new Uint8Array(SEATS), loose = new Int32Array(SEATS), sortAt = new Float64Array(SEATS), sortGap = new Float32Array(SEATS), sortLast = new Float64Array(SEATS).fill(-1e9);
     const flows = new Int32Array(3 * 96), comp = new Int32Array(N), gotLoose = new Uint8Array(SEATS), pile = new Int16Array(CAP);
     const stageAmount = new Int32Array(BUCKETS), stageAward = new Int32Array(POTS * SEATS), amounts = new Int32Array(BUCKETS);
-    const colCount = new Int32Array(N), colSeen = new Int32Array(N);
-    let clock = 0, seq = 0, rng = (index + 1) * 0x9e3779b1 >>> 0, potN = 0, dense = false, busy = 0, flowN = 0, used = 0, snapping = false;
+    const colCount = new Int32Array(N), colSeen = new Int32Array(N), colSlot = new Int8Array(N);
+    // Five stacks' places (its columns, by the colour each holds when all five are there): the near row's from the cards
+    // out, and the far row's from the cards out.
+    const ROWS_NEAR = Int8Array.of(0, 1, 2), ROWS_FAR = Int8Array.of(3, 4);
+    let step = 1, clock = 0, seq = 0, rng = (index + 1) * 0x9e3779b1 >>> 0, potN = 0, dense = false, busy = 0, flowN = 0, used = 0, snapping = false;
     let stagePending = false, stageAt = 0, stageHand = -1, stagePiles = 0;
     const stageIds = new Array(SEATS).fill(null);
     // The dealer's moves still to come, on the table's clock: the sweep's start and end (`sweepAt`, 0 for none), the
@@ -431,12 +480,27 @@
       const q = Z.seats[j].stack, at = COLUMN[style[j]], under = TOWER[style[j]], a = first[j], n = size[j];
       colCount.fill(0); colSeen.fill(0);
       for (let i = a; i < a + n; i++) if (sorted[list[i]]) colCount[den[list[i]]]++;
+      // Five stacks: the highest colours it holds always in the far row (two of four or more, one of two or three), the
+      // rest in the near row from the cards out, so a colour it lacks leaves the near row's outer end empty, not its own.
+      // Past five colours the near row holds the three lowest, the far row's first the next, and its last the rest, a
+      // tower with the higher above the lower.
+      const rows = style[j] === 0;
+      if (rows) {
+        let held = 0; for (let d = 0; d < N; d++) if (colCount[d]) held++;
+        const far = held <= 1 ? 0 : held <= 3 ? 1 : 2, near = held - far > 3 ? 3 : held - far;
+        for (let d = 0, r = 0; d < N; d++) {
+          if (!colCount[d]) { colSlot[d] = d < 5 ? d : 4; continue; }
+          colSlot[d] = r < near ? ROWS_NEAR[r] : ROWS_FAR[r - near < 1 ? r - near : 1]; r++;
+        }
+      } else for (let d = 0; d < N; d++) colSlot[d] = d;
       for (let i = a; i < a + n; i++) {
         const c = list[i]; if (!sorted[c]) continue;
         const d = den[c], below = under[d];
         let level = colSeen[d]++;
-        for (let k = 0; k < below.length; k++) level += colCount[below[k]];
-        target(c, toX(q, at[d][0], at[d][1]), FELT + level * STEP, toZ(q, at[d][0], at[d][1]), pw[c], 0, 0);
+        if (rows) { for (let k = 0; k < d; k++) if (colSlot[k] === colSlot[d]) level += colCount[k]; }
+        else for (let k = 0; k < below.length; k++) level += colCount[below[k]];
+        const p = at[colSlot[d]];
+        target(c, toX(q, p[0], p[1]), FELT + level * STEP, toZ(q, p[0], p[1]), pw[c], 0, 0);
       }
       messy(j, Z.seats[j].sort, 1, 0);
     };
@@ -487,7 +551,7 @@
       for (let b = 0; b < BUCKETS; b++) total += to[b];
       if (total > MAX_TOTAL) throw new Error("Poker chips: a table of " + total + " is past the most the pool shows exactly (" + MAX_TOTAL + ")");
       dense = total > TOTAL; potN = piles; gotLoose.fill(0);
-      for (let b = 0; b < BUCKETS; b++) { compose(b, to[b], dense, comp); for (let d = 0; d < N; d++) want[b * N + d] = comp[d]; delta[b] = to[b] - valueOf(b); amount[b] = to[b]; }
+      for (let b = 0; b < BUCKETS; b++) { compose(b, to[b], dense, comp, step); for (let d = 0; d < N; d++) want[b * N + d] = comp[d]; delta[b] = to[b] - valueOf(b); amount[b] = to[b]; }
       for (let f = 0; f < flowN; f++) { const a = flows[f * 3], b = flows[f * 3 + 1], v = flows[f * 3 + 2]; flow(a, b, v, snap, f); delta[a] += v; delta[b] -= v; }
       flowN = 0;
       // The flows the change implies, in order: pushes from stacks to bets, uncalled bets back, the sweep, chips
@@ -540,6 +604,7 @@
 
     // The rules' snapshot s for this table and the last one (`was`). `calm`: reduced motion, every change at once.
     const sync = (s, was, calm) => {
+      step = R.unitOf(s.blinds ? s.blinds[0] : R.SMALL);
       if (stagePending && (s.hand !== stageHand || !s.result)) runStage(calm);
       let restyled = false;
       for (let j = 0; j < SEATS; j++) { const st = s.seats[j] ? s.seats[j].style : 0; if (st !== style[j]) { style[j] = st; restyled = true; } }
@@ -678,6 +743,6 @@
       dispose: () => { for (const t of list) t.dispose(); list.length = 0; }
     };
   };
-  BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, CAP, MAX_TOTAL, SPREAD_LOW, GREEDY_LOW, STYLE_NAMES, STYLE_KEYS,
-    spread, greedy, compose, targets, settleInto, geometry, create });
+  BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, CAP, MAX_TOTAL, SPREAD_LOW, GREEDY_LOW, DENSE_MOST, FEW, STYLE_NAMES, STYLE_KEYS,
+    spread, greedy, stacked, compose, targets, settleInto, geometry, create });
 })();

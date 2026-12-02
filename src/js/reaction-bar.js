@@ -36,6 +36,85 @@
 
   const read = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
   const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* private window: kept for the page */ } };
+  // A row too narrow for all its buttons in a line (style.css: `.reaction-grid` scrolls sideways) fades into its card's
+  // edge under a chevron at each end that has more beyond it, the island's and Ooga Chat's emoji bars and Ember Den's
+  // emotes alike. `scrolling(scroller, grid)` puts the two chevrons in `scroller` (which holds `grid`) and wires them: a
+  // press pages that way by the whole buttons in view less one, landing on a button's edge and never past either end;
+  // a wheel scrolls it sideways; and a mouse drags it as a finger does, settling on the nearest button, or on either end
+  // within half a button of it (the click that ends a drag is swallowed by the long press's move rule, reaction-bar's
+  // own, or by `dragged`). Returns `syncMore`, which shows the chevrons the row's place calls for, and `dragged()`,
+  // true for a click that ended a drag.
+  const scrolling = (scroller, grid) => {
+    const more = document.createElement("button"), back = document.createElement("button");
+    more.type = "button"; more.className = "reaction-more"; more.hidden = true;
+    more.setAttribute("aria-label", "More reactions");
+    more.title = "More reactions";
+    more.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
+    back.type = "button"; back.className = "reaction-more reaction-back"; back.hidden = true;
+    back.setAttribute("aria-label", "Earlier reactions");
+    back.title = "Earlier reactions";
+    back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
+    scroller.append(back, more);
+    const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    const overflow = () => grid.scrollWidth - grid.clientWidth;
+    const step = () => { const cell = grid.firstElementChild; return cell ? cell.offsetWidth + (parseFloat(getComputedStyle(grid).columnGap) || 0) : 0; };
+    // The place for `left`: a button's edge, or either end within half a button of it.
+    const settle = (left) => { const max = overflow(), s = step(); return s <= 0 ? Math.max(0, Math.min(max, left)) : max - left < s / 2 ? max : left < s / 2 ? 0 : Math.min(max, Math.round(left / s) * s); };
+    const syncMore = () => {
+      const end = overflow() - grid.scrollLeft < 4, start = grid.scrollLeft < 4;
+      if (more.hidden !== end) more.hidden = end;
+      if (back.hidden !== start) back.hidden = start;
+    };
+    grid.addEventListener("scroll", syncMore, { passive: true });
+    if (typeof ResizeObserver === "function") new ResizeObserver(syncMore).observe(grid);
+    const page = (dir) => {
+      const s = step();
+      if (s <= 0) return;
+      const cells = Math.max(1, Math.floor(grid.clientWidth / s) - 1);
+      grid.scrollTo({ left: settle(Math.round(grid.scrollLeft / s) * s + dir * cells * s), behavior: calm() });
+    };
+    more.addEventListener("click", () => page(1));
+    back.addEventListener("click", () => page(-1));
+    grid.addEventListener("wheel", (e) => {
+      if (overflow() < 4 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      grid.scrollLeft += e.deltaY;
+    }, { passive: false });
+    // A mouse or pen drag (touch scrolls natively): past MOVE_PX the row follows the pointer with snapping held off. A
+    // press let go off the row before it dragged (never captured, so its pointerup went elsewhere) is dropped on its
+    // next move here, with the button no longer held.
+    let dragPointer = null, dragX = 0, dragLeft = 0, dragging = false, endedAt = -1;
+    grid.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch" || e.button !== 0 || e.isPrimary === false || overflow() < 4) return;
+      dragPointer = e.pointerId; dragX = e.clientX; dragLeft = grid.scrollLeft; dragging = false;
+    });
+    grid.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== dragPointer) return;
+      if (!(e.buttons & 1)) { if (!dragging) dragPointer = null; return; }
+      const dx = e.clientX - dragX;
+      if (!dragging) {
+        if (Math.abs(dx) <= MOVE_PX) return;
+        dragging = true;
+        grid.dataset.dragging = "true";
+        grid.setPointerCapture(e.pointerId);
+      }
+      grid.scrollLeft = dragLeft - dx;
+    });
+    const endDrag = (e) => {
+      if (e.pointerId !== dragPointer) return;
+      dragPointer = null;
+      if (!dragging) return;
+      dragging = false; endedAt = e.timeStamp;
+      const left = grid.scrollLeft;
+      delete grid.dataset.dragging;
+      grid.scrollLeft = left;
+      grid.scrollTo({ left: settle(left), behavior: calm() });
+    };
+    grid.addEventListener("pointerup", endDrag);
+    grid.addEventListener("pointercancel", endDrag);
+    return { syncMore, dragged: (e) => endedAt >= 0 && e.timeStamp - endedAt < 400 };
+  };
+
   // One emoji bar set over one connection (`net`: the island's net.js, or a page's own with the same shape).
   const create = (net) => {
     let slots = P.DEFAULTS.slice(), tone = 0, heart = 0, persistent = P.HAND;
@@ -92,80 +171,18 @@
       divider.className = "reaction-divider"; divider.setAttribute("aria-hidden", "true");
       hand.dataset.slot = String(PERSISTENT);
       hand.type = "button"; hand.className = "reaction reaction-hand"; hand.setAttribute("aria-pressed", "false");
-      // Where the bar is too narrow for the ten in a row (style.css: one row that scrolls), the row fades into the
-      // card's edge under a chevron at each end that has more beyond it: a press pages that way, a wheel scrolls it
-      // sideways, and a mouse drags it as a finger does (the click that ends a drag is swallowed by the long press's
-      // move rule below).
-      const scroller = document.createElement("div"), more = document.createElement("button"), back = document.createElement("button");
+      const scroller = document.createElement("div");
       scroller.className = "reaction-scroll";
-      more.type = "button"; more.className = "reaction-more"; more.hidden = true;
-      more.setAttribute("aria-label", "More reactions");
-      more.title = "More reactions";
-      more.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>';
-      back.type = "button"; back.className = "reaction-more reaction-back"; back.hidden = true;
-      back.setAttribute("aria-label", "Earlier reactions");
-      back.title = "Earlier reactions";
-      back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>';
-      scroller.append(grid, back, more);
-      const overflow = () => grid.scrollWidth - grid.clientWidth;
-      const syncMore = () => {
-        const end = overflow() - grid.scrollLeft < 4, start = grid.scrollLeft < 4;
-        if (more.hidden !== end) more.hidden = end;
-        if (back.hidden !== start) back.hidden = start;
-      };
+      scroller.append(grid);
+      const { syncMore } = scrolling(scroller, grid);
       grid.addEventListener("scroll", () => {
-        syncMore();
         // A follower's own scroll (or one clamped short by a narrower row) is never passed back.
         if (grid.style.scrollSnapType === "none" || Math.abs(grid.scrollLeft - offset) < 1 || !grid.clientWidth) return;
         offset = grid.scrollLeft;
         for (const other of bars) if (other.grid !== grid) follow(other.grid);
       }, { passive: true });
       if (typeof ResizeObserver === "function") new ResizeObserver(() => { follow(grid); syncMore(); }).observe(grid);
-      for (const type of ["pointerdown", "focusin"]) scroller.addEventListener(type, () => lead(grid));
-      const page = (dir) => grid.scrollBy({ left: dir * grid.clientWidth * 0.8, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-      more.addEventListener("click", () => page(1));
-      back.addEventListener("click", () => page(-1));
-      grid.addEventListener("wheel", (e) => {
-        lead(grid);
-        if (overflow() < 4 || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
-        e.preventDefault();
-        grid.scrollLeft += e.deltaY;
-      }, { passive: false });
-      // A mouse or pen drag (touch scrolls natively): past MOVE_PX the row follows the pointer with snapping held off,
-      // and on letting go it settles on the nearest cell, or on either end within half a cell of it. A press let go
-      // off the row before it dragged (never captured, so its pointerup went elsewhere) is dropped on its next move
-      // here, with the button no longer held.
-      let dragPointer = null, dragX = 0, dragLeft = 0, dragging = false;
-      grid.addEventListener("pointerdown", (e) => {
-        if (e.pointerType === "touch" || e.button !== 0 || e.isPrimary === false || overflow() < 4) return;
-        dragPointer = e.pointerId; dragX = e.clientX; dragLeft = grid.scrollLeft; dragging = false;
-      });
-      grid.addEventListener("pointermove", (e) => {
-        if (e.pointerId !== dragPointer) return;
-        if (!(e.buttons & 1)) { if (!dragging) dragPointer = null; return; }
-        const dx = e.clientX - dragX;
-        if (!dragging) {
-          if (Math.abs(dx) <= MOVE_PX) return;
-          dragging = true;
-          grid.dataset.dragging = "true";
-          grid.setPointerCapture(e.pointerId);
-        }
-        grid.scrollLeft = dragLeft - dx;
-      });
-      const endDrag = (e) => {
-        if (e.pointerId !== dragPointer) return;
-        dragPointer = null;
-        if (!dragging) return;
-        dragging = false;
-        const step = buttons[0].offsetWidth + (parseFloat(getComputedStyle(grid).columnGap) || 0);
-        const left = grid.scrollLeft;
-        delete grid.dataset.dragging;
-        grid.scrollLeft = left;
-        const max = overflow(), target = max - left < step / 2 ? max : left < step / 2 ? 0 : Math.round(left / step) * step;
-        if (step > 0) grid.scrollTo({ left: target, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-      };
-      grid.addEventListener("pointerup", endDrag);
-      grid.addEventListener("pointercancel", endDrag);
+      for (const type of ["pointerdown", "focusin", "wheel"]) scroller.addEventListener(type, () => lead(grid), { passive: true });
       card.append(scroller, divider, hand);
       host.append(card);
       const bar = { host, card, grid, buttons, hand, handAllowed };
@@ -467,5 +484,5 @@
   ];
   const POP_CALM = [{ opacity: 1 }, { opacity: 1, offset: 0.73 }, { opacity: 0 }];
   const pop = (el) => el.animate(CALM.matches ? POP_CALM : POP, POP_TIMING);
-  BL.reactionBar = { create, pop };
+  BL.reactionBar = { create, pop, scrolling };
 })();

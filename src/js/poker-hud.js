@@ -16,7 +16,7 @@
       const fraction = preset === "third" ? 1 / 3 : preset === "half" ? 0.5 : preset === "threeQuarter" ? 0.75 : 1;
       amount = s.currentBet + Math.round((s.pot + l.call) * fraction);
     }
-    return Math.max(floor, Math.min(l.max, amount));
+    return BL.pokerRules.snapBet(amount, floor, l.max, l.step || 1);
   };
   // Three chip stacks under the pot number, each at most eight chips high.
   const potChips = (pot, out) => {
@@ -283,7 +283,7 @@
     };
     const setAmount = (value, preset = "") => {
       const l = snapshot?.legal; if (!l?.canRaise) return;
-      const n = Math.max(Math.min(l.min, l.max), Math.min(l.max, Math.round(Number(value) || 0)));
+      const n = BL.pokerRules.snapBet(Number(value) || 0, Math.min(l.min, l.max), l.max, l.step || 1);
       amount.value = slider.value = String(n);
       raiseButton.textContent = `${snapshot.currentBet ? "Raise to" : "Bet"} ${chips(n)}${n === l.max ? " · All in" : ""}`;
       const own = snapshot.seats.find(p => p?.id === viewerId), extra = Math.max(0, n - (own?.roundBet || 0));
@@ -639,7 +639,9 @@
       const n = seats[at], left = Math.max(0, c.actEnd - now), bank = now >= c.actEnd && c.bankEnd > c.actEnd;
       const fraction = bank ? Math.max(0, c.bankEnd - now) / (c.bankEnd - c.actEnd) : Math.min(1, left / (c.span || R.ACT_TIME));
       const step = Math.round(fraction * 100), stage = bank ? "bank" : fraction > 0.5 ? "green" : fraction > 0.25 ? "yellow" : "red";
-      const number = bank ? Math.ceil(Math.max(0, c.bankEnd - now)) : left <= 5 ? Math.ceil(left) : -1;
+      // The visitor's own clock always shows its seconds (to the left of its bar, under their plaque); another's only at the end.
+      const own = snapshot?.seats[at]?.id === viewerId;
+      const number = bank ? Math.ceil(Math.max(0, c.bankEnd - now)) : own || left <= 5 ? Math.ceil(left) : -1;
       if (step !== clockStep) { clockStep = step; n.clockBar.style.transform = "scaleX(" + step / 100 + ")"; }
       if (stage !== clockStage) { clockStage = stage; n.clock.dataset.stage = stage; }
       if (number !== clockNumber) { clockNumber = number; n.clockNum.textContent = number < 0 ? "" : String(number); }
@@ -699,7 +701,10 @@
     const nowPlaying = text => { nowLine.hidden = text === null; if (text !== null && nowLine.textContent !== text) nowLine.textContent = text; };
     // The dealer's face, painted once a visit from the room's own gorilla (every table's dealer looks the same).
     const setDealer = agent => BL.hud.renderFaceIcon(by("dealer-face"), null, agent, 144);
-    return { openRules, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+    // Seated in the Table view, the seated HUD (poker-seated.js) carries the table's buttons, timer, hand and betting,
+    // so the panel keeps only its table: its own header buttons and dock stand aside.
+    const setSeatedHud = on => { el.toggleAttribute("data-seated-hud", !!on); };
+    return { setSeatedHud, openRules, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);

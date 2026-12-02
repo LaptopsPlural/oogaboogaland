@@ -322,8 +322,10 @@ out over the felt in its left hand, the right taking each card off it. Every
 card is dealt in the rules' own order and flies to where it rests (the hole
 cards one at a time from left of the button, a burn before each street, the
 folded hands and burns to a messy pile by the dealer), and between hands the
-dealer collects every card face down and shuffles before the next deal
-(`poker-deal.js`). Bar stools are 0.62 m at a
+dealer sets the deck down on that pile, spreads every card face down on the felt
+before it and washes them round under both fists, squares and lifts the deck,
+riffles it with the halves held flat between its fists and cuts it once before
+the next deal (`poker-deal.js`). Bar stools are 0.62 m at a
 0.95 m counter whose marble is set back under the top; the cashier's counter is
 0.95 m; the lounges' sofas and armchairs seat at 0.40 m with backs at 0.85 m;
 the low tables are 0.38 m and the rope posts 0.9 m. Everyone seated, at a table,
@@ -796,8 +798,8 @@ Walk up to an empty chair and press Y (the Action button on a touch screen) to
 sit. A seat taken during a hand is not dealt in. When that hand ends it either
 posts a live big blind and plays the next hand, or waits for the big blind to
 reach it: **Post the big blind** or **Wait for the big blind**, remembered on
-this device. A new seat between the button and the small blind waits until the
-button has passed it. While the table has no button yet, or fewer than two
+this device. Posting in plays the very next hand wherever the seat is (a seat
+that falls on a blind posts that blind). While the table has no button yet, or fewer than two
 funded players, a new seat plays the next hand with no post. Computer
 opponents always play. **Sit out** (O) keeps the seat out of the next hands
 until **I'm back**, and two timeouts in a row sit a player out too (`sitOut`,

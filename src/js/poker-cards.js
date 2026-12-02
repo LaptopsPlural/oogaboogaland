@@ -199,8 +199,11 @@
   // the curled half, which faces the player, `c`'s face is printed the right way up for them, or with `c` null
   // nothing is, so anyone else's bent card shows paper there. The curl is BEND_SEGS flat strips, every printed shape cut
   // at their edges, so each face stays flat. One mesh a card a step, made when first drawn and kept (53 by BENDS).
+  // `tight` is the visitor's own peek as they see it in first person: the earlier curl, round a fixed TIGHT_R by
+  // TIGHT_MAX in TIGHT_SEGS strips, the near half folding up close to its line rather than rolling over a long arc.
   const BENDS = 10, BEND_AT = 0.02, BEND_ARC = 0.3, BEND_MAX = 2.4, BEND_SEGS = 16, bends = new Array(53 * (BENDS + 1));
-  const bendAngle = step => BEND_MAX * step / BENDS;
+  const TIGHT_R = 0.13, TIGHT_MAX = 1.75, TIGHT_SEGS = 8, tightBends = new Array(53 * (BENDS + 1));
+  const bendAngle = (step, tight = false) => (tight ? TIGHT_MAX : BEND_MAX) * step / BENDS;
   // The paper's outline, as `geometry` draws it.
   const OUTLINE = [];
   for (let corner = 0; corner < 4; corner++) {
@@ -216,14 +219,14 @@
     }
     return out;
   };
-  const bent = (c, step) => {
-    const key = (c === null ? 52 : c) * (BENDS + 1) + step;
-    if (bends[key]) return bends[key];
-    const geo = M.geometry(), angle = bendAngle(step), arc = BEND_ARC, BEND_R = arc / angle;
+  const bent = (c, step, tight = false) => {
+    const key = (c === null ? 52 : c) * (BENDS + 1) + step, cache = tight ? tightBends : bends;
+    if (cache[key]) return cache[key];
+    const geo = M.geometry(), angle = bendAngle(step, tight), arc = tight ? TIGHT_R * angle : BEND_ARC, BEND_R = arc / angle, segs = tight ? TIGHT_SEGS : BEND_SEGS;
     // The strips' edges as distances along the card from the bend's line toward its near edge, and the angle each
     // strip stands at: the flat half, the curl's strips, then the straight run to the near edge.
     const edge = [-1], lean = [0];
-    for (let i = 0; i <= BEND_SEGS; i++) { edge.push(arc * i / BEND_SEGS); lean.push(angle * (i + 0.5) / BEND_SEGS); }
+    for (let i = 0; i <= segs; i++) { edge.push(arc * i / segs); lean.push(angle * (i + 0.5) / segs); }
     lean[lean.length - 1] = angle; edge.push(1);
     // A point `s` along the card from the bend's line and `d` off its paper's middle toward the back: on the curl itself
     // at the strips' edges, and straight between them.
@@ -290,7 +293,7 @@
     const back = design(null);
     print(back, levels(null, back), 1, 1, 0);
     if (c !== null) { const face = design(c); print(face, levels(c, face), -1, -1, 1); }
-    return bends[key] = geo;
+    return cache[key] = geo;
   };
   const svg = (c, fontRanks = false) => {
     const root = document.createElementNS(NS, "svg");

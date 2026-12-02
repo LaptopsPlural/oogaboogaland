@@ -12,7 +12,7 @@ export const PLAY = Object.freeze({ ...globalThis.BL.pokerRules.PLAY, COLLECT: 8
 // FLY_REACH metres, the felt's far edge from the deck.
 const D = globalThis.BL.pokerRules.DEAL, ms = (s) => Math.round(s * 1000);
 const TAKE = ms(D.TAKE), BEAT_HOLE = ms(D.BEAT_HOLE), BEAT_BURN = ms(D.BEAT_BURN), BEAT_BOARD = ms(D.BEAT_BOARD), FLY = ms(D.FLY), FLY_M = ms(D.FLY_M), FLY_REACH = 3.6;
-const BEAT_FOLD = ms(D.BEAT_FOLD), BEAT_REVEAL = ms(D.BEAT_REVEAL), SHOW = ms(D.SHOW), FOLD_WIN = ms(D.FOLD_WIN), PICK = ms(D.PICK), BACK = ms(D.BACK);
+const BEAT_FOLD = ms(D.BEAT_FOLD), BEAT_REVEAL = ms(D.BEAT_REVEAL), SHOW = ms(D.SHOW), FOLD_WIN = ms(D.FOLD_WIN), MUCK = ms(D.MUCK_SPREAD + D.MUCK_WASH + D.MUCK_SQUARE + D.MUCK_LIFT);
 const SHUFFLE = ms(D.GATHER + 2 * (D.SPLIT + D.RIFFLE + D.BRIDGE + D.SQUARE) + D.CUT + D.HOME);
 // An all in's runout, as the page's dealer plays it (poker-deal.js `PAUSE`): its streets come in one read, and the
 // dealer waits RUNOUT before each street after the first of them and half of it after the last, before the hands are
@@ -60,7 +60,7 @@ export const createPlay = () => {
         // The board, its burns and every hand, back into the deck.
         const dealt = s.seats.filter((x) => x && x.inHand).length;
         const cards = 2 * dealt + s.board.length + Math.max(0, s.board.length - 2);
-        push(s.hand, PLAY.COLLECT, 0, 0, (cards - 1) * PICK + BACK, at);
+        push(s.hand, PLAY.COLLECT, 0, 0, cards ? MUCK : 0, at);
         push(s.hand, PLAY.SHUFFLE, 0, 0, SHUFFLE, at);
         return;
       }
