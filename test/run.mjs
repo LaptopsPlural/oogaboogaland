@@ -44598,15 +44598,20 @@ const pokerChecks = (BL) => {
         legal: { call: toCall, check: toCall === 0, canRaise: true, min: currentBet + Math.max(Q.BIG, toCall), max: seats[0].roundBet + 900 } };
       return { snapshot: () => snap, snap };
     };
-    const tally = (t, n = 60) => { const out = { fold: 0, call: 0, check: 0, raise: 0, legal: true, frac: [] };
-      for (let i = 0; i < n; i++) { const d = Q.botDecide(t, "bot"); out[d.action]++;
+    const tally = (t, n = 60, id = "bot") => { const out = { fold: 0, call: 0, check: 0, raise: 0, legal: true, frac: [] };
+      for (let i = 0; i < n; i++) { const d = Q.botDecide(t, id); out[d.action]++;
         if (d.action === "raise") { const l = t.snap.legal; out.legal &&= Number.isSafeInteger(d.amount) && d.amount <= l.max && (d.amount >= l.min || d.amount === l.max); out.frac.push(d.amount / t.snap.pot); } }
       return out; };
     const preTrash = tally(spot("7c 2d", "", 115, 100, 100)), postTrash = tally(spot("7c 2d", "Ah Kd Qs", 400, 200, 200));
     const set = tally(spot("9c 9d", "9h 4s Kc", 200, 0, 0)), nuts = tally(spot("Ah Kh", "Qh Jh Th", 300, 150, 150));
-    record("poker bots: trash folds to large bets, a set bets for value at half to three quarters of the pot, the nuts raise",
-      preTrash.fold === 60 && postTrash.fold === 60 && set.raise >= 45 && set.legal && set.frac.every(f => f >= 0.45 && f <= 0.8) && nuts.fold === 0 && nuts.raise >= 30 && nuts.legal,
-      JSON.stringify({ preTrash, postTrash, set: { raise: set.raise, frac: set.frac.slice(0, 4) }, nuts: { raise: nuts.raise, call: nuts.call } }));
+    // Regression: the bet-size discount once folded a guaranteed split (a royal flush on the board, facing an all-in).
+    const splitSpot = spot("2c 3d", "Ah Kh Qh Jh Th", 700, 500, 500); splitSpot.snap.legal.canRaise = false;
+    // The tightest style too, whose calling margin is the largest.
+    const rock = Array.from({ length: 4096 }, (_, i) => "bot-" + i).reduce((a, b) => Q.botStyle(b).loose < Q.botStyle(a).loose ? b : a);
+    const split = tally(splitSpot), splitRock = tally(splitSpot, 60, rock);
+    record("poker bots: trash folds to large bets, a set bets for value at half to three quarters of the pot, the nuts raise, a board nothing beats calls an all-in",
+      preTrash.fold === 60 && postTrash.fold === 60 && set.raise >= 45 && set.legal && set.frac.every(f => f >= 0.45 && f <= 0.8) && nuts.fold === 0 && nuts.raise >= 30 && nuts.legal && split.call === 60 && splitRock.call === 60,
+      JSON.stringify({ preTrash, postTrash, set: { raise: set.raise, frac: set.frac.slice(0, 4) }, nuts: { raise: nuts.raise, call: nuts.call }, split: { call: split.call, fold: split.fold }, splitRock: { id: rock, loose: Q.botStyle(rock).loose, call: splitRock.call, fold: splitRock.fold } }));
     const rk = x => x % 13 + 2;
     const old = (t, id) => {
       const s = t.snapshot(id), l = s.legal, own = s.seats[s.turn], rs = own.cards.map(rk), roll = Q.randomInt(100);
