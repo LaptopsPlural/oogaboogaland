@@ -138,7 +138,7 @@
   };
 
   const create = (engineBank = null) => {
-    let ctx = null, buffer = null, music = null, synth = null, fade = null, room = null, ready = false, muted = BL.sound.muted, disposed = false;
+    let ctx = null, buffer = null, music = null, synth = null, fade = null, room = null, roomFoley = null, ready = false, muted = BL.sound.muted, disposed = false;
     // The playlist: the order and where in it the next track stands (`slot`), the tracks failed this visit, the state,
     // the track being fetched or played (-1 for none) and the one heard last, the one decoded buffer held and
     // its source, the decode in flight (`token`), and the playing track's times on the context's clock. `trims` are
@@ -152,6 +152,7 @@
     let doorGain, doorFilter, doorPan, lastDistance = -1, lastPan = -2, bellPass = 1;
     const musicChannel = BL.sound.channel("music"), roomChannel = BL.sound.channel("room");
     const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], bed = {};
+    let roomLoaded = false, roomStarted = false;
     const motors = [];
     let exhaust = null, hearthWait = 0;
     let wingBuffer=null,flutter=null,nextFlutter=0;
@@ -428,10 +429,18 @@
         brushes.push({ src: hissOf(f), filter: f, gain: g, pan, until: 0 });
       }
       bed.level = gain(BED_FLOOR, room);
-      bed.gain = gain(BED_LEVEL, bed.level);
-      bed.src = hissOf(filter("bandpass", BED_HZ, BED_Q, bed.gain));
-      bed.depth = gain(BED_DEPTH, bed.gain.gain);
-      bed.wobble = osc("sine", BED_WOBBLE, bed.depth);
+      if (BL.pokerFoley) {
+        // The approved room bed already contains distant chips and card handling. Keep its original stereo image
+        // under the existing room/distance gates; no synthetic chip layer competes with it.
+        roomFoley = BL.pokerFoley.create(ctx, bed.level, true);
+        roomFoley.prepare().then(() => { if (!disposed) roomLoaded = true; }).catch(() => {});
+      } else {
+        // Standalone music consumers without the recording player retain the original quiet bed.
+        bed.gain = gain(BED_LEVEL, bed.level);
+        bed.src = hissOf(filter("bandpass", BED_HZ, BED_Q, bed.gain));
+        bed.depth = gain(BED_DEPTH, bed.gain.gain);
+        bed.wobble = osc("sine", BED_WOBBLE, bed.depth);
+      }
       stats.tones = triangles.length + sines.length;
       stats.roomTones = roomSines.length;
       stats.noises = noises.length;
@@ -836,6 +845,7 @@
         }
       }
       if (!ready) return;
+      if (roomLoaded && !roomStarted) roomStarted = roomFoley.play("room");
       sequence();
       step();
       if ((bedWait -= dt) <= 0) {
@@ -872,7 +882,7 @@
           taps(voice,1,0,between(.12,.4),between(.028,.18),now);
         }
       }
-      if ((chipWait -= dt) <= 0) {
+      if (!roomFoley && (chipWait -= dt) <= 0) {
         chipWait = between(CHIP_MIN, CHIP_MAX);
         const t = tables[Math.random() * tables.length | 0];
         cue("chip", t.x, t.z);
@@ -919,6 +929,7 @@
     const dispose = () => {
       offSound(); musicChannel.release(); roomChannel.release();
       disposed = true;
+      roomFoley?.dispose(); roomFoley = null;
       window.removeEventListener("pointerdown", activate, true);
       window.removeEventListener("pointerup", activate, true);
       window.removeEventListener("keydown", activate, true);

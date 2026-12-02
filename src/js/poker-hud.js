@@ -42,11 +42,6 @@
   const CHIP_KEY = "ooga-poker-chip-style", OLD_CHIP_KEY = "ooga-poker-chips";
   // Auto refill (the Options pane): out of chips once a hand ends, the seat refills by itself. This browser's choice.
   const REFILL_KEY = "ooga-poker-auto-refill";
-  // The table sounds' recipes, all bandpassed noise from one buffer: a riffle's flutter (`RIFFLE` seconds of `FLUTTERS`
-  // card edges, then the cascade as the halves bridge), a dealt card's flick off the deck and its tap on the felt `LAND`
-  // seconds later, and a chip's clack, at most `CLACKS` for the chips that land in one frame and none closer than
-  // `CLACK_GAP` seconds to the last.
-  const RIFFLE = 0.45, FLUTTERS = 34, LAND = 0.22, CLACKS = 4, CLACK_GAP = 0.018;
   const position = (seat, own) => (seat - Math.max(0, own) + R.SEATS) % R.SEATS;
   // Only public, revealed winners contribute highlights. Pick one deterministic
   // best five per winner; the board shows their union for split and side pots.
@@ -129,7 +124,7 @@
     showChips();
     const history = Array.from({ length: BL.pokerRules.TABLES }, () => []), recorded = new Int32Array(BL.pokerRules.TABLES);
     const soundChannel = BL.sound.channel("poker");
-    let snapshot = null, lastIndex = -1, lastHand = -1, turnKey = "", focused = false, paused = false, audio = null, lastClock = null, lastHistory = "";
+    let snapshot = null, lastIndex = -1, lastHand = -1, turnKey = "", focused = false, paused = false, audio = null, foley = null, disposed = false, lastClock = null, lastHistory = "";
     let live = null;
     let highlights = null;
     const chairButton=by("chair-view"), look=by("chair-look");
@@ -280,58 +275,34 @@
         n.classList.toggle("unused", revealed && face && !(mask & (1 << i)));
       }
     };
-    const cue = kind => {
-      if (!sound.checked || !audio || audio.state !== "running") return;
-      // Short local synthesis: no media downloads or always-running nodes.
-      const oscillator = audio.createOscillator(), gain = audio.createGain(), now = audio.currentTime;
-      oscillator.type = "sine"; oscillator.frequency.setValueAtTime(kind === "alert" ? 990 : kind === "turn" ? 660 : kind === "win" ? 880 : 260, now);
-      oscillator.frequency.exponentialRampToValueAtTime(kind === "win" ? 1174 : 220, now + 0.11);
-      gain.gain.setValueAtTime(0.0001, now); gain.gain.exponentialRampToValueAtTime(0.035, now + 0.008); gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
-      oscillator.connect(gain); gain.connect(soundChannel.node(audio)); oscillator.start(now); oscillator.stop(now + 0.15);
-      oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
-    };
-    // The table sounds of the dealer and the chips (the scene's `tableSound`): one second of noise, made with the
-    // context, read from a random place by every burst.
-    let noise = null, clackFree = 0;
-    const noiseOf = () => {
-      if (!noise) { noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
-      return noise;
-    };
-    // A burst of noise through a band at `hz` (swept to `to`), `dur` seconds from `at` on the context's clock, peaking at `level`.
-    const burst = (at, dur, hz, to, q, level) => {
-      const src = audio.createBufferSource(), band = audio.createBiquadFilter(), gain = audio.createGain();
-      src.buffer = noiseOf(); band.type = "bandpass"; band.Q.value = q;
-      band.frequency.setValueAtTime(hz, at); if (to !== hz) band.frequency.exponentialRampToValueAtTime(to, at + dur);
-      gain.gain.setValueAtTime(0.0001, at); gain.gain.exponentialRampToValueAtTime(level, at + Math.min(0.004, dur / 4)); gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
-      src.connect(band); band.connect(gain); gain.connect(soundChannel.node(audio));
-      src.start(at, Math.random() * Math.max(0, src.buffer.duration - dur - 0.02), dur + 0.01);
-      src.onended = () => { src.disconnect(); band.disconnect(); gain.disconnect(); };
-      return gain;
+    let chipQuietUntil = 0, riffleUntil = 0, soundEpoch = 0;
+    const cue = (kind, alert = false) => {
+      if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running") return;
+      if (foley?.play(kind, alert) && ["bet", "allin", "pot", "win"].includes(kind)) chipQuietUntil = audio.currentTime + (kind === "bet" ? .65 : 1.8);
     };
     const tableSound = (kind, n) => {
-      if (!sound.checked || !audio || audio.state !== "running" || !(n > 0)) return;
-      const now = audio.currentTime;
+      if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running" || !(n > 0)) return;
+      // One landing per rendered batch: a pot's many individual chips must not pile up dozens of identical hits.
+      if (kind === "chip" && audio.currentTime < chipQuietUntil) return;
       if (kind === "riffle") {
-        // One source whose gain flutters as each card edge snaps past the thumbs, quickening into the cascade.
-        const g = burst(now, RIFFLE + 0.05, 3400, 2600, 1.4, 0.05);
-        for (let k = 0; k < FLUTTERS; k++) {
-          const t = now + 0.006 + RIFFLE * Math.pow(k / FLUTTERS, 0.85) + Math.random() * 0.004;
-          g.gain.setValueAtTime(0.012, t); g.gain.linearRampToValueAtTime(0.07 + Math.random() * 0.04, t + 0.002); g.gain.linearRampToValueAtTime(0.012, t + 0.009);
-        }
-        burst(now + RIFFLE, 0.24, 2200, 1100, 0.8, 0.05);
-      } else if (kind === "card") {
-        for (let k = 0; k < Math.min(n, 3); k++) {
-          const at = now + k * 0.05;
-          burst(at, 0.05, 2800, 1700, 0.9, 0.08);
-          burst(at + LAND, 0.035, 1300, 900, 1.1, 0.04);
-        }
-      } else if (kind === "chip") {
-        for (let k = 0; k < Math.min(n, CLACKS); k++) {
-          const at = Math.max(now + Math.random() * 0.06 * k, clackFree);
-          clackFree = at + CLACK_GAP;
-          burst(at, 0.028, 3300 + Math.random() * 1500, 2800, 7, 0.16);
-          burst(at, 0.012, 6500, 6500, 1.5, 0.05);
-        }
+        if (audio.currentTime < riffleUntil) return;
+        riffleUntil = audio.currentTime + .75;
+      }
+      foley?.play(kind);
+    };
+    // Raw public transitions arrive before the dealer's staged result. The final call/check must still sound
+    // when settlement has already cleared contributions and the displayed board is catching up.
+    const actions = (index, s, previous) => {
+      if (index !== lastIndex || paused || viewBusy || live && live.connection !== "live" || !previous || s.hand !== previous.hand || s.version === previous.version || previous.result) return;
+      for (let i = 0; i < s.seats.length; i++) {
+        const p = s.seats[i], before = previous.seats[i];
+        if (!p || !before || p.id !== before.id || !before.inHand) continue;
+        const spent = before.stack - p.stack + (s.result?.awards[i] || 0), paid = spent > 0;
+        if (p.folded && !before.folded) cue("fold");
+        else if ((p.lastAction === "All in" && before.lastAction !== "All in") || paid && spent >= before.stack) cue("allin");
+        else if (paid) cue("bet");
+        else if (p.lastAction === "Check" && (before.lastAction !== "Check" || previous.turn === i && s.turn !== i)
+          || previous.turn === i && s.phase !== previous.phase && !p.folded && p.stack > 0) cue("check");
       }
     };
     const setAmount = (value, preset = "") => {
@@ -491,12 +462,21 @@
       } else if (e.target === amount) setAmount(amount.value);
       else if (e.target === auto) action("auto", auto.checked);
       else if (e.target === autoRefill) { try { localStorage.setItem(REFILL_KEY, autoRefill.checked ? "1" : "0"); } catch {} }
-      else if (e.target === sound && sound.checked) {
+      else if (e.target === sound) {
+        const epoch = ++soundEpoch;
+        if (!sound.checked) { foley?.stop(); return; }
         try {
           const Audio = window.AudioContext || window.webkitAudioContext;
           if (!Audio) throw new Error("Sound is unavailable in this browser");
-          if (!audio) audio = new Audio();
-          audio.resume().then(() => cue("turn")).catch(() => { sound.checked = false; noticeText("Sound could not start. You can keep playing silently."); });
+          if (!audio) {
+            audio = new Audio();
+            foley = BL.pokerFoley.create(audio, soundChannel.node(audio));
+          }
+          Promise.all([audio.resume(), foley.prepare()]).then(() => {
+            if (!disposed && epoch === soundEpoch && sound.checked) cue("turn", true);
+          }).catch(() => {
+            if (!disposed && epoch === soundEpoch && sound.checked) { sound.checked = false; foley.stop(); noticeText("Sound could not load. You can keep playing silently, or try Table sounds again."); }
+          });
         } catch (error) { sound.checked = false; noticeText(error.message); }
       }
     };
@@ -671,21 +651,26 @@
       by("pause").textContent = paused ? "Resume practice" : "Pause practice"; by("pause").setAttribute("aria-pressed", String(paused));
       // A new hand at the table shown, not one met by switching tables or on the visit's first update: the dealer deals.
       if (!switched && previous && s.hand !== lastHand) { clearTimeout(dealTimer); dealer.dataset.dealing = ""; dealTimer = setTimeout(endDeal, 700); }
-      if (!paused && !switched && previous) {
-        if (s.result && !previous.result) cue("win");
-        else if (legal && !previous.legal) cue("turn");
+      if (switched || paused || blocked) foley?.stop();
+      if (!paused && !blocked && !switched && previous) {
+        if (s.result && !previous.result) {
+          foley?.stopAlerts(true);
+          cue(s.result.pots.some(pot => !pot.refund && pot.winners.includes(ownIndex)) ? "win" : "pot");
+        } else if (legal && !pendingStand && (!previous.legal || s.phase !== previous.phase)) cue("turn", true);
+        else if (!legal && previous.legal) foley?.stopAlerts(true);
       }
+      if (switched) { if (clockSeat >= 0) seats[clockSeat].clock.hidden = true; clockSeat = -1; clockEnd = -1; clockTime = -1; }
       turnKey = key; lastHand = s.hand; lastIndex = index; lastClock = null;
     };
     // The decision clock on the acting seat's plaque, each frame the table view shows: `c` the snapshot's `clock` (or
     // null), `now` the table clock it is kept in, `mine` whether the visitor holds a seat at this table, `held` whether
     // the clock stands still (practice paused). Writes the bar only when its step (1%), stage or number changes.
-    let clockSeat = -1, clockEnd = -1, clockStep = -1, clockStage = "", clockNumber = -2, alerted = false;
+    let clockSeat = -1, clockEnd = -1, clockStep = -1, clockStage = "", clockNumber = -2, clockTime = -1;
     const clock = (c, now, mine, held) => {
       const at = c ? c.seat : -1;
       if (at !== clockSeat || c && c.actEnd !== clockEnd) {
         if (clockSeat >= 0) seats[clockSeat].clock.hidden = true;
-        clockSeat = at; clockEnd = c ? c.actEnd : -1; clockStep = -1; clockStage = ""; clockNumber = -2; alerted = false;
+        clockSeat = at; clockEnd = c ? c.actEnd : -1; clockStep = -1; clockStage = ""; clockNumber = -2; clockTime = now;
         if (at >= 0) seats[at].clock.hidden = false;
       }
       if (at < 0) return;
@@ -698,7 +683,13 @@
       if (step !== clockStep) { clockStep = step; n.clockBar.style.transform = "scaleX(" + step / 100 + ")"; }
       if (stage !== clockStage) { clockStage = stage; n.clock.dataset.stage = stage; }
       if (number !== clockNumber) { clockNumber = number; n.clockNum.textContent = number < 0 ? "" : String(number); }
-      if (mine && !alerted && !held && left <= 5 && snapshot?.seats[at]?.id === viewerId) { alerted = true; cue("alert"); }
+      if (mine && own && !held && !viewBusy && (!live || live.connection === "live" && !live.busy)) {
+        // Crossings, not remaining-time tests: no stale warnings on table switch, reconnect or resumed play.
+        if (clockTime < c.bankEnd && now >= c.bankEnd) cue("expired", true);
+        else if (clockTime < c.actEnd && now >= c.actEnd && c.bankEnd > c.actEnd) cue("bank", true);
+        else if (clockTime > 0 && clockTime < c.actEnd - 5 && now >= c.actEnd - 5 && now < c.actEnd) cue("alert", true);
+      }
+      clockTime = now;
     };
     const setPre = kind => { for (const b of preButtons) b.setAttribute("aria-pressed", String(b.dataset.pre === kind)); };
     const countdown = (seconds, enabled) => {
@@ -715,7 +706,7 @@
     const setLive = value => {
       // Joining or leaving the live tables swaps every table's state, so the next update counts as a switch: no deal.
       // So does coming back live after connecting, reconnecting or a stopped connection's retry, which brings a new session.
-      if (!value !== !live || value && value.connection === "live" && live?.connection !== "live") lastIndex = -1;
+      if (!value !== !live || value && value.connection === "live" && live?.connection !== "live") { lastIndex = -1; clockTime = -1; foley?.stop(); }
       live = value; by("fairness").hidden = !live;
       const connection = viewBusy ? "connecting" : live?.connection || "practice";
       el.dataset.connection = connection;
@@ -757,7 +748,7 @@
     // Seated in the Table view, the seated HUD (poker-seated.js) carries the table's buttons, timer, hand and betting,
     // so the panel keeps only its table: its own header buttons and dock stand aside.
     const setSeatedHud = on => { el.toggleAttribute("data-seated-hud", !!on); };
-    return { setSeatedHud, openRules, tableSound, get autoRefill() { return autoRefill.checked; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+    return { setSeatedHud, openRules, tableSound, actions, get autoRefill() { return autoRefill.checked; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);
@@ -772,7 +763,7 @@
       seatRoot.replaceChildren(); board.replaceChildren(); hand.replaceChildren(); potRoot.replaceChildren(); by("history").replaceChildren();
       el.removeAttribute("data-your-turn"); el.removeAttribute("data-connection");
       el.removeAttribute("data-hand-complete");
-      sound.checked = false; setFocused(false); soundChannel.release(); if (audio) { audio.close().catch(() => {}); audio = null; } noise = null; clackFree = 0;
+      disposed = true; soundEpoch++; sound.checked = false; setFocused(false); foley?.dispose(); foley = null; soundChannel.release(); if (audio) { audio.close().catch(() => {}); audio = null; }
     } };
   };
   // The lounge music's credits as one board for `hud.openBoard`, on the statues' placard pattern: a page a track with

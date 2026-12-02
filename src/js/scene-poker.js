@@ -1324,6 +1324,11 @@
   };
   const syncTable = i => {
     const t = session.tables[i], view = room.tables[i], s = t.snapshot(i === seatTable && !pendingStand ? HERO : null), was = snapshots[i];
+    if (panel && i === selected && was) {
+      // Sample the previous live deadline before replacing it with the next actor's clock.
+      if (session.live?.connection === "live" && was.hand === s.hand && (panel.focused || seatTable === selected)) panel.clock(was.clock, clockNow(), seatTable === selected && !pendingStand, false);
+      if (panel.focused || seatTable === selected) panel.actions(i, s, was);
+    }
     snapshots[i] = s; view.version = t.version;
     // What the presented hand keeps from before its result (`presented`): the log as it stood while the hand was open
     // (the log is a rolling dozen lines, so its length would not do), and who sat where as the result came in, since on
@@ -2671,6 +2676,8 @@
       for (let i = 0; i < TABLE_N; i++) if (session.autoDeal[i] && (snapshots[i].result || dealsWaiting(i) && snapshots[i].phase === "waiting") && !(carry.phase === WALK && carry.table === i)) nextHand[i] = Math.max(0, nextHand[i] - dt);
       // The table clock: a turn past its time bank checks or folds; then each bot on turn thinks, then acts.
       const clockNow = session.clock += dt;
+      // Hear the deadline before tick advances to the next player (including the seated 3D HUD).
+      if (panel.focused || seatTable === selected) panel.clock(snapshots[selected].clock, clockNow, seatTable === selected && !pendingStand, false);
       let moved = false;
       for (let i = 0; i < TABLE_N; i++) {
         const t = session.tables[i];
@@ -2747,7 +2754,7 @@
       }
     }
     if (shownCountdown !== seconds) { shownCountdown = seconds; panel.countdown(seconds, session.autoDeal[selected]); }
-    if (panel.focused) panel.clock(snapshots[selected].clock, clockNow(), seatTable === selected && !pendingStand, session.paused && !session.live);
+    if (panel.focused || seatTable === selected) panel.clock(snapshots[selected].clock, clockNow(), seatTable === selected && !pendingStand, session.paused && !session.live);
     showTablePrompt(nearbyTable());
     warmTable();
     if (claim >= 0 && performance.now() / 1000 - claimAt > CLAIM_WAIT) { placeInAisle(); setView(false); hud.toast(session.live?.connected ? "The table didn't seat you. Try again." : "Couldn't reach the table. Try again."); }

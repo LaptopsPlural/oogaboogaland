@@ -1,6 +1,20 @@
 # Credits
 
-Ooga Booga Land is public domain under [The Ooga Booga License](LICENSE). The third-party works below are not: each stays under its own licence, and its notice travels with the file that carries it.
+Ooga Booga Land is public domain under [The Ooga Booga License](LICENSE). Third-party works retain their own licences or public-domain dedications, listed below; their notices travel with the files that carry them.
+
+## Poker foley
+
+The approved table sounds and casino room bed (`src/js/poker-foley-data.js`) use recordings published under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/):
+
+- Kenney Vleugels / Kenney.nl, [Casino Audio 1.1](https://kenney.nl/assets/casino-audio): cards and chips, from the author's original OGG archive.
+- Breviceps, [Shuffle cards](https://freesound.org/people/Breviceps/sounds/447918/): riffle shuffle.
+- thatkellytrna, [Knock on Wood.wav](https://freesound.org/people/thatkellytrna/sounds/425780/): checks and attention knocks.
+- blukotek, [ticking of the clock 01.wav](https://freesound.org/people/blukotek/sounds/412751/): low-time and time-bank ticks.
+- tonmayster, [desk bell center.mp3](https://freesound.org/people/tonmayster/sounds/685111/): expiration bell.
+- craigsmith, [G16-05-Casino Ambience.wav](https://freesound.org/people/craigsmith/sounds/438129/): vintage casino room bed.
+- Breviceps, [Busy Room Ambience / People talking in background #2](https://freesound.org/people/Breviceps/sounds/465699/): distant crowd texture.
+
+Freesound inputs are the publicly available HQ MP3 previews, not WAV masters. Edits include trims, filtering, level matching, fades, panning, sequencing and ambience layering. The approved mixes are encoded as 160 kbps stereo MP3; Take C is used for dealing, single chips, bets, checks and folds. See [poker sound mapping](docs/poker-sounds.md).
 
 ## Music
 
