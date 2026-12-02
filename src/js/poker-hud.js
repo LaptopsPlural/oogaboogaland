@@ -40,6 +40,13 @@
   // The chip stacking style's key: the four styles before #957's three were kept under OLD_CHIP_KEY, dropped unread, so
   // an old choice falls back to the default.
   const CHIP_KEY = "ooga-poker-chip-style", OLD_CHIP_KEY = "ooga-poker-chips";
+  // Auto refill (the Options pane): out of chips once a hand ends, the seat refills by itself. This browser's choice.
+  const REFILL_KEY = "ooga-poker-auto-refill";
+  // The table sounds' recipes, all bandpassed noise from one buffer: a riffle's flutter (`RIFFLE` seconds of `FLUTTERS`
+  // card edges, then the cascade as the halves bridge), a dealt card's flick off the deck and its tap on the felt `LAND`
+  // seconds later, and a chip's clack, at most `CLACKS` for the chips that land in one frame and none closer than
+  // `CLACK_GAP` seconds to the last.
+  const RIFFLE = 0.45, FLUTTERS = 34, LAND = 0.22, CLACKS = 4, CLACK_GAP = 0.018;
   const position = (seat, own) => (seat - Math.max(0, own) + R.SEATS) % R.SEATS;
   // Only public, revealed winners contribute highlights. Pick one deterministic
   // best five per winner; the board shows their union for split and side pots.
@@ -95,6 +102,8 @@
     const botAdd = el.querySelector('[data-poker-action="bot-add"]'), botRemove = el.querySelector('[data-poker-action="bot-remove"]');
     const preRoot = by("pre"), preButtons = Array.from(preRoot.querySelectorAll("[data-pre]"));
     const auto = el.querySelector('[data-poker-option="auto"]'), sound = el.querySelector('[data-poker-option="sound"]');
+    const autoRefill = el.querySelector('[data-poker-option="refill"]');
+    try { autoRefill.checked = localStorage.getItem(REFILL_KEY) === "1"; } catch {}
     // The visitor's chip stacking style (poker-chips.js), kept in this browser; the scene seats the visitor with it.
     const chipPicks = Array.from(el.querySelectorAll("[data-poker-chips]"));
     let chipStyle = 0;
@@ -281,6 +290,50 @@
       oscillator.connect(gain); gain.connect(soundChannel.node(audio)); oscillator.start(now); oscillator.stop(now + 0.15);
       oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
     };
+    // The table sounds of the dealer and the chips (the scene's `tableSound`): one second of noise, made with the
+    // context, read from a random place by every burst.
+    let noise = null, clackFree = 0;
+    const noiseOf = () => {
+      if (!noise) { noise = audio.createBuffer(1, audio.sampleRate, audio.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+      return noise;
+    };
+    // A burst of noise through a band at `hz` (swept to `to`), `dur` seconds from `at` on the context's clock, peaking at `level`.
+    const burst = (at, dur, hz, to, q, level) => {
+      const src = audio.createBufferSource(), band = audio.createBiquadFilter(), gain = audio.createGain();
+      src.buffer = noiseOf(); band.type = "bandpass"; band.Q.value = q;
+      band.frequency.setValueAtTime(hz, at); if (to !== hz) band.frequency.exponentialRampToValueAtTime(to, at + dur);
+      gain.gain.setValueAtTime(0.0001, at); gain.gain.exponentialRampToValueAtTime(level, at + Math.min(0.004, dur / 4)); gain.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+      src.connect(band); band.connect(gain); gain.connect(soundChannel.node(audio));
+      src.start(at, Math.random() * Math.max(0, src.buffer.duration - dur - 0.02), dur + 0.01);
+      src.onended = () => { src.disconnect(); band.disconnect(); gain.disconnect(); };
+      return gain;
+    };
+    const tableSound = (kind, n) => {
+      if (!sound.checked || !audio || audio.state !== "running" || !(n > 0)) return;
+      const now = audio.currentTime;
+      if (kind === "riffle") {
+        // One source whose gain flutters as each card edge snaps past the thumbs, quickening into the cascade.
+        const g = burst(now, RIFFLE + 0.05, 3400, 2600, 1.4, 0.05);
+        for (let k = 0; k < FLUTTERS; k++) {
+          const t = now + 0.006 + RIFFLE * Math.pow(k / FLUTTERS, 0.85) + Math.random() * 0.004;
+          g.gain.setValueAtTime(0.012, t); g.gain.linearRampToValueAtTime(0.07 + Math.random() * 0.04, t + 0.002); g.gain.linearRampToValueAtTime(0.012, t + 0.009);
+        }
+        burst(now + RIFFLE, 0.24, 2200, 1100, 0.8, 0.05);
+      } else if (kind === "card") {
+        for (let k = 0; k < Math.min(n, 3); k++) {
+          const at = now + k * 0.05;
+          burst(at, 0.05, 2800, 1700, 0.9, 0.08);
+          burst(at + LAND, 0.035, 1300, 900, 1.1, 0.04);
+        }
+      } else if (kind === "chip") {
+        for (let k = 0; k < Math.min(n, CLACKS); k++) {
+          const at = Math.max(now + Math.random() * 0.06 * k, clackFree);
+          clackFree = at + CLACK_GAP;
+          burst(at, 0.028, 3300 + Math.random() * 1500, 2800, 7, 0.16);
+          burst(at, 0.012, 6500, 6500, 1.5, 0.05);
+        }
+      }
+    };
     const setAmount = (value, preset = "") => {
       const l = snapshot?.legal; if (!l?.canRaise) return;
       const n = BL.pokerRules.snapBet(Number(value) || 0, Math.min(l.min, l.max), l.max, l.step || 1);
@@ -437,6 +490,7 @@
         file.text().then(text => action("verify-file", JSON.parse(text))).catch(() => noticeText("That file is not a valid hand record."));
       } else if (e.target === amount) setAmount(amount.value);
       else if (e.target === auto) action("auto", auto.checked);
+      else if (e.target === autoRefill) { try { localStorage.setItem(REFILL_KEY, autoRefill.checked ? "1" : "0"); } catch {} }
       else if (e.target === sound && sound.checked) {
         try {
           const Audio = window.AudioContext || window.webkitAudioContext;
@@ -620,7 +674,6 @@
       if (!paused && !switched && previous) {
         if (s.result && !previous.result) cue("win");
         else if (legal && !previous.legal) cue("turn");
-        else if (s.hand !== lastHand || s.board.length !== previous.board.length) cue("deal");
       }
       turnKey = key; lastHand = s.hand; lastIndex = index; lastClock = null;
     };
@@ -704,7 +757,7 @@
     // Seated in the Table view, the seated HUD (poker-seated.js) carries the table's buttons, timer, hand and betting,
     // so the panel keeps only its table: its own header buttons and dock stand aside.
     const setSeatedHud = on => { el.toggleAttribute("data-seated-hud", !!on); };
-    return { setSeatedHud, openRules, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+    return { setSeatedHud, openRules, tableSound, get autoRefill() { return autoRefill.checked; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);
@@ -719,7 +772,7 @@
       seatRoot.replaceChildren(); board.replaceChildren(); hand.replaceChildren(); potRoot.replaceChildren(); by("history").replaceChildren();
       el.removeAttribute("data-your-turn"); el.removeAttribute("data-connection");
       el.removeAttribute("data-hand-complete");
-      sound.checked = false; setFocused(false); soundChannel.release(); if (audio) { audio.close().catch(() => {}); audio = null; }
+      sound.checked = false; setFocused(false); soundChannel.release(); if (audio) { audio.close().catch(() => {}); audio = null; } noise = null; clackFree = 0;
     } };
   };
   // The lounge music's credits as one board for `hud.openBoard`, on the statues' placard pattern: a page a track with

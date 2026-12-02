@@ -92,6 +92,9 @@
   // The tables' chips (poker-chips.js), made in `enter` with the room and dropped in `leave`; `sortPosed[k]` marks a
   // chair whose figure this page has reaching for its winnings pile, so its arms go back when it stops.
   let chips = null, sortPosed = null;
+  // The table sounds' table (the one the visitor sits at or looks at, -1 none) and its dealer's riffles and cards and its
+  // chips' landings as last heard; `refilledFor`, the hand Auto refill last refilled after.
+  let soundTable = -1, soundRiffles = 0, soundCards = 0, soundChips = 0, refilledFor = -1;
   const LOOK_YAW = new Float32Array(81), BROW = 0.844;
   // A figure that stops being posed at a chair keeps its own arms' x (sitting or standing): only what a tell turned goes back.
   const unbend = cave => { const p = cave.parts; BL.pokerTells.unreach(cave); if (p.armL) p.armL.rotation.y = 0; if (p.armR) p.armR.rotation.y = 0; if (p.head) { p.head.rotation.x = 0; p.head.rotation.y = 0; } };
@@ -1569,7 +1572,7 @@
       if (seatTable >= 0) placeInAisle();
       for (let i = 0; i < TABLE_N; i++) forgetTable(i);
       session = { tables: live.tables, live, selected, paused: false, pendingStand: false, autoDeal: new Array(TABLE_N).fill(false) };
-      HERO = live.identity || "connecting"; seatTable = -1; pendingStand = false; snapshots.fill(null); refresh(true);
+      HERO = live.identity || "connecting"; seatTable = refilledFor = -1; pendingStand = false; snapshots.fill(null); refresh(true);
       if (scene.debug) scene.debug.poker.session = session;
     } catch (error) { live.dispose(); if (visitId === visit) throw error; }
     finally { if (visitId === visit) { pendingLive = null; connecting = false; if (panel) { panel.setConnecting(false); updatePanel(); } } }
@@ -2046,7 +2049,7 @@
     if (!session.bustStop) session.bustStop = new Uint8Array(TABLE_N);
     // The practice tables' clock (poker-rules.js `tick`), seconds that stand still while practice is paused or away.
     if (!(session.clock >= 0)) session.clock = 0;
-    session.paused = !!session.paused; nextHand.fill(5); completed.fill(0); shownCountdown = null; humanAt.fill(0); quickWait = -1;
+    session.paused = !!session.paused; soundTable = refilledFor = -1; nextHand.fill(5); completed.fill(0); shownCountdown = null; humanAt.fill(0); quickWait = -1;
     // Every table nobody plays at is pre-seated with its computer opponents, between hands (a paused practice is left
     // as it was), and deals itself, the first deals a second and a half apart.
     if (!session.paused) for (let i = 0; i < TABLE_N; i++) {
@@ -2725,6 +2728,24 @@
     const seconds = session.live ? session.live.deadline === null ? -1 : Math.max(0, Math.ceil((session.live.deadline - BL.net.serverNow()) / 1000)) : Math.ceil(nextHand[selected]);
     // The hand as presented moves on with the dealer: another board card landed, or the result shown.
     if (stageOf(selected) !== shownStage) updatePanel();
+    // The table sounds (poker-hud.js, while Table sounds is checked): what the dealer and the chips of the table the
+    // visitor sits at or looks at did since the last frame. A table first heard is taken as it stands.
+    const soundAt = panel.focused || seatedUi.shown ? selected : -1;
+    if (soundAt >= 0) {
+      const dl = room.tables[soundAt].deal, landed = chips.tables[soundAt].landed;
+      if (soundAt !== soundTable) { soundTable = soundAt; soundRiffles = dl.riffles; soundCards = dl.cards; soundChips = landed; }
+      if (dl.riffles !== soundRiffles) { panel.tableSound("riffle", dl.riffles - soundRiffles); soundRiffles = dl.riffles; }
+      if (dl.cards !== soundCards) { panel.tableSound("card", dl.cards - soundCards); soundCards = dl.cards; }
+      if (landed !== soundChips) { panel.tableSound("chip", landed - soundChips); soundChips = landed; }
+    } else soundTable = -1;
+    // Auto refill: out of chips once the hand's result shows (or between hands), the seat refills, once a hand.
+    if (panel.autoRefill && seatTable >= 0 && seatTable === selected && !pendingStand && !session.paused && !(session.live && (session.live.busy || session.live.connection !== "live"))) {
+      const s = presented(seatTable), me = s && s.seats.find(p => p?.id === HERO);
+      if (me && me.stack === 0 && (s.result || s.phase === "waiting") && refilledFor !== s.hand) {
+        refilledFor = s.hand;
+        action("refill");
+      }
+    }
     if (shownCountdown !== seconds) { shownCountdown = seconds; panel.countdown(seconds, session.autoDeal[selected]); }
     if (panel.focused) panel.clock(snapshots[selected].clock, clockNow(), seatTable === selected && !pendingStand, session.paused && !session.live);
     showTablePrompt(nearbyTable());

@@ -602,6 +602,9 @@
       return true;
     };
     const gx = new Float32Array(Q), gz = new Float32Array(Q);
+    // How many riffles the dealer has begun and cards it has sent off the deck, ever: the table sounds (poker-hud.js)
+    // play the difference since they last looked. `riffleKey` is the round whose riffle the shuffle is in (-1 outside one).
+    let riffles = 0, cards = 0, riffleKey = -1;
 
     // -- playing an event --
     const deckDraw = kind => kind === HOLE || kind === BURN || kind === BOARD;
@@ -662,7 +665,7 @@
     // The card of a deck-drawing event leaving the deck's top.
     const launch = () => {
       const kind = qKind[head], a = qA[head], b = qB[head], n = take();
-      launched = 1;
+      launched = 1; cards++;
       deckN--; deck.visible = deckN > 0 && F[SHUFT] < 0;
       // (the pool never runs dry, at most 19 cards on the pile and the rest in flight; were it to, a hole or board card
       // would land at once)
@@ -786,6 +789,10 @@
     // -- the shuffle's pose at F[SHUFT], read from its baked samples --
     const SHUFFLE_T = shuffleTable(), stacks = [deck, halfA, halfB];
     const applyShuffle = () => {
+      const st = F[SHUFT] - SH_GATHER, round = st >= 0 && st < 2 * SH_ROUND ? Math.floor(st / SH_ROUND) : -1;
+      const key = round >= 0 && st - round * SH_ROUND >= SH_SPLIT && st - round * SH_ROUND < SH_SPLIT + SH_RIFFLE ? round : -1;
+      if (key >= 0 && key !== riffleKey) riffles++;
+      riffleKey = key;
       const f = F[SHUFT] * SH_RATE;
       let i = f | 0; if (i > SH_N - 2) i = SH_N - 2;
       const w = f - i, a = i * SH_S, b = a + SH_S, T = SHUFFLE_T;
@@ -1007,6 +1014,8 @@
     const look = seat => { const on = seat >= 0 && seat < SEATS; F[LOOK] = on ? SEAT_LOOK[seat] : 0; F[EYE] = on ? SEAT_EYE[seat] : 0; };
     const api = {
       root, deck, sync, update, gesture, chipGesture, register, dispose, rise, events, tally, nodes, expect, look,
+      /** Riffles begun and cards sent off the deck since the table was built, for the table sounds. */
+      get riffles() { return riffles; }, get cards() { return cards; },
       /** Whether the dealer is shuffling through the wait before a deal. */
       get idling() { return F[IDLE] >= 0; },
       /** Whether the felt is clear, the deck whole and shuffled and nothing queued: the next hand may be dealt. */

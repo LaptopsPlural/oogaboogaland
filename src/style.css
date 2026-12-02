@@ -12505,8 +12505,8 @@ body[data-raid-mirror] #overlay {
 .poker-seated-plan p { min-height: 1.3em; font-size: 10px; line-height: 1.3; color: var(--pk-text); overflow-wrap: anywhere; }
 .poker-seated-plan div { min-height: 40px; }
 .poker-seated-plan div { display: flex; flex-wrap: wrap; gap: 6px; }
-/* I'm back is the way back to the table, the panel's whole width. */
-.poker-seated-plan :is([data-seated-act="back"], [data-seated-act="sitout"]) { flex: 1 1 100%; }
+/* Every button at the panel's foot (I'm back, Sit out, the refill) spans its whole width; only Post and Wait share a row. */
+.poker-seated-plan div > button { flex: 1 1 100%; }
 .poker-seated-plan :is([data-seated-act="post"], [data-seated-act="wait"]) { flex: 1 1 0; min-width: 0; }
 .poker-seated-card { display: block; width: 46px; aspect-ratio: 5 / 7; }
 .poker-seated-card svg { display: block; width: 100%; height: 100%; }
@@ -13036,7 +13036,7 @@ body[data-poker-seated-3d] #poker .poker-return { display: none; }
 .poker-preferences input { accent-color: var(--pk-accent); width: 16px; height: 16px; }
 .poker-chip-styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; align-items: center; grid-column: 1 / -1; padding: 4px 0; }
 .poker-chip-styles span { grid-column: 1 / -1; white-space: nowrap; }
-.poker-chip-styles button { min-height: 38px; padding: 4px 2px; font-size: 9px; white-space: nowrap; }
+.poker-chip-styles button { min-height: 38px; padding: 4px 2px; font-size: 13px; font-weight: 750; white-space: nowrap; }
 .poker-chip-styles button[aria-pressed="true"] { border-color: #4fd08f; color: #c9f5dd; }
 .poker-table-footer .poker-buttons { margin: 8px 0 12px; }
 /* A notice takes the help's slot while it shows, scrolling inside it should it run past two lines. */

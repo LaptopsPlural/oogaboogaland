@@ -274,6 +274,8 @@
     // out, and the far row's from the cards out.
     const ROWS_NEAR = Int8Array.of(0, 1, 2), ROWS_FAR = Int8Array.of(3, 4);
     let step = 1, clock = 0, seq = 0, rng = (index + 1) * 0x9e3779b1 >>> 0, potN = 0, dense = false, busy = 0, flowN = 0, used = 0, snapping = false;
+    // Chips that have landed from a flight, ever: the table sounds (poker-hud.js) play the difference since they last looked.
+    let flown = 0;
     let stagePending = false, stageAt = 0, stageHand = -1, stagePiles = 0;
     const stageIds = new Array(SEATS).fill(null);
     // The dealer's moves still to come, on the table's clock: the sweep's start and end (`sweepAt`, 0 for none), the
@@ -690,7 +692,7 @@
         }
         const raw = (t - leg - wait) / d2[c];
         if (raw >= 1) {
-          arrive(c);
+          arrive(c); flown++;
           if (bucket[c] === -2) { mode[c] = SHRINK; t0[c] = clock; d2[c] = 0.25; } else { mode[c] = REST; busy--; }
           continue;
         }
@@ -725,7 +727,7 @@
       // A chip's bucket, colour and resting place, for the checks; null for a free one.
       chip: c => bucket[c] >= 0 ? { bucket: bucket[c], den: den[c], sorted: !!sorted[c], x: qx[c], y: qy[c], z: qz[c], tilt: CHIP_R * (Math.abs(qa[c]) + Math.abs(qk[c])) } : null,
       dispose: () => S.removeChild(root, holder),
-      get used() { return used; }, get busy() { return busy; }, get potN() { return potN; }, get dense() { return dense; }, get stagePending() { return stagePending; }, get loose() { return loose; }, holder
+      get used() { return used; }, get busy() { return busy; }, get landed() { return flown; }, get potN() { return potN; }, get dense() { return dense; }, get stagePending() { return stagePending; }, get loose() { return loose; }, holder
     };
   };
   /** The room's chips: one table of chips for each of `tables` (the room's table views), on the lite set for Canvas 2D. */
