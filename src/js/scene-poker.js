@@ -1045,7 +1045,18 @@
     const lean = smooth(peekK), x = BL.math.clamp(-seatPitch, -0.5, 0.9), y = BL.math.clamp(-seatYaw, -1, 1);
     p.rotation.x = x + (SEAT_BOW - x) * lean; p.rotation.y = y * (1 - lean);
   };
-  const PEEK_AHEAD = 0.28, PEEK_EYE = 0.4, PEEK_AIM = 0.13, PEEK_AT = 0.07;
+  const PEEK_AHEAD = 0.2, PEEK_EYE = 0.52, PEEK_AIM = 0.13, PEEK_AT = 0.07;
+  // How far a peek slides the eye to the right of the facing line, as a share of its distance to the pair, so the pair
+  // and both fists sit square in the middle of the screen the docked table panel (#poker-panel, at the right) leaves
+  // open; measured once as each peek begins (`measurePeek`).
+  let peekShift = 0;
+  const measurePeek = () => {
+    const W = window.innerWidth, H = window.innerHeight, tab = document.getElementById("poker-panel");
+    let right = W;
+    if (tab && tab.offsetParent !== null) { const r = tab.getBoundingClientRect(); if (r.width > 0 && r.left > W * 0.4 && r.left < W && r.top < H * 0.6 && r.bottom > H * 0.4) right = r.left; }
+    const fov = Math.max(1.08, pilot.eyeFov()), tanH = Math.tan(fov / 2) * W / Math.max(1, H);
+    peekShift = (1 - right / W) * tanH;
+  };
   const reachPair = (cave, i, j, e, atTable = false, side = REACH_SIDE) => {
     const T = BL.pokerModels.TABLES[i], z = BL.pokerModels.ZONES.seats[j].cards, r = cave.root, h = cave.traits.height;
     const c = Math.cos(r.rotation.y), sn = Math.sin(r.rotation.y), k = r.scale.y || 1;
@@ -1143,9 +1154,10 @@
       // under a bent card: PEEK_AHEAD of the hip and PEEK_EYE over the felt, the view turned to the bent half (PEEK_AT
       // toward the chair from the pair's middle, PEEK_AIM up it), where the faces are.
       const lean = smooth(peekK), ahead = 0.24 + (PEEK_AHEAD - 0.24) * lean, eye = p.y + 0.85 * h;
-      camera.position.x = p.x + ahead * Math.sin(facing); camera.position.z = p.z + ahead * Math.cos(facing);
-      camera.position.y = eye + (Math.min(eye, BL.pokerModels.FELT_Y + PEEK_EYE) - eye) * lean;
       const T = BL.pokerModels.TABLES[(heroChair / 9) | 0], z = BL.pokerModels.ZONES.seats[heroChair % 9].cards;
+      const sf = Math.sin(facing), cf = Math.cos(facing), reach = (T.x + z.x - p.x) * sf + (T.z + z.z - p.z) * cf - ahead, slide = peekShift * lean * Math.max(0, reach);
+      camera.position.x = p.x + ahead * sf - slide * cf; camera.position.z = p.z + ahead * cf + slide * sf;
+      camera.position.y = eye + (Math.min(eye, BL.pokerModels.FELT_Y + PEEK_EYE) - eye) * lean;
       const down = Math.atan2(BL.pokerModels.FELT_Y + PEEK_AIM - camera.position.y, Math.hypot(T.x + z.x - Math.sin(z.yaw) * PEEK_AT - camera.position.x, T.z + z.z - Math.cos(z.yaw) * PEEK_AT - camera.position.z));
       const aim = facing - seatYaw * (1 - lean), pitch = seatPitch + (down - seatPitch) * lean;
       camera.target.x = camera.position.x + Math.sin(aim); camera.target.z = camera.position.z + Math.cos(aim);
@@ -1172,6 +1184,7 @@
     // Which of the visitor's two cards lie in front of them now (bit k for card k), for the inset to show as they land.
     const landed = pair && pair.visible ? (pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0) : 0;
     const want = in3d() && seatedUi.peeking && holding ? 1 : 0;
+    if (want && peekK === 0) measurePeek();
     peekK = want ? Math.min(1, peekK + dt / 0.22) : Math.max(0, peekK - dt / 0.18);
     let focusTable = atOwnTable() ? seatTable : panel.focused ? selected : -1, best = Infinity;
     for (let i = 0; i < TABLE_N; i++) {
@@ -1310,6 +1323,33 @@
   // The dealer buttons on their way to a new seat (`btnSlide`, seven floats a table: from x, z, yaw, to x, z, yaw, and
   // how far along, 1 at rest), BUTTON_SLIDE s round the table's middle, easing in and out. Allocates nothing.
   const BUTTON_SLIDE = 0.7;
+  // Each chair's ALL IN marker (`allInT`, -1 off the felt, 0 to 1 on its way from the dealer, 1 down in front of the
+  // player): thrown in by the dealer as its player goes all in, ALLIN_FLY s along an arc ALLIN_ARC high, spinning, to the
+  // spot where the button would lie, or beside the button on the button's seat; gone with the hand's result. Allocates nothing.
+  const ALLIN_FLY = 0.55, ALLIN_ARC = 0.32, ALLIN_SPIN = 3 * Math.PI;
+  let allInT = null;
+  const stepAllIns = dt => {
+    const M = BL.pokerModels, deck = M.ZONES.deck;
+    for (let i = 0; i < TABLE_N; i++) {
+      const s = presented(i), view = room.tables[i], markers = view.allIns;
+      for (let j = 0; j < 9; j++) {
+        const p = s && s.seats[j], k = i * 9 + j, n = markers[j];
+        const on = !!p && p.inHand && !p.folded && p.stack === 0 && !s.result && s.phase !== "waiting";
+        if (!on) { if (allInT[k] >= 0) { allInT[k] = -1; n.visible = false; } continue; }
+        const z = M.ZONES.seats[j].allIn[s.dealer === j ? 1 : 0];
+        if (allInT[k] < 0) {
+          allInT[k] = calm ? 1 : 0; n.visible = true;
+          // The dealer's free hand reaches out after it, when it has nothing else to do.
+          if (!calm && !view.deal.stage && !view.deal.dealing) view.deal.gesture("push", z.x, z.z, ALLIN_FLY);
+        } else if (allInT[k] >= 1) { n.position.x = z.x; n.position.z = z.z; n.rotation.y = z.yaw; continue; }
+        const u = allInT[k] = Math.min(1, allInT[k] + dt / ALLIN_FLY), e = smooth(u);
+        n.position.x = deck.x + (z.x - deck.x) * e; n.position.z = deck.z + (z.z - deck.z) * e;
+        n.position.y = M.FELT_Y + 0.01 + ALLIN_ARC * Math.sin(Math.PI * u);
+        n.rotation.y = z.yaw + ALLIN_SPIN * (1 - e);
+        if (u >= 1 && i === soundTable) panel.tableSound("chip", 2);
+      }
+    }
+  };
   const stepButtons = dt => {
     for (let i = 0; i < TABLE_N; i++) {
       const k = i * 7;
@@ -1714,7 +1754,8 @@
         // The bot counter's + and −, and a bot seat's Remove bot: practice tables only, between hands only.
         if (session.live) return;
         if (table.playing) throw new Error("Change bots between hands");
-        if (name === "bot-add" && !BL.pokerCarry.addBots(table, selected, 1)) throw new Error(BL.pokerCarry.botCounter(table.snapshot().seats, false).addWhy || "No open seat");
+        // (at the limit, or with no open seat, + is shut with its reason under it, so a press past it does nothing)
+        if (name === "bot-add" && !BL.pokerCarry.addBots(table, selected, 1)) return;
         // A walk over to ask a bot at this table to move is let go: the bot it was for may be the one going.
         if (name !== "bot-add" && carry.table === selected && !carry.npc) dropRequest();
         if (name === "bot-remove") BL.pokerCarry.removeBot(table, selected);
@@ -2036,7 +2077,7 @@
     emoteBy = new Array(CHAIRS).fill(null); emoteEmoji = new Array(CHAIRS).fill(""); emoteTime = new Float32Array(CHAIRS); emoteCount = new Int32Array(CHAIRS);
     gestureKind = new Uint8Array(CHAIRS); gestureT = new Float32Array(CHAIRS); shownChair = new Int16Array(9).fill(-1); shownCount = new Int32Array(9); heroChair = -1;
     nearTable = new Uint8Array(TABLE_N); lifted = new Float32Array(CHAIRS); flatGeo = new Array(CHAIRS * 2).fill(null); bentGeo = new Array(CHAIRS * 2).fill(null);
-    remotePeek = new Float32Array(CHAIRS); remotePosed = new Uint8Array(CHAIRS); remoteHead = new Float32Array(CHAIRS * 2); peekK = 0; peekPosed = false;
+    allInT = new Float32Array(CHAIRS).fill(-1); remotePeek = new Float32Array(CHAIRS); remotePosed = new Uint8Array(CHAIRS); remoteHead = new Float32Array(CHAIRS * 2); peekK = 0; peekPosed = false;
     const chairs = BL.pokerModels.SEATS;
     tells = BL.pokerTells.create(BL.pokerModels.TABLES, chairs); tellViews = BL.pokerModels.TABLES.map(() => BL.pokerTells.makeView(chairs));
     tellFresh = new Uint8Array(BL.pokerModels.TABLES.length); tellsOn = true; botUntil.fill(0); botFor.fill(-1); botPot.fill(-1); botPlan.fill(null); preAction = null;
@@ -2281,7 +2322,8 @@
         const k = BL.pokerPresence.seatAt(BL.pokerModels.TABLES, BL.pokerModels.SEATS, rec.x, rec.y, rec.z);
         if (k >= 0) {
           const t=Math.floor(k/9), table=BL.pokerModels.TABLES[t], hip=BL.pokerModels.chairHip(k%9,room.tables[t].chairAt[k%9],BL.pokerModels.seatFwd(cave),HIP);
-          cave.root.position.x=table.x+hip.x; cave.root.position.z=table.z+hip.z;
+          // Square to its chair, whatever yaw its pose carried (a pose sent mid-walk to the chair faces the way it walked).
+          cave.root.position.x=table.x+hip.x; cave.root.position.z=table.z+hip.z; cave.root.rotation.y=BL.pokerModels.SEATS[k%9].yaw;
           seatPose(cave,k,rec);
           // Their peek rides their pose as a flag, eased by the near-table pass, which bends their cards (paper side
           // toward everyone else); the reach is drawn here.
@@ -2317,7 +2359,7 @@
     if (seatTable >= 0 && !pendingStand) sit(session.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO));
     while (faces.length < BL.pokerRules.SEATS) { const f = { key: "", cave: null, tag: null, paint: canvas => BL.hud.renderFaceIcon(canvas, f.cave, null, 96) }; faces.push(f); }
     panel = BL.pokerHud.create(action, faceFor, emote, hud, npcAt); panel.setDealer(room.tables[0].agent);
-    seatedUi = BL.pokerSeated.create({ act: action, emote, setView: setSeatView, peek: () => {}, stand: () => panel.requestWalk(), tools: (host, kind) => host ? panel.dockTools(host, kind) : panel.undockTools(), canvas: ctx.canvas, hud });
+    seatedUi = BL.pokerSeated.create({ act: action, emote, setView: setSeatView, peek: () => {}, stand: () => panel.requestWalk(), tools: (host, kind) => host ? panel.dockTools(host, kind) : panel.undockTools(), canvas: ctx.canvas, hud, faceFor });
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
     roomLeave.addEventListener("click", onRoomLeave); roomLeave.addEventListener("close", roomLeaveClosed);
     hud.dismissOutside(roomLeave, () => roomLeave.close());
@@ -2426,6 +2468,9 @@
         camera.target.y+=.48*weight;camera.position.y+=.32*weight;
       }
     }
+    // Seated, the visitor's Ooga faces square to its chair every frame, whatever turned it on the way there, so the pose
+    // the room shares never sits it turned away from the table.
+    if (seated && heroChair >= 0) avatar.root.rotation.y = seatFacing();
     if (in3d() && atOwnTable()) poseSeat();
     else if (panel.chairView && seated && selected===seatTable) {
       const p=avatar.root.position, facing=avatar.root.rotation.y, aim=facing-panel.chairYaw;
@@ -2731,7 +2776,7 @@
     else if (session.live || !session.paused) { tellsOn = true; for (let i = 0; i < TABLE_N; i++) stepTells(i, dt); }
     chips.update(dt);
     for (let i = 0; i < TABLE_N; i++) poseSorters(i);
-    stepButtons(dt);
+    stepButtons(dt); stepAllIns(dt);
     const seconds = session.live ? session.live.deadline === null ? -1 : Math.max(0, Math.ceil((session.live.deadline - BL.net.serverNow()) / 1000)) : Math.ceil(nextHand[selected]);
     // The hand as presented moves on with the dealer: another board card landed, or the result shown.
     if (stageOf(selected) !== shownStage) updatePanel();
@@ -2830,7 +2875,7 @@
     owner = lastOwner = lastBody = presenceInput = null;
     emoteBy = emoteEmoji = emoteTime = emoteCount = gestureKind = gestureT = shownChair = shownCount = null; heroChair = -1;
     tells = tellViews = tellFresh = null; tellsOn = true; botUntil.fill(0); botFor.fill(-1); botPot.fill(-1); botPlan.fill(null);
-    nearTable = lifted = flatGeo = bentGeo = remotePeek = remotePosed = remoteHead = markers = backGeo = null; peekK = 0; peekPosed = false;
+    nearTable = lifted = flatGeo = bentGeo = allInT = remotePeek = remotePosed = remoteHead = markers = backGeo = null; peekK = 0; peekPosed = false;
     for (const f of faces) { f.cave = f.tag = null; f.key = ""; }
     return { targets: count };
   };

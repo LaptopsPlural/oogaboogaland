@@ -42,7 +42,7 @@
   // the visitor's peek; `canvas` is the 3D canvas, where a press on the visitor's own cards peeks while it is held.
   // The emote row's scrolling, wired on the first visit and kept with the row for the page life.
   let rowScroll = null;
-  const create = ({ act, emote, setView, peek, stand, tools, canvas, hud }) => {
+  const create = ({ act, emote, setView, peek, stand, tools, canvas, hud, faceFor = null }) => {
     const el = document.querySelector('[data-seated="root"]');
     // What is glanced at now and then lives in the side sheet's Ember Den tab (index.html `#poker-panel`, which sheet.js
     // offers while this shows): the table's facts, the views and the table options, moved there once for the page life.
@@ -117,14 +117,125 @@
     const peekB = find('[data-seated-act="peek"]'), sitB = find('[data-seated-act="sitout"]');
     const plan = by("plan"), planNote = by("plan-note"), postB = find('[data-seated-act="post"]'), waitB = find('[data-seated-act="wait"]'), backB = find('[data-seated-act="back"]'), refillB = find('[data-seated-act="refill"]');
     // Sit out lives in the seat's row at the panel's foot (moved there once for the page life, out of the side tab's options).
-    { const row = plan.querySelector("div"); if (sitB && row && sitB.parentNode !== row) row.prepend(sitB); }
+    // and Stand up to its right, sharing the row (alone, it takes the row).
+    { const row = plan.querySelector("div"), standB = find('[data-seated-act="stand"]'); if (sitB && row && sitB.parentNode !== row) row.prepend(sitB); if (sitB && standB && sitB.nextElementSibling !== standB) sitB.after(standB); }
+    // The visitor's turn with its clock, their numbers and the seat's buttons stand at the top of the betting panel,
+    // over its emotes, moved there once for the page life; the panel at the bottom left keeps the players and the board.
+    let mineEl = actions.querySelector(".poker-seated-mine");
+    if (!mineEl) { mineEl = document.createElement("div"); mineEl.className = "poker-seated-mine"; actions.prepend(mineEl); }
+    for (const n of [turn, clockEl, el.querySelector(".poker-seated-own > dl, .poker-seated-mine > dl"), result, plan]) if (n) mineEl.appendChild(n);
     const botsCount = botsEl.querySelector('[data-seated="bots-count"]'), botsNote = botsEl.querySelector('[data-seated="bots-note"]'), botAddB = botsEl.querySelector('[data-seated-act="bot-add"]'), botRemoveB = botsEl.querySelector('[data-seated-act="bot-remove"]');
     const emoteB = find('[data-seated-act="emote"]'), viewBs = findAll("[data-seated-view]");
     const sizeBs = findAll("[data-seated-size]");
-    // The emotes are always shown, so the button that opened them over the view goes.
-    if (emoteRow) emoteB.hidden = true;
+    // The emote button stands left of Sit out in the seat's row, and opens the emotes along the betting panel's top,
+    // folded away until it is pressed (and again when it is pressed again or the visitor leaves the seat).
+    const emoteBox = emoteRow && emoteRow.closest(".poker-seated-emote-row");
+    if (emoteBox) {
+      const row = plan.querySelector("div"); if (row && sitB && emoteB.nextElementSibling !== sitB) sitB.before(emoteB);
+      emoteB.hidden = false; emoteBox.hidden = true; emoteB.setAttribute("aria-expanded", "false");
+    }
     const lines = Object.create(null);
     const write = (node, key, text) => { if (lines[key] !== text) { lines[key] = text; node.textContent = text; } };
+    // The player rail, broadcast style, at the top of the panel at the bottom left: a row a seated player in seat order,
+    // each its place (D, SB, BB or its seat), face, name, two card slots (backs while in the hand; faces for the
+    // visitor's own and, as `faceCards` allows, anyone's shown at showdown), stack and this round's bet, with the turn,
+    // folds, all-ins and the winners marked. Built once a visit; `rail` writes a row only when what it shows changed.
+    // Folded away to its header by a press on it, this browser's choice (localStorage RAIL_KEY).
+    const RAIL_KEY = "ooga-poker-players", ownPanel = el.querySelector(".poker-seated-own"), railEl = document.createElement("section"), railRows = [];
+    railEl.className = "poker-players"; railEl.setAttribute("aria-label", "Players at the table");
+    railEl.innerHTML = '<button type="button" class="poker-players-head" data-seated-act="rail" aria-expanded="true"><span>Players</span><b></b><i aria-hidden="true"></i></button><ol class="poker-players-list"></ol>';
+    const railHead = railEl.querySelector(".poker-players-head"), railCount = railHead.querySelector("b"), railList = railEl.querySelector("ol");
+    for (let j = 0; j < BL.pokerRules.SEATS; j++) {
+      const li = document.createElement("li"); li.className = "poker-players-row"; li.hidden = true;
+      li.innerHTML = '<span class="poker-players-pos"></span><span class="poker-players-pfp" aria-hidden="true"><canvas class="poker-players-face" width="96" height="96"></canvas><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="16.5" pathLength="100"/></svg><b></b></span><span class="poker-players-who"><b></b><small></small></span><span class="poker-players-cards"><span class="poker-seated-card"></span><span class="poker-seated-card"></span></span><span class="poker-players-chips"><b></b><small></small></span>';
+      const [pos, pfp, who, cards, chipsBox] = li.children;
+      railRows.push({ li, pos, pfp, face: pfp.firstChild, ring: pfp.querySelector("circle"), num: pfp.lastChild, name: who.children[0], note: who.children[1], slots: [...cards.children], stack: chipsBox.children[0], bet: chipsBox.children[1], key: "", cardKey: "-", faceKey: "-" });
+      railList.appendChild(li);
+    }
+    let railOpen = true;
+    try { railOpen = localStorage.getItem(RAIL_KEY) !== "0"; } catch { /* storage refused: open */ }
+    const setRail = on => { railOpen = on; railEl.toggleAttribute("data-closed", !on); railHead.setAttribute("aria-expanded", String(on)); ownPanel.toggleAttribute("data-rail", on); };
+    if (ownPanel) { ownPanel.prepend(railEl); setRail(railOpen); }
+    // The panel's top edge is a grip: dragged up or down (or the arrow keys on it) it gives the rail's list more or less
+    // of the screen, a row's height at a time from the keys, kept for this browser (localStorage GRIP_KEY); a double
+    // press puts it back. The style sheet still holds the list to the room the screen has.
+    const GRIP_KEY = "ooga-poker-rail-h", GRIP_MIN = 46, grip = document.createElement("div");
+    grip.className = "poker-players-grip"; grip.tabIndex = 0; grip.setAttribute("role", "separator"); grip.setAttribute("aria-orientation", "horizontal");
+    grip.setAttribute("aria-label", "Players list height: drag, or use the up and down arrow keys"); grip.title = "Drag to resize";
+    const setRailH = h => {
+      if (!(h > 0)) { ownPanel.style.removeProperty("--poker-rail-h"); try { localStorage.removeItem(GRIP_KEY); } catch { /* storage refused */ } return; }
+      h = Math.round(Math.max(GRIP_MIN, Math.min(railList.scrollHeight, window.innerHeight, h)));
+      ownPanel.style.setProperty("--poker-rail-h", h + "px");
+      try { localStorage.setItem(GRIP_KEY, String(h)); } catch { /* storage refused: this page only */ }
+    };
+    let gripY = -1, gripH = 0;
+    grip.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.preventDefault(); gripY = e.clientY; gripH = railList.offsetHeight; grip.setPointerCapture(e.pointerId); grip.dataset.drag = ""; });
+    grip.addEventListener("pointermove", e => { if (gripY >= 0) setRailH(gripH + gripY - e.clientY); });
+    const gripUp = () => { gripY = -1; delete grip.dataset.drag; };
+    grip.addEventListener("pointerup", gripUp); grip.addEventListener("pointercancel", gripUp);
+    grip.addEventListener("dblclick", () => setRailH(0));
+    grip.addEventListener("keydown", e => {
+      const d = e.key === "ArrowUp" ? GRIP_MIN : e.key === "ArrowDown" ? -GRIP_MIN : 0;
+      if (!d) return;
+      e.preventDefault(); e.stopPropagation(); setRailH(railList.offsetHeight + d);
+    });
+    if (ownPanel) {
+      ownPanel.prepend(grip);
+      let saved = 0; try { saved = Number(localStorage.getItem(GRIP_KEY)) || 0; } catch { /* storage refused */ }
+      if (saved >= GRIP_MIN) ownPanel.style.setProperty("--poker-rail-h", saved + "px");
+    }
+    // The board under the rail, at the panel's foot: the street it is on over the five cards, a slot for each still to come.
+    const boardBox = document.createElement("section"); boardBox.className = "poker-players-board"; boardBox.setAttribute("aria-label", "Board");
+    boardBox.innerHTML = '<p class="poker-players-stage"><span></span><b></b></p><div class="poker-players-five"></div>';
+    const stageEl = boardBox.firstChild.firstChild, potLine = boardBox.firstChild.lastChild, boardSlots = [];
+    for (let k = 0; k < 5; k++) { const n = document.createElement("span"); n.className = "poker-seated-card"; boardBox.lastChild.appendChild(n); boardSlots.push(n); }
+    let boardSlotKey = "-";
+    if (ownPanel) ownPanel.appendChild(boardBox);
+    const railCard = (slot, c) => {
+      slot.replaceChildren();
+      if (c === undefined) { slot.dataset.empty = ""; slot.removeAttribute("aria-label"); return; }
+      delete slot.dataset.empty; slot.setAttribute("role", "img"); slot.setAttribute("aria-label", c === null ? "Card face down" : BL.pokerCards.label(c)); slot.appendChild(BL.pokerCards.svg(c));
+    };
+    const rail = (s, seat) => {
+      const R = BL.pokerRules, board = s.board, full = board.length === 5 && board.every(Number.isInteger);
+      let seated = 0;
+      for (let j = 0; j < railRows.length; j++) {
+        const row = railRows[j], p = s.seats[j];
+        if (row.li.hidden !== !p) row.li.hidden = !p;
+        if (!p) continue;
+        seated++;
+        const winner = !!p.inHand && !!s.result && s.result.pots.some(q => !q.refund && q.winners.includes(j)), allIn = p.inHand && !p.folded && p.stack === 0 && !s.result;
+        const mine = j === seat && p.inHand && p.cards.length === 2 && p.cards.every(Number.isInteger);
+        const faces = mine ? p.cards : faceCards(s, j, seat, false);
+        const shown = !!faces && full && (!!s.result && !!s.result.revealed || mine);
+        const handName = shown ? R.evaluate(faces.concat(board)).name : "";
+        const name = s.result && s.result.names && s.result.names[j] || p.name;
+        const pos = j === s.dealer ? "D" : j === s.smallBlind ? "SB" : j === s.bigBlind ? "BB" : String(j + 1);
+        // (the visitor's own row says what they hold as it stands, the line the big cards under the rail carried)
+        const holding = j === seat && !p.folded && lines.handName || "";
+        const note = winner ? handName || "Wins the pot" : p.folded ? "Folded" : s.result && handName ? handName : allIn ? holding || "All in" : holding || handName || p.lastAction || (j === s.turn ? "Thinking\u2026" : "");
+        const bet = winner ? "+" + chips(s.result.awards[j]) : p.roundBet ? chips(p.roundBet) : "";
+        const turnNow = j === s.turn && !s.result;
+        const key = pos + "|" + name + "|" + note + "|" + bet + "|" + p.stack + "|" + turnNow + p.folded + allIn + winner + (j === seat);
+        if (key !== row.key) {
+          row.key = key; row.pos.textContent = pos; row.pos.dataset.kind = pos.length === 1 && pos !== "D" ? "seat" : pos;
+          row.name.textContent = name; row.name.title = name; row.note.textContent = note;
+          row.stack.textContent = allIn ? "ALL IN" : chips(p.stack); row.bet.textContent = bet; row.bet.hidden = !bet;
+          const li = row.li.classList;
+          li.toggle("turn", turnNow); li.toggle("folded", !!p.folded); li.toggle("allin", allIn); li.toggle("winner", winner); li.toggle("yours", j === seat);
+          li.toggle("lost", !!s.result && !!s.result.revealed && !!p.inHand && !p.folded && !winner);
+        }
+        const cardKey = !p.inHand ? "" : p.folded ? "x" : faces ? faces.join(",") : "b";
+        if (cardKey !== row.cardKey) { row.cardKey = cardKey; for (let k = 0; k < 2; k++) railCard(row.slots[k], cardKey === "" || cardKey === "x" ? undefined : faces ? faces[k] : null); }
+        const f = faceFor ? faceFor(j, p) : null, faceKey = f ? f.key : "";
+        if (faceKey !== row.faceKey) { row.faceKey = faceKey; row.face.hidden = !f; if (f) f.paint(row.face); }
+      }
+      write(railCount, "railCount", seated + " seated");
+      write(stageEl, "stage", STREET[s.phase] || s.phase);
+      write(potLine, "potLine", s.pot ? "Pot " + chips(s.pot) : "");
+      const bk = board.join(",");
+      if (bk !== boardSlotKey) { boardSlotKey = bk; for (let k = 0; k < 5; k++) railCard(boardSlots[k], Number.isInteger(board[k]) ? board[k] : undefined); }
+    };
     let shown = false, view = "first", snap = null, own = -1, version = -1, peekOn = false, peekLatched = false, pointer = -1;
     // Whether the visitor holds cards to peek at, from the scene each frame: without them Peek is off and does nothing.
     let holding = false;
@@ -133,17 +244,20 @@
     // and a press chooses the move to make in turn (`queued`, the scene's pre-action, its raise at `queuedAmount`).
     // `owed` is what a call costs and `lo` to `hi` the raise's street totals, the turn's own or, while waiting, the
     // most they could need: twice the bet (a blind with none), never under the real minimum, to all in.
-    const waitNote = by("wait");
     // Between hands: who took the pot and with what, and how long until the next deal, shown from the moment the dealer
     // shows the result (never ahead of it) until the next hand. The lines are made on a table change; the scene says
     // each frame whether the card is up and the seconds left (-1 unknown), and the DOM is written only when those change.
     const betweenEl = by("between"), betweenTitle = by("between-title"), betweenSub = by("between-sub"), betweenNext = by("between-next"), betweenCards = by("between-cards");
     // `deal`: the practice table waits for the visitor to deal (auto deal off), so the card offers Deal next hand.
     const dealB = betweenEl.querySelector('[data-seated-act="start"]');
+    // The same, across the betting panel's foot in place of its three buttons in the Table view (style.css), where the
+    // table shows the result itself and the card is left out.
+    const dealRow = actions.querySelector(".poker-seated-deal-row");
     // Whose turn the line over the visitor's numbers names (`turnText`), or while the dealer shuffles or deals the hole
     // cards, the seconds that has left (`dealingIn`, -1 while it does neither), from the scene each frame.
     let turnText = "", dealingIn = -1;
-    // While the dealer shuffles or deals (`word`, "Shuffling" or "Dealing"), the clock's place counts it down in grey
+    // While the dealer shuffles or deals (`word`, "Shuffling" or "Dealing", the line's whole text, the seconds being the
+    // clock's), the clock's place counts it down in grey
     // (`left` seconds, its bar from where it began, `dealMax`), and the turn's clock takes the place back once the cards
     // are down; the place stands even when empty (`data-off`), so the panel never changes height.
     let dealMax = 0, dealWord = "";
@@ -153,7 +267,7 @@
       if (seconds < 0) { if (dealingIn >= 0) { dealingIn = -1; dealMax = 0; dealWord = ""; clockStage = ""; clockStep = clockShown = -2; write(turn, "turn", turnText); } return; }
       if (word !== dealWord) { dealWord = word; dealMax = 0; dealingIn = -2; }
       if (left > dealMax) dealMax = left;
-      if (seconds !== dealingIn) { dealingIn = seconds; write(turn, "turn", word + " \u00b7 " + seconds + " s"); clockNum.textContent = SECONDS[Math.min(99, seconds)]; }
+      if (seconds !== dealingIn) { dealingIn = seconds; write(turn, "turn", word); clockNum.textContent = SECONDS[Math.min(99, seconds)]; }
       const step = dealMax > 0 ? Math.round(left / dealMax * 100) : 0;
       if (clockEl.hasAttribute("data-off")) clockEl.removeAttribute("data-off");
       if (clockStage !== "deal") { clockStage = "deal"; clockEl.dataset.stage = "deal"; }
@@ -166,7 +280,7 @@
       if (on && potEls.length > 1 && !potHeld && !reduce.matches && performance.now() - potAt > POT_STEP) lightPot((activePot + 1) % potEls.length);
       deal = on && deal && !broke;
       if (on === betweenOn && seconds === betweenIn && deal === betweenDeal && shuffle === betweenShuffle) return;
-      betweenOn = on; betweenIn = seconds; betweenDeal = deal; betweenShuffle = shuffle; betweenEl.hidden = !on; dealB.hidden = !deal;
+      betweenOn = on; betweenIn = seconds; betweenDeal = deal; betweenShuffle = shuffle; betweenEl.hidden = !on; dealB.hidden = dealRow.hidden = !deal;
       if (!on) return;
       write(betweenTitle, "betweenTitle", titleText); write(betweenSub, "betweenSub", subText);
       write(betweenNext, "betweenNext", broke ? "Refill your chips to play the next hand" : shuffle >= 0 ? "Shuffling \u00b7 " + shuffle + " s" : deal ? "" : seconds > 0 ? "Next hand in " + seconds + " s" : seconds === 0 ? "Dealing the next hand" : "The dealer is shuffling");
@@ -327,7 +441,8 @@
     // Wired once for the page life: the row and its chevrons outlive a visit, as the tab does.
     if (emoteRow && !rowScroll && BL.reactionBar) rowScroll = BL.reactionBar.scrolling(emoteRow.parentNode, emoteRow);
     const emoteScroll = rowScroll;
-    const closeEmotes = () => { if (emoteRow || emotes.hidden) return false; emotes.hidden = true; emoteB.setAttribute("aria-expanded", "false"); return true; };
+    const shut = emoteBox || emotes;
+    const closeEmotes = () => { if (shut.hidden) return false; shut.hidden = true; emoteB.setAttribute("aria-expanded", "false"); return true; };
     if (hud && !emoteRow) hud.dismissOutside(emotes, () => { if (!pressOnEmote) closeEmotes(); pressOnEmote = false; });
     let pressOnEmote = false;
     const notePress = e => { pressOnEmote = e.target instanceof Element && !!e.target.closest('[data-seated-act="emote"]'); };
@@ -350,11 +465,12 @@
       // The docked panes' own tabs switch in place (poker-hud.js heard it first); the bot counter follows Options.
       if (b.dataset.sheet && toolsView && toolsView.contains(b)) { toolsPane = b.dataset.sheet; placeBots(); return; }
       if (b.dataset.seatedView) { setView(b.dataset.seatedView); return; }
+      if (b === railHead) { setRail(!railOpen); try { localStorage.setItem(RAIL_KEY, railOpen ? "1" : "0"); } catch { /* storage refused: the choice lasts the visit */ } return; }
       if (b.dataset.seatedSize) { setAmount(sizeNow(b.dataset.seatedSize)); requeue(); return; }
-      if (b.dataset.seatedEmote) { if (emoteScroll && emoteScroll.dragged(e)) return; closeEmotes(); if (!emote(b.dataset.seatedEmote)) write(result, "result", "Emote not sent. Try again in a moment."); return; }
+      if (b.dataset.seatedEmote) { if (emoteScroll && emoteScroll.dragged(e)) return; if (!emoteBox) closeEmotes(); if (!emote(b.dataset.seatedEmote)) write(result, "result", "Emote not sent. Try again in a moment."); return; }
       const name = b.dataset.seatedAct;
       if (name === "peek") { setPeek(!peekOn, true); return; }
-      if (name === "emote") { pressOnEmote = false; if (!closeEmotes()) { emotes.hidden = false; emoteB.setAttribute("aria-expanded", "true"); } return; }
+      if (name === "emote") { pressOnEmote = false; if (!closeEmotes()) { shut.hidden = false; emoteB.setAttribute("aria-expanded", "true"); } return; }
       if (name === "stand") { b.blur(); stand(); return; }
       if (name === "tools") { showTools(true, b.dataset.seatedPane); return; }
       if (name === "tools-back") { showTools(false); return; }
@@ -498,15 +614,15 @@
       const me = seat >= 0 ? s.seats[seat] : null, l = s.legal, mine = !!me && s.turn === seat && !!l;
       write(table, "table", "Table " + (index + 1));
       write(street, "street", STREET[s.phase] || s.phase);
-      const button = s.dealer >= 0 ? " · button seat " + (s.dealer + 1) : "";
       const b = s.blinds || [BL.pokerRules.SMALL, BL.pokerRules.BIG];
-      write(blinds, "blinds", "Blinds " + chips(b[0]) + " / " + chips(b[1]) + button);
+      write(blinds, "blinds", "Blinds " + chips(b[0]) + " / " + chips(b[1]));
       const acting = s.turn >= 0 ? s.seats[s.turn] : null;
       const alone = !opts.live && !!me && s.seats.every(p => !p || p === me);
       // Sat down at a hosted table before the server has given the visitor the chair (`opts.claim`): its link coming up,
       // then the seat asked for.
-      turnText = opts.claim === "connect" ? "Connecting to the table\u2026" : opts.claim ? "Taking your seat\u2026" : mine ? "Your turn" : acting ? (acting.name || "Seat " + (s.turn + 1)) + " to act" : alone ? "Add a bot or wait for players" : s.result ? "" : "Waiting for the deal";
-      write(turn, "turn", dealingIn >= 0 ? dealWord + " \u00b7 " + dealingIn + " s" : turnText);
+      // (another seat's turn names that player beside the clock, in its violet, as the ring round their face shows it)
+      turnText = opts.claim === "connect" ? "Connecting to the table\u2026" : opts.claim ? "Taking your seat\u2026" : mine ? "Your turn" : acting ? acting.name || "Seat " + (s.turn + 1) : alone ? "Add a bot or wait for players" : s.result ? "Hand complete" : "Waiting for the deal";
+      write(turn, "turn", dealingIn >= 0 ? dealWord : turnText); turn.title = turn.textContent;
       write(stack, "stack", me ? chips(me.stack) : "—");
       write(pot, "pot", chips(s.pot));
       write(call, "call", mine && l.call ? chips(Math.min(l.call, me.stack)) : "—");
@@ -516,6 +632,7 @@
       if (s.result) resultLines(s, seat); else { titleText = "Ready to deal"; subText = ""; showCards(null, null, null); }
       betweenIn = -2;
       showHand(s);
+      rail(s, seat);
       // Still to act in a hand under way but not on turn, the choices stay up as the move to make in turn: Check/Fold
       // (a fold once a bet is owed), a check or a call of the bet as it stands, or a raise to the amount chosen. The
       // scene takes it the moment the turn comes and drops it if the bet or the street changes first.
@@ -524,7 +641,7 @@
       // nothing over the view moves from hand to hand.
       idle = !mine && !waiting;
       if (actions.hidden) actions.hidden = false;
-      actions.dataset.mode = mine ? "turn" : waiting ? "wait" : "idle"; waitNote.hidden = !waiting;
+      actions.dataset.mode = mine ? "turn" : waiting ? "wait" : "idle";
       queued = waiting ? opts.pre || "" : ""; queuedAmount = queued === "raise" ? opts.preAmount : 0;
       foldB.setAttribute("aria-pressed", String(queued === "checkFold")); callB.setAttribute("aria-pressed", String(queued === "check" || queued === "callAny")); raiseB.setAttribute("aria-pressed", String(queued === "raise"));
       if (mine || waiting) {
@@ -570,7 +687,7 @@
       // In a hand, Sit out next hand: pressed, it stays lit until the deal it sits the visitor out of (pressed again, it
       // is dropped).
       sitB.setAttribute("aria-pressed", String(!!me && !!me.sitNext)); sitB.hidden = !!opts.live || !me || planning || broke || state === "sittingOut";
-      write(sitB, "sitB", "Sit out next hand");
+      write(sitB, "sitB", "Sit out");
       if (botsEl) {
         botsEl.hidden = !!opts.live;
         const b = BL.pokerCarry.botCounter(s.seats, s.phase !== "waiting" && s.phase !== "showdown");
@@ -601,9 +718,25 @@
     // yellow to red on the visitor's own turn and violet on another seat's, its seconds pulsing red on their own turn's
     // last five; written only when its step, stage or number changes.
     let clockStep = -2, clockStage = "", clockShown = -2;
+    // The acting seat's clock in the rail too: a thin ring draining round their face with the seconds over it, in the
+    // bar's colours (the visitor's own turn included), written only when its step, stage or number changes.
+    let ringAt = -1, ringStep = -2, ringStage = "", ringShown = -2;
+    const showRing = (j, seconds, stage, step) => {
+      if (j !== ringAt) {
+        if (ringAt >= 0) { railRows[ringAt].pfp.removeAttribute("data-stage"); railRows[ringAt].num.textContent = ""; }
+        ringAt = j; ringStep = ringShown = -2; ringStage = "";
+      }
+      if (j < 0) return;
+      const row = railRows[j];
+      if (stage !== ringStage) { ringStage = stage; row.pfp.dataset.stage = stage; }
+      if (step !== ringStep) { ringStep = step; row.ring.style.strokeDashoffset = String(100 - step); }
+      if (seconds !== ringShown) { ringShown = seconds; row.num.textContent = String(Math.min(99, seconds)); }
+    };
     const showClock = (seconds, bank, fraction) => {
-      if (dealingIn >= 0) return;
       const on = seconds >= 0, mine = on && !!snap && own >= 0 && snap.turn === own;
+      if (!on || !snap || snap.turn < 0) showRing(-1);
+      else showRing(snap.turn, seconds, (bank ? "bank" : fraction > 0.5 ? "green" : fraction > 0.25 ? "yellow" : "red") + (mine ? " mine" : ""), Math.round(Math.max(0, Math.min(1, fraction)) * 100));
+      if (dealingIn >= 0) return;
       if (clockEl.hasAttribute("data-off") === on) clockEl.toggleAttribute("data-off", !on);
       if (!on) { clockStep = -2; return; }
       const step = Math.round(Math.max(0, Math.min(1, fraction)) * 100);
@@ -688,7 +821,7 @@
       potEls = []; potFives = []; boardEls = [];
       emotes.replaceChildren(); hand.replaceChildren(); handKey = ""; boardEl.replaceChildren(); boardKey = 0; betweenCards.replaceChildren(); cardsKey = "";
       for (const k in lines) delete lines[k];
-      snap = null; botsEl.remove();
+      showRing(-1); snap = null; botsEl.remove(); railEl.remove(); boardBox.remove(); grip.remove(); if (ownPanel) ownPanel.removeAttribute("data-rail");
     };
     return { show, setMode, update, frame, setBoard, between, dealing, draw, key, setPeek, closeEmotes, dispose,
       get shown() { return shown; }, get view() { return view; }, get peeking() { return peekOn; } };

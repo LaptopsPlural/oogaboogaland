@@ -79,7 +79,7 @@
     BEAT_REVEAL: 0.22, SHOW: 2.2, FOLD_WIN: 1.1, PICK: 0.045, BACK: 0.4, RUNOUT: 1.6, DECK_DOWN: 0.5,
     MUCK_SPREAD: 0.55, MUCK_WASH: 1.6, MUCK_SQUARE: 0.5, MUCK_LIFT: 0.35,
     GATHER: 0.35, SPLIT: 0.22, RIFFLE: 0.45, BRIDGE: 0.32, SQUARE: 0.2, CUT: 0.6, HOME: 0.3 });
-  const LABELS = ["High card", "Pair", "Two pair", "Three of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"];
+  const LABELS = ["High card", "Pair", "Two pair", "3 of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"];
   const word = new Uint32Array(1);
   // A seat's chip stacking style (poker-chips.js lays the stacks out by it): STYLES of them, 0 to STYLES - 1. A seat
   // keeps the style it joined with; one given none, or one that is not a style, takes the style hashed from its id and
@@ -450,7 +450,27 @@
         ...(racks ? { rack: s.rack } : null), cards: s.id === viewer || phase === "showdown" && result?.revealed && s.inHand && !s.folded ? s.cards.map(c => sealed ? known.get(c) ?? null : c) : s.cards.map(() => null) } : null),
       legal: legal(viewer)
     });
-    const api = { join, leave, choose, back, sitOut, refill, restyle, setBlinds, setStack, start, act, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    // The hand under way called off: every stack as it was dealt, the button back where it was (a sealed table's dealer
+    // refunds a hand it cannot finish; a hosted table ends its computer opponents' hand for the first person to sit).
+    const abort = () => {
+      if (!playing() || !before) throw new Error("No hand to refund");
+      seats.forEach((s, i) => { if (s) { s.stack = before[i] ?? s.stack; s.roundBet = s.totalBet = 0; s.cards = []; s.inHand = false; s.folded = false; s.lastAction = ""; if (s.state === "waiting") s.state = planned(s); } });
+      dealer = beforeDealer; phase = "waiting"; turn = -1; deck = []; sequence.push(PLAY.CANCEL, 0, 0); board = []; known.clear(); result = null; lastPot = 0; smallBlind = bigBlind = -1; log("Hand canceled · all play chips refunded");
+    };
+    // Between hands, a seat's felt set to exactly `to` (a hosted table's starting stack, so everyone starts level): a
+    // computer opponent's chips are simply `to`; a person's past `to` go onto their own rack (never taken), and short of
+    // it come from their rack first, then free, as a refill does.
+    const rebuy = (id, to) => {
+      if (playing()) throw new Error("Rebuy between hands");
+      if (!Number.isSafeInteger(to) || to < 1) throw new Error("Invalid stack");
+      const s = seats.find(x => x && x.id === id);
+      if (!s || s.stack === to) return;
+      if (s.bot) { s.stack = to; log(`${s.name} starts with ${to}`); return; }
+      if (s.stack > to) { if (racks) s.rack += s.stack - to; s.stack = to; }
+      else { makeRoom(to - s.stack); const add = Math.min(to - s.stack, room()), own = sealed ? 0 : Math.min(add, s.rack); s.rack -= own; s.stack += add; }
+      log(`${s.name} starts with ${s.stack}`);
+    };
+    const api = { join, leave, choose, back, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, start, act, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
     // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
     // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
     if (!sealed) Object.assign(api, {
@@ -481,12 +501,7 @@
         if (new Set(copy.values()).size !== copy.size) throw new Error("Duplicate card opening");
         known = copy; version++;
       },
-      resolve: () => { if (phase !== "reveal") throw new Error("Not at showdown"); finish(); },
-      abort: () => {
-        if (!playing() || !before) throw new Error("No hand to refund");
-        seats.forEach((s, i) => { if (s) { s.stack = before[i]; s.roundBet = s.totalBet = 0; s.cards = []; s.inHand = false; s.folded = false; s.lastAction = ""; if (s.state === "waiting") s.state = planned(s); } });
-        dealer = beforeDealer; phase = "waiting"; turn = -1; deck = []; sequence.push(PLAY.CANCEL, 0, 0); board = []; known.clear(); result = null; lastPot = 0; smallBlind = bigBlind = -1; log("Hand canceled · all play chips refunded");
-      }
+      resolve: () => { if (phase !== "reveal") throw new Error("Not at showdown"); finish(); }
     });
     return api;
   };

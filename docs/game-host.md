@@ -314,7 +314,11 @@ table (blinds from the rules' `BLINDS`, 5/10 to 50/100; a starting stack from `S
 person with no chips kept there sits down with, everyone refills to and the host's opponents bring, the table's felt
 limit growing to nine seats of it, `setStack`, up to `FELT_MAX`, which poker-chips.js sizes its pool from; time to act
 from `ACT_CHOICES`, 10 to 45 s; 0 to `NPC_MAX` computer opponents) and sends `setup { blinds, act, bots, stack }`, which
-only the host may. The page draws the server's turn clock (`clock`, converted by poker-live.js into the panel's form in
+only the host may. Sitting down at a table only its computer opponents play ends their hand at once (`abort`, every stack
+refunded) and seats the person there and then; nothing is dealt until the host sends their rules (`setup.awaiting`, shown
+to pages as `setup.awaiting`), or `RULES_WAIT_MS` (45 s) passes, when the table deals by the rules as they stand. Either
+way every seat starts that first hand on exactly the starting stack (`rebuy`: a person's chips past it go onto their
+rack, still theirs). The page draws the server's turn clock (`clock`, converted by poker-live.js into the panel's form in
 seconds on the server's clock, `now`) on the acting seat, over the visitor's cards and, on their own turn, across the
 top of the betting buttons in first person. The blinds and opponents change
 between hands, the clock from the next turn; the host can change them again from Table rules. With no opponents and

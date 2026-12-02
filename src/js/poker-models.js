@@ -99,7 +99,8 @@
   // every seat): `cards` (its two hole cards between the arms, at `hole[0]` and `hole[1]`, the first lifted over the
   // second, as near the felt's edge as the pair's footprint allows), `stack` (its chips, in front of its left hand, in
   // any of the three stacking styles of `ZONES.styles`), `bet` (its bet, just beyond its cards on its facing line),
-  // `button` (the dealer button when the seat deals, just beyond the bet) and `sort` (a pot pushed to it, beyond its
+  // `button` (the dealer button when the seat deals, beside its bet), `allIn` (where an ALL IN marker lies: the
+  // button's place, or beside it on the button's seat) and `sort` (a pot pushed to it, beyond its
   // chips, while it sorts it onto them). The middle's: `board` (its five `slots`, BOARD_GAP apart), `pot` (the pot and
   // every side pot), `deck` (the dealer's deck in hand, over the felt at its rail) and `burn` (every burn and every
   // folded hand in one pile).
@@ -109,11 +110,11 @@
   // facing line, past the farthest any roster Ooga's posed fingers reach in over the felt (about 12.4 cm, the tallest's; the unit
   // tier measures every one at every seat) with a few centimetres more, so the chips stand plainly in front of the hand.
   // The gold betting line (`ZONES.line`, the pinstripe's oval) runs LINE_CLEAR past every seat's cards and chips, so
-  // they lie well behind it, and every bet lies LINE_CLEAR past its inner stripe (LINE_INNER of the oval), in front of
+  // they lie well behind it, and every button and bet lies LINE_CLEAR past its inner stripe (LINE_INNER of the oval), in front of
   // it. Each seat's chips stand square to the felt's edge nearest them, not to the seat's facing line.
   const HOLE_OFF = 0.26 * CARD_K, PAIR_HW = HOLE_OFF + CARD_W / 2, PAIR_HD = CARD_L / 2, CHIP_D = 2 * CHIP_R;
   const STACK_HW = 1.5 * CHIP_D, STACK_HD = CHIP_D * (1 + Math.sqrt(3) / 2) / 2;
-  const HAND_IN = 0.15, BET_HW = 0.14, BET_HD = 0.1, BUTTON_H = 0.08, SORT_HW = 0.14, SORT_HD = 0.12, ZONE_OWN = 0.02, LINE_CLEAR = 0.035, LINE_INNER = 0.952, PIVOT_U = 0.6, PIVOT_V = 0.1, MAX_TURN = 0.3;
+  const HAND_IN = 0.15, BET_HW = 0.09, BET_HD = 0.1, BUTTON_H = 0.08, SORT_HW = 0.14, SORT_HD = 0.12, ZONE_OWN = 0.02, LINE_CLEAR = 0.035, LINE_INNER = 0.952, PIVOT_U = 0.6, PIVOT_V = 0.1, MAX_TURN = 0.3;
   // The three stacking styles (#957), each `{ hw, hd, columns }`: its footprint, standing in the `stack` zone at its
   // middle against its back edge (nearest the player), and its columns of touching chips, each `{ side, fwd, values }`:
   // its middle from the `stack` zone's, along the side axis (to the Ooga's left) and toward the middle, and its
@@ -188,7 +189,7 @@
       // The hole cards between the arms, on the facing line midway between the posed hands, pulled back to the felt's
       // edge as far as the pair's footprint allows. The chip group in front of the left hand, ZONE_OWN to the side of
       // the cards, HAND_IN in from the edge, past the fingers. The bet on the facing line just in front of the betting
-      // line (below), the button just beyond the bet, and the sorting pile straight out beyond the chips.
+      // line (below) with the button beside it, and the sorting pile straight out beyond the chips.
       // The first hole card on the Ooga's left (+x on the side axis), the second on its right, as they are dealt.
       const cards = at(PAIR_HD, 0, PAIR_HW, PAIR_HD);
       const stack = square(at(HAND_IN + STACK_HD, PAIR_HW + ZONE_OWN + STACK_HW, STACK_HW, STACK_HD), cards);
@@ -202,20 +203,34 @@
     const line = Object.freeze({ a: FELT_A - lineIn, b: FELT_B - lineIn, clear: LINE_CLEAR, inner: LINE_INNER });
     const inFront = (x, z) => (x / (line.a * LINE_INNER - LINE_CLEAR)) ** 2 + (z / (line.b * LINE_INNER - LINE_CLEAR)) ** 2 <= 1;
     const seats = near.map(({ at, depth, gap, sx, sz, cards, stack }) => {
-      // The bet just in front of the line on the facing line (no nearer the cards than ZONE_OWN).
-      let u = depth(cards) + cards.hd + ZONE_OWN + BET_HD;
-      for (;;) { const q = at(u, 0, BET_HW, BET_HD); if (cornersOf(q, inFront)) break; u = depth(q) + 0.0025; }
-      const bet = at(u, 0, BET_HW, BET_HD);
-      const button = at(depth(bet) + bet.hd + ZONE_OWN + BUTTON_H, 0, BUTTON_H, BUTTON_H);
+      // The first spot on the facing line (or `v` to the Ooga's left of it) whose footprint lies wholly in front of the
+      // line's inner stripe, from `u` in.
+      const inside = (u, v, hw, hd) => { for (;;) { const q = at(u, v, hw, hd); if (cornersOf(q, inFront)) return q; u = depth(q) + 0.0025; } };
+      // The bet just inside the gold line in front of the cards, on the facing line, and the button beside it; an ALL IN
+      // marker lies where the button would, or, on the button's seat, on the bet's other side. Each side and how far in
+      // (up to 8 cm) is the one that leaves most room (`sides`, chosen below once every seat's zones are laid).
+      const bet = inside(depth(cards) + cards.hd + ZONE_OWN + BET_HD, 0, BET_HW, BET_HD), apart = BET_HW + ZONE_GAP + BUTTON_H;
+      const sides = [];
+      for (const ahead of [0, 0.04, 0.08]) for (const v of [apart, -apart]) sides.push({ q: inside(depth(bet) + ahead, v, BUTTON_H, BUTTON_H), left: v > 0, v, ahead });
       // The winnings pile straight out in front of the chips, square with them.
       const sf = stack.hd + ZONE_OWN + SORT_HD, sort = zone(stack.x + Math.sin(stack.yaw) * sf, stack.z + Math.cos(stack.yaw) * sf, stack.yaw, SORT_HW, SORT_HD);
       const hole = Object.freeze([1, -1].map(k => Object.freeze({ x: cards.x + sx * k * HOLE_OFF, z: cards.z + sz * k * HOLE_OFF })));
-      return Object.freeze({ cards, stack, bet, sort, button, hole });
+      return { cards, stack, bet, sort, sides, hole, gap, depth, inside };
+    }).map((st, j, all) => {
+      // The spot furthest from every other zone, its own seat's and every other seat's (and any spot they might take).
+      const clear = (q, also) => { let least = also ? st.gap(q, also) : Infinity; all.forEach((o, k) => { for (const z of k === j ? [o.cards, o.stack, o.bet, o.sort] : [o.cards, o.stack, o.bet, o.sort, ...o.sides.map(c => c.q)]) least = Math.min(least, st.gap(q, z)); }); return least; };
+      const pick = (list, also) => { let side = list[0], best = -Infinity; for (const c of list) { const d = clear(c.q, also); if (d > best + 1e-9) { best = d; side = c; } } return side; };
+      // (the ALL IN marker on the button's seat: the bet's other side, or just beyond the button, toward the middle)
+      const first = pick(st.sides), button = first.q, past = 2 * BUTTON_H + ZONE_OWN;
+      const beyond = [0, 0.04].map(more => ({ q: st.inside(st.depth(button) + past + more, first.v, BUTTON_H, BUTTON_H) }));
+      const other = pick(st.sides.filter(c => c.left !== first.left).concat(beyond), button).q;
+      return Object.freeze({ cards: st.cards, stack: st.stack, bet: st.bet, sort: st.sort, button, allIn: Object.freeze([button, other]), hole: st.hole });
     });
     const middle = (x, z, hw, hd) => { while (!corners(x, z, 0, hw, hd, onFeltEdge)) z += 0.005; return zone(x, z, 0, hw, hd); };
     const slots = Object.freeze(Array.from({ length: 5 }, (_, j) => Object.freeze({ x: (2 - j) * BOARD_PITCH, z: BOARD_Z })));
     return Object.freeze({ seats: Object.freeze(seats), board: zone(0, BOARD_Z, 0, 2 * BOARD_PITCH + CARD_W / 2, CARD_L / 2), slots,
-      pot: zone(0, BOARD_Z + CARD_L / 2 + 0.04 + 0.25, 0, 0.65, 0.25),
+      // The pot on the dealer's side of the board, so no pile stands between a player across the table and the board.
+      pot: zone(0, BOARD_Z - CARD_L / 2 - 0.04 - 0.25, 0, 0.65, 0.25),
       deck: middle(0.3, -FELT_B + ZONE_EDGE + 0.2, 0.2, 0.2), burn: middle(-0.2, -FELT_B + ZONE_EDGE + 0.2, 0.23, 0.2),
       line, styles: STYLES, edge: ZONE_EDGE, gap: ZONE_GAP, own: ZONE_OWN });
   })();
@@ -253,6 +268,26 @@
   // The dealer button's "D", centred on its top (`top`, the disk's own height) and standing a little proud of it: a stem
   // and a bowl of flat pieces, its head toward +z and its right toward -x, so it reads upright from the seat the button
   // is turned to (the scene turns the button to its seat's facing line).
+  // An ALL IN marker's lettering: "ALL" over "IN" in the signs' 3x5 alphabet, laid flat on a chip's top, read as the
+  // dealer button's D is, from the seat (the letters' right at -x, their top toward +z).
+  const allInMark = top => {
+    const geo = M.geometry(), ink = BL.math.hexToRgb("#fff4d6"), y = top + 0.004, C = 0.017, G = BL.signGlyphs.SIGN_GLYPHS;
+    const row = (word, top) => {
+      const glyphs = [...word].map(ch => G[ch]), width = glyphs.reduce((n, g) => n + g[0].length, 0) + glyphs.length - 1;
+      let x0 = -width / 2;
+      for (const g of glyphs) {
+        for (let r = 0; r < 5; r++) for (let c = 0; c < g[r].length; c++) {
+          if (g[r][c] !== "1") continue;
+          const a = (x0 + c) * C, b = top - r * C;
+          const quad = [[a, b - C], [a + C, b - C], [a + C, b], [a, b]].map(p => M.pushVert(geo, -p[0], y, p[1]));
+          M.face(geo, quad, ink);
+        }
+        x0 += g[0].length + 1;
+      }
+    };
+    row("ALL", 5.5 * C); row("IN", -0.5 * C);
+    return geo;
+  };
   const dealerMark = top => {
     const geo = M.geometry(), ink = BL.math.hexToRgb("#1d2a33"), y = top + 0.004, X0 = -0.052, X1 = -0.02, H = 0.088, N = 10;
     const piece = points => {
@@ -613,6 +648,7 @@
       base: pedestal(), stone: stoneTop(), rim: rail(), felt: disk(1, FELT_Y - 0.02, FELT_Y, T.felt), pinstripe: inlay(), slots: slotOutlines(),
       back: BL.pokerCards.geometry(null), chip: disk(0.17, 0, 0.055, "#e2b43c"),
       button: M.merge(disk(0.16, 0, 0.055, "#ece3c7"), dealerMark(0.055)),
+      allIn: M.merge(disk(0.17, 0, 0.045, "#b3262b"), disk(0.145, 0.045, 0.05, "#7c1418"), allInMark(0.05)),
       vaultSign: BL.pokerIce.sign(lite),
       title: BL.pokerIce.line("GENESIS VAULT", 0.213, "#e0f4ff", lite),
       stool: stool(), tealStool: stool("#28615c"), sofa: sofa(), armchair: armchair(), lowTable: lowTable(),
@@ -762,6 +798,8 @@
       // Deal left to right and print upright as seen from the gorilla's side of the table.
       const board = ZONES.slots.map(slot => { const n = onFelt(geo.back, slot.x, FELT_Y + CARD_LIFT, slot.z); n.rotation.y = Math.PI; n.visible = false; S.addChild(group, n); return n; });
       const button = onFelt(geo.button); S.addChild(group, button); button.visible = false;
+      // Each seat's ALL IN marker, thrown in by the dealer while its player is all in (scene-poker.js).
+      const allIns = SEATS.map(() => { const n = onFelt(geo.allIn); n.visible = false; S.addChild(group, n); return n; });
       const label = node(era.sign,SIGN_X,0,SIGN_Z);
       label.rotation.y = SIGN_YAW;
       // The theme piece on its side table, turned to face out from the table toward the aisle.
@@ -778,7 +816,7 @@
       else { S.addChild(agent.parts.torso, node(geo.jacket)); for (const arm of [agent.parts.armR, agent.parts.armL]) S.addChild(arm, node(geo.sleeve), node(geo.cuff)); }
       S.addChild(group, agent.root);
       S.addChild(root, group);
-      const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, label, plate:label, stand, piece, agent, deal: null,
+      const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, allIns, label, plate:label, stand, piece, agent, deal: null,
         chairAt: new Float64Array(SEATS.length).fill(CHAIR_TUCK), chairHold: new Float64Array(SEATS.length), chairTaken: new Uint8Array(SEATS.length),
         beads: SEATS.map(() => null), toss: null, rise: 1, actors: new Array(SEATS.length).fill(null), version: -1 };
       chairOut.fill(CHAIR_TUCK, i * SEATS.length, (i + 1) * SEATS.length);

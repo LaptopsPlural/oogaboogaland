@@ -69,13 +69,6 @@
 #poker:not([data-chair-view]) .poker-seat.folded .poker-card { opacity:1;filter:saturate(.15) brightness(.58);transform:translateY(8px) scale(.94); }
 #poker .poker-seat-hand-name { position:absolute;top:calc(100% + 9px);left:50%;transform:translateX(-50%);max-width:230px;width:max-content;color:var(--pk-accent);font:600 12px/16px var(--poker-number-font);text-align:center; }
 #poker .poker-seat-hand-name:empty { display:none; }
-/* The visitor's own decision clock stands just under their plaque, its seconds to the left of its bar, over the name of
-   their hand. */
-#poker:not([data-chair-view]) .poker-seat.yours .poker-clock { left:26px;right:4px;top:calc(100% + 6px);bottom:auto;height:5px; }
-#poker:not([data-chair-view]) .poker-seat.yours .poker-clock b { left:-26px;right:auto;top:50%;bottom:auto;transform:translateY(-50%);min-width:20px;padding:0 3px;font-size:10px;line-height:13px; }
-#poker:not([data-chair-view]) .poker-seat.yours .poker-seat-hand-name { top:calc(100% + 15px); }
-#poker:not([data-chair-view]) .poker-seat.yours .poker-clock[data-stage="green"] b { background:#2e8a55; }
-#poker:not([data-chair-view]) .poker-seat.yours .poker-clock[data-stage="yellow"] b { background:#b8892a; }
 #poker .poker-seat-plus { display:none; }
 #poker:not([data-chair-view]) .poker-seat.empty { width:46px; }
 #poker:not([data-chair-view]) .poker-seat.empty .poker-seat-button { display:flex;align-items:center;justify-content:center;width:46px;height:46px;min-height:46px;padding:0;border-radius:50%;border:1px dashed var(--pk-line);background:var(--pk-deep);opacity:1; }
