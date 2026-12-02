@@ -38507,7 +38507,9 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
       const actor = j => view.actors[j], turn = () => t.snapshot().turn;
       try {
         if (P.session.paused) P.action("pause");
-        P.calm = true;
+        // The check plays every seat's move itself: the bots are held, or one acting on its own think time (a fold of
+        // its own, an all in that leaves the next seat no raise) changes the hand under it.
+        P.calm = true; P.botsHeld = true;
         P.select(I); P.action("auto", false); P.action("bots"); P.action("bots"); P.action("start"); sync();
         // The fold, once the hole cards have landed: the folder's arms move and its own two cards (the dealer's pool,
         // poker-deal.js) leave its seat for the burn pile, no other seat's with them and no tossed copy shown, every other
@@ -38564,7 +38566,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
           const ends = { won: look(actor(hand.won)), bust: look(actor(hand.bust)) };
           out.result = { hand, seen, ends, ok: seen.cheers === 1 && seen.slumps === 1 && seen.early === 0 && seen.up < -2 && seen.bow > 0.4 && sitting(ends.won) && sitting(ends.bust) };
         } else out.result = { hand: null, ok: false };
-      } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; }
+      } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; P.botsHeld = false; }
       return out;
     })()`);
     record("rule: a bot's fold moves its arms and sends its own two cards from its seat alone to the burn pile, and it settles to sitting", events.fold.ok, JSON.stringify(events.fold));
@@ -38669,22 +38671,29 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
     record("rule: a practice bot takes a think time of its own inside its clock, and four seconds or more facing a big bet", visitor.hold?.ok === true, JSON.stringify(visitor.hold));
     record("rule: an emote chosen mid-tell poses the Ooga instead of the tell, and after both it sits plainly", visitor.emote.ok, JSON.stringify(visitor.emote));
     record("rule: standing up mid-tell leaves no arm turned and no tossed pair, and choosing another table after keeps it so", visitor.stood.ok && visitor.clean, JSON.stringify({ stood: visitor.stood, clean: visitor.clean }));
-    // Reduced motion, as the scene passes it on: with `calm` on, 12 s of play at every playing table shows no fidget at any
-    // of the 90 chairs (a fold's tell and its cards' flight to the burn pile still play under it, above); with it off the same play fidgets within 12 s (a seat's gap
-    // is at most FIDGET_GAP_MAX, 11 s), so the 12 s could have shown one. The minute's rule itself is the unit tier's.
+    // Reduced motion, as the scene passes it on: with `calm` on, play at every playing table shows no fidget at any chair
+    // (a fold's tell and its cards' flight to the burn pile still play under it, above); with it off the same play
+    // fidgets. A seat's gap (at most FIDGET_GAP_MAX, 11 s) counts down only while it could fidget (in the hand, someone
+    // else on turn, no tell running), and a table can spend seconds between hands, so each half runs until some chair
+    // has had that long to fidget (`chance`, counted from the public table views), at most two minutes: the calm half
+    // could have shown one, and the other half must. The minute's rule itself is the unit tier's.
     // Coarse 0.2 s steps: a fidget runs 1.2 s, so no sample misses one.
     const calmRun = await b.evaluate(`(() => {
       ${kit}
       const I = 6, saved = { calm: P.calm, auto: P.session.autoDeal[I] };
-      let calmMax = 0, at = -1;
+      const chairs = P.tellViews.length * 9, open = new Float32Array(chairs), NEED = T.FIDGET_GAP_MAX + 1;
+      // Each chair's time this half with the chance to fidget, and the most any chair has had.
+      const chance = () => { let most = 0; P.tellViews.forEach((v, i) => { for (let j = 0; j < 9; j++) { const k = i * 9 + j, seat = v.seats[j];
+        if (v.turn >= 0 && v.turn !== j && seat.seated && seat.inHand && !P.tells.kind[k]) open[k] += 0.2; if (open[k] > most) most = open[k]; } }); return most; };
+      let calmMax = 0, calmChance = 0, at = -1, chanceAt = 0;
       try {
         // Table eight deals on its own from here (its busted bot refilled), beside table ten's bots from the floor step.
         P.session.autoDeal[I] = true; P.calm = true;
-        for (let f = 0; f < 60; f++) { B.advance(0.2, 0.2); for (let c = 0; c < 90; c++) if (P.tells.fidget[c] > calmMax) calmMax = P.tells.fidget[c]; }
-        P.calm = false;
-        for (let f = 0; f < 60 && at < 0; f++) { B.advance(0.2, 0.2); for (let c = 0; c < 90; c++) if (P.tells.fidget[c]) { at = (f + 1) / 5; break; } }
+        for (let f = 0; f < 600 && calmChance < NEED; f++) { B.advance(0.2, 0.2); calmChance = chance(); for (let c = 0; c < chairs; c++) if (P.tells.fidget[c] > calmMax) calmMax = P.tells.fidget[c]; }
+        P.calm = false; open.fill(0);
+        for (let f = 0; f < 600 && at < 0; f++) { B.advance(0.2, 0.2); chanceAt = chance(); for (let c = 0; c < chairs; c++) if (P.tells.fidget[c]) { at = (f + 1) / 5; break; } }
       } finally { P.calm = saved.calm; P.session.autoDeal[I] = saved.auto; }
-      return { calmMax, at, ok: calmMax === 0 && at > 0 };
+      return { calmMax, calmChance: +calmChance.toFixed(1), at, chanceAt: +chanceAt.toFixed(1), ok: calmMax === 0 && calmChance >= NEED && at > 0 };
     })()`);
     record("rule: with reduced motion the scene's play shows no fidget while a fold still moves the folder and its cards; without it the same play fidgets", calmRun.ok && events.fold.ok, JSON.stringify({ calmRun, fold: events.fold.ok }));
   } finally {
@@ -38758,8 +38767,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       const deal = document.querySelector('[data-poker-action="start"]');
       if (!table.playing && !deal.disabled) { deal.click(); B.advance(1 / 30, 1 / 30); }
       const seat = table.snapshot().seats.findIndex(p => p?.bot), mid = table.playing;
-      // A practice bot's card opens its sheet (#1014), whose Ask Ooga to move asks.
-      seatNode(seat).querySelector("button").click(); B.advance(1 / 30, 1 / 30);
+      // A practice bot's card opens its sheet (#1014), whose Ask Ooga to move asks: pressed at once, since the sheet
+      // closes when the table moves on (a bot acting in a frame between would take it away).
+      seatNode(seat).querySelector("button").click();
       document.querySelector("[data-choose-seat]").click(); B.advance(1 / 30, 1 / 30);
       const queued = { mid, phase: P.carry.phase, label: label(seat), bot: !!table.snapshot().seats[seat]?.bot };
       until(() => P.carry.phase >= 2, HAND_MAX, 0.5);
@@ -38867,14 +38877,26 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     returned.card.none, JSON.stringify(returned.card));
   // Quick seat with every table mid-hand (each dealt by its own Deal hand): the table view opens with the seat kept,
   // and the visitor sits down there when its hand ends; then stands, leaving after the hand.
+  // The bots are held while the tables are dealt and the seat is asked for, so no table's hand (two bots heads-up can
+  // finish one in a beat) ends before every table is mid-hand; let go, they play the hand out.
   const waited = await b.evaluate(`(() => {
     const B = __ooga, P = BL.scenes.poker.debug.poker, tables = P.session.tables;
-    for (let i = 0; i < tables.length; i++) { P.select(i); B.advance(1 / 30, 1 / 30); const deal = document.querySelector('[data-poker-action="start"]'); if (!tables[i].playing && !deal.disabled) deal.click(); }
-    document.querySelector('[data-poker="tools"]').click();
-    document.querySelector('[data-sheet="options"]').click();
-    const all = tables.every(t => t.playing), at = P.selected;
-    document.querySelector('[data-poker-action="quick"]').click();
-    const kept = { notice: document.querySelector('[data-poker="notice"]').textContent, view: document.body.hasAttribute("data-poker-table-view"), seated: tables[at].snapshot().seats.some(p => p?.id === "local-player") };
+    P.botsHeld = true;
+    let all, at, kept;
+    try {
+      // (a table that has just ended a hand waits for its dealer's collect and shuffle, Deal disabled meanwhile; it may deal
+      // itself first)
+      for (let i = 0; i < tables.length; i++) {
+        P.select(i); B.advance(1 / 30, 1 / 30); const deal = document.querySelector('[data-poker-action="start"]');
+        for (let g = 0; g < 300 && !tables[i].playing && deal.disabled; g++) B.advance(1 / 30, 1 / 30);
+        if (!tables[i].playing && !deal.disabled) deal.click();
+      }
+      document.querySelector('[data-poker="tools"]').click();
+      document.querySelector('[data-sheet="options"]').click();
+      all = tables.every(t => t.playing); at = P.selected;
+      document.querySelector('[data-poker-action="quick"]').click();
+      kept = { notice: document.querySelector('[data-poker="notice"]').textContent, view: document.body.hasAttribute("data-poker-table-view"), seated: tables[at].snapshot().seats.some(p => p?.id === "local-player") };
+    } finally { P.botsHeld = false; }
     // The hand plays at the bots' think times (#959 part 12): up to 30 decisions, each inside the action clock and a dip.
     const HAND_MAX = 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX);
     let k = 0; for (; k < HAND_MAX / 0.5 && !tables[at].snapshot().seats.some(p => p?.id === "local-player"); k++) B.advance(0.5, 0.5);
@@ -38969,7 +38991,12 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const t = P.session.tables[0], privateCards = t.snapshot().seats.every(s => !s || s.cards.every(c => c === null));
     // The bots think at a human pace (#959 part 12), so the hand is played out in coarse frames: one call a beat.
     let guard = 0; while (t.playing && guard++ < 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX) / 0.81) { if (t.snapshot("local-player").legal) click("call"); B.advance(0.81, 0.27); }
-    const done = t.snapshot(), total = done.seats.reduce((n, s) => n + (s ? s.stack : 0), 0), shown = document.querySelector('[data-poker="street"]').textContent, hands = P.audio.stats.hands - handsBefore;
+    const done = t.snapshot(), total = done.seats.reduce((n, s) => n + (s ? s.stack : 0), 0), hands = P.audio.stats.hands - handsBefore;
+    // An all in ends the hand in the rules at once, but the panel shows the hand as it stands on the felt until the
+    // dealer's runout shows the result (poker-deal.js beforeResult): watch it play out. (The next deal waits for the
+    // dealer's collect and shuffle behind it, so none starts meanwhile.)
+    for (let g = 0; g < 600 && P.room.tables[0].deal.beforeResult; g++) B.advance(1 / 30, 1 / 30);
+    const shown = document.querySelector('[data-poker="street"]').textContent;
     // The gesture's timeout runs on real time (advance drives the scene's clock, never a timeout): wait out what is left of
     // 750 ms since the deal, and never under 20 ms, since a zero-delay timer can run ahead of an overdue delayed one. The
     // hand above settled, and table one's next deal waits five seconds of scene time, so nothing deals again meanwhile.

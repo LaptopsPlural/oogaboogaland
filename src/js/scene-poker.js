@@ -181,7 +181,10 @@
   // A practice bot on turn: as the turn begins (a new clock at the table) the rules' `botDecide` makes the decision and
   // a think time is drawn for it by the spot and the bot's own tempo, hashed from the name of the figure in its chair,
   // always inside its action clock; the decision is taken when the time is up. Returns whether the table changed.
+  // (under debug, `botsHeld` keeps every practice bot from acting, for a check that plays their hands itself)
+  let botsHeld = false;
   const botThink = (i, now) => {
+    if (botsHeld) return false;
     const s = snapshots[i], c = s.clock, p = c ? s.seats[c.seat] : null;
     if (!p || !p.bot) return false;
     const t = session.tables[i];
@@ -2064,7 +2067,7 @@
     }
     visit++; if (btnSeat) btnSeat.fill(-1); if (btnSlide) for (let k = 6; k < btnSlide.length; k += 7) btnSlide[k] = 1;
     claim = -1; claimSent = false; unclaim = false; ghostSeat = false; seated = false; salon = -1; liftRide=null; atClub=false; promenade=false; tubeRise=0; tubeFx=false;
-    tableView = false;
+    tableView = false; botsHeld = false;
     if (!snapshots) {
       TABLE_N = BL.pokerRules.TABLES; CHAIRS = TABLE_N * BL.pokerRules.SEATS; snapshots = new Array(TABLE_N);
       holeDealing = new Uint8Array(TABLE_N); botUntil = new Float64Array(TABLE_N); botFor = new Float64Array(TABLE_N); botPot = new Float64Array(TABLE_N); botPlan = new Array(TABLE_N).fill(null);
@@ -2385,7 +2388,7 @@
       // A hosted table's rules dialog as its host sees it (`setup` as the server sends it), for a look without a live table.
       openRules: (setup, first = true) => panel.openRules(setup, first),
       // The tells' state by chair and their public views by table, read only; `calm` stands in for the reduced-motion wish.
-      peekAt(k) { debugPeek = k; }, get tells() { return tells; }, get tellViews() { return tellViews; }, get chips() { return chips; }, get calm() { return calm; }, set calm(on) { calm = !!on; },
+      peekAt(k) { debugPeek = k; }, get botsHeld() { return botsHeld; }, set botsHeld(on) { botsHeld = !!on; }, get tells() { return tells; }, get tellViews() { return tellViews; }, get chips() { return chips; }, get calm() { return calm; }, set calm(on) { calm = !!on; },
       // Seated in 3D (#959): the HUD, the view, the peek, the near tables, each chair's lift and the turn markers.
       seated: { get ui() { return seatedUi; }, get view() { return seatView; }, setView: setSeatView, get yaw() { return seatYaw; }, get pitch() { return seatPitch; }, get peek() { return peekK; },
         get near() { return nearTable; }, get lifted() { return lifted; }, get markers() { return markers; }, get heroChair() { return heroChair; } } } };
