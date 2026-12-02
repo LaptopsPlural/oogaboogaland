@@ -982,7 +982,32 @@
   // The seated HUD shows the room around it (1st Person), not the 2D table.
   const in3d = () => !!seatedUi && seatedUi.shown && seatView !== "2d";
   const atOwnTable = () => seated && (seatTable === selected || claim >= 0 && (claim / 9 | 0) === selected) && !pendingStand;
-  const markGeometry = () => markerGeo || (markerGeo = BL.models.lathe({ segments: 12, color: "#ffd65a", emissive: 1, profile: [[0, 0], [0.085, 0.13], [0.05, 0.19], [0, 0.2]] }));
+  // The turn marker over the acting head, one geometry a clock colour (poker-seated.js `CLOCK_COLOURS`), so it reads as
+  // the clocks do: the visitor's own turn green to yellow to red, another seat's violet, the time bank blue.
+  // A cut gem of clear coloured glass, point down: an eight-sided pavilion to a girdle, a crown up to its table, each
+  // facet flat so it catches the light as it turns, every other facet paler so the turn reads. Drawn
+  // as the room's glazing is (`glassOpacity`): see-through face on, brightening toward its edges and glinting in the
+  // light, with a little glow of the clock's colour.
+  const markGeometry = (stage = "other") => {
+    const cache = markerGeo || (markerGeo = {});
+    if (cache[stage]) return cache[stage];
+    const geo = BL.models.lathe({ segments: 8, color: BL.pokerSeated.CLOCK_COLOURS[stage], emissive: 1, profile: [[0, 0], [0.1, 0.13], [0.1, 0.145], [0.058, 0.2], [0, 0.2]] });
+    geo.faces.forEach((f, i) => { const w = i % 2 ? 0.08 : 0.38; f.color = f.color.map(v => Math.round(v + (255 - v) * w)); });
+    return cache[stage] = Object.assign(geo, { glassOpacity: 0.55, glassGrazing: 1, castShadow: false });
+  };
+  // The top of a seated figure's head as last drawn, hair, hat and anything worn on it included: the highest corner of
+  // every visible mesh under its head, in the world. -Infinity with none.
+  const headTop = node => {
+    if (!node.visible) return -Infinity;
+    let top = -Infinity;
+    if (node.geometry) {
+      const b = S.boundsOf(node.geometry), m = node.world;
+      for (let c = 0; c < 8; c++) top = Math.max(top, m[1] * (c & 1 ? b.max[0] : b.min[0]) + m[5] * (c & 2 ? b.max[1] : b.min[1]) + m[9] * (c & 4 ? b.max[2] : b.min[2]) + m[13]);
+    }
+    for (const child of node.children) top = Math.max(top, headTop(child));
+    return top;
+  };
+  const MARK_GAP = 0.07;
   // The turn's seconds left on the snapshot's `clock`, in its time base (`clockNow`: the practice clock, `session.clock`,
   // which the rules are ticked with, or a hosted table's server clock); an external live table's snapshot carries none,
   // so it shows no countdown. Past `actEnd` the seconds are the time bank's (`clockBank`); `clockShare` is what is left
@@ -1081,7 +1106,8 @@
     const own = s.seats.findIndex(p => p?.id === HERO), me = s.seats[own];
     seatedUi.update(s, own, selected, { autoDeal: session.autoDeal[selected], live: !!session.live, labels: true, held: !!session.paused || pendingStand,
       pre: preAction && seatTable === selected ? preAction.kind : "", preAmount: preAction ? preAction.amount : 0,
-      claim: claim < 0 || own >= 0 ? "" : session.live?.connected ? "seat" : "connect" });
+      claim: claim < 0 || own >= 0 ? "" : session.live?.connected ? "seat" : "connect",
+      sitWish: session.live?.serverDeals ? session.live.sitWish : 0, releaseAt: session.live?.serverDeals ? session.live.releaseAt : 0, now: session.live?.serverDeals ? session.live.now : null });
   };
   // Escape with nothing else to let go of asks first, as the table's own leave dialog does: Stay (focused) or Leave.
   // Stay, Escape or a press outside keeps the visitor here; the HUD's Leave and the arrival mirror stay direct, and
@@ -1218,9 +1244,15 @@
       m.visible = turn >= 0 && !s.result;
       if (m.visible) {
         const T = BL.pokerModels.TABLES[i], seat = BL.pokerModels.SEATS[turn], f = figureAt(i, turn), h = f ? f.traits.height : 1;
+        // Over the figure's own head (hair and hats too), else where a head of its height would be; coloured as the clock.
+        const top = f && f.parts && f.parts.head ? headTop(f.parts.head) : -Infinity;
         m.position.x = T.x + seat.hipX; m.position.z = T.z + seat.hipZ;
-        m.position.y = BL.pokerModels.sitY(h) + 1.12 * h + (calm ? 0 : 0.05 * Math.sin(elapsed * 2.6));
-        m.rotation.y = calm ? 0 : elapsed * 1.4;
+        m.position.y = (top > -Infinity ? top + MARK_GAP : BL.pokerModels.sitY(h) + 1.12 * h) + (calm ? 0 : 0.03 * Math.sin(elapsed * 1.8));
+        const sec = clockSeconds(s), own = seated && i === seatTable && heroChair === i * 9 + turn;
+        const g = markGeometry(BL.pokerSeated.clockStage(own, sec >= 0 && clockBank, clockShare));
+        if (m.geometry !== g) m.geometry = g;
+        // Turning slowly and bobbing lightly over the head (still, with reduced motion).
+        m.rotation.y = calm ? 0 : elapsed * 0.9;
       }
     }
     if (focusTable < -1) focusTable = -2 - focusTable;
@@ -1266,7 +1298,11 @@
     // The board cards the dealer has turned up on the visitor's table, for the HUD's 2D strip: a card only once it
     // lies there face up, never ahead of the deal.
     if (seatedUi.shown && seatTable >= 0) {
-      const s = snapshots[seatTable], board = room.tables[seatTable].board;
+      const s = snapshots[seatTable], board = room.tables[seatTable].board, backs = room.tables[seatTable].backs;
+      // And each seat's two cards as they lie in front of it (two bits a seat), for the rail beside the view.
+      let down = 0;
+      for (let j = 0; j < 9; j++) { const pair = backs[j]; if (pair.visible) down |= ((pair.children[0].visible ? 1 : 0) | (pair.children[1].visible ? 2 : 0)) << 2 * j; }
+      seatedUi.setLanded(down);
       for (let n = 0; n < 5; n++) {
         const c = s && board[n].visible ? s.board[n] : -1;
         seatedUi.setBoard(n, Number.isInteger(c) && c >= 0 && board[n].geometry === BL.pokerModels.card(c) ? c : -1);
@@ -1336,7 +1372,10 @@
     for (let i = 0; i < TABLE_N; i++) {
       const s = presented(i), view = room.tables[i], markers = view.allIns;
       for (let j = 0; j < 9; j++) {
-        const p = s && s.seats[j], k = i * 9 + j, n = markers[j];
+        // A seat that owes a missed blind (the rules' `owe`) has the MISSED BLIND button lying where the button would.
+        const p = s && s.seats[j], k = i * 9 + j, n = markers[j], miss = view.missed[j], owes = !!p && !!p.owe && !p.inHand;
+        if (miss.visible !== owes) miss.visible = owes;
+        if (owes) { const z = M.ZONES.seats[j].allIn[s.dealer === j ? 1 : 0]; miss.position.x = z.x; miss.position.z = z.z; miss.position.y = M.FELT_Y + 0.004; miss.rotation.y = z.yaw; }
         const on = !!p && p.inHand && !p.folded && p.stack === 0 && !s.result && s.phase !== "waiting";
         if (!on) { if (allInT[k] >= 0) { allInT[k] = -1; n.visible = false; } continue; }
         const z = M.ZONES.seats[j].allIn[s.dealer === j ? 1 : 0];
@@ -1665,10 +1704,11 @@
       if (name === "seat-3d") { setSeatView(lastThree); return; }
       if (name === "seat-2d") { setSeatView("2d"); return; }
       if (name === "sitout") {
-        // Sitting out, or back from it, by the seat's own state (#959 part 10). Live tables keep their seats on the host.
-        if (session.live) throw new Error("Sitting out is not available at live tables yet");
+        // Sitting out, or back from it, by the seat's own state (#959 part 10); a live table's host keeps it (a wish for
+        // the next deal pressed again is taken back there).
         if (seatTable < 0) return;
         const me = table.snapshot(HERO).seats.find(p => p?.id === HERO);
+        if (session.live) { if (session.live.serverDeals) session.live.action(me?.state === "sittingOut" ? "back" : "sitout"); return; }
         if (me?.state === "sittingOut") table.back(HERO); else table.sitOut(HERO, true);
         refresh(); return;
       }
@@ -1700,7 +1740,11 @@
         else if (session.live && session.live.plans) { try { session.live.action(name); } catch (e) { panel.notice(e.message); } }
         return;
       }
-      if (name === "back") { if (!session.live && seatTable >= 0) { table.back(HERO); refresh(); } return; }
+      if (name === "back") {
+        if (!session.live && seatTable >= 0) { table.back(HERO); refresh(); }
+        else if (session.live?.serverDeals && seatTable >= 0) session.live.action("back");
+        return;
+      }
       // The visitor's stacking style: at once at a practice seat; a live seat takes it with the next join.
       if (name === "chips") {
         if (!session.live) for (const t of session.tables) t.restyle(HERO, value);
@@ -2166,7 +2210,7 @@
     room = BL.pokerModels.build(); S.addChild(root, room.root);
     // The card backs' geometry, which a face shown for a peek or a showdown gives back; one turn marker a table.
     backGeo = room.tables[0].backs[0].children[0].geometry;
-    markers = BL.pokerModels.TABLES.map(() => { const n = S.createNode({ geometry: markGeometry(), sightHidden: true }); n.visible = false; S.addChild(root, n); return n; });
+    markers = BL.pokerModels.TABLES.map(() => { const n = S.createNode({ geometry: markGeometry("other"), sightHidden: true }); n.visible = false; S.addChild(root, n); return n; });
     chips = BL.pokerChips.create(room.tables, ctx.renderer.kind === "canvas2d"); sortPosed = new Uint8Array(CHAIRS);
     for (const t of room.tables) t.deal.register();
     const registerLounge=(heirlooms,landscapes,chairs,entry)=>{

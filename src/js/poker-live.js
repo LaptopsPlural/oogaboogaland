@@ -83,6 +83,8 @@
         else if (name === "post" || name === "wait") send({ t: "plan", plan: name });
         else if (name === "depart" || name === "stand") send({ t: "stand" });
         else if (name === "refill") send({ t: "refill" });
+        // Sitting out and back (at once between hands, else from the next deal; asked again, taken back).
+        else if (name === "sitout" || name === "back") send({ t: name });
         else if (name === "fold") act("fold", expectedVersion);
         else if (name === "call") { const l = snapshots[selected].legal; act(l && l.check ? "check" : "call", expectedVersion); }
         else if (name === "raise") act("raise", expectedVersion, value);
@@ -90,6 +92,10 @@
       },
       get identity() { return link && link.id > 0 ? `u${link.id}` : ""; },
       get table() { return selected; }, get account() { return account; },
+      // A wish to sit out (1) or come back (2) at the next deal, and when a seat sitting out is let go (s on the server's
+      // clock, 0 for none), worker/src/games/poker.js.
+      get sitWish() { return last && last.you ? last.you.out || 0 : 0; },
+      get releaseAt() { return last && last.you && last.you.releaseAt ? last.you.releaseAt / 1000 : 0; },
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },
       // The followed table's rules (`{ blinds, act, bots, hosted }`, worker/src/games/poker.js) and whether the visitor hosts it.
       get setup() { return last && last.setup || null; }, get host() { return !!(last && last.you && last.you.host); },

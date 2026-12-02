@@ -44352,9 +44352,9 @@ const pokerTellPropChecks = (BL) => {
   const near = (a, b, e = 1e-9) => Math.abs(a - b) <= e;
   const METHODS = ["beadAt", "setBeads", "placeToss", "hideToss"];
   // A table group's children before the props: base, top, rim, felt, pinstripe, the board's spot outlines; a chair,
-  // chip pile, card backs and ALL IN marker a seat; five board cards, the button, the label, the theme piece's side
-  // table, the dealer and the dealt card.
-  const BEFORE_CHILDREN = 6 + 4 * P.SEATS.length + 5 + 5;
+  // chip pile, card backs, ALL IN marker and MISSED BLIND marker a seat; five board cards, the button, the label, the
+  // theme piece's side table, the dealer and the dealt card.
+  const BEFORE_CHILDREN = 6 + 5 * P.SEATS.length + 5 + 5;
   const rooms = [];
   try {
     const room = P.build(); rooms.push(room);

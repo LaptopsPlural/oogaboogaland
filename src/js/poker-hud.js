@@ -615,9 +615,11 @@
       const state = own ? own.state ?? "playing" : "playing", planning = state === "waiting" || state === "postBB" || state === "waitBB";
       seatPlan.hidden = !(planning || state === "sittingOut") || pendingStand;
       if (!seatPlan.hidden) {
-        const note = state === "sittingOut" ? "Sitting out after two timeouts in a row" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? "You post the big blind and play the next hand" : "You play from the hand the big blind reaches you";
+        // A seat sitting out the blinds passed over owes them (the rules' `owe`): coming back posts them.
+        const owe = own.owe || 0, owed = owe === 3 ? "big and small blinds" : owe & 2 ? "big blind" : "small blind";
+        const note = state === "sittingOut" ? owe ? `Sitting out · you missed the ${owed}; I’m back posts it` : "Sitting out · I’m back deals you in again" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? owe ? `You post the missed ${owed} and play the next hand` : "You post the big blind and play the next hand" : "You play from the hand the big blind reaches you";
         if (planNote.textContent !== note) planNote.textContent = note;
-        planPost.hidden = planWait.hidden = !planning; planBack.hidden = planning;
+        planPost.hidden = planWait.hidden = !planning || !!owe; planBack.hidden = planning;
         planPost.setAttribute("aria-pressed", String(own.plan === "post")); planWait.setAttribute("aria-pressed", String(own.plan === "wait"));
         planPost.disabled = planWait.disabled = planBack.disabled = blocked || paused;
       }

@@ -270,8 +270,10 @@
   // is turned to (the scene turns the button to its seat's facing line).
   // An ALL IN marker's lettering: "ALL" over "IN" in the signs' 3x5 alphabet, laid flat on a chip's top, read as the
   // dealer button's D is, from the seat (the letters' right at -x, their top toward +z).
-  const allInMark = top => {
-    const geo = M.geometry(), ink = BL.math.hexToRgb("#fff4d6"), y = top + 0.004, C = 0.017, G = BL.signGlyphs.SIGN_GLYPHS;
+  // `chipWords` lays any two rows so, in `colour`, C metres a cell; the MISSED BLIND button's are smaller.
+  const allInMark = top => chipWords(top, "ALL", "IN", 0.017, "#fff4d6");
+  const chipWords = (top, first, second, C, colour) => {
+    const geo = M.geometry(), ink = BL.math.hexToRgb(colour), y = top + 0.004, G = BL.signGlyphs.SIGN_GLYPHS;
     const row = (word, top) => {
       const glyphs = [...word].map(ch => G[ch]), width = glyphs.reduce((n, g) => n + g[0].length, 0) + glyphs.length - 1;
       let x0 = -width / 2;
@@ -285,7 +287,7 @@
         x0 += g[0].length + 1;
       }
     };
-    row("ALL", 5.5 * C); row("IN", -0.5 * C);
+    row(first, 5.5 * C); row(second, -0.5 * C);
     return geo;
   };
   const dealerMark = top => {
@@ -649,6 +651,8 @@
       back: BL.pokerCards.geometry(null), chip: disk(0.17, 0, 0.055, "#e2b43c"),
       button: M.merge(disk(0.16, 0, 0.055, "#ece3c7"), dealerMark(0.055)),
       allIn: M.merge(disk(0.17, 0, 0.045, "#b3262b"), disk(0.145, 0.045, 0.05, "#7c1418"), allInMark(0.05)),
+      // The MISSED BLIND button, in front of a seat that owes a blind until it posts it (the rules' `owe`).
+      missed: M.merge(disk(0.16, 0, 0.04, "#f4efe1"), disk(0.135, 0.04, 0.045, "#d9cfb2"), chipWords(0.045, "MISSED", "BLIND", 0.0095, "#7c1418")),
       vaultSign: BL.pokerIce.sign(lite),
       title: BL.pokerIce.line("GENESIS VAULT", 0.213, "#e0f4ff", lite),
       stool: stool(), tealStool: stool("#28615c"), sofa: sofa(), armchair: armchair(), lowTable: lowTable(),
@@ -800,6 +804,7 @@
       const button = onFelt(geo.button); S.addChild(group, button); button.visible = false;
       // Each seat's ALL IN marker, thrown in by the dealer while its player is all in (scene-poker.js).
       const allIns = SEATS.map(() => { const n = onFelt(geo.allIn); n.visible = false; S.addChild(group, n); return n; });
+      const missed = SEATS.map(() => { const n = onFelt(geo.missed); n.visible = false; S.addChild(group, n); return n; });
       const label = node(era.sign,SIGN_X,0,SIGN_Z);
       label.rotation.y = SIGN_YAW;
       // The theme piece on its side table, turned to face out from the table toward the aisle.
@@ -816,7 +821,7 @@
       else { S.addChild(agent.parts.torso, node(geo.jacket)); for (const arm of [agent.parts.armR, agent.parts.armL]) S.addChild(arm, node(geo.sleeve), node(geo.cuff)); }
       S.addChild(group, agent.root);
       S.addChild(root, group);
-      const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, allIns, label, plate:label, stand, piece, agent, deal: null,
+      const table = { index: i, root: group, base, top, rim, felt, pinstripe, chairs, chips, backs, board, button, allIns, missed, label, plate:label, stand, piece, agent, deal: null,
         chairAt: new Float64Array(SEATS.length).fill(CHAIR_TUCK), chairHold: new Float64Array(SEATS.length), chairTaken: new Uint8Array(SEATS.length),
         beads: SEATS.map(() => null), toss: null, rise: 1, actors: new Array(SEATS.length).fill(null), version: -1 };
       chairOut.fill(CHAIR_TUCK, i * SEATS.length, (i + 1) * SEATS.length);

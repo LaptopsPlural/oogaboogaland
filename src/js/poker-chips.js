@@ -167,32 +167,33 @@
   // have already paid every award into the stacks.
   const targets = (s, out) => {
     out.fill(0);
-    let most = 0, potN = 0;
+    let most = 0, potN = 0, dead = 0;
     for (let j = 0; j < SEATS; j++) {
       const p = s.seats[j]; if (!p) continue;
-      out[j] = p.stack;
+      out[j] = p.stack; dead += p.dead || 0;
       if (s.result) continue;
       let other = 0;
-      for (let i = 0; i < SEATS; i++) if (i !== j && s.seats[i] && s.seats[i].totalBet > other) other = s.seats[i].totalBet;
-      const uncalled = p.totalBet - other;
+      for (let i = 0; i < SEATS; i++) if (i !== j && s.seats[i] && s.seats[i].totalBet - (s.seats[i].dead || 0) > other) other = s.seats[i].totalBet - (s.seats[i].dead || 0);
+      const uncalled = p.totalBet - (p.dead || 0) - other; // a dead blind is never called, so never comes back
       out[BET + j] = uncalled > p.roundBet ? uncalled : p.roundBet;
-      const committed = p.totalBet - out[BET + j];
+      const committed = p.totalBet - (p.dead || 0) - out[BET + j];
       if (committed > most) most = committed;
     }
-    if (s.result || most === 0) return s.result ? 0 : potN;
-    // Levels: every all-in contender's commitment under the most, then the most.
+    if (s.result || most === 0 && !dead) return s.result ? 0 : potN;
+    // Levels: every all-in contender's live commitment under the most, then the most; a dead blind (`dead`, which the
+    // rules' `settle` keeps out of the levels) goes to the main pile.
     let level = 0;
     for (;;) {
       let next = most;
       for (let j = 0; j < SEATS; j++) {
         const p = s.seats[j]; if (!p || !p.inHand || p.folded || p.stack > 0) continue;
-        const c = p.totalBet - out[BET + j];
+        const c = p.totalBet - (p.dead || 0) - out[BET + j];
         if (c > level && c < next) next = c;
       }
-      let amount = 0;
+      let amount = level === 0 ? dead : 0;
       for (let j = 0; j < SEATS; j++) {
         const p = s.seats[j]; if (!p) continue;
-        const c = p.totalBet - out[BET + j];
+        const c = p.totalBet - (p.dead || 0) - out[BET + j];
         amount += (c < next ? c : next) - (c < level ? c : level);
       }
       // A ninth level cannot happen at nine seats (the top level would have one contributor, uncalled); keep it whole.
