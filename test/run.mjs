@@ -38758,7 +38758,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       const deal = document.querySelector('[data-poker-action="start"]');
       if (!table.playing && !deal.disabled) { deal.click(); B.advance(1 / 30, 1 / 30); }
       const seat = table.snapshot().seats.findIndex(p => p?.bot), mid = table.playing;
+      // A practice bot's card opens its sheet (#1014), whose Ask Ooga to move asks.
       seatNode(seat).querySelector("button").click(); B.advance(1 / 30, 1 / 30);
+      document.querySelector("[data-choose-seat]").click(); B.advance(1 / 30, 1 / 30);
       const queued = { mid, phase: P.carry.phase, label: label(seat), bot: !!table.snapshot().seats[seat]?.bot };
       until(() => P.carry.phase >= 2, HAND_MAX, 0.5);
       const held = until(() => P.carry.phase === at, 30, 1 / 30);
@@ -38962,6 +38964,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const faced = { four: four.map(f => f && f.ink), three: three.map(f => f && f.ink), heroSeat, ok: shownFaces(four) === 4 && four.every(f => !f || f.ink > 0)
       && !!four[heroSeat] && !!botFace && four[heroSeat].hash !== botFace.hash && shownFaces(three) === 3 && three[bots[2][2]] === null };
     // The deal re-renders the panel at once (the action's refresh), so the dealer's gesture shows with no frame between.
+    const dealtWith = P.session.tables[0].snapshot().seats.reduce((n, s) => n + (s ? s.stack : 0), 0);
     click("start"); const dealtAt = performance.now(), dealing = document.querySelector(".poker-dealer").hasAttribute("data-dealing");
     const t = P.session.tables[0], privateCards = t.snapshot().seats.every(s => !s || s.cards.every(c => c === null));
     // The bots think at a human pace (#959 part 12), so the hand is played out in coarse frames: one call a beat.
@@ -38988,7 +38991,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       const own = reach.find(e => e.own);
       return !!own && reach.every(e => e === own || e.d > own.d && e.past < own.past);
     });
-    return { lampsLead, count, seats, dealers, privateCards, modeHeld, phase: done.phase, total, shown, hands, tableTen: P.session.tables[last].snapshot().hand, tableTenBefore, standing: !document.body.hasAttribute("data-poker-seated"), tableLights, lightCount, quality, kind, dressed, faced, dealing, dealt, dealtFor, sitting };
+    return { lampsLead, count, seats, dealers, privateCards, modeHeld, phase: done.phase, total, dealtWith, shown, hands, tableTen: P.session.tables[last].snapshot().hand, tableTenBefore, standing: !document.body.hasAttribute("data-poker-seated"), tableLights, lightCount, quality, kind, dressed, faced, dealing, dealt, dealtFor, sitting };
   })()`);
   record("rule: the visitor's own Ooga sits in its chair and stands up again", r.sitting.ok, JSON.stringify(r.sitting));
   // A signed-in player as the room reports one (a record in BL.net.remotes, as the hub's hammock checks give one), in
@@ -39289,10 +39292,11 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     JSON.stringify({ ...dealer, dealing: r.dealing, after: r.dealt, ms: Math.round(r.dealtFor) }));
   record("rule: a computer opponent sits as a dressed guest, a seat keeps its character, and a seat changing hands leaves one figure on the table", r.dressed.ok, JSON.stringify(r.dressed));
   record("rule: every occupied seat shows its own character's face and an emptied seat loses it", r.faced.ok, JSON.stringify(r.faced));
-  // Re-pinned (Ask Ooga To Move): the hand is six-handed (the visitor and Add bots' five, its cap) where it was nine, and
-  // the last table, whose opponents dealt among themselves before they stood, deals one more hand rather than its
-  // first. Re-pinned (#958): eight tables, 72 chairs.
-  record("poker local play: eight suited dealers, 72 chairs, six-player settlement, the last table playable and private snapshots", r.count === 8 && r.seats && r.dealers && r.privateCards && r.phase === "showdown" && r.total === 6000 && r.shown === "Hand complete" && r.tableTen === r.tableTenBefore + 1 && r.standing, JSON.stringify(r));
+  // The hand is nine-handed (the visitor and Add bots' eight, NPC_MAX), and its chips are those the table held as it
+  // dealt: the visitor's stack carries the Quick seat hand above, so no fixed total. The last table, whose opponents
+  // dealt among themselves before they stood, deals one more hand rather than its first. Re-pinned (#958): eight
+  // tables, 72 chairs.
+  record("poker local play: eight suited dealers, 72 chairs, a settlement that keeps every chip, the last table playable and private snapshots", r.count === 8 && r.seats && r.dealers && r.privateCards && r.phase === "showdown" && r.total === r.dealtWith && r.shown === "Hand complete" && r.tableTen === r.tableTenBefore + 1 && r.standing, JSON.stringify(r));
   record("poker modes: table focus keeps X and the portrait from changing the seated Ooga's mode", r.modeHeld);
   record("rule: the hand played out at the visitor's own table marks one hand for the music (one win() call)", r.hands === 1, JSON.stringify({ hands: r.hands }));
   // Re-pinned (glass walls): Banana Club's colonnade adds eight lights, one before each statue, after the seventeen and
@@ -39349,7 +39353,7 @@ const coldStorageSeat = { name: "cold storage held seat", why: "regression: a ho
     BL.net.subscribe = fn => { T.accounts.push(fn); return T.was.subscribe(fn); };
     if (!__ooga.game.coldStorageOpen()) __ooga.game.recordDen("pass");
     window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : T.was.fetch.call(window, url, opts);
-    G.open = (kind, venue, hooks) => kind !== "poker" ? T.was.open(kind, venue, hooks) : (T.hooks = hooks, T.table = Number(venue.slice(6)) - 1, T.link = { id: 7, state: "live", send: () => true, close() {} });
+    G.open = (kind, venue, hooks) => kind !== "poker" ? T.was.open(kind, venue, hooks) : (T.hooks = hooks, T.table = Number(venue.slice(6)) - 1, T.link = { id: 7, state: "live", serverNow: () => Date.now(), send: () => true, close() {} });
     N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"];
     T.seat = on => { const t = BL.pokerRules.create(); if (on) t.join("u7", "portlandhodl", false, 3); T.hooks.state({ s: { v: 1, table: T.table, game: t.snapshot("u7"), you: { seat: on ? 3 : -1, standing: false }, clock: null } }); };
     T.land = async () => { const B = __ooga; T.hooks = null; T.accounts.length = 0; B.go("poker", "cold-storage"); const t0 = performance.now();
@@ -40114,7 +40118,7 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     P.action("depart"); B.advance(1 / 30, 1 / 30);
     const was = { me: N.state.me, games: N.state.games, open: G.open, fetch: window.fetch }, practice = P.session, I = P.selected;
     let onState = null;
-    const link = { state: "live", id: 5, refused: "", send: () => link.state === "live", close: () => { link.state = "closed"; } };
+    const link = { state: "live", id: 5, refused: "", serverNow: () => Date.now(), send: () => link.state === "live", close: () => { link.state = "closed"; } };
     try {
       N.state.me = { id: 5, login: "poker-leaver" }; N.state.games = ["poker"];
       G.open = (kind, venue, h) => { onState = h.state; return link; };
@@ -40146,7 +40150,7 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   const full = await b.evaluate(`(async () => { const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, N = BL.net, G = BL.gameNet, R = BL.pokerRules;
     const was = { me: N.state.me, games: N.state.games, open: G.open, fetch: window.fetch }, practice = P.session, I = P.selected;
     let onState = null;
-    const link = { state: "live", id: 5, refused: "", send: () => link.state === "live", close: () => { link.state = "closed"; } };
+    const link = { state: "live", id: 5, refused: "", serverNow: () => Date.now(), send: () => link.state === "live", close: () => { link.state = "closed"; } };
     try {
       N.state.me = { id: 5, login: "poker-leaver" }; N.state.games = ["poker"];
       G.open = (kind, venue, h) => { onState = h.state; return link; };
@@ -40171,7 +40175,7 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     document.querySelector('[data-seated-act="stand"]')?.click(); document.querySelector('[data-poker="confirm-leave"]')?.click(); B.advance(1 / 30, 1 / 30);
     const practice = P.session;
     let onState = null;
-    const link = { state: "live", id: 5, refused: "", send: () => link.state === "live", close: () => { link.state = "closed"; } };
+    const link = { state: "live", id: 5, refused: "", serverNow: () => Date.now(), send: () => link.state === "live", close: () => { link.state = "closed"; } };
     try {
       N.state.me = { id: 5, login: "poker-leaver" }; N.state.games = ["poker"];
       G.open = (kind, venue, h) => { onState = h.state; return link; };
