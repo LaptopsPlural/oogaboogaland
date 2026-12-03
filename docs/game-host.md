@@ -237,7 +237,7 @@ the site shows names only to signed-in viewers. No page gets another person's ac
 | `sit { seat, plan }` | takes the seat with no chips (`look`), or draws them at once (`post`, `wait`, an older page) (an NPC's chair is given up when asked for or when none is free); during a hand it is taken at the next hand's start; seated, it takes back a stand asked for in this hand |
 | `stand` | stands at once between hands; during one, its remaining turns are checked or folded at once and it stands at the next hand's start |
 | `plan { plan, chips }` | watching from the chair, draws that many chips and joins, posting the big blind or waiting for it |
-| `refill` | up to the starting stack between hands, from the player's total |
+| `refill` | up to the starting stack between hands, from the player's total; standing (the cashier), their total up to 1,000 if they have no chips at a table |
 | `act { a, n, h, v }` | `fold`, `check`, `call`, or `raise` to `n`, for hand `h`, chosen at the table's version `v` (the snapshot's `version`); refused unless it is that seat's turn in that hand at that version, so a repeated tap or a late message never plays a later turn. Either way the page gets the state back with `you.ack` set to `v`; `createHosted` holds the buttons (`busy`) until the version moves or that ack comes |
 
 **Presentation** (`worker/src/games/poker-play.js`, #955). `play` is the hand's public timeline: the rules' own
@@ -322,7 +322,7 @@ when the server's table takes its place and the page's hand under way is called 
 **A table's rules.** The first person to sit at a hosted table nobody sits at hosts it: their page opens Set up your
 table (blinds from the rules' `BLINDS`, 5/10 to 50/100; a starting stack from `STACKS`, 1,000 to 10,000, which a
 person with no chips kept there sits down with, everyone refills to and the host's opponents bring, the table's felt
-limit growing to nine seats of it, `setStack`, up to `FELT_MAX`, which poker-chips.js sizes its pool from; time to act
+limit `FELT_MAX`, 1,000,000, which poker-chips.js sizes its pool from; time to act
 from `ACT_CHOICES`, 10 to 45 s; 0 to `NPC_MAX` computer opponents) and sends `setup { blinds, act, bots, stack }`, which
 only the host may. Sitting down at a table only its computer opponents play seats the person there and then (a hand the
 server still had under way, from before tables of NPCs alone stopped dealing there, ends at once, `abort`, every stack

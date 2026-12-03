@@ -134,6 +134,8 @@
       get rest() { return last && last.you && Number.isSafeInteger(last.you.rest) ? last.you.rest : -1; },
       // How many of those are at another table, as last counted.
       get afar() { return last && last.you && last.you.afar > 0 ? last.you.afar : 0; },
+      // The cashier's answers so far, and what the last one gave.
+      get tops() { return last && last.you && last.you.tops || 0; }, get topped() { return last && last.you && last.you.topped || 0; },
       get buying() { return !!(last && last.you && last.you.buying); },
       get asked() { return !!(last && last.you && last.you.seat < 0 && last.you.pending); },
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },

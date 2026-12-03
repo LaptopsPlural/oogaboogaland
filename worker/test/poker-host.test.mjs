@@ -1542,6 +1542,19 @@ test("free chips only bring a total up to 1,000, however a player asks for them"
   assert.deepEqual([poor.run({ ...op, id: 4, t: "read" }).chips, poor.run({ ...op, id: 4, t: "buy", want: 1000 }).got, poor.wallets.get(4).chips], [300, 1000, 0]);
 });
 
+test("the cashier tops a player on their feet up to 1,000, and gives nobody else anything", () => {
+  const bank = memoryBank(new Map([[1, { chips: 300, play: {} }], [2, { chips: 1200, play: {} }], [3, { chips: 10, play: { "poker:table-8:v1": { sid: "x", chips: 90, op: 1, got: 90 } } }]])), now = 1.7e12;
+  const g = create(now, {}, TABLE, bank), person = (id) => ({ id, login: "p" + id, display: "P" + id }), ask = (p) => g.message(p, poker.parse({ t: "refill" }), now);
+  for (const id of [1, 2, 3]) { const p = person(id); g.join(p, now); ask(p); ask(p); }
+  assert.deepEqual([1, 2, 3].map((id) => bank.wallets.get(id).chips), [1000, 1200, 10], "short: topped up; over: as they were; with chips at a table: not yet");
+  assert.equal(g.stateFor(person(1)).you.rest, 1000, "and the page hears the new total");
+  // The page pays out what the bank gave, never a rise from elsewhere: here another table's winnings came home meanwhile.
+  const p = person(5); bank.wallets.set(5, { chips: 200, play: {} }); g.join(p, now); bank.wallets.get(5).chips = 45000; ask(p);
+  const you = g.stateFor(p).you; assert.deepEqual([you.rest, you.tops, you.topped], [45000, 1, 0], "answered, and given nothing");
+  const q = person(6); bank.wallets.set(6, { chips: 200, play: {} }); g.join(q, now); ask(q);
+  assert.equal(g.stateFor(q).you.topped, 800, "given what they were short");
+});
+
 test("the database keeps one row a player: changes made at once both land, and an account that is gone gets nothing", async () => {
   const db = equipmentDatabase();
   db.sql.exec(readFileSync(new URL("../migrations/0016_poker_chips.sql", import.meta.url), "utf8"));

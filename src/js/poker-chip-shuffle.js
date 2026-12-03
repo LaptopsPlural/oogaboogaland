@@ -1,5 +1,6 @@
 // The Ember Den's one-handed chip shuffle: a seated player riffles two short stacks of their own chips together under
-// their palm, splits the pile and goes again, whenever they like while seated, until they stop it, peek or stand up.
+// their palm, splits the pile and goes again, whenever they like while seated, until they stop it or stand up; a peek
+// only pauses it, the chips settling flat where they are until the hand is back.
 // The chips are the seat's own, lent off its columns (poker-chips.js `lend`) and put back after; it adds the table sounds
 // (poker-hud.js `tableSound`) and the seated look's reach (poker-tells.js `peek`), and no message: a shuffle goes to the
 // room as one bit of the pose (`BIT` of the visual flags, as a peek's `PEEK_BIT`), so everyone in the room, seated or
@@ -17,7 +18,7 @@
 // `create(opts)` is the room's: one state a chair (on, its time, its chips and their order), the chair's own chips moved
 // in the hand at the tables drawn, sound at the table the visitor hears, and the right hand palm down over the chips.
 // `want(k, on, now)` starts or stops chair k, at most once every HOLD seconds whichever way, so a flapping bit or a key
-// held down floods neither the room nor the sound; `stop(k)` stops it at once (a peek), and `drop(k)` for a chair that
+// held down floods neither the room nor the sound; `stop(k)` stops it at once, `pause(k, on)` a peek, and `drop(k)` for a chair that
 // changed hands; `yield(cave, k)` gives the fist back to an emote or a tell. Nothing allocates past `create`.
 (() => {
   "use strict";
@@ -31,6 +32,9 @@
   // down at the split's end (`SET`).
   const LANDS = Float32Array.from({ length: T }, (_, k) => B[2] + k * STAGGER + DUR * 0.92);
   const TAPS = Float32Array.of(B[3] + 0.36, B[3] + 0.48), SET = B[4] + D[4] * 0.92;
+  // Paused, the chips stand as two level stacks one before the other, clear of the cards' side where the shuffle's lie over
+  // their edge: each slot goes there (and back) in SETTLE seconds.
+  const SETTLE = 0.3;
   const clamp01 = x => x < 0 ? 0 : x > 1 ? 1 : x;
   const smooth = u => { u = clamp01(u); return u * u * (3 - 2 * u); };
   const sstep = (a, b, x) => smooth((x - a) / (b - a));
@@ -102,6 +106,8 @@
     // The chips in each chair's hand (`got`, T a chair, by `ord`'s ids), whether it has them (`held`), and whether its hand is
     // over chips (`over`, until the reach has faded out).
     const got = new Int16Array(chairs * T), held = new Uint8Array(chairs), over = new Uint8Array(chairs), ord = new Int8Array(chairs * T), posed = new Uint8Array(chairs), slope = new Float32Array(chairs).fill(0.5);
+    // Whether a peek has chair k's shuffle paused, and how far its chips have gone to rest.
+    const paused = new Uint8Array(chairs), rest = new Float32Array(chairs);
     const reset = c => { for (let i = 0; i < T; i++) ord[c * T + i] = i; };
     // Each chair's shuffle place, table-local (x, z, the sitter's yaw): on the felt on the other side of the cards from its
     // stack, where the right hand rests, the two columns side by side along the felt's edge. The gap between the cards and
@@ -138,7 +144,8 @@
       return true;
     };
     // A chair whose sitter changed: whatever shuffled there stops now, so the new sitter starts clean.
-    const drop = k => { stop(k); fade[k] = 0; hold[k] = 0; posed[k] = 0; over[k] = 0; };
+    const drop = k => { stop(k); fade[k] = 0; hold[k] = 0; posed[k] = 0; over[k] = 0; paused[k] = 0; rest[k] = 0; };
+    const pause = (k, is) => { paused[k] = is ? 1 : 0; };
     // The fist given back while an emote's gesture or a tell has the arms: the reach let go, the arms as they set them.
     const yieldTo = (cave, k) => { if (posed[k]) { posed[k] = 0; BL.pokerTells.unreach(cave); turnHand(cave, 0); } };
     // A frame: every shuffle's clock, its sounds where the visitor listens (`listen(i)`, the level 0 to 1 of table i, 0
@@ -151,12 +158,17 @@
         if (!on[k] && !fade[k]) continue;
         const drawn = view.full && view.drawn((k / 9) | 0);
         if (held[k] && !(on[k] && drawn && whole(k))) putBack(k);
-        if (on[k] && drawn && !held[k]) lift(k);
+        if (on[k] && drawn && !held[k] && !paused[k]) lift(k);
         if (!drawn) over[k] = 0;
-        const going = on[k] && (held[k] || !drawn);
+        const going = on[k] && !paused[k] && (held[k] || !drawn);
+        if (going && held[k]) over[k] = 1;
+        const still = rest[k];
+        rest[k] = !held[k] ? 0 : paused[k] ? Math.min(1, still + dt / SETTLE) : Math.max(0, still - dt / SETTLE);
+        if (held[k] && rest[k] !== still) draw(k);
         fade[k] = going ? Math.min(1, fade[k] + dt / FADE) : Math.max(0, fade[k] - dt / FADE);
         if (!fade[k]) over[k] = 0;
-        if (going) {
+        // (the chips go on once they are back from their rest)
+        if (going && !rest[k] && !still) {
           const i = (k / 9) | 0, was = t[k], now = was + dt, loopWas = was % LOOP;
           t[k] = now;
           level = view.listen(i, k);
@@ -175,14 +187,20 @@
     const draw = k => {
       const b = k * 3, table = chips[(k / 9) | 0], yaw = SPOT[b + 2], c = Math.cos(yaw), sn = Math.sin(yaw);
       solve(t[k] % LOOP, place);
+      const e = smooth(rest[k]);
       let most = 0;
       for (let m = 0; m < T; m++) {
+        if (e) {
+          place[m * 4] *= 1 - e; place[m * 4 + 3] *= 1 - e;
+          place[m * 4 + 1] += (((m >> 1) + 0.5) * H - place[m * 4 + 1]) * e;
+        }
+        const on = m % 2 ? (2 * R + GAP) * K * e : 0;
         // (the thumb's side of a right hand is the sitter's left)
         const x = -place[m * 4], y = place[m * 4 + 1], tilt = -place[m * 4 + 3], high = y + H / 2 + R * Math.abs(Math.sin(tilt));
         if (high > most) most = high;
         // A chip stands on the middle of its underside.
         const along = (x + Math.sin(tilt) * H / 2) * K;
-        table.carry(got[k * T + ord[k * T + (m % 2 ? 0 : N) + (m >> 1)]], SPOT[b] + c * along, C.FELT + (y - Math.cos(tilt) * H / 2) * K, SPOT[b + 1] - sn * along, yaw, tilt);
+        table.carry(got[k * T + ord[k * T + (m % 2 ? 0 : N) + (m >> 1)]], SPOT[b] + c * along + sn * on, C.FELT + (y - Math.cos(tilt) * H / 2) * K, SPOT[b + 1] - sn * along + c * on, yaw, tilt);
       }
       top[k] = most * K;
     };
@@ -252,7 +270,9 @@
       const l = Math.hypot(q[0], q[1], q[2], q[3]) || 1;
       for (let i = 0; i < 4; i++) q[i] /= l;
     };
-    return { want, stop, drop, yield: yieldTo, update, pose, leaveFor, spot: SPOT, on: k => !!on[k], shown: k => fade[k] > 0, held: k => !!held[k], time: k => t[k] };
+    return { want, stop, pause, drop, yield: yieldTo, update, pose, leaveFor, spot: SPOT, on: k => !!on[k], shown: k => fade[k] > 0, held: k => !!held[k],
+      // How high chair k's chips stand under a peek's hand, 0 with none there.
+      under: k => held[k] ? smooth(rest[k]) * N * H * K : 0, time: k => t[k] };
   };
   BL.pokerChipShuffle = Object.freeze({ N, LOOP, D, B, LEAN, BIT, HOLD, LANDS, solve, events, create });
 })();

@@ -156,7 +156,10 @@ is solid. Your seat stays at the bottom. Every occupied seat shows its
 character's face, and player stacks, round bets, dealer and blind markers,
 folds, all-ins and the acting player appear around the stitched leather rail.
 Community cards and the pot sit in the center, with chip stacks that grow with
-the pot. The dealer shows the room's own gorilla and dips to deal each hand.
+the pot. In the room no stack stands taller than the seated eyes of the shortest
+Ooga a player can be (`TALL` in `poker-chips.js`): its chips are changed into
+bigger ones first, and 10Ks that would still pass it into 100K plaques, polished
+black and gold, in a pile of their own. The dealer shows the room's own gorilla and dips to deal each hand.
 Your private cards and actions are in the lower dock. See
 [poker-interface.md](poker-interface.md) for the table view's details and its
 remaining play-tests.
@@ -825,7 +828,8 @@ Your chips are one total, kept between sessions. The banner shows it beside your
 Ooga, read as you come to a table; chips you hold at another table (another tab or
 device) count there as you last drew them, and the button says so. A seat takes up to the table's
 starting stack from it, and standing puts the seat's chips back. With under 1,000
-in all you can top up to 1,000 for free; with more, nothing is free. Signed in,
+in all you can top up to 1,000 for free; with more, nothing is free. The cashier, a clanker in the cage by the entrance, tops you
+up too: walk up to the window with under 1,000 chips and press Space. Signed in,
 the total is your account's, the same at every table and on every device, and
 only the server counts it (`worker/src/games/poker-bank.js`). Signed out, it is
 kept in this browser (localStorage `ooga-poker-total`) for the practice tables.
@@ -1031,7 +1035,7 @@ accounts at a live table; the frame-rate lane.
 ## Chip shuffle
 
 Seated, a player can shuffle their chips one-handed while they wait
-(`poker-chip-shuffle.js`): a right-click on the view, or the 🪙 button first
+(`poker-chip-shuffle.js`): a right-click on the view, or the chip button first
 in the emotes the Emote button opens, starts it and the same again stops it; held, Left Shift shuffles until it is let go (never the right one, which with R resets the page). Their
 right fist, turned palm down (the forearm rolls with it), rests just over the top of
 two short columns on the felt, centred on them, next to their cards, where that hand rests, the body leaning in
@@ -1047,13 +1051,14 @@ The chips are the player's own: ten lifted off their columns (`poker-chips.js`
 `lend`), of the two colours they hold most of, or of more where those two come to
 fewer than ten. The chips left keep their places. Those
 lifted still count in the stack, and a bet takes them once the others
-are not enough. With fewer than ten chips there is no shuffle and the 🪙 button is
+are not enough. With fewer than ten chips there is no shuffle and the chip button is
 disabled; an all in only holds it, and it goes on once the player has won chips
 back. They mix and come back as a real out-shuffle does. It runs whenever the player
-wants while seated, on their turn, folded or with a dialog open, until they stop it,
-peek at their cards or stand up. The chips are in place the moment it starts and
-back on their columns the moment it stops, with no flight either way, and a peek does not
-start it again unless Shift is still held, when it goes on after the peek.
+wants while seated, on their turn, folded or with a dialog open, until they stop it
+or stand up. The chips are in place the moment it starts and
+back on their columns the moment it stops, with no flight either way. A peek only pauses
+it: the ten chips stand as two short stacks where they are, under the hand that holds the cards, and it goes on
+after the peek.
 
 It builds on the table sounds: each chip landing in the riffle, each squaring tap
 and the set-down play the table's recorded chip landing (#1017, `poker-foley.js`,
@@ -1080,7 +1085,7 @@ pose for as long as it runs. A pen's barrel button right-clicks as a mouse's
 does.
 
 Still to play-test: two real accounts at a live table, one shuffling and one
-watching from a chair and from the rail; the 🪙 on a real phone.
+watching from a chair and from the rail; the chip button on a real phone.
 
 ## Files and validation handoff
 

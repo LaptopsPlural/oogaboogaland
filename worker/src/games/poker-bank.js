@@ -1,7 +1,8 @@
 // A signed-in player's poker chips, one total kept between sessions and across the Ember Den's tables (D1 `poker_chips`).
 // A table draws chips out as a player sits down or tops up (`buy`) and pays back what they leave with (`cash`); nothing
-// else changes a total, and no page ever names one. Only `buy` makes chips: free ones, up to FREE in all, and only for a
-// player with no chips at another table, so nobody at FREE or over is given any.
+// else changes a total, and no page ever names one. Only `buy`, and the cashier's `top` for a player at no table, make
+// chips: free ones, up to FREE in all, and only for a player with no chips at another table, so nobody at FREE or over is
+// given any.
 //
 // A wallet is `{ chips, play }`: the chips off the tables, and for each table (`venue`) the sitting that drew some, `{ sid,
 // chips, op, got }`: the sitting's own id, what it held when it last drew, its last draw's number and what that gave. Each
@@ -33,6 +34,11 @@ export const apply = (w, op) => {
   }
   // Only looking: nothing moves.
   if (op.t === "read") return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op) };
+  // The cashier's top-up: to FREE, for a player off the tables.
+  if (op.t === "top") {
+    if (!Object.keys(w.play).length && w.chips < FREE) { got = FREE - w.chips; w.chips = FREE; }
+    return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op) };
+  }
   // A sitting here that was never paid back (its table's record lost): its chips as last known come home first.
   if (at && at.sid !== op.sid) { w.chips = Math.min(MAX, w.chips + at.chips); delete w.play[op.venue]; }
   if (at && at.sid === op.sid && at.op === op.op) got = at.got;

@@ -38,7 +38,7 @@
   // plays SMALL/BIG, the first of them.
   const BLINDS = Object.freeze([[5, 10], [10, 20], [25, 50], [50, 100]].map(b => Object.freeze(b)));
   // The starting stacks a hosted table's first player may choose: what a seat sits down with and refills to (10,000 is
-  // 100 big blinds at the top blinds). A table playing one holds nine seats of it (`setStack`), up to FELT_MAX.
+  // 100 big blinds at the top blinds). A table playing one holds up to FELT_MAX where players bring their own chips, else nine seats of it (`setStack`).
   const STACKS = Object.freeze([1000, 2500, 5000, 10000]);
   // The chips a player may sit down with at a table of starting stack `stack` and big blind `big`, `[least, most]`: 20 big
   // blinds (never over half the stack) to the whole stack. Someone with fewer sits with what they have.
@@ -62,9 +62,9 @@
   // total never passes it (poker-chips.js sizes its pool from it). A checkpoint past it is refused. A practice table
   // makes that room first (`makeRoom`), so there a join or refill is always whole.
   const TABLE_MAX = 20 * BUY_IN;
-  // The most any table holds once a hosted table's starting stack raises its own limit (`setStack`): nine seats of the
-  // largest of STACKS. poker-chips.js sizes its pool from this.
-  const FELT_MAX = Math.max(TABLE_MAX, 9 * STACKS[STACKS.length - 1]);
+  // The most any table holds once a hosted table's starting stack raises its own limit (`setStack`). poker-chips.js sizes
+  // its pool from this.
+  const FELT_MAX = 1000000;
   // A hand's public presentation sequence (#955): what the table shows, in the order the engine did it, as flat triples
   // `kind, a, b` in the snapshot's `sequence` (its index over three is the event's place in the hand, and with `hand`
   // its id). HOLE seat round, one card at a time from left of the button round twice; FOLD seat; BURN; BOARD slot (the
@@ -396,16 +396,16 @@
       if (small === sb && big === bb) return;
       small = sb; big = bb; log(`Blinds now ${small}/${big}`);
     };
-    // A hosted table's starting stack, one of STACKS: its limit becomes nine seats of it, never under TABLE_MAX nor what
-    // it holds now, so its players' starting chips fit on the felt.
     // A practice table's action clock, seconds (its host's choice, as a hosted table's); from the next turn.
     const setActTime = seconds => {
       if (!Number.isInteger(seconds) || seconds < 5 || seconds > 120) throw new Error("Unknown action clock");
       actTime = seconds;
     };
+    // A hosted table's starting stack, one of STACKS: its limit becomes FELT_MAX where players bring their own chips, else
+    // nine seats of it, never under TABLE_MAX nor what it holds now, so its players' starting chips fit on the felt.
     const setStack = stack => {
       if (!STACKS.includes(stack)) throw new Error("Unknown starting stack");
-      limit = Math.max(TABLE_MAX, SEATS * stack, total());
+      limit = racks ? FELT_MAX : Math.max(TABLE_MAX, SEATS * stack, total());
     };
     // Up to `to` (BUY_IN, or a hosted table's starting stack, one of STACKS).
     const refill = (id, to = BUY_IN) => {

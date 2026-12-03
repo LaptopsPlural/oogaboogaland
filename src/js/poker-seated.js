@@ -666,8 +666,10 @@
     // without ten chips to shuffle (`setShuffle`);
     // a right-click on the view does the same.
     // A touch screen has no right-click, so its title names none.
+    // (its icon the table's own black and gold 10K chip)
+    const CHIP_ICON = '<svg class="poker-chip-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="10.5" fill="#8a6a1e"/><circle cx="12" cy="11.5" r="10.5" fill="#e6b53c"/><circle cx="12" cy="11.5" r="9.9" fill="#111115"/><circle cx="12" cy="11.5" r="8.7" fill="none" stroke="#e6b53c" stroke-width="2.4" stroke-dasharray="2.9 3.933" stroke-dashoffset="1.45"/><circle cx="12" cy="11.5" r="7.5" fill="#e6b53c"/><circle cx="12" cy="11.5" r="6.8" fill="#1a1a20"/><path fill="#f2c64e" d="M7.5 9h1v1h-1zM6.5 10h2v1h-2zM7.5 11h1v1h-1zM7.5 12h1v1h-1zM6.5 13h3v1h-3zM10.5 9h3v1h-3zM10.5 10h1v1h-1zM12.5 10h1v1h-1zM10.5 11h1v1h-1zM12.5 11h1v1h-1zM10.5 12h1v1h-1zM12.5 12h1v1h-1zM10.5 13h3v1h-3zM14.5 9h1v1h-1zM16.5 9h1v1h-1zM14.5 10h1v1h-1zM16.5 10h1v1h-1zM14.5 11h2v1h-2zM14.5 12h1v1h-1zM16.5 12h1v1h-1zM14.5 13h1v1h-1zM16.5 13h1v1h-1z"/></svg>';
     const shuffleButton = className => {
-      const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = "shuffle"; b.textContent = "🪙"; b.className = className;
+      const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = "shuffle"; b.innerHTML = CHIP_ICON; b.className = className;
       b.setAttribute("aria-label", "Shuffle chips"); b.setAttribute("aria-pressed", "false");
       b.title = matchMedia("(pointer: coarse)").matches ? "Shuffle chips" : "Shuffle chips (hold Left Shift, or right-click)"; b.hidden = !shuffle;
       return b;
@@ -1223,12 +1225,12 @@
   const help = (H, touch) => touch ? [
     H.row([], "Look round the table", "Drag"), H.row([], "Peek at your cards", "Press and hold your cards, or Peek"), H.row([], "See the board's cards up close", "Press and hold the board"),
     H.row([], "Fold, check or call, bet or raise", "Buttons on your turn"), H.row([], "3D first person or the 2D table", "View buttons"),
-    H.row([], "Shuffle your chips, any time you are seated", "🪙 first in the emotes (Emote)"), H.row([], "Stand up", "Stand up")
+    H.row([], "Shuffle your chips, any time you are seated", "The chip first in the emotes (Emote)"), H.row([], "Stand up", "Stand up")
   ] : [
     H.row(["f"], "Fold"), H.row(["c"], "Check or call"), H.row(["r"], "Bet or raise to the amount chosen"),
     H.row(["1", "2", "3", "4"], "Bet size: min, half pot, pot, all in"), H.row([" "], "Hold to peek at your cards"), H.row(["p"], "Peek on or off"),
     H.row(["arrowleft", "arrowright", "arrowup", "arrowdown"], "Look round the table"), H.row([], "Look round the table", "Drag"), H.row([], "See the board's cards up close", "Point at the board"),
-    H.row([], "Shuffle your chips, any time you are seated", "Hold Left Shift, right-click, or 🪙 first in the emotes (Emote)"), H.row(["t"], "Open the table panel"), H.row(["a"], "Auto deal on or off"), H.row(["d"], "Deal the next hand (auto deal off)"), H.row(["s"], "Show your cards after a hand won by folds"), H.row(["o"], "Sit out on or off"),
+    H.row([], "Shuffle your chips, any time you are seated", "Hold Left Shift, right-click, or the chip first in the emotes (Emote)"), H.row(["t"], "Open the table panel"), H.row(["a"], "Auto deal on or off"), H.row(["d"], "Deal the next hand (auto deal off)"), H.row(["s"], "Show your cards after a hand won by folds"), H.row(["o"], "Sit out on or off"),
     H.row(["escape"], "Stand up")
   ];
   BL.pokerSeated = Object.freeze({ CLOCK_COLOURS, TIMER_SIZE: 0.2, clockStage: stageOf, VIEWS, VIEW_KEY, savedView, saveView, faceCards, create, help });
