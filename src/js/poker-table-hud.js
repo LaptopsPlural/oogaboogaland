@@ -57,13 +57,14 @@
     c.restore();
   }
   function create(el) {
-    const art = el.querySelector(".poker-felt"), crest = el.querySelector(".poker-crest");
+    const art = el.querySelector(".poker-felt"), crests = el.querySelectorAll(".poker-crest"), named = el.querySelectorAll("[data-poker-table-name]");
     let index = -1;
     function update(next, focused) {
       if (index !== next) {
         index = next;
         el.dataset.pokerEra = tables[index][1];
-        paintCrest(crest, index);
+        for (const crest of crests) paintCrest(crest, index);
+        for (const n of named) n.textContent = "Table " + (index + 1) + " · " + tables[index][0];
       }
       if (focused && art.dataset.index !== String(index)) {
         art.src = BL.pokerTableArt[index];

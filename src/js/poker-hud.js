@@ -121,16 +121,19 @@
     // (whether the dialog is the first host's, whose table deals its first hand, everyone level, on Play)
     // `rulesMin`: the fewest computer opponents the rules may ask for (a practice table, which no other person can join, needs one).
     let rulesFirst = false, rulesMin = 0;
+    // What the visitor sits down with at the stack being chosen: their own chips, up to it.
+    const mine = () => { const have = live ? live.chips : practiceRules ? practiceRules.chips : -1; return have > 0 ? `You sit with ${chips(Math.min(have, draft.stack))} of your ${chips(have)} chips. ` : ""; };
     const showRules = () => {
       for (const b of rulesPicks) b.setAttribute("aria-pressed", String(b.dataset.rulesBlinds !== undefined ? Number(b.dataset.rulesBlinds) === draft.blinds : b.dataset.rulesStack !== undefined ? Number(b.dataset.rulesStack) === draft.stack : Number(b.dataset.rulesAct) === draft.act));
       by("rules-bots").textContent = String(draft.bots);
       rulesLess.disabled = draft.bots <= rulesMin; rulesMore.disabled = draft.bots >= BL.pokerCarry.NPC_MAX;
-      by("rules-note").textContent = !draft.bots ? "With no computer opponents, the dealer waits for another player to sit down." : rulesFirst ? "Everyone at the table starts the first hand with the starting stack." : "Changes start with the next hand. Players already seated keep their chips.";
+      by("rules-note").textContent = !draft.bots ? "With no computer opponents, the dealer waits for another player to sit down." : rulesFirst ? mine() + (live?.setup?.waiting ? "Another player is waiting: start within a minute, or they set the table up." : "Computer opponents start with the starting stack.") : "Changes start with the next hand. Players already seated keep their chips.";
     };
     const openRules = (setup, first, min = 0) => {
       rulesMin = min; draft.blinds = setup.blinds; draft.act = setup.act; draft.bots = Math.max(min, setup.bots); draft.stack = setup.stack || R.BUY_IN; rulesFirst = !!first;
       by("rules-done").textContent = first ? "Start game" : "Play with these rules";
-      by("rules-detail").textContent = first ? "You sat down first, so this table plays by your rules. The game starts as soon as you choose them, everyone on the stack you choose. You can change them later from Table rules." : "You host this table. Changes to blinds and opponents start with the next hand.";
+      by("rules-cancel").textContent = first ? "Stand up" : "Cancel";
+      by("rules-detail").textContent = first ? "You host this table. Choose its rules to start the game." : "You host this table. Changes to blinds and opponents start with the next hand.";
       showRules();
       if (!rulesDialog.open) rulesDialog.showModal();
     };
@@ -450,6 +453,10 @@
       for (const tab of toolsNav.children) tab.setAttribute("aria-pressed", String(tab.dataset.sheet === kind));
       if (kind === "history") by("log").scrollTop = by("log").scrollHeight;
     };
+    // The rules let go of (Escape, or the button beside Start game): before the first hand, the visitor stands up.
+    const leaveRules = () => { rulesDialog.close(); if (rulesFirst) action("depart"); };
+    const cancelRules = e => { e.preventDefault(); leaveRules(); };
+    rulesDialog.addEventListener("cancel", cancelRules);
     const onClick = e => {
       const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b) && !(docked && docked.contains(b))) return;
       if (docked && docked.contains(b) && b.dataset.sheet) { showPane(b.dataset.sheet); return; }
@@ -463,6 +470,7 @@
       else if (b.dataset.rulesStack !== undefined) { draft.stack = Number(b.dataset.rulesStack); showRules(); }
       else if (b.dataset.rulesBots !== undefined) { draft.bots = Math.max(rulesMin, Math.min(BL.pokerCarry.NPC_MAX, draft.bots + Number(b.dataset.rulesBots))); showRules(); }
       else if (b.dataset.poker === "rules-done") { rulesDialog.close(); action("setup", { blinds: draft.blinds, act: draft.act, bots: draft.bots, stack: draft.stack }); }
+      else if (b.dataset.poker === "rules-cancel") leaveRules();
       else if (b.dataset.poker === "rules-open") { b.blur(); action("rules-open"); }
       else if (b.dataset.poker === "stay") leaveDialog.close();
       else if (b.dataset.poker === "confirm-leave" && leaveDialog.open) {
@@ -638,8 +646,10 @@
       // A hosted table refills to its starting stack.
       const fill = live?.setup?.stack || practiceRules?.stack || R.BUY_IN;
       if (by("stack-fact").textContent !== chips(fill)) by("stack-fact").textContent = chips(fill);
-      by("refill").hidden = !own || !idle || own.stack >= fill; by("refill").disabled = paused || blocked;
-      by("refill").textContent = own ? `Refill to ${chips(fill)} · ${own.rack ? "your rack" : "free"}` : "Free refill";
+      // Up to the starting stack, from the visitor's own chips, and free ones only while they hold under a buy-in in all.
+      const bring = !own ? 0 : live ? Math.max(0, live.chips || 0) : Math.max(0, R.BUY_IN - own.stack - (own.rack || 0)), most = own ? Math.min(fill, own.stack + (own.rack || 0) + bring) : fill;
+      by("refill").hidden = !own || !idle || own.stack >= most; by("refill").disabled = paused || blocked;
+      by("refill").textContent = `Top up to ${chips(most)}`;
       by("stand").hidden = !viewer; by("stand").disabled = pendingStand || blocked || !!live && !idle;
       by("stand").textContent = pendingStand ? "Leaving after hand" : idle ? "Leave seat" : live ? "Leave between hands" : "Leave after this hand";
       by("setup").hidden = !idle;
@@ -756,7 +766,9 @@
       // Joining or leaving the live tables swaps every table's state, so the next update counts as a switch: no deal.
       // So does coming back live after connecting, reconnecting or a stopped connection's retry, which brings a new session.
       if (!value !== !live || value && value.connection === "live" && live?.connection !== "live") { lastIndex = -1; clockTime = -1; foley?.stop(); }
+      const had = live?.chips, waited = !!live?.setup?.waiting;
       live = value; by("fairness").hidden = !live;
+      if (rulesDialog.open && (had !== live?.chips || waited !== !!live?.setup?.waiting)) showRules();
       const connection = viewBusy ? "connecting" : live?.connection || "practice";
       el.dataset.connection = connection;
       by("mode-badge").textContent = live ? "LIVE TABLE" : "PRACTICE";
@@ -798,7 +810,7 @@
     // so the panel keeps only its table: its own header buttons and dock stand aside.
     const setSeatedHud = on => { el.toggleAttribute("data-seated-hud", !!on); };
     return { setSeatedHud, openRules, tableSound, actions, get autoRefill() { return autoRefill.checked; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
-      if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet);
+      if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet); rulesDialog.removeEventListener("cancel", cancelRules);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);
       delete el.dataset.pokerEra;

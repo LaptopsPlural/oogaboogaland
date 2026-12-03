@@ -309,7 +309,7 @@
       from.seats.forEach((p, k) => { if (p && (felt(p) > 0 || k === mine || p.rack > 0)) seat(p, k, felt(p), p.rack || 0); });
       // (a fresh table counts its hands from 1, so the live table's last finished hand is forgotten: `syncTable`'s result
       // handling would otherwise pass over the practice hand of that number)
-      session.tables[at] = t; session.autoDeal[at] = true; nextHand[at] = 5; completed[at] = 0;
+      session.tables[at] = session.lent = t; session.autoDeal[at] = true; nextHand[at] = 5; completed[at] = 0;
       selected = seatTable = at; snapshots.fill(null); refresh(true); sit(mine); setView(true);
     } else { snapshots.fill(null); refresh(true); setView(false); }
     if (scene.debug) scene.debug.poker.session = session;
@@ -1196,6 +1196,9 @@
       dealing: seatDealing = seatTable >= 0 && room.tables[seatTable].deal.dealing,
       pre: preAction && seatTable === selected ? preAction.kind : "", preAmount: preAction ? preAction.amount : 0,
       claim: claim < 0 || own >= 0 ? "" : session.live?.connected ? "seat" : "connect", looking: !!session.live?.looking && own >= 0,
+      // The chips they may bring here, how many of those free, and the most this table seats with.
+      purse: session.live?.serverDeals ? session.live.purse : -1, free: session.live?.free || 0, buying: !!session.live?.buying, stack: session.live?.setup?.stack || BL.pokerRules.BUY_IN,
+      hostChooses: !!session.live?.host && !!session.live.setup?.awaiting,
       setup: session.live?.serverDeals && session.live.host ? session.live.setup : null,
       refillNext: !session.live && seatTable >= 0 && !!session.refillNext[seatTable],
       sitWish: session.live?.serverDeals ? session.live.sitWish : 0, releaseAt: session.live?.serverDeals ? session.live.releaseAt : 0, now: session.live?.serverDeals ? session.live.now : null });
@@ -1498,12 +1501,30 @@
     }
   };
   const modeAction = name => !liftRide && !leaving && !panel.focused && (seatTable < 0 || pendingStand) && pilot.modeAction(name);
-  // The visitor's practice chips go with them: standing up from a practice table keeps what they had there (stack and
-  // rack, `session.chips`, for the page life across tables and visits), and their next seat brings it (`carried`, null
-  // for a buy-in when they have none). A refill is still free once they are down to nothing.
+  // A signed-out visitor's chips are one total kept in this browser: what they hold at a practice table (stack and rack)
+  // between hands and as they stand, brought whole to their next seat (racked, then up to the table's starting stack on the
+  // felt). Free ones only ever bring it up to a buy-in. Signed-in players' are the server's (worker/src/games/poker-bank.js).
+  const CHIPS_KEY = "ooga-poker-total", CHIPS_MAX = 1000000000;
+  const savedChips = () => {
+    let n = session.chips;
+    if (n === undefined) { try { n = Number(localStorage.getItem(CHIPS_KEY)); } catch { /* storage refused: the total lasts the page */ } }
+    return Number.isSafeInteger(n) && n > 0 ? Math.min(n, CHIPS_MAX) : 0;
+  };
+  const keepChips = t => {
+    const me = t.playing ? null : t.snapshot(HERO).seats.find(p => p?.id === HERO);
+    // (a table carried on from a live one as its player signed out: those chips are their account's)
+    if (!me || session.lent === t) return;
+    session.chips = Math.min(me.stack + (me.rack || 0), CHIPS_MAX);
+    try { localStorage.setItem(CHIPS_KEY, String(session.chips)); } catch { /* as above */ }
+  };
+  const topUp = (t, r) => {
+    const me = t.snapshot(HERO).seats.find(p => p?.id === HERO), R = BL.pokerRules;
+    t.topUp(HERO, Math.max(0, R.BUY_IN - me.stack - me.rack), r ? r.stack : R.BUY_IN);
+    keepChips(t);
+  };
   const cashOut = t => {
-    const me = t.snapshot(HERO).seats.find(p => p?.id === HERO);
-    if (me) session.chips = me.stack + (me.rack || 0);
+    keepChips(t);
+    if (session.lent === t) session.lent = null;
     t.leave(HERO);
     // The visitor gone, the table is its computer opponents' again, playing on as they stand.
     const i = session.tables.indexOf(t);
@@ -1515,18 +1536,19 @@
   const hostPractice = (i, chair) => {
     const t = session.tables[i];
     if (t.playing) { try { t.abort(); } catch { while (t.playing) { const v = t.snapshot(), p = v.seats[v.turn]; BL.pokerRules.botAction(t, p.id); } } }
-    const index = t.join(HERO, "You", false, chair, panel.chipStyle, carried(), seatPlan());
+    const index = t.join(HERO, "You", false, chair, panel.chipStyle, 0, seatPlan(), savedChips());
+    topUp(t, null);
     seatTable = selected = i; pendingStand = false; quickWait = -1;
     const R = BL.pokerRules, blinds = t.snapshot().blinds, last = session.lastRules;
     session.rules[i] = { blinds: last ? last.blinds : Math.max(0, R.BLINDS.findIndex(b => b[0] === blinds[0] && b[1] === blinds[1])), act: last ? last.act : R.ACT_TIME,
-      bots: BL.pokerCarry.botCounter(t.snapshot().seats, false).count, stack: last ? last.stack : R.BUY_IN, awaiting: true };
+      bots: BL.pokerCarry.botCounter(t.snapshot().seats, false).count, stack: last ? last.stack : R.BUY_IN, awaiting: true, chips: Math.max(savedChips(), R.BUY_IN) };
     session.autoDeal[i] = false; session.bustStop[i] = 0;
     sit(index, "first"); setView(true);
-    panel.openRules(session.rules[i], true, 1);
+    panel.setPracticeRules(session.rules[i]); panel.openRules(session.rules[i], true, 1);
   };
   // The practice table's rules applied: the felt's limit and the action clock at once, the blinds and opponents between
-  // hands (`dirty` until then); `level` (the first hand) puts every seat on exactly the starting stack, every cut before
-  // every top-up. Only rules entered are applied, so an opponent who sat down otherwise is never sent away for the count.
+  // hands (`dirty` until then); `level` (the first hand) puts every opponent on exactly the starting stack, every cut
+  // before every top-up, and the visitor on as much of it as they have. Only rules entered are applied, so an opponent who sat down otherwise is never sent away for the count.
   const applyPractice = (i, level) => {
     const r = session.rules[i], t = session.tables[i], C = BL.pokerCarry;
     if (!r) return;
@@ -1540,9 +1562,10 @@
     if (level) {
       // (a game starting on the host's rules: its first hand draws for the button)
       t.newGame();
-      const seated = t.snapshot().seats.filter(Boolean);
+      const seated = t.snapshot().seats.filter(x => x && x.bot);
       for (const x of seated) if (x.stack > r.stack) t.rebuy(x.id, r.stack);
       for (const x of seated) if (x.stack < r.stack) t.rebuy(x.id, r.stack);
+      topUp(t, r);
     }
     for (const p of t.snapshot().seats) if (p && p.bot && p.stack === 0) t.refill(p.id, r.stack);
   };
@@ -1560,7 +1583,6 @@
     if (t.snapshot().seats.filter(p => p && p.stack > 0).length < 2) { panel.notice("Add a computer opponent to deal: Table rules, or the + under the table."); return; }
     t.start();
   };
-  const carried = () => session.chips > 0 ? Math.min(session.chips, 1000000000) : null;
   const placeInAisle = () => {
     if (!avatar) return;
     // A tell cut short by standing settles before the standing pose takes the arms back, and the chair forgets it.
@@ -1687,6 +1709,7 @@
     humanAt[i] = human;
     BL.pokerTells.view(s, tellViews[i]); tellFresh[i] = 1;
     if (s.result && completed[i] !== s.hand) {
+      if (!session.live && i === seatTable) keepChips(t);
       if(was && !was.result && was.hand===s.hand){
         // Awards include uncalled bets returned to their owner. Rank only play chips won.
         const won=s.result.awards.slice();
@@ -1843,13 +1866,39 @@
   };
   // The table panel (2D) keeps the sheet out of the way while a hand plays; seated in 3D it stays, as it was left.
   const hidePanels = () => hud.setPanelsHidden(seatTable >= 0 && session.tables[seatTable].playing && !in3d());
+  // The visitor's chips, all of them, in the banner beside their Ooga: their seat's as the table shows it (a hand's pot only
+  // once the dealer has given it) and the rest of their total, the server's for a signed-in player.
+  // Chips at another table (another tab or device) are as last counted, and said to be.
+  let chipRest = -1, chipSeat = 0, chipOut = 0, chipShown = "";
+  const chipTotal = () => {
+    const live = session.live, i = seatTable, s = i >= 0 ? presented(i) : null, me = s && s.seats.find(p => p?.id === HERO);
+    chipSeat = me ? me.stack + me.totalBet + (me.rack || 0) : 0;
+    if (!live) { chipOut = 0; chipRest = me ? 0 : BL.pokerLive.hosted() ? -1 : savedChips(); return; }
+    if (!live.serverDeals) chipRest = -1;
+    else if (live.rest >= 0) { chipRest = live.rest; chipOut = live.afar; }
+  };
+  const showChipTotal = () => {
+    chipTotal();
+    const n = chipRest < 0 ? -1 : chipRest + chipSeat;
+    const key = n + ":" + chipOut;
+    if (key === chipShown) return;
+    chipShown = key;
+    const b = document.getElementById("chips-hud"), words = n.toLocaleString("en-US") + " chips" + (chipOut ? ", " + chipOut.toLocaleString("en-US") + " of them at another table as last counted" : "");
+    b.hidden = n < 0; b.title = words; b.setAttribute("aria-label", "Your chips: " + words);
+    document.getElementById("chips-count").textContent = n < 100000 ? n.toLocaleString("en-US") : BL.formatLarge(n);
+  };
+  const tellChips = () => {
+    const say = n => n.toLocaleString("en-US"), n = chipRest + chipSeat;
+    hud.toast(chipOut ? `You have about ${say(n)} chips: ${say(chipOut)} at another table as last counted.` : chipSeat ? `You have ${say(n)} chips: ${say(chipSeat)} at this table.` : n < BL.pokerRules.BUY_IN ? `You have ${say(n)} chips. Sit down to top up to ${say(BL.pokerRules.BUY_IN)} for free.` : `You have ${say(n)} chips.`);
+  };
   const updatePanel = () => {
+    showChipTotal();
     for (let i = 0; i < TABLE_N; i++) shownList[i] = presented(i);
     shownStage = stageOf(selected);
     hidePanels();
     panel.setPracticeRules(!session.live && seatTable >= 0 && seatTable === selected ? session.rules[seatTable] : null);
     panel.setLive(session.live ? { ...(session.live.fairness || { phase: "connecting" }), connection: session.live.connection, busy: session.live.busy,
-      serverDeals: !!session.live.serverDeals, host: !!session.live.host, setup: session.live.setup } : null);
+      serverDeals: !!session.live.serverDeals, host: !!session.live.host, setup: session.live.setup, chips: session.live.purse } : null);
     panel.update(selected, shownList, seatTable >= 0 && (!pendingStand || session.live) ? HERO : null, pendingStand, session.paused, session.autoDeal[selected]);
     panel.setPre(preAction && seatTable === selected ? preAction.kind : "");
     shownCountdown = null;
@@ -1953,7 +2002,7 @@
         if (claim >= 0 && claim !== heldSeat(live)) hud.toast("You're still in the hand at this seat.");
         // A seat just taken is in first person (one sat in since the claim keeps the view chosen there); one held since
         // before this page (a reload) keeps the view it was played in.
-        const view = claim >= 0 ? seatView : kept ? undefined : "first";
+        const view = claim >= 0 ? seatView : kept && !live.looking ? undefined : "first";
         claim = -1; claimSent = false; quitColdStorage(); selected = seatTable; pendingStand = false;
         sit(live.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO), view); setView(true);
       }
@@ -1965,7 +2014,10 @@
       if (previous >= 0 && seatTable < 0) { pendingStand = false; if (ghostSeat) ghostSeat = false; else { placeInAisle(); if (panel.focused) setView(false); } }
       // The visitor sat down first at a hosted table: its rules are theirs to set, once as they become its host.
       const host = !!live.host && seatTable >= 0 && !!live.setup;
-      if (host && !hosting) panel.openRules(live.setup, true);
+      // (a table handed to them with its game under way is told, never a menu over the hand they are playing)
+      if (host && !hosting) { if (live.setup.awaiting) panel.openRules(live.setup, true); else if (previous >= 0) hud.toast("You host this table now."); }
+      // The table handed on, or the visitor stood, with its rules still open.
+      if (!host && hosting) { panel.closeRules(); if (seatTable >= 0 && live.setup?.awaiting) hud.toast("Setting up this table has passed to the next player."); }
       hosting = host;
       refresh(true);
     }, message => { if (panel && session?.live === live) panel.notice(message); }, world.poker.tables, i => {
@@ -2065,7 +2117,7 @@
       if (name === "post" || name === "wait") {
         rememberPlan(name);
         if (!session.live && seatTable >= 0) { table.choose(HERO, name); refresh(); }
-        else if (session.live && session.live.plans) { try { session.live.action(name); } catch (e) { panel.notice(e.message); } }
+        else if (session.live && session.live.plans) { try { session.live.action(name, value); } catch (e) { panel.notice(e.message); } }
         return;
       }
       // Showing a hand that ended with the visitor's cards face down (poker-rules.js `show`).
@@ -2159,7 +2211,7 @@
         const r = session.rules[selected];
         // Out of chips while the computer opponents play a hand on without them, the refill comes before the next deal.
         if (table.playing) { session.refillNext[selected] = 1; refresh(); return; }
-        table.refill(HERO, r ? r.stack : undefined);
+        topUp(table, r);
         // Dealing that stopped only because the visitor was out of chips goes on, the next hand a short count away.
         if (session.bustStop[selected]) { session.bustStop[selected] = 0; session.autoDeal[selected] = true; nextHand[selected] = 3; }
       }
@@ -2582,7 +2634,7 @@
       return true;
     };
     hud.onPreset(presetView);
-    hud.onAction((a, v) => { if(liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return; if (a === "jetpack-toggle") toggleTerracePack(); else if (a === "leave") leaveFloor(); else if (a === "reset-view") pilot.resetCamera(); else if (a === "act") { if (carry.phase === HOLD) throwNow(); else if (facedChair() >= 0) action("sit-chair"); else if (!scripted()) pilot.action(); } else if (a === "mode-preset") return presetView(v); else if (a.startsWith("mode-")) modeAction(a); });
+    hud.onAction((a, v) => { if(liftRide || tubeRise>0 || bolt>=0 || htlcHud.shown)return; if (a === "jetpack-toggle") toggleTerracePack(); else if (a === "chips-total") tellChips(); else if (a === "leave") leaveFloor(); else if (a === "reset-view") pilot.resetCamera(); else if (a === "act") { if (carry.phase === HOLD) throwNow(); else if (facedChair() >= 0) action("sit-chair"); else if (!scripted()) pilot.action(); } else if (a === "mode-preset") return presetView(v); else if (a.startsWith("mode-")) modeAction(a); });
     fx = BL.fx.create({ root, input, hooks, hud, game: ctx.game, world, renderer: ctx.renderer, camera, overlay: ctx.overlay, tickerAt: { x: 0, y: 5, z: -34 } });
     // Canvas 2D paints every face on the CPU, so it gets a lighter set of the same fittings.
     BL.pokerModels.setLite(ctx.renderer.kind === "canvas2d");
@@ -3217,7 +3269,7 @@
             if (session.rules[i] && session.rules[i].awaiting) nextHand[i] = 5;
             else {
               const r = session.rules[i];
-              if (session.refillNext[i]) { session.refillNext[i] = 0; t.refill(HERO, r ? r.stack : undefined); }
+              if (session.refillNext[i]) { session.refillNext[i] = 0; topUp(t, r); }
               if (r && r.dirty) applyPractice(i, false);
               else if (r) { for (const p of t.snapshot().seats) if (p && p.bot && p.stack === 0) t.refill(p.id, r.stack); }
               else BL.pokerCarry.refillBots(t);
@@ -3331,6 +3383,7 @@
     exitExterior();
     visit++; pendingLive?.dispose(); pendingLive = null;
     abortCarry(); panel.nowPlaying(null);
+    document.getElementById("chips-hud").hidden = true; chipRest = -1; chipShown = "";
     session.selected = selected; session.pendingStand = pendingStand;
     if (session.live) session.live.dispose();
     BL.net.setPokerVoice(null);

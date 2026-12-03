@@ -3,15 +3,17 @@
 // follows keeps no timer, and each account's chips outlive a reload, a restart and nothing past the account's deletion.
 // Also the Worker's side: a signed-out page watches, the lobby's summaries are cached, and DELETE /api/me reaches every
 // table.
-import { test as run } from "node:test";
+import { test as check } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import * as protocol from "../src/protocol.js";
-import { poker, VENUES, TABLE_COUNT, ACTION_MS, BANK_MS, HAND_GAP_MS, FIRST_DEAL_MS, AWAY_MS } from "../src/games/poker.js";
+import { poker, VENUES, TABLE_COUNT, ACTION_MS, BANK_MS, HAND_GAP_MS, FIRST_DEAL_MS, AWAY_MS, EMPTY_MS } from "../src/games/poker.js";
 import { ghostHunt } from "../src/games/ghost-hunt.js";
 import { gameName } from "../src/games.js";
 import { createGameSummaries, forgetGameAccounts } from "../src/game-summaries.js";
+import { equipmentAccount, equipmentDatabase } from "./equipment-fixture.mjs";
+import { memoryBank, run } from "../src/games/poker-bank.js";
 import { routeFixture } from "./routes.mjs";
 import { PLAY, CARD_MS, LAND_MS } from "../src/games/poker-play.js";
 import "../../src/js/game-wire.js";
@@ -19,7 +21,7 @@ import "../../src/js/game-wire.js";
 const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry;
 // Every test plays the same deal, with the same NPC judgement, every run: each draw comes from a generator seeded as the
 // test starts, whatever ran before it. A test that needs a hand to go a certain way scripts it (`fixedDraws`).
-const test = (name, body) => run(name, async () => {
+const test = (name, body) => check(name, async () => {
   const random = Math.random;
   Math.random = globalThis.BL.math.mulberry32(1);
   globalThis.crypto.getRandomValues = (a) => { for (let i = 0; i < a.length; i++) a[i] = Math.random() * 0x100000000; return a; };
@@ -31,11 +33,23 @@ const keepRules = (s) => ({ t: "setup", blinds: s.blinds, act: s.act, bots: s.bo
 // The first host keeps the rules as they stand, so the table deals (it waits for its host's choice however long that takes).
 const choose = async (h, sockets) => { for (const ws of sockets) { const s = last(ws); if (s && s.you && s.you.host && s.setup.awaiting) await h.send(ws, keepRules(s.setup)); } };
 const chooseG = (g, people, now) => { for (const p of people) { const s = g.stateFor(p); if (s.you && s.you.host && s.setup.awaiting) g.message(p, keepRules(s.setup), now); } };
+// A table whose players' chips a bank in memory keeps, answered at once, as the host would once the database had.
+// `rich(ids)` is one whose players hold 100,000 chips each.
+const rich = (...ids) => memoryBank(new Map(ids.map((id) => [id, { chips: 100000, play: {} }])));
+const create = (now, env, name, bank = memoryBank()) => {
+  const g = poker.create(now, env, name);
+  const settle = (at) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j), at); };
+  for (const [k, at] of [["join", 1], ["message", 2], ["step", 0], ["forget", 1], ["restore", 1]]) {
+    const real = g[k];
+    g[k] = (...a) => { const r = real(...a); settle(a[at]); return r; };
+  }
+  return g;
+};
 const KINDS = new Map([[poker.id, poker], [ghostHunt.id, ghostHunt]]);
 const TABLE = "poker:table-1:v1";
 
 // The host in a context of its own, as game-host.test.mjs builds it, with storage, timers and sockets stood in for.
-const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now = 1.7e12 } = {}) => {
+const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now = 1.7e12, bank = memoryBank() } = {}) => {
   const clock = { now };
   const timers = [], accepted = [];
   const socket = () => ({
@@ -50,7 +64,7 @@ const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now 
   class Clock extends Date { constructor(...a) { super(...(a.length ? a : [clock.now])); } static now() { return clock.now; } }
   const kindOf = (name) => {
     const [kind, venue, version] = String(name).split(":"), k = KINDS.get(kind);
-    return k && k.venues.includes(venue) && version === `v${k.version}` ? k : null;
+    return k && k.venues.includes(venue) && version === `v${k.version}` ? { ...k, ...(k.run && { run: async (env, job) => { if (bank.down) throw new Error("no database"); return bank.run(job); } }) } : null;
   };
   const source = readFileSync(new URL("../src/game-host.js", import.meta.url), "utf8")
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "").replace(/import\s+"[^"]+";/g, "")
@@ -110,7 +124,7 @@ const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now 
     }
     clock.now = until;
   };
-  return { host, player, watcher, send, run, timers, stored, puts, failing, aborts, clock, alarm, alarms, settle, ready: () => ready };
+  return { host, bank, player, watcher, send, run, timers, stored, puts, failing, aborts, clock, alarm, alarms, settle, ready: () => ready };
 };
 const states = (ws) => ws.sent.filter((m) => m.t === "state").map((m) => m.s);
 const last = (ws) => states(ws).at(-1);
@@ -199,7 +213,7 @@ test("the deal follows poker-rules.js: two rounds from the dealer's left, then a
   let queue = [];
   globalThis.crypto.getRandomValues = (a) => { a[0] = queue.length ? queue.shift() : 99; return a; };
   try {
-    const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules, p1 = { id: 1, login: "p1", display: "One" }, p2 = { id: 2, login: "p2", display: "Two" };
+    const g = create(1.7e12, {}, TABLE), rules = g.debug.rules, p1 = { id: 1, login: "p1", display: "One" }, p2 = { id: 2, login: "p2", display: "Two" };
     let now = 1.7e12;
     g.join(p1, now); g.join(p2, now);
     g.message(p1, { t: "sit", seat: 2 }, now);
@@ -307,7 +321,8 @@ test("an account's chips are kept: a reload keeps the seat, a restart keeps the 
   let a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
   await h.settle();
-  assert.deepEqual(stored.get("account:1"), { stack: RULES.BUY_IN, at: h.clock.now }, "kept as the player sits, stamped for the sweep");
+  const first = stored.get("account:1");
+  assert.deepEqual([first.stack, first.op, first.at, typeof first.sid], [RULES.BUY_IN, 1, h.clock.now, "string"], "what the seat owes is kept as the player draws it");
   await choose(h, [a]);
   h.run(5 * 60000, autoplay(h, [a]));
   // A reload: the newer socket replaces the older, and the seat stays.
@@ -326,12 +341,14 @@ test("an account's chips are kept: a reload keeps the seat, a restart keeps the 
   await h.settle();
   assert.ok(last(w).game.seats.every((s) => !s || s.bot), "gone too long, the player stood");
   assert.equal(last(w).game.seats[3], null, "the last person gone: nobody to play on for, so no NPC takes the chair");
-  const stack = stored.get("account:1").stack;
+  assert.equal(stored.has("account:1"), false, "and paid back to the player's total");
+  const stack = h.bank.wallets.get(1).chips;
   // A restart (a deploy): a fresh instance over the same storage seats the player with what was kept.
-  const again = harness({ stored });
+  const again = harness({ stored, bank: h.bank });
   const b = (await again.player(1)).ws;
   await again.send(b, { t: "sit", seat: 3 });
-  assert.equal(last(b).game.seats[3].stack, stack > 0 ? stack : RULES.BUY_IN, "the stack outlived the instance");
+  assert.equal(last(b).game.seats[3].stack, RULES.BUY_IN, "seated with the table's starting stack");
+  assert.equal(again.bank.wallets.get(1).chips, Math.max(0, stack - RULES.BUY_IN), "drawn from the total, which outlived the instance");
   // DELETE /api/me: the socket is closed, the seat goes and so does the record.
   assert.equal(await again.host.forgetAccount(TABLE, 1), true);
   assert.deepEqual(b.sent.at(-1), { t: "kick", reason: "deleted" });
@@ -364,28 +381,26 @@ test("watchers have their own cap, and a signed-in player arriving at a full tab
   assert.deepEqual((await h.watcher()).ws.sent, [{ t: "kick", reason: "full" }]);
 });
 
-test("an account's record is swept 30 days after it was last written or joined with, so none outlives a deletion that never arrived", async () => {
-  const DAY = 86400000, stored = new Map();
-  const h = harness({ stored });
-  const a = (await h.player(1)).ws, b = (await h.player(2)).ws;
+test("chips left at a table whose player never comes back are paid into their total by its alarm, and a database that does not answer is asked again", async () => {
+  const stored = new Map(), h = harness({ stored });
+  const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
-  await h.send(b, { t: "sit", seat: 6 });
   await h.settle();
-  assert.ok(stored.has("account:1") && stored.has("account:2"));
-  assert.ok(h.alarm.at !== null && h.alarm.at <= h.clock.now + 30 * DAY, "writing a record sets the sweep");
+  assert.equal(h.bank.wallets.get(1).chips, 0, "all 1,000 at the table");
+  h.bank.down = true;
   h.host.webSocketClose(a, 1000, "", true);
-  h.host.webSocketClose(b, 1000, "", true);
-  await h.settle();
-  h.clock.now += 20 * DAY;
-  // Account 2 comes back: its record's sweep starts over. Account 1 never does (deleted, say, with its table unreachable).
-  const back = (await h.player(2)).ws;
-  h.host.webSocketClose(back, 1000, "", true);
-  await h.settle();
-  h.clock.now += 11 * DAY;
-  await h.host.alarm();
-  assert.equal(stored.has("account:1"), false, "a record nobody refreshed for 30 days goes");
-  assert.ok(stored.has("account:2"), "one refreshed lately stays");
-  assert.equal(h.alarm.at, stored.get("account:2").at + 30 * DAY, "and the next sweep is set for it");
+  await h.alarms(3 * 60000);
+  assert.equal(h.bank.wallets.get(1).chips, 0);
+  assert.equal(stored.get("account:1").owed[0].stack, RULES.BUY_IN, "owed while the database is away");
+  h.bank.down = false;
+  await h.alarms(10000);
+  assert.deepEqual([h.bank.wallets.get(1), stored.has("account:1")], [{ chips: RULES.BUY_IN, play: {} }, false], "paid once it answers");
+  // The object started again with only the account's record left: its alarm pays it, once.
+  const gone = new Map([["account:2", { sid: "old", op: 1, stack: 640, name: TABLE, at: h.clock.now }]]);
+  h.bank.wallets.set(2, { chips: 5, play: { [TABLE]: { sid: "old", chips: 1000, op: 1, got: 1000 } } });
+  const again = harness({ stored: gone, bank: h.bank });
+  await again.ready(); await again.host.alarm(); await again.settle();
+  assert.deepEqual([h.bank.wallets.get(2), gone.has("account:2")], [{ chips: 645, play: {} }, false]);
 });
 
 test("a table that fails to let go of an account on deletion is asked again", async () => {
@@ -414,7 +429,7 @@ test("a sit takes back a stand asked for mid-hand, and the time bank is drawn on
   h.run(HAND_GAP_MS + 5 * 60000, autoplay(h, [a]));
   assert.equal(last(a).you.seat, 3, "still seated hands later");
   // Gone when its action clock runs out, the player gets no bank: the clock checks or folds for them then.
-  const g = poker.create(1.7e12, {}, TABLE), p = { id: 9, login: "p9", display: "Nine" };
+  const g = create(1.7e12, {}, TABLE), p = { id: 9, login: "p9", display: "Nine" };
   let now = 1.7e12;
   g.join(p, now);
   g.message(p, { t: "sit", seat: 3 }, now);
@@ -444,7 +459,7 @@ test("a player who asks to stand mid-hand has their turns checked or folded, sta
   await h.settle();
   assert.equal(last(a).you.seat, -1, "stood");
   assert.equal(last(a).game.seats[3], null, "a chair given up on purpose is left empty");
-  assert.equal(last(a).you.stack, stored.get("account:1").stack, "with the stack the record keeps");
+  assert.ok(h.bank.wallets.get(1).chips > 0 && !stored.has("account:1"), "the seat's chips back in their total");
 });
 
 test("a page's messages are read strictly and spend the POKER bucket", () => {
@@ -460,7 +475,9 @@ test("a page's messages are read strictly and spend the POKER bucket", () => {
   assert.deepEqual(poker.parse({ t: "setup", blinds: 2, act: 30, bots: 0, stack: 10000, x: 1 }), { t: "setup", blinds: 2, act: 30, bots: 0, stack: 10000 });
   for (const bad of [{ blinds: RULES.BLINDS.length, act: 15, bots: 1, stack: 1000 }, { blinds: 0, act: 12, bots: 1, stack: 1000 }, { blinds: 0, act: 15, bots: CARRY.NPC_MAX + 1, stack: 1000 }, { blinds: 0, act: 15, bots: -1, stack: 1000 }, { blinds: 0, act: 15, bots: 1, stack: 2000 }])
     assert.equal(poker.parse({ t: "setup", ...bad }), null);
-  assert.deepEqual(poker.parse({ t: "plan", plan: "wait" }), { t: "plan", plan: "wait" });
+  assert.deepEqual(poker.parse({ t: "plan", plan: "wait" }), { t: "plan", plan: "wait", chips: 0 });
+  assert.deepEqual(poker.parse({ t: "plan", plan: "post", chips: 400 }), { t: "plan", plan: "post", chips: 400 });
+  for (const chips of [-5, 1.5, "900", 1e12]) assert.equal(poker.parse({ t: "plan", plan: "post", chips }).chips, 0);
   assert.equal(poker.parse({ t: "plan", plan: "later" }), null);
   assert.equal(poker.parse({ t: "act", a: "shove", h: 1 }), null);
   assert.equal(poker.parse({ t: "act", a: "raise", h: 1, v: 2 }), null, "a raise names its amount");
@@ -516,7 +533,7 @@ test("the lobby reads every table's public summary once, then serves it from the
   assert.equal((await read("/api/games/ghost-hunt")).status, 404, "only a kind with a lobby");
   assert.equal((await read("/api/games/poker?x=1")).status, 404);
   // A table's own summary holds no card in anyone's hand.
-  const g = poker.create(1.7e12, {}, TABLE);
+  const g = create(1.7e12, {}, TABLE);
   g.join({ id: 1, login: "p1", display: "One" }, 1.7e12);
   g.message({ id: 1 }, { t: "sit" }, 1.7e12);
   g.message({ id: 1 }, keepRules(g.stateFor({ id: 1 }).setup), 1.7e12);
@@ -558,7 +575,7 @@ test("a repeated or late act is refused once the table has moved on, even when i
   // NPCs check or call (every draw answers 99), so the same hand comes round to the player again on a later street.
   globalThis.crypto.getRandomValues = (a) => { a[0] = 99; return a; };
   try {
-    const g = poker.create(1.7e12, {}, TABLE), p = { id: 1, login: "p1", display: "One" };
+    const g = create(1.7e12, {}, TABLE), p = { id: 1, login: "p1", display: "One" };
     let now = 1.7e12;
     g.join(p, now);
     g.message(p, { t: "sit", seat: 3 }, now);
@@ -665,7 +682,7 @@ test("everyone gone mid-hand: the clocks keep their absolute deadlines, an alarm
   assert.deepEqual(last(b).clock, mine.clock, "neither the action clock nor the bank moved forward");
   // Gone for two minutes: the alarm checks or folds for them as the clock runs out, the NPCs act, and the hand ends.
   h.host.webSocketClose(b, 1000, "", true);
-  await h.alarms(120000);
+  await h.alarms(100000);
   b = (await h.player(1)).ws;
   const s = last(b);
   assert.ok(s.game.hand > mine.game.hand || s.game.phase === "showdown", "the hand played out while nobody was there");
@@ -698,7 +715,7 @@ test("watchers and the lobby see seat labels, never a signed-in player's name or
 // A table played directly, one person in seat 3 among table 1's NPCs, every draw 99 (the NPCs check or call): stepped to
 // the person's turn on `phase`.
 const atTurn = (phase) => {
-  const t = { g: poker.create(1.7e12, {}, TABLE), p: { id: 1, login: "p1", display: "One" }, now: 1.7e12 };
+  const t = { g: create(1.7e12, {}, TABLE), p: { id: 1, login: "p1", display: "One" }, now: 1.7e12 };
   t.state = () => t.g.stateFor(t.p);
   t.g.join(t.p, t.now);
   t.g.message(t.p, { t: "sit", seat: 3 }, t.now);
@@ -715,11 +732,11 @@ const atTurn = (phase) => {
   throw new Error(`no turn on the ${phase}`);
 };
 // The alarm's part: wakes the game as each moment comes due, `late` ms after it, until `until()` or nothing is due.
-const wakes = (g, now, late = 0, until = () => false) => {
+const wakes = (g, now, late = 0, until = () => !g.debug.rules.playing) => {
   for (let at = g.wakeAt(now), guard = 0; at && guard < 500 && !until(); at = g.wakeAt(now), guard++) { now = Math.max(now, at) + late; g.step(now); }
   return now;
 };
-const restarted = (data, at) => { const g = poker.create(at, {}, TABLE); g.restore(JSON.parse(JSON.stringify(data)), at); return g; };
+const restarted = (data, at) => { const g = create(at, {}, TABLE); g.restore(JSON.parse(JSON.stringify(data)), at); return g; };
 
 test("a return after a hand played out unwatched for 90 s deals HAND_GAP_MS later, not the hand's length later", fixedDraws(() => {
   const t = atTurn("flop"), left = t.now;
@@ -773,7 +790,7 @@ test("an NPC-only remainder after the seat folds on its clock keeps its deadline
   Object.assign(data.rules.seats[3], { inHand: false, folded: false, cards: [], stack: 0 });
   Object.assign(data, { pausedAt: u.now });
   const g = restarted(data, u.now + 30000);
-  assert.equal(g.wakeAt(u.now + 30000), 0, "nothing due while it sleeps");
+  assert.equal(g.wakeAt(u.now + 30000), u.now + 30000 + EMPTY_MS, "nothing due while it sleeps but the seat's release");
   g.join(u.p, u.now + 50000);
   const c = g.stateFor(u.p).clock, was = u.state().clock;
   assert.deepEqual([c.startAt, c.actionAt], [was.startAt + 50000, was.actionAt + 50000]);
@@ -791,7 +808,7 @@ test("a decision's clock opens once its deal or street is on the felt, at the pa
   assert.deepEqual(flop.map((e) => e[2]), [PLAY.BURN, PLAY.BOARD, PLAY.BOARD, PLAY.BOARD]);
   assert.deepEqual(flop.slice(1).map((e) => e[3]), [0, 1, 2]);
   // Every turn from a fresh table: open no sooner than the cards before it are down, whole, and no NPC acts before it.
-  const g = poker.create(1.7e12, {}, TABLE), p = t.p;
+  const g = create(1.7e12, {}, TABLE), p = t.p;
   let now = 1.7e12, seen = 0, streets = new Set();
   g.join(p, now);
   g.message(p, { t: "sit", seat: 3 }, now);
@@ -948,7 +965,7 @@ test("an account's kept chips are seated whole: computer opponents cash out to m
 });
 
 test("a table of NPCs alone deals nothing; the first person sits and hosts at once, and the first hand deals level on the rules they choose", () => {
-  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+  const g = create(1.7e12, {}, TABLE, rich(1, 2, 3)), rules = g.debug.rules;
   const p1 = { id: 1, login: "p1", display: "One" };
   let now = 1.7e12;
   g.join(p1, now);
@@ -972,24 +989,25 @@ test("a table of NPCs alone deals nothing; the first person sits and hosts at on
 });
 
 test("the first hand deals level even when one seat is topped up after a big stack is racked: every cut comes before every top-up", () => {
-  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+  const g = create(1.7e12, {}, TABLE, rich(1, 2, 3)), rules = g.debug.rules;
   const p1 = { id: 1, login: "p1", display: "One" }, p2 = { id: 2, login: "p2", display: "Two" };
   let now = 1.7e12;
   g.join(p1, now); g.join(p2, now); now += FIRST_DEAL_MS; g.step(now);
   const open = () => [0, 1, 2, 3, 4, 5, 6, 7, 8].filter((k) => !rules.snapshot(null).seats[k]);
   g.message(p1, { t: "sit", seat: open()[open().length - 1] }, now);
   g.message(p2, { t: "sit", seat: open()[0] }, now);
-  // The host brought a big stack to the felt (an account's kept chips); everyone else sits on the buy-in.
-  const d = rules.dump(), host = g.stateFor(p1).you.seat;
+  // An NPC has won a big stack; everyone else sits on the buy-in.
+  const d = rules.dump(), host = g.stateFor(p1).you.seat, npc = d.seats.findIndex((x) => x && x.bot);
   assert.ok(g.stateFor(p2).you.seat >= 0 && host >= 0, "both people sit during the wait");
-  d.seats[host].stack = 17000; rules.load(d);
+  d.seats[npc].stack = 16000; rules.load(d);
   assert.equal(g.message(p1, { t: "setup", blinds: 0, act: 15, bots: 2, stack: 2500 }, now), true);
   assert.equal(rules.playing, true);
-  for (const s of rules.snapshot(null).seats.filter(Boolean)) assert.equal(s.stack + s.totalBet, 2500, `${s.name} starts with the stack chosen`);
+  for (const s of rules.snapshot(null).seats.filter(Boolean)) if (s.bot || s.id === "u1") assert.equal(s.stack + s.totalBet, 2500, `${s.name} starts with the stack chosen`);
+  assert.equal(rules.snapshot(null).seats.find((s) => s && s.id === "u2").stack + rules.snapshot(null).seats.find((s) => s && s.id === "u2").totalBet, RULES.BUY_IN, "another player keeps the chips they chose");
 });
 
 test("a first host's table deals only once they choose; others sit meanwhile, and a host gone AWAY_MS hands the choice on", () => {
-  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+  const g = create(1.7e12, {}, TABLE), rules = g.debug.rules;
   const p1 = { id: 1, login: "p1", display: "One" }, p2 = { id: 2, login: "p2", display: "Two" };
   let now = 1.7e12;
   g.join(p1, now); g.join(p2, now); now += FIRST_DEAL_MS; g.step(now);
@@ -1014,9 +1032,45 @@ test("a first host's table deals only once they choose; others sit meanwhile, an
   assert.equal(rules.playing, true, "dealt as the new host chooses");
 });
 
+test("players sitting down at one empty table together: one host sets it up, and nobody else can, however the messages fall", () => {
+  const person = (id) => ({ id, login: "p" + id, display: "P" + id }), [a, b, c] = [1, 2, 3].map(person), start = 1.7e12;
+  const g = create(start, {}, TABLE), rules = g.debug.rules;
+  let now = start;
+  const look = (p, seat) => g.message(p, poker.parse({ t: "sit", seat, plan: "look" }), now);
+  for (const p of [a, b, c]) g.join(p, now);
+  const free = [0, 1, 2, 3, 4, 5, 6, 7, 8].filter((k) => !rules.snapshot(null).seats[k]);
+  const hosts = () => [a, b, c].filter((p) => g.stateFor(p).you.host).map((p) => p.id), choice = (blinds) => ({ t: "setup", blinds, act: 15, bots: 2, stack: 1000 });
+  // All at once: the first taken hosts, the next for the same chair stays standing, the third sits and waits.
+  look(a, free[0]); look(b, free[0]); look(c, free[1]);
+  assert.deepEqual([hosts(), g.stateFor(b).you.seat, g.stateFor(c).you.seat], [[1], -1, free[1]]);
+  look(b, free[2]);
+  // Anyone else's choice is refused.
+  assert.equal(g.message(b, choice(3), now), false); assert.equal(g.message(c, choice(2), now), false);
+  assert.deepEqual([rules.playing, g.stateFor(a).setup.blinds], [false, 0]);
+  // Those waiting may choose their chips meanwhile, which starts nothing.
+  g.message(c, { t: "plan", plan: "post", chips: 400 }, now);
+  assert.deepEqual([rules.snapshot(null).seats[free[1]].stack, rules.playing], [400, false]);
+  // A host who never chooses passes it on after a minute, to whoever has waited longest.
+  g.step(now); assert.equal(g.stateFor(a).setup.waiting, true);
+  now += 59000; g.step(now); assert.deepEqual(hosts(), [1]);
+  now += 1001; g.step(now); assert.deepEqual(hosts(), [3]);
+  // The old host's choice, sent as it passed, is refused; the new one's starts the game, and a second press starts no other.
+  assert.equal(g.message(a, choice(3), now), false);
+  assert.equal(g.message(c, choice(1), now), true);
+  assert.deepEqual([rules.playing, rules.snapshot(null).blinds, rules.snapshot(null).hand], [true, [10, 20], 1]);
+  g.message(c, choice(1), now); assert.equal(rules.snapshot(null).hand, 1);
+  // The host stands just as they would start: the next player is handed the table, still to be set up.
+  const t = create(start, {}, TABLE), sit = (p, seat) => t.message(p, poker.parse({ t: "sit", seat, plan: "look" }), start);
+  t.join(a, start); t.join(b, start); sit(a, free[0]); sit(b, free[1]);
+  t.message(a, { t: "stand" }, start);
+  assert.equal(t.message(a, choice(0), start), false);
+  assert.deepEqual([t.stateFor(b).you.host, t.stateFor(b).setup.awaiting, t.debug.rules.playing], [true, true, false]);
+  t.message(b, choice(0), start); assert.equal(t.debug.rules.playing, true);
+});
+
 test("an NPC's chair asked for mid-hand is given once the only person seated stands, and its taker hosts and chooses before any deal", fixedDraws(() => {
   for (const when of ["between hands", "mid-hand"]) {
-    const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+    const g = create(1.7e12, {}, TABLE), rules = g.debug.rules;
     const a = { id: 1, login: "a", display: "A" }, b = { id: 2, login: "b", display: "B" };
     let now = 1.7e12;
     g.join(a, now); g.join(b, now);
@@ -1052,7 +1106,7 @@ test("an NPC's chair asked for mid-hand is given once the only person seated sta
 }));
 
 test("the first person to sit hosts the table and sets its rules; alone with no NPCs the dealer waits; a style shows at once", () => {
-  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+  const g = create(1.7e12, {}, TABLE, rich(1, 2, 3)), rules = g.debug.rules;
   const p1 = { id: 1, login: "p1", display: "One" }, p2 = { id: 2, login: "p2", display: "Two" };
   let now = 1.7e12;
   g.join(p1, now); g.join(p2, now);
@@ -1060,7 +1114,7 @@ test("the first person to sit hosts the table and sets its rules; alone with no 
   assert.ok(before > 0, "a table nobody sits at keeps the practice tables' NPCs");
   g.message(p1, { t: "sit", seat: 2, style: 2 }, now);
   assert.equal(g.stateFor(p1).you.host, true, "the first to sit hosts");
-  assert.deepEqual(g.stateFor(p1).setup, { blinds: 0, act: 15, bots: before, stack: 1000, hosted: true, awaiting: true, hostSeat: 2 }, "the dealer waits for the first host's rules");
+  assert.deepEqual(g.stateFor(p1).setup, { blinds: 0, act: 15, bots: before, stack: 1000, hosted: true, awaiting: true, waiting: false, hostSeat: 2 }, "the dealer waits for the first host's rules");
   assert.equal(g.stateFor(p1).game.seats[2].style, 2, "the style chosen as they sit shows on their seat");
   // Only the host sets the rules; theirs apply between hands: blinds, clock and no NPCs at all.
   g.message(p2, { t: "sit", seat: 7 }, now);
@@ -1092,13 +1146,13 @@ test("the first person to sit hosts the table and sets its rules; alone with no 
   assert.equal(rules.playing, false, "nobody to play: no hand is dealt");
   // The last person stands: the table goes back to its defaults and its NPCs.
   g.message(p2, { t: "stand" }, now);
-  assert.deepEqual(g.stateFor(p2).setup, { blinds: 0, act: 15, bots: -1, stack: 1000, hosted: false, awaiting: false, hostSeat: -1 });
+  assert.deepEqual(g.stateFor(p2).setup, { blinds: 0, act: 15, bots: -1, stack: 1000, hosted: false, awaiting: false, waiting: false, hostSeat: -1 });
   assert.deepEqual(rules.snapshot(null).blinds, [5, 10]);
   assert.ok(npcs() > 0);
 });
 
 test("a host's rules: a starting stack chosen mid-hand seats the next newcomer whole, and the last host gone leaves the practice tables' own NPCs", fixedDraws(() => {
-  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+  const g = create(1.7e12, {}, TABLE, rich(1, 2, 3)), rules = g.debug.rules;
   const person = (id) => ({ id, login: "p" + id, display: "P" + id }), [p1, p2, p3] = [person(1), person(2), person(3)];
   let now = 1.7e12;
   for (const q of [p1, p2, p3]) g.join(q, now);
@@ -1127,7 +1181,7 @@ test("a host's rules: a starting stack chosen mid-hand seats the next newcomer w
 
 test("a player who leaves or goes away leaves their chair open: no NPC takes it, whatever count the host asked for", () => {
   for (const gone of ["away", "stands", "deleted"]) {
-    const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+    const g = create(1.7e12, {}, TABLE), rules = g.debug.rules;
     const person = (id) => ({ id, login: "p" + id, display: "P" + id }), [p1, p2, p3] = [person(1), person(2), person(3)];
     let now = 1.7e12;
     const next = () => { for (let guard = 0; guard < 900 && rules.playing; guard++) { now += 1000; g.step(now); } now += HAND_GAP_MS + 1; g.step(now); };
@@ -1147,7 +1201,7 @@ test("a player who leaves or goes away leaves their chair open: no NPC takes it,
 
 test("the host's NPC count holds: fewer than sat there leave before the first deal, and one added or taken away later comes with the next hand", () => {
   for (const want of [0, 1, 2, 3]) {
-    const g = poker.create(1.7e12, {}, "poker:table-3"), rules = g.debug.rules, p = { id: 1, login: "p", display: "P" }, q = { id: 2, login: "q", display: "Q" };
+    const g = create(1.7e12, {}, "poker:table-3"), rules = g.debug.rules, p = { id: 1, login: "p", display: "P" }, q = { id: 2, login: "q", display: "Q" };
     let now = 1.7e12;
     const npcs = () => rules.snapshot(null).seats.filter((s) => s && s.bot).length;
     g.join(p, now); g.join(q, now);
@@ -1163,20 +1217,8 @@ test("the host's NPC count holds: fewer than sat there leave before the first de
   }
 });
 
-test("a hosted table racks what does not fit: an account's kept chips are seated whole, and a table one player has won keeps dealing", async () => {
-  const MAX = RULES.TABLE_MAX, BUY = RULES.BUY_IN, kept = MAX - 500;
-  const stored = new Map([["account:1", { stack: kept, at: 1.7e12 }]]);
-  const h = harness({ stored });
-  const a = (await h.player(1)).ws;
-  await h.send(a, { t: "sit", seat: 3 });
-  const seat = last(a).game.seats[3];
-  assert.ok(seat, "seated, never refused");
-  assert.equal(seat.stack + seat.rack, kept, "felt and rack together are the kept chips");
-  assert.ok(seat.rack > 0 && seat.stack >= BUY, "what did not fit waits on the rack");
-  const felt = last(a).game.seats.reduce((n, s) => n + (s ? s.stack : 0), 0);
-  assert.ok(felt <= MAX, "the felt stays within TABLE_MAX");
-  await h.settle();
-  assert.equal(stored.get("account:1").stack, kept, "the record keeps felt and rack together");
+test("a table one player has won keeps dealing", () => {
+  const MAX = RULES.TABLE_MAX, BUY = RULES.BUY_IN;
   // Every chip won by one player: the NPCs, busted, still refill (the winner racks some) and the table deals on.
   const t = RULES.create({ racks: true });
   t.join("u1", "One", false, 0, undefined, MAX);
@@ -1277,7 +1319,7 @@ test("a post or wait sent during a hand leaves the turn and its clock alone, and
 });
 
 test("an NPC picked up leaves as a player does: its turns pass at once, its chair empties by the next hand, and it does not come back", () => {
-  const g = poker.create(0, {}, TABLE), p = { id: 7, login: "p7", display: "Name7" }, rules = g.debug.rules;
+  const g = create(0, {}, TABLE), p = { id: 7, login: "p7", display: "Name7" }, rules = g.debug.rules;
   let now = 1000;
   g.join(p, now);
   const free = rules.snapshot(null).seats.indexOf(null), npcs = () => rules.snapshot(null).seats.flatMap((s, i) => s && s.bot ? [i] : []);
@@ -1298,7 +1340,7 @@ test("an NPC picked up leaves as a player does: its turns pass at once, its chai
   assert.equal(g.message(p, { t: "move", seat: free }, now), false, "a person is nobody's to pick up");
   assert.ok(rules.snapshot(null).seats[seat], "the rules empty no chair mid-hand");
   // It never raises or calls again, a restart in the middle included.
-  const back = poker.create(0, {}, TABLE);
+  const back = create(0, {}, TABLE);
   back.restore(JSON.parse(JSON.stringify(g.save())), now);
   back.join(p, now);
   for (let i = 0; i < 4000 && back.debug.rules.snapshot(null).hand === hand; i++) {
@@ -1312,7 +1354,7 @@ test("an NPC picked up leaves as a player does: its turns pass at once, its chai
 
 test("an NPC picked up at a table whose host asked for more than the chairs hold is not replaced, between hands or during one", () => {
   for (const playing of [false, true]) {
-    const g = poker.create(0, {}, TABLE), rules = g.debug.rules, people = [7, 8].map((id) => ({ id, login: `p${id}`, display: `Name${id}` }));
+    const g = create(0, {}, TABLE), rules = g.debug.rules, people = [7, 8].map((id) => ({ id, login: `p${id}`, display: `Name${id}` }));
     let now = 1000;
     for (const p of people) { g.join(p, now); g.message(p, { t: "sit", seat: -1, plan: "post", style: -1 }, now); }
     const npcs = () => rules.snapshot(null).seats.flatMap((s, i) => s && s.bot ? [i] : []);
@@ -1332,7 +1374,7 @@ test("an NPC picked up at a table whose host asked for more than the chairs hold
 });
 
 test("an NPC picked up just after a player stands is not replaced, and one picked up after the host asks for more keeps the rest coming", () => {
-  const g = poker.create(0, {}, TABLE), rules = g.debug.rules, [host, guest] = [7, 8].map((id) => ({ id, login: `p${id}`, display: `Name${id}` }));
+  const g = create(0, {}, TABLE), rules = g.debug.rules, [host, guest] = [7, 8].map((id) => ({ id, login: `p${id}`, display: `Name${id}` }));
   let now = 1000;
   for (const p of [host, guest]) { g.join(p, now); g.message(p, { t: "sit", seat: -1, plan: "post", style: -1 }, now); }
   const npcs = () => rules.snapshot(null).seats.filter((s) => s && s.bot).length, pick = () => g.message(host, { t: "move", seat: rules.snapshot(null).seats.findIndex((s) => s && s.bot) }, now);
@@ -1355,7 +1397,7 @@ test("an NPC picked up just after a player stands is not replaced, and one picke
 });
 
 test("sitting down at a game under way: at once, watching, with the turn under way untouched; the chips come with post or wait, and ten minutes of neither lets the chair go", () => {
-  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+  const g = create(1.7e12, {}, TABLE), rules = g.debug.rules;
   const a = { id: 1, login: "a", display: "A" }, b = { id: 2, login: "b", display: "B" }, c = { id: 3, login: "c", display: "C" };
   let now = 1.7e12;
   for (const p of [a, b, c]) g.join(p, now);
@@ -1400,29 +1442,128 @@ test("sitting down at a game under way: at once, watching, with the turn under w
   assert.equal(rules.snapshot(null).seats[other], null);
 });
 
-test("chips kept from before come back with a watching player, and standing up before joining costs none of them", () => {
-  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+test("a table restarted before the database answered pays the last sitting whole, then the new one draws, and a balance not read yet is read", async () => {
+  const bank = memoryBank(), p = { id: 1, login: "p1", display: "One" }, q = { id: 2, login: "p2", display: "Two" }, w = { id: 3, login: "p3", display: "Three" }, now = 1.7e12;
+  // The database answers only as `settle` runs, as the host's queue would; `down` leaves the work undone.
+  const settle = (g) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j), now); };
+  const g = poker.create(now, {}, TABLE), free = () => g.debug.rules.snapshot(null).seats.indexOf(null);
+  const sit = (who) => g.message(who, poker.parse({ t: "sit", seat: free(), plan: "look" }), now), take = (who, chips) => g.message(who, poker.parse({ t: "plan", plan: "post", chips }), now);
+  for (const who of [p, q, w]) g.join(who, now);
+  sit(q); settle(g);
+  sit(p); settle(g); take(p, 1000); settle(g);
+  const d = g.debug.rules.dump(); d.seats.find((s) => s && s.id === "u1").stack = 1600; g.debug.rules.load(d);
+  // Up with 1,600, then down and asking again (twice over), with nothing answered; a third player only sits.
+  g.message(p, { t: "stand" }, now); sit(p); take(p, 600); g.message(p, { t: "stand" }, now); sit(p); take(p, 800); sit(w);
+  g.jobs();
+  const kept = new Map(g.accountWrites()), saved = JSON.parse(JSON.stringify(g.save()));
+  assert.deepEqual(kept.get(1).owed.map((x) => x.stack), [1600, 0], "both sittings' debts kept");
+  const again = poker.create(now, {}, TABLE);
+  again.restore(saved, now);
+  for (const who of [p, q, w]) again.join(who, now, kept.get(who.id) ?? null);
+  settle(again);
+  assert.deepEqual([again.stateFor(p).you.stack, bank.wallets.get(1).chips], [800, 800], "all 1,600 home, then 800 drawn");
+  assert.equal(new Map(again.accountWrites()).get(1).owed.length, 0);
+  assert.equal(again.stateFor(w).you.chips, 1000, "the balance is read after the restart");
+  // The table's own record lost as well: the account's alone pays both in.
+  const only = memoryBank(new Map([[1, { chips: 0, play: { [TABLE]: { sid: kept.get(1).owed[0].sid, chips: 1000, op: 1, got: 1000 } } }]])), bare = poker.create(now, {}, TABLE);
+  assert.equal(bare.owes(1, kept.get(1)), true);
+  for (const j of bare.jobs()) bare.ran(j, only.run(j), now);
+  assert.deepEqual([only.wallets.get(1), new Map(bare.accountWrites()).get(1)], [{ chips: 1600, play: {} }, null]);
+});
+
+test("a player sitting down while the database is too far behind for another draw is told their chips once it answers", () => {
+  const bank = memoryBank(), p = { id: 1, login: "p1", display: "One" }, now = 1.7e12, g = poker.create(now, {}, TABLE);
+  g.join(p, now);
+  const sit = () => g.message(p, { t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now);
+  for (let i = 0; i < 6; i++) { sit(); g.message(p, { t: "stand" }, now); }
+  sit();
+  assert.deepEqual([g.stateFor(p).you.chips, g.stateFor(p).you.buying], [-1, false], "no draw made");
+  for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j), now);
+  assert.equal(g.stateFor(p).you.chips, 1000);
+  g.message(p, poker.parse({ t: "plan", plan: "post", chips: 500 }), now);
+  for (const j of g.jobs()) g.ran(j, bank.run(j), now);
+  assert.equal(g.stateFor(p).you.stack, 500, "and they can sit with them");
+});
+
+test("a newcomer sits with no chips and draws as many as they ask for from their one total; standing pays them back", () => {
+  const bank = memoryBank(new Map([[2, { chips: 1730, play: {} }]]));
+  const g = create(1.7e12, {}, TABLE, bank), rules = g.debug.rules;
   const a = { id: 1, login: "a", display: "A" }, b = { id: 2, login: "b", display: "B" };
-  let now = 1.7e12;
-  g.join(a, now); g.join(b, now, { stack: 1730 });
+  const now = 1.7e12;
+  g.join(a, now); g.join(b, now);
   const free = () => [0, 1, 2, 3, 4, 5, 6, 7, 8].filter((k) => !rules.snapshot(null).seats[k]);
-  g.message(a, { t: "sit", seat: free()[0], plan: "post", style: -1 }, now);
+  // The first person at a table has no chips until they choose its rules, and takes none for giving up the chair.
+  g.message(a, poker.parse({ t: "sit", seat: free()[0], plan: "look" }), now);
+  assert.deepEqual([g.stateFor(a).you.host, g.stateFor(a).you.stack, g.stateFor(a).you.chips], [true, 0, 1000]);
+  g.message(a, { t: "stand" }, now);
+  assert.deepEqual([g.stateFor(a).setup.hosted, bank.wallets.get(1)], [false, { chips: 0, play: {} }]);
+  g.message(a, poker.parse({ t: "sit", seat: free()[0], plan: "look" }), now);
   chooseG(g, [a], now);
-  g.accountWrites();
-  const look = () => g.message(b, poker.parse({ t: "sit", seat: free()[0], plan: "look" }), now);
-  look(); g.message(b, { t: "stand" }, now);
-  assert.deepEqual([g.stateFor(b).you.seat, g.stateFor(b).you.stack], [-1, 1730]);
-  look(); g.message(b, { t: "plan", plan: "wait" }, now);
-  const me = rules.snapshot(null).seats[g.stateFor(b).you.seat];
-  assert.deepEqual([me.stack + me.rack, me.plan], [1730, "wait"]);
-  assert.deepEqual(g.accountWrites().find((w) => w[0] === 2)[1], { stack: 1730 });
+  assert.equal(rules.playing, true);
+  const seat = () => rules.snapshot(null).seats[g.stateFor(b).you.seat], look = () => g.message(b, poker.parse({ t: "sit", seat: free()[0], plan: "look" }), now);
+  const ask = (chips) => g.message(b, poker.parse({ t: "plan", plan: "wait", chips }), now);
+  look();
+  assert.deepEqual([seat().stack, g.stateFor(b).you.chips, g.stateFor(b).you.free], [0, 1730, 0], "seated with nothing, the total theirs to draw on");
+  ask(600);
+  assert.deepEqual([seat().stack, seat().plan, bank.wallets.get(2).chips], [600, "wait", 1130]);
+  g.message(b, { t: "stand" }, now);
+  assert.deepEqual(bank.wallets.get(2), { chips: 1730, play: {} });
+  // Never more than the table's starting stack, nor fewer than its least.
+  look(); ask(999999); assert.equal(seat().stack, 1000); g.message(b, { t: "stand" }, now);
+  look(); ask(1); assert.equal(seat().stack, 200); g.message(b, { t: "stand" }, now);
+  assert.deepEqual(bank.wallets.get(2), { chips: 1730, play: {} });
+});
+
+test("free chips only bring a total up to 1,000, however a player asks for them", () => {
+  const now = 1.7e12, bank = memoryBank(), tables = ["table-1", "table-2"].map((v) => create(now, {}, `poker:${v}:v1`, bank));
+  const p = { id: 1, login: "p", display: "P" }, total = () => { const w = bank.wallets.get(1); return w.chips + Object.values(w.play).reduce((n, x) => n + x.chips, 0); };
+  const sit = (g, stack = 1000) => { g.join(p, now); g.message(p, poker.parse({ t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "look" }), now); g.message(p, { t: "setup", blinds: 0, act: 15, bots: 3, stack }, now); };
+  // Hosting a table of 10,000 stacks gives its host no more than 1,000, and a second table nothing.
+  sit(tables[0], 10000); assert.equal(total(), 1000);
+  sit(tables[1], 10000); assert.equal(total(), 1000);
+  assert.deepEqual([tables[1].stateFor(p).you.stack, tables[1].stateFor(p).you.look], [0, true]);
+  // Chips at another table are told apart in the total shown: they are as last drawn there.
+  assert.deepEqual([tables[1].stateFor(p).you.rest, tables[1].stateFor(p).you.afar, tables[0].stateFor(p).you.afar], [1000, 1000, 0]);
+  // Standing and sitting again, over and over, and topping up make none either.
+  for (const g of tables) g.message(p, { t: "stand" }, now);
+  assert.equal(total(), 1000);
+  for (let i = 0; i < 5; i++) { sit(tables[1]); g2(tables[1]); }
+  function g2(g) { g.message(p, { t: "refill" }, now); g.message(p, { t: "plan", plan: "post", chips: 1000 }, now); g.message(p, { t: "stand" }, now); for (let at = now, n = 0; n < 900 && g.stateFor(p).you.seat >= 0; n++) g.step(at += 1000); assert.ok(total() <= 1000); }
+  // A draw asked for twice (a table that restarted) gives its chips once, and one paid back twice is paid once.
+  const b = memoryBank(new Map([[3, { chips: 5000, play: {} }]])), w = b.wallets.get(3), op = { id: 3, venue: "t", sid: "s", op: 1, hold: 0 };
+  assert.deepEqual([b.run({ ...op, t: "buy", want: 800 }).got, b.run({ ...op, t: "buy", want: 800 }).got, w.chips], [800, 800, 4200]);
+  b.run({ ...op, t: "cash", stack: 700 }); b.run({ ...op, t: "cash", stack: 700 });
+  assert.deepEqual(w, { chips: 4900, play: {} });
+  // Nor does a table that never heard of a draw lose it.
+  b.run({ ...op, t: "buy", sid: "s2", want: 900 }); b.run({ ...op, t: "cash", sid: "s2", op: 0, stack: 0 });
+  assert.equal(w.chips, 4900);
+  // Short of 1,000 with none at a table, the rest is free.
+  const poor = memoryBank(new Map([[4, { chips: 300, play: {} }]]));
+  assert.deepEqual([poor.run({ ...op, id: 4, t: "read" }).chips, poor.run({ ...op, id: 4, t: "buy", want: 1000 }).got, poor.wallets.get(4).chips], [300, 1000, 0]);
+});
+
+test("the database keeps one row a player: changes made at once both land, and an account that is gone gets nothing", async () => {
+  const db = equipmentDatabase();
+  db.sql.exec(readFileSync(new URL("../migrations/0016_poker_chips.sql", import.meta.url), "utf8"));
+  await equipmentAccount(db, 1);
+  const op = (venue, more) => ({ id: 1, venue, sid: venue, op: 1, hold: 0, ...more });
+  assert.equal((await run(db, op("a", { t: "read" }))).chips, 0);
+  assert.equal(db.sql.prepare("SELECT count(*) n FROM poker_chips").get().n, 0, "looking writes nothing");
+  const both = await Promise.all(["a", "b"].map((v) => run(db, op(v, { t: "buy", want: 1000 }))));
+  assert.deepEqual(both.map((r) => r.got).sort(), [0, 1000], "two tables at once: one gets the free chips");
+  const at = both[0].got ? "a" : "b";
+  await run(db, op(at, { t: "cash", stack: 2600 }));
+  assert.equal(db.sql.prepare("SELECT chips FROM poker_chips WHERE player_id = 1").get().chips, 2600);
+  db.sql.exec("DELETE FROM players WHERE id = 1");
+  assert.equal(db.sql.prepare("SELECT count(*) n FROM poker_chips").get().n, 0, "deleted with the account");
+  assert.equal(await run(db, op("a", { t: "buy", want: 1000 })), null);
 });
 
 test("the chair asked for is the only one given: a taken one is refused, and a chair held already is left for the one chosen", () => {
-  const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+  const g = create(1.7e12, {}, TABLE), rules = g.debug.rules;
   const a = { id: 1, login: "a", display: "A" }, b = { id: 2, login: "b", display: "B" };
   let now = 1.7e12;
-  g.join(a, now); g.join(b, now, { stack: 1730 });
+  g.join(a, now); g.join(b, now);
   const free = () => [0, 1, 2, 3, 4, 5, 6, 7, 8].filter((k) => !rules.snapshot(null).seats[k]);
   const seat = (p) => g.stateFor(p).you.seat, sit = (p, k, plan) => g.message(p, poker.parse({ t: "sit", seat: k, plan }), now);
   // The first person, the table waiting for their rules, moves before choosing them and still hosts.
@@ -1435,10 +1576,10 @@ test("the chair asked for is the only one given: a taken one is refused, and a c
   for (let guard = 0; guard < 400 && !rules.playing; guard++) { now += 250; g.step(now); }
   assert.equal(rules.playing, true);
   for (const plan of ["post", "wait", "look"]) { sit(b, two, plan); assert.deepEqual([seat(b), g.stateFor(b).you.pending], [-1, false], plan); }
-  // B sits, then asks for another: there at once, their chips with them.
+  // B sits, then asks for another: there at once.
   const [three, four] = free();
   sit(b, three, "look"); sit(b, four, "look");
-  assert.deepEqual([seat(b), rules.snapshot(null).seats[three], g.stateFor(b).you.stack + rules.snapshot(null).seats[four].rack], [four, null, 1730]);
+  assert.deepEqual([seat(b), rules.snapshot(null).seats[three]], [four, null]);
   // Someone in the hand under way keeps their chair.
   assert.equal(rules.snapshot(null).seats[two].inHand, true);
   sit(a, three, "look");
@@ -1447,7 +1588,7 @@ test("the chair asked for is the only one given: a taken one is refused, and a c
 
 test("a seat sitting out that asks back in during a hand keeps its chair past the ten minutes, and is dealt into the next one; taking it back lets the chair go", () => {
   for (const again of [false, true]) {
-    const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
+    const g = create(1.7e12, {}, TABLE), rules = g.debug.rules;
     const a = { id: 1, login: "a", display: "A" }, b = { id: 2, login: "b", display: "B" };
     let now = 1.7e12;
     for (const p of [a, b]) { g.join(p, now); g.message(p, { t: "sit", seat: rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now); }

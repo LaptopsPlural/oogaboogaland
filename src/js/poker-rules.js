@@ -40,6 +40,9 @@
   // The starting stacks a hosted table's first player may choose: what a seat sits down with and refills to (10,000 is
   // 100 big blinds at the top blinds). A table playing one holds nine seats of it (`setStack`), up to FELT_MAX.
   const STACKS = Object.freeze([1000, 2500, 5000, 10000]);
+  // The chips a player may sit down with at a table of starting stack `stack` and big blind `big`, `[least, most]`: 20 big
+  // blinds (never over half the stack) to the whole stack. Someone with fewer sits with what they have.
+  const buyRange = (stack, big) => [Math.min(stack / 2, 20 * big), stack];
   // The step every bet and raise keeps to at a table (`unitOf` its small blind): round numbers past the lowest blinds,
   // 5 at 10/20 and 25/50 and 10 at 50/100, so no 1 chip is ever wanted there (poker-chips.js). An all in is whatever
   // the stack holds. `snapBet` puts a chosen amount on that step, inside a turn's `legal` range (`lo` to `hi`).
@@ -315,6 +318,8 @@
       else if (racks) { if (between) makeRoom(Math.min(stack, BUY_IN)); felt = Math.min(stack, room()); rack = stack - felt; }
       else { if (between) makeRoom(stack); if (stack > room()) throw new Error("No room at this table for your chips"); felt = stack; }
       seats[index] = seatOf(id, String(name).slice(0, 32), !!bot, felt, state, plan);
+      // (a hand called off gives this seat back its own chips, never the last player's here)
+      if (before && playing()) before[index] = null;
       seats[index].rack = rack + racked; seats[index].style = chipStyle(style, id, seats[index].name);
       log(`${seats[index].name} takes seat ${index + 1}`); return index;
     };
@@ -563,8 +568,21 @@
       else { makeRoom(to - s.stack); const add = Math.min(to - s.stack, room()), own = sealed ? 0 : Math.min(add, s.rack); s.rack -= own; s.stack += add; }
       log(`${s.name} starts with ${s.stack}`);
     };
+    // Between hands, a seat given `chips` of its player's own and brought up toward `to` on the felt, from its rack; what is
+    // over stays racked.
+    const topUp = (id, chips, to) => {
+      if (playing()) throw new Error("Top up between hands");
+      const s = seats.find(x => x && x.id === id);
+      if (!s || !racks || !Number.isSafeInteger(chips) || chips < 0) throw new Error("Invalid stack");
+      s.rack += chips;
+      if (s.stack >= to || !s.rack) return;
+      makeRoom(Math.min(to - s.stack, s.rack));
+      const add = Math.min(to - s.stack, s.rack, room());
+      if (add <= 0) return;
+      s.rack -= add; s.stack += add; log(`${s.name} tops up to ${s.stack}`);
+    };
     const newGame = () => { freshGame = true; };
-    const api = { join, leave, buyIn, choose, back, show, newGame, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, setActTime, start, act, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    const api = { join, leave, buyIn, topUp, choose, back, show, newGame, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, setActTime, start, act, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
     // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
     // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
     if (!sealed) Object.assign(api, {
@@ -767,6 +785,6 @@
     return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
-  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, unitOf, chipOf, snapBet, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
+  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, buyRange, unitOf, chipOf, snapBet, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
     create: ({ racks = false, draw = false } = {}) => create(false, null, racks, draw), createSealed: initial => create(true, initial), botDecide, botAction, botStyle: styleOf, cardName, chen, equity, strength };
 })();

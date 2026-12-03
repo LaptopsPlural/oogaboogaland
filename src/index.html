@@ -748,6 +748,13 @@
         <canvas class="mode-face-icon" id="mode-face-icon" width="48" height="48" aria-hidden="true" hidden></canvas>
         <span class="mode-health" id="mode-health" role="progressbar" aria-label="Health" aria-valuemin="0" aria-valuemax="25" aria-valuenow="25" hidden><span id="mode-health-fill"></span></span>
       </button>
+      <button type="button" class="chips-hud" id="chips-hud" data-action="chips-total" hidden>
+        <svg class="chips-icon" viewBox="0 0 13 9" shape-rendering="crispEdges" aria-hidden="true">
+          <path fill="#7c1f1d" d="M0 3h6v5H0z" /><path fill="#c8382f" d="M1 2h4v1H1zM0 3h6v1H0zM0 5h6v1H0zM0 7h6v1H0z" /><path fill="#f4eed6" d="M2 2h2v1H2zM1 3h1v1H1zM4 3h1v1H4zM1 5h1v1H1zM4 5h1v1H4zM1 7h1v1H1zM4 7h1v1H4z" />
+          <path fill="#1d5a40" d="M7 1h6v7H7z" /><path fill="#34966a" d="M8 0h4v1H8zM7 1h6v1H7zM7 3h6v1H7zM7 5h6v1H7zM7 7h6v1H7z" /><path fill="#f4eed6" d="M9 0h2v1H9zM8 1h1v1H8zM11 1h1v1H11zM8 3h1v1H8zM11 3h1v1H11zM8 5h1v1H8zM11 5h1v1H11zM8 7h1v1H8zM11 7h1v1H11z" />
+        </svg>
+        <span class="chips-count" id="chips-count"></span>
+      </button>
       <button type="button" class="jetpack-hud" id="jetpack-hud" data-action="jetpack-toggle"
         data-equipped="false" aria-label="Put on jetpack" aria-pressed="false" hidden>
         <svg class="jetpack-icon" viewBox="0 0 12 14" shape-rendering="crispEdges" aria-hidden="true">
@@ -2036,6 +2043,7 @@
         <div class="poker-seated-own"><div class="poker-seated-clock" data-seated="clock" hidden><span class="poker-seated-clock-bar"><i data-seated="clock-bar"></i></span><b data-seated="clock-num"></b></div><div class="poker-seated-hand" data-seated="hand" aria-label="Your hand" hidden></div><p class="poker-seated-hand-name" data-seated="hand-name" role="status"></p><dl><div><dt>Stack</dt><dd data-seated="stack">—</dd></div><div><dt>Pot</dt><dd data-seated="pot">0</dd></div><div><dt>To call</dt><dd data-seated="call">—</dd></div></dl><p class="poker-seated-result" data-seated="result" role="status"></p><div class="poker-seated-plan" data-seated="plan" role="group" aria-label="How you join the next hand" hidden><p data-seated="plan-note"></p><div><button type="button" data-seated-act="post" aria-pressed="false" aria-label="Post the big blind" title="Post the big blind">Post BB</button><button type="button" data-seated-act="wait" aria-pressed="false" aria-label="Wait for the big blind" title="Wait for the big blind">Wait for BB</button><button type="button" class="poker-primary" data-seated-act="back" hidden>Deal me in</button><button type="button" class="poker-primary" data-seated-act="refill" hidden>Refill chips (free)</button></div></div></div>
         <div class="poker-seated-actions" data-seated="actions" role="group" aria-label="Your move" hidden>
           <div class="reactions poker-seated-emote-row"><div class="reaction-bar"><div class="reaction-scroll"><div class="reaction-grid" data-seated="emote-row" role="group" aria-label="Emotes"></div></div></div></div>
+          <div class="poker-seated-ask" data-seated="ask" aria-live="polite" hidden><strong>How many chips?</strong><span data-seated="ask-note"></span></div>
           <div class="poker-seated-size"><div class="poker-seated-presets"><button type="button" data-seated-size="min">Min</button><button type="button" data-seated-size="half">½ pot</button><button type="button" data-seated-size="pot">Pot</button><button type="button" data-seated-size="all">All in</button></div><label><input type="range" data-seated="slider" min="0" max="1000" step="1" aria-label="Bet total for this round"><input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" spellcheck="false" data-seated="amount" data-own-escape value="0" aria-label="Bet total for this round: type an amount"></label></div>
           <div class="poker-seated-buttons"><button type="button" data-seated-act="fold" aria-pressed="false">Fold (F)</button><button type="button" data-seated-act="call" aria-pressed="false">Check (C)</button><button type="button" class="poker-primary" data-seated-act="raise" aria-pressed="false">Raise (R)</button></div>
           <button type="button" class="poker-primary poker-seated-deal-row" data-seated-act="start" hidden>Deal next hand (D)</button>
@@ -2091,12 +2099,13 @@
         <div><button type="button" data-poker="stay" autofocus>Stay at table</button><button type="button" data-poker="confirm-leave">Leave table</button></div>
       </dialog>
       <dialog class="poker-leave poker-rules" data-poker="rules" aria-labelledby="poker-rules-title" aria-describedby="poker-rules-detail">
-        <h3 id="poker-rules-title">Set up your table</h3><p id="poker-rules-detail" data-poker="rules-detail">You sat down first, so this table plays by your rules.</p>
+        <header class="poker-rules-head"><canvas class="poker-crest" width="96" height="96" aria-hidden="true"></canvas><div><span class="poker-rules-table" data-poker-table-name>Table 1</span><h3 id="poker-rules-title">Set up your table</h3></div></header>
+        <p id="poker-rules-detail" data-poker="rules-detail">You sat down first, so this table plays by your rules.</p>
         <fieldset><legend>Blinds</legend><div role="group" aria-label="Blinds"><button type="button" data-rules-blinds="0">5 / 10</button><button type="button" data-rules-blinds="1">10 / 20</button><button type="button" data-rules-blinds="2">25 / 50</button><button type="button" data-rules-blinds="3">50 / 100</button></div></fieldset>
         <fieldset><legend>Starting stack</legend><div role="group" aria-label="Starting stack"><button type="button" data-rules-stack="1000">1,000</button><button type="button" data-rules-stack="2500">2,500</button><button type="button" data-rules-stack="5000">5,000</button><button type="button" data-rules-stack="10000">10,000</button></div></fieldset>
         <fieldset><legend>Time to act</legend><div role="group" aria-label="Time to act"><button type="button" data-rules-act="10">10s</button><button type="button" data-rules-act="15">15s</button><button type="button" data-rules-act="20">20s</button><button type="button" data-rules-act="30">30s</button><button type="button" data-rules-act="45">45s</button></div></fieldset>
         <fieldset><legend>Computer opponents</legend><div class="poker-rules-bots" role="group" aria-label="Computer opponents"><button type="button" data-rules-bots="-1" aria-label="One fewer computer opponent">−</button><output data-poker="rules-bots" aria-live="polite">0</output><button type="button" data-rules-bots="1" aria-label="One more computer opponent">+</button></div><p class="poker-rules-note" data-poker="rules-note"></p></fieldset>
-        <div><button type="button" class="poker-primary" data-poker="rules-done" autofocus>Play with these rules</button></div>
+        <div class="poker-rules-foot"><button type="button" data-poker="rules-cancel">Cancel</button><button type="button" class="poker-primary" data-poker="rules-done" autofocus>Play with these rules</button></div>
       </dialog>
       <dialog class="poker-leave" data-poker="room-leave" aria-labelledby="poker-room-leave-title" aria-describedby="poker-room-leave-detail">
         <h3 id="poker-room-leave-title">Leave the Ember Den?</h3><p id="poker-room-leave-detail">You go back through the mirror to ₿IFRÖST.</p>

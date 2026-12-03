@@ -600,7 +600,23 @@
     };
     let waiting = false, idle = true, queued = "", queuedAmount = 0, owed = 0, lo = 0, hi = 0, step = 1, sizedFor = "";
     // Quick bet sizes as street totals, as the 2D panel's (pot sizing includes the call first).
-    const sizeNow = preset => preset === "all" ? hi : preset === "half" || preset === "pot" ? Math.max(lo, Math.min(hi, snap.currentBet + Math.round((snap.pot + owed) * (preset === "half" ? 0.5 : 1)))) : lo;
+    // A seat with no chips yet at a live table (`asking`): the bet's slider and sizes choose how many to sit down with, and
+    // the two buttons sit down with them. `noPost`: fewer than two playing, so nobody posts.
+    let asking = false, noPost = false, pulling = false;
+    const ask = by("ask"), askNote = by("ask-note"), SIZES = { min: "Min", half: "\u00bd pot", pot: "Pot", all: "All in" }, ASKS = { min: "Min", half: "\u00bd", pot: "\u00be", all: "Max" };
+    const enterLabels = () => {
+      const sit = pulling ? "Getting chips\u2026" : hi > 0 ? "Sit with " + chips(raiseTo()) : "Get chips";
+      write(enterPost, "enterPost", sit + "\n" + (noPost ? "Join" : "Post BB")); write(enterWait, "enterWait", sit + "\nWait for BB");
+    };
+    const setAsking = on => {
+      ask.hidden = !on;
+      if (on === asking) return;
+      asking = on; sizedFor = "";
+      for (const b of sizeBs) b.textContent = (on ? ASKS : SIZES)[b.dataset.seatedSize];
+      const label = on ? "Chips to sit down with" : "Bet total for this round";
+      slider.setAttribute("aria-label", label); amount.setAttribute("aria-label", label + ": type an amount");
+    };
+    const sizeNow = preset => asking ? preset === "min" ? lo : preset === "half" ? hi / 2 : preset === "pot" ? hi * 0.75 : hi : preset === "all" ? hi : preset === "half" || preset === "pot" ? Math.max(lo, Math.min(hi, snap.currentBet + Math.round((snap.pot + owed) * (preset === "half" ? 0.5 : 1)))) : lo;
     const queue = name => act("pre", name === "fold" ? "checkFold" : name === "call" ? owed ? "callAny" : "check" : "raise", name === "raise" ? raiseTo() : undefined);
     // A raise already chosen follows the amount as it is changed.
     const requeue = () => { if (waiting && queued === "raise" && raiseTo() !== queuedAmount) act("pre", "raise", raiseTo()); };
@@ -683,6 +699,7 @@
       const value = BL.pokerRules.snapBet(v, lo, hi, step);
       slider.value = String(value);
       if (document.activeElement !== amount) amount.value = chips(value);
+      if (asking) { enterLabels(); return; }
       write(raiseB, "raise", (snap.currentBet ? "Raise to " : "Bet ") + chips(value) + " (R)");
     };
     const onClick = e => {
@@ -706,7 +723,7 @@
       if (name === "tools") { showTools(true, b.dataset.seatedPane); return; }
       if (name === "tools-back") { showTools(false); return; }
       if (name === "start") { b.blur(); act("start"); return; }
-      if (name === "enter-post" || name === "enter-wait") { b.blur(); act(name.slice(6)); return; }
+      if (name === "enter-post" || name === "enter-wait") { b.blur(); act(name.slice(6), hi > 0 ? raiseTo() : 0); return; }
       if (waiting && (name === "fold" || name === "call" || name === "raise")) { queue(name); b.blur(); return; }
       if (name) act(name, name === "raise" ? raiseTo() : 0, version);
       b.blur();
@@ -937,6 +954,7 @@
       const state = me ? me.state || "playing" : "playing", planning = state === "waiting" || state === "postBB" || state === "waitBB";
       // (at a practice table, which deals on without them, any time they are not in the hand: the refill waits for the deal)
       const looking = !!me && !!opts.looking;
+      if (!me) setAsking(false);
       broke = !!me && !looking && me.stack === 0 && (!!s.result || s.phase === "waiting" || !opts.live && !me.inHand);
       // The seat's row stays at the panel's foot while seated, its note's line kept even when empty, so nothing over it
       // moves: Sit out while playing, Sit while sitting out, Post or Wait for the big blind as the seat joins, and
@@ -948,7 +966,7 @@
         const owe = me.owe || 0, owed = owe === 3 ? "BB + SB" : owe & 2 ? "BB" : owe ? "SB" : "";
         outNote = looking ? "Watching" : state === "sittingOut" ? opts.sitWish === 2 ? "Back next hand" : "Sitting out" + (owed ? " · missed " + owed : "") : "";
         releaseAt = state === "sittingOut" && opts.sitWish !== 2 && opts.releaseAt > 0 && opts.now ? opts.releaseAt : 0; releaseNow = opts.now; releaseShown = -1;
-        planText = (broke ? me.rack ? "Out of chips: refill from your rack" : "Out of chips: refill free" : looking ? outNote : state === "sittingOut" ? outNote : state === "waiting" ? "Joining after this hand" : state === "postBB" ? owe ? "Posting missed " + owed + " next hand" : "Posting BB next hand" : planning ? "Waiting for the BB" : "");
+        planText = (broke ? me.rack ? "Out of chips: refill from your rack" : opts.live ? "Out of chips" : "Out of chips: refill free" : looking ? outNote : state === "sittingOut" ? outNote : state === "waiting" ? "Joining after this hand" : state === "postBB" ? owe ? "Posting missed " + owed + " next hand" : "Posting BB next hand" : planning ? "Waiting for the BB" : "");
         write(planNote, "plan", planText || peekHint());
         postB.hidden = waitB.hidden = !planning || broke || !!owe; backB.hidden = state !== "sittingOut" || broke || looking; refillB.hidden = !broke;
         // Pressed mid-hand at a live table, Sit is a wish for the next deal; pressed again it is taken back, so it says so.
@@ -961,9 +979,25 @@
         // (with fewer than two playing the next hand starts the game again and nobody posts: one way in)
         let playing = 0; for (const p of s.seats) if (p && p.stack > 0 && p.state === "playing") playing++;
         enterPost.hidden = !looking; enterWait.hidden = !looking || playing < 2; enterPost.toggleAttribute("data-alone", playing < 2);
-        if (looking) { write(enterPost, "enterPost", "Get chips\n" + (playing < 2 ? "Join" : "Post BB")); write(enterWait, "enterWait", "Get chips\nWait for BB"); }
-        refillB.disabled = !!opts.refillNext;
-        if (broke) write(refillB, "refill", opts.refillNext ? "Refilling next hand" : me.rack ? "Refill to " + chips(BL.pokerRules.BUY_IN) + " · your rack" : "Refill chips (free)");
+        // Asked how many of their chips to sit down with: up to the table's starting stack, free ones only up to a buy-in.
+        // (the first host is asked for the table's rules instead, and their chips come with those)
+        const purse = opts.purse, choosing = looking && !opts.hostChooses;
+        if (!choosing) enterPost.hidden = enterWait.hidden = true;
+        setAsking(choosing);
+        if (choosing) {
+          const range = BL.pokerRules.buyRange(opts.stack, b[1]);
+          noPost = playing < 2; pulling = !!opts.buying; step = 50; hi = Math.min(range[1], Math.max(0, purse)); lo = Math.min(range[0], hi);
+          const off = hi <= 0 || pulling;
+          slider.disabled = amount.disabled = off; for (const b of sizeBs) b.disabled = off;
+          enterPost.disabled = enterWait.disabled = purse < 0 || pulling;
+          slider.min = String(lo); slider.max = String(hi); slider.step = "1";
+          const facing = "sit:" + index + ":" + hi;
+          if (facing !== sizedFor) { sizedFor = facing; slider.value = String(hi); }
+          write(askNote, "askNote", purse < 0 ? "Counting your chips\u2026" : !purse ? "Your chips are still at another table. Try again in a moment." : "You have " + chips(purse) + (opts.free ? " (" + chips(opts.free) + " free)" : ""));
+          if (hi > 0) setAmount(Number(slider.value)); else enterLabels();
+        }
+        refillB.disabled = !!opts.refillNext || !!opts.buying;
+        if (broke) write(refillB, "refill", opts.refillNext ? "Refilling next hand" : opts.purse > 0 ? "Get " + chips(Math.min(opts.stack, opts.purse)) + " chips" + (opts.free >= opts.purse ? " (free)" : "") : me.rack ? "Refill to " + chips(BL.pokerRules.BUY_IN) + " · your rack" : "Refill chips (free)");
         postB.setAttribute("aria-pressed", String(me.plan === "post")); waitB.setAttribute("aria-pressed", String(me.plan === "wait"));
       }
       // In a hand, Sit out next hand: pressed, it stays lit until the deal it sits the visitor out of (pressed again, it

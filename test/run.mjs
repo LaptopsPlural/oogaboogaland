@@ -40148,8 +40148,26 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
     return { asked, seat: own(), hud: Q.ui.shown, seated: document.body.hasAttribute("data-poker-seated"), walking: !!D.pilot.player };
   })()`);
   record("poker seated: Stand up asks first, then leaves the chair and the 3D HUD", stood.asked && stood.seat < 0 && !stood.hud && !stood.seated && stood.walking, JSON.stringify(stood));
+  // Rule: letting go of the first game's set-up (Escape, or Stand up) stands the visitor up, and a table's stacks never give
+  // a signed-out visitor more free chips than bring their total to a buy-in.
+  const setUp = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, Q = P.seated, KEY = "ooga-poker-total", rules = document.querySelector('[data-poker="rules"]'), was = [P.session.chips, localStorage.getItem(KEY)], at = P.selected, out = [], own = () => P.session.tables[P.selected].snapshot().seats.findIndex(p => p?.id === "local-player");
+    try {
+      for (const how of ["escape", "button"]) {
+        P.session.chips = 0; P.action("quick"); B.advance(1 / 30, 1 / 30); const open = rules.open && own() >= 0;
+        if (how === "escape") rules.requestClose(); else rules.querySelector('[data-poker="rules-cancel"]').click();
+        B.advance(1 / 30, 1 / 30); out.push(open && !rules.open && own() < 0 && !Q.ui.shown);
+      }
+      P.action("quick"); B.advance(1 / 30, 1 / 30); rules.querySelector('[data-rules-stack="10000"]').click(); rules.querySelector('[data-poker="rules-done"]').click();
+      const me = P.session.tables[P.selected].snapshot("local-player").seats.find(p => p?.id === "local-player");
+      return { out, total: me.stack + me.totalBet + me.rack };
+    } finally {
+      P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); P.select(at); P.action("walk"); B.advance(1 / 30, 1 / 30);
+      P.session.chips = was[0]; if (was[1] === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, was[1]);
+    }
+  })()`);
+  record("poker seated: Escape or Stand up at the table's set-up stands the visitor up, and a 10,000 stack gives them no more than 1,000 free chips", setUp.out.every(Boolean) && setUp.total === 1000, JSON.stringify(setUp));
   // Regression: a table that has not dealt yet deals to a visitor seated in 3D, and waits for players, Auto deal kept on.
-  const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create();
+  const dealt = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, I = 6, n = BL.pokerRules.create({ racks: true, draw: true });
     P.session.tables[I] = n; P.session.autoDeal[I] = true; P.select(I); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30);
     // (the rules asked with no computer opponents: the dialog holds a practice table to one, so asked by the action itself)
     const view = P.seated.view, shown = P.seated.ui.shown; document.querySelector("dialog.poker-rules")?.close(); P.action("setup", { blinds: 0, act: BL.pokerRules.ACT_TIME, bots: 0, stack: BL.pokerRules.BUY_IN }); B.advance(1 / 30, 1 / 30); B.advance(8, 0.2);
@@ -40161,7 +40179,7 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   // Regression: in the Table view (which shows the same seated HUD, with no Deal button before a first result, and the
   // panel's own dock aside) a practice table that had not dealt yet never dealt: neither by itself, nor with Auto deal
   // off, where the between card's Deal button now offers its first hand.
-  const dealt2d = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, was = P.selected, I = 7, n = BL.pokerRules.create();
+  const dealt2d = await b.evaluate(`(() => { const B = __ooga, P = BL.scenes.poker.debug.poker, was = P.selected, I = 7, n = BL.pokerRules.create({ racks: true, draw: true });
     P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30);
     const saved = localStorage.getItem("ooga-poker-seat-view"); localStorage.setItem("ooga-poker-seat-view", "2d");
     try {
@@ -40172,7 +40190,7 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
       const deal = document.querySelector('[data-seated-act="start"]'), offered = n.snapshot().hand === 0 && !deal.hidden && !deal.closest('[hidden]');
       deal.click(); B.advance(1, 0.2); const byHand = n.snapshot().hand;
       for (let g = 0; g < 400 && n.playing; g++) B.advance(0.5, 0.25);
-      const m = BL.pokerRules.create(); m.join("w3", "Bot 3", true); m.join("w4", "Bot 4", true);
+      const m = BL.pokerRules.create({ racks: true, draw: true }); m.join("w3", "Bot 3", true); m.join("w4", "Bot 4", true);
       P.action("depart"); B.advance(1 / 30, 1 / 30); P.action("walk"); B.advance(1 / 30, 1 / 30);
       P.session.tables[5] = m; P.session.autoDeal[5] = true; P.select(5); B.advance(1 / 30, 1 / 30); P.action("join"); B.advance(1 / 30, 1 / 30); document.querySelector('[data-poker="rules-done"]').click(); B.advance(1 / 30, 1 / 30); B.advance(10, 0.2);
       return { was, view, table, offered, byHand, hand: m.snapshot().hand };

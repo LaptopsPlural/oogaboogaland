@@ -5427,6 +5427,7 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 
 .mode-hud,
 .leave-hud,
+.chips-hud,
 .gorilla-hud,
 .primary-hud,
 .weapon-hud,
@@ -5459,6 +5460,7 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 .leave-hud:hover,
 .leave-hud.virtual-hover,
 .leave-hud:focus-visible,
+.chips-hud:hover,
 .gorilla-hud:hover,
 .gorilla-hud.virtual-hover,
 .gorilla-hud:focus-visible,
@@ -5485,6 +5487,7 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 
 .mode-hud:active,
 .leave-hud:active,
+.chips-hud:active,
 .gorilla-hud:active,
 .primary-hud:active,
 .weapon-hud:active,
@@ -5496,6 +5499,7 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 
 .mode-hud:focus-visible,
 .leave-hud:focus-visible,
+.chips-hud:focus-visible,
 .gorilla-hud:focus-visible,
 .primary-hud:focus-visible,
 .weapon-hud:focus-visible,
@@ -5558,6 +5562,29 @@ body[data-leave-hud] .presets [data-action="leave"] {
   justify-content: center;
   padding: 0;
   cursor: pointer;
+}
+
+/* The Ember Den's chip count, beside the Ooga's face: two stacks over the number. */
+.chips-hud {
+  flex: none;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.chips-icon {
+  width: 32.5px;
+  height: 22.5px;
+  flex: none;
+}
+
+.chips-count {
+  font-size: 15px;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }
 
 .leave-icon {
@@ -12642,6 +12669,9 @@ body[data-raid-mirror] #overlay {
 .poker-seated-card { display: block; width: 46px; aspect-ratio: 5 / 7; }
 .poker-seated-card svg { display: block; width: 100%; height: 100%; }
 .poker-seated-actions { right: max(12px, var(--safe-right)); bottom: calc(12px + var(--safe-bottom, 0px)); width: min(380px, calc(100vw - 24px)); display: grid; gap: 8px; }
+.poker-seated-ask { display: grid; gap: 2px; font-size: 12px; color: var(--pk-muted); }
+.poker-seated-ask[hidden] { display: none; }
+.poker-seated-ask strong { font-size: 14px; color: var(--pk-bright); }
 .poker-seated-size { display: grid; gap: 6px; }
 .poker-seated-presets { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .poker-seated-size label { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; }
@@ -16370,16 +16400,39 @@ body[data-poker-seated="true"] .poker-seat.empty:not(.npc) :is(.poker-player,.po
 .poker-leave p { margin:12px 0 20px; line-height:1.5; }
 .poker-leave div { display:flex; flex-wrap:wrap; gap:8px; }
 #poker .poker-leave button { flex:1; min-height:44px; }
-/* The table's rules, chosen by its first player (a hosted live table's host). */
-.poker-rules { width:min(30rem,calc(100% - 2rem)); }
-.poker-rules p { margin-bottom:14px; }
-.poker-rules fieldset { margin:0 0 14px; padding:0; border:0; min-width:0; }
-.poker-rules legend { padding:0; margin-bottom:6px; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--pk-accent); }
-#poker .poker-rules [aria-pressed="true"] { color:#c9f5dd; background:#2e7d5b33; border-color:#4fd08f; box-shadow:inset 0 0 0 1px #4fd08f55; }
-.poker-rules .poker-rules-bots { align-items:center; flex-wrap:nowrap; }
+/* The table's rules, chosen by its first player (a hosted live table's host): the table itself as a card. Its own felt
+   (--felt) heads it under the table's crest, its rail's leather (--rail) frames it, and its accent alone marks what is
+   chosen, over a dark neutral body, so every table reads as clearly as the next. (poker-models.js `eras` has the felts.) */
+#poker dialog.poker-rules { --felt:#315442; --rail:#6b3034; --pick:#e6c27a; --body:#121714; }
+#poker[data-poker-era="terminal"] dialog.poker-rules { --felt:#3a4034; --rail:#574538; --pick:#ffb84d; --body:#12140f; }
+#poker[data-poker-era="circuit"] dialog.poker-rules { --felt:#1b4a76; --rail:#2c3c5c; --pick:#7ed4fb; --body:#0c1520; }
+#poker[data-poker-era="machine"] dialog.poker-rules { --felt:#544636; --rail:#42342d; --pick:#f2a45c; --body:#15130f; }
+#poker[data-poker-era="enamel"] dialog.poker-rules { --felt:#415a37; --rail:#8a3b30; --pick:#f39a76; --body:#141611; }
+#poker[data-poker-era="solar"] dialog.poker-rules { --felt:#6d3937; --rail:#4a2a2b; --pick:#ffbe7d; --body:#171112; }
+#poker[data-poker-era="assay"] dialog.poker-rules { --felt:#34374f; --rail:#28243a; --pick:#f1cd6c; --body:#12121a; }
+#poker[data-poker-era="slate"] dialog.poker-rules { --felt:#385060; --rail:#3b363f; --pick:#dcc19a; --body:#12171a; }
+#poker dialog.poker-rules { width:min(30rem,calc(100% - 2rem)); max-height:calc(100dvh - 1.5rem); overflow:auto; padding:0; color:#ece9e2; font-family:system-ui,sans-serif;
+  background:var(--body); border:5px solid var(--rail); box-shadow:0 0 0 1px color-mix(in srgb,var(--pick) 55%,transparent),0 18px 60px #000a; }
+.poker-rules-head { display:flex; align-items:center; gap:14px; padding:14px 20px; background:radial-gradient(ellipse at 50% 0,#ffffff1c,transparent 75%),var(--felt); border-bottom:1px solid color-mix(in srgb,var(--pick) 60%,transparent); }
+#poker[data-poker-era] .poker-rules-head .poker-crest { width:48px; height:48px; background:none; border:0; }
+#poker .poker-rules-head div { display:block; }
+.poker-rules-table { display:block; margin-bottom:3px; font-size:12px; font-weight:650; color:#fffffff0; }
+.poker-rules-head h3 { color:#fff; }
+dialog.poker-rules > :is(p, fieldset, .poker-rules-foot) { margin-inline:20px; }
+dialog.poker-rules > p { margin-block:14px; font-size:13.5px; color:#c9c5bc; }
+dialog.poker-rules fieldset { margin-block:0 14px; padding:0; border:0; min-width:0; }
+dialog.poker-rules legend { padding:0; margin-bottom:6px; font-size:12.5px; font-weight:650; color:var(--pick); }
+#poker dialog.poker-rules button { color:#ece9e2; background:#ffffff0d; border:1px solid #ffffff26; border-radius:max(4px,calc(var(--era-radius) * .6)); box-shadow:none; }
+#poker dialog.poker-rules button:not(:disabled):hover { background:#ffffff1a; border-color:color-mix(in srgb,var(--pick) 60%,transparent); }
+#poker dialog.poker-rules button:is([aria-pressed="true"], .poker-primary) { color:#15110b; background:var(--pick); border-color:var(--pick); }
+#poker dialog.poker-rules button[aria-pressed="true"]::before { content:none; }
+#poker dialog.poker-rules button:is([aria-pressed="true"], .poker-primary):not(:disabled):hover { background:color-mix(in srgb,var(--pick) 88%,#fff); }
+#poker dialog.poker-rules button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+dialog.poker-rules .poker-rules-bots { align-items:center; flex-wrap:nowrap; }
 #poker .poker-rules-bots button { flex:0 0 44px; font-size:20px; }
 .poker-rules-bots output { min-width:2.5ch; text-align:center; font-size:20px; font-weight:650; }
-.poker-rules .poker-rules-note { margin:6px 0 0; min-height:1.5em; font-size:13px; line-height:1.4; opacity:.85; }
+dialog.poker-rules .poker-rules-note { margin:8px 0 0; min-height:1.5em; font-size:13px; line-height:1.4; color:#c9c5bc; }
+dialog.poker-rules .poker-rules-foot { padding-bottom:20px; }
 /* Cold Storage's frozen coin: the padlock's dialog and the pretend card, frosted ice on the room's own tokens. The hash
    wraps anywhere rather than truncate; the card's words are carved in the signs' alphabet, never a code to scan. */
 #poker .htlc-card { --pk-surface:#1b2f3c; --pk-deep:#0e1c25; --pk-accent:#a9d8ee; --pk-bright:#e4f6ff; --pk-ink:#0e2230; --pk-line:#a9d8ee66;

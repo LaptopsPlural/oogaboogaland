@@ -30,14 +30,17 @@
 // record and the accounts' records in one put, confirmed (no `allowUnconfirmed`) before the state that follows goes out,
 // so a page never hears of a change storage lost (a failed write resets the object to its last record); `wakeAt(now)`
 // names a moment the game must reach with nobody connected (a poker hand a person is dealt into), and the alarm wakes
-// the object then to `step` it, and again for the next, until nothing is due.
+// the object then to `step` it, and again for the next, until nothing is due; `run(env, job)` does the work outside the
+// object a game asks for (`jobs()`: a poker table's changes to its players' chips), one at a time in order, each answer
+// handed back (`ran(job, result, now)`) and the game saved before the next. One that fails is run again, at the next message
+// or RETRY_MS on; an account's record of work left undone is offered back to the game by the alarm (`owes`).
 import { DurableObject } from "cloudflare:workers";
 import { CLOSE_KICK, CLOSE_PROTOCOL, inspectReporter, playerFromHeaders, takeToken } from "./protocol.js";
 import { kindOf } from "./games.js";
 import "../../src/js/game-wire.js";
 
 const WIRE = globalThis.BL.gameWire;
-const SAVE_MS = 5000, RESUME_MS = 10 * 60000, ACCOUNT = "account:", ACCOUNT_KEEP_MS = 30 * 86400000;
+const SAVE_MS = 5000, RESUME_MS = 10 * 60000, ACCOUNT = "account:", ACCOUNT_KEEP_MS = 30 * 86400000, RETRY_MS = 5000;
 
 export class GameHost extends DurableObject {
   constructor(ctx, env) {
@@ -49,6 +52,8 @@ export class GameHost extends DurableObject {
     this.sockets = new Map();
     this.kind = null;
     this.game = null;
+    this.queue = [];
+    this.working = null;
     this.name = "";
     this.timer = 0;
     this.ticks = 0;
@@ -80,6 +85,8 @@ export class GameHost extends DurableObject {
         const kept = this.kind.accounts && !p.watcher ? (await ctx.storage.get(ACCOUNT + p.id)) ?? null : null;
         this.game.join(p, Date.now(), kept);
       }
+      // (not waited on: nothing reaches the object before this returns)
+      this.work();
       this.schedule();
       this.wake();
       this.inspect.woke(this.sockets.size);
@@ -106,10 +113,39 @@ export class GameHost extends DurableObject {
     }
     for (const [key, kept] of await this.ctx.storage.list({ prefix: ACCOUNT })) {
       const at = kept && Number.isFinite(kept.at) ? kept.at : 0;
+      if (kept && kept.name && this.bind(kept.name) && this.game.owes && this.game.owes(Number(key.slice(ACCOUNT.length)), kept)) { next = Math.min(next, now + RETRY_MS); continue; }
       if (now - at >= ACCOUNT_KEEP_MS) await this.ctx.storage.delete(key);
       else next = Math.min(next, at + ACCOUNT_KEEP_MS);
     }
     if (next < Infinity) this.sweep(next);
+    await this.work();
+  }
+
+  // The game's work outside the object, run in order (see `run` above). Resolves once there is none left, or one failed.
+  work() {
+    if (!this.game || !this.game.jobs) return null;
+    this.queue.push(...this.game.jobs());
+    if (!this.working && this.queue.length) this.working = this.runJobs();
+    return this.working;
+  }
+
+  async runJobs() {
+    try {
+      while (this.queue.length) {
+        const job = this.queue[0];
+        let result;
+        try { result = await this.kind.run(this.env, job); } catch { this.sweep(Date.now() + RETRY_MS); return; }
+        this.queue.shift();
+        const now = Date.now(), changed = this.game.ran(job, result, now);
+        this.queue.push(...this.game.jobs());
+        this.save(now);
+        if (changed) this.broadcastState(now);
+        this.schedule();
+      }
+    } finally {
+      // (as the queue is found empty, not a moment later: a job handed over in between would wait for the next one)
+      this.working = null;
+    }
   }
 
   // The alarm at `at`, unless one is already set as soon.
@@ -173,6 +209,7 @@ export class GameHost extends DurableObject {
     this.send(server, { t: "welcome", you: id, kind: this.kind.id, now, tickMs: this.kind.tickMs });
     this.send(server, this.stateMessage(now, p));
     this.schedule();
+    this.work();
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -195,6 +232,7 @@ export class GameHost extends DurableObject {
     this.flush();
     if (changed) this.broadcastState(now);
     this.schedule();
+    return this.work();
   }
 
   // On this compatibility date close handlers must not call ws.close() (room.js).
@@ -222,6 +260,7 @@ export class GameHost extends DurableObject {
     this.game.leave(p, now);
     if (this.kind.durable) this.save(now);
     else this.flush();
+    this.work();
     this.wake();
   }
 
@@ -337,6 +376,7 @@ export class GameHost extends DurableObject {
       if (changed || this.ticks % this.kind.stateEvery === 0) this.broadcastState(now);
     }
     this.schedule();
+    this.work();
     this.inspect.tick();
   }
 
@@ -363,7 +403,7 @@ export class GameHost extends DurableObject {
     const data = this.game.save(), put = {}, gone = [];
     for (const [id, kept] of writes) {
       if (kept === null) gone.push(ACCOUNT + id);
-      else { put[ACCOUNT + id] = { ...kept, at: now }; this.sweep(now + ACCOUNT_KEEP_MS); }
+      else { put[ACCOUNT + id] = { ...kept, name: this.name, at: now }; this.sweep(now + ACCOUNT_KEEP_MS); }
     }
     if (data !== null) put.game = { name: this.name, at: now, data };
     else if (this.stored) gone.push("game");

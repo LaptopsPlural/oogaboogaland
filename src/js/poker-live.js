@@ -93,7 +93,7 @@
       },
       action(name, value, expectedVersion) {
         if (name === "watch") { if (Number.isInteger(value) && value >= 0 && value < count && value !== selected) follow(value); return; }
-        // (`look`: the chair alone, watching; the chips come with `post` or `wait`, worker/src/games/poker.js)
+        // (`look`: the chair alone, watching; the chips, as many as `value` asks for, come with `post` or `wait`, worker/src/games/poker.js)
         const plan = value && (value.plan === "wait" || value.plan === "look") ? value.plan : "post";
         const style = value && Number.isInteger(value.style) ? { style: value.style } : null;
         if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan, ...style });
@@ -101,7 +101,7 @@
         // The visitor's chip stacking style, shown on their seat at once; and their table's rules, when they host it.
         else if (name === "chips") send({ t: "style", style: value });
         else if (name === "setup") send({ t: "setup", blinds: value.blinds, act: value.act, bots: value.bots, stack: value.stack });
-        else if (name === "post" || name === "wait") send({ t: "plan", plan: name });
+        else if (name === "post" || name === "wait") send({ t: "plan", plan: name, ...(value > 0 ? { chips: value } : null) });
         else if (name === "depart" || name === "stand") send({ t: "stand" });
         else if (name === "refill") send({ t: "refill" });
         // An NPC the visitor's Ooga picks up out of chair `value`: out of the game, as a player who leaves.
@@ -123,6 +123,13 @@
       get releaseAt() { return last && last.you && last.you.releaseAt ? last.you.releaseAt / 1000 : 0; },
       // Watching from the chair, yet to get chips; and a seat asked for that the server gives once the hand ends.
       get looking() { return !!(last && last.you && last.you.seat >= 0 && last.you.look); },
+      // The chips the visitor may still bring to their seat (-1 not counted yet), how many of them free, and a draw under way.
+      get purse() { return last && last.you ? last.you.chips : -1; }, get free() { return last && last.you ? last.you.free : 0; },
+      // All the visitor's chips but those on their seat here, -1 not counted yet.
+      get rest() { return last && last.you && Number.isSafeInteger(last.you.rest) ? last.you.rest : -1; },
+      // How many of those are at another table, as last counted.
+      get afar() { return last && last.you && last.you.afar > 0 ? last.you.afar : 0; },
+      get buying() { return !!(last && last.you && last.you.buying); },
       get asked() { return !!(last && last.you && last.you.seat < 0 && last.you.pending); },
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },
       // The followed table's rules (`{ blinds, act, bots, hosted }`, worker/src/games/poker.js) and whether the visitor hosts it.

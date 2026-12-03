@@ -193,10 +193,8 @@ table. Taking a second seat requires leaving the first.
 
 **Walk the floor** and Escape ask seated players to confirm their departure.
 **Stay at table** keeps the hand open. Confirming stands your Ooga right behind
-the chair it sat in, facing the table (or on the open floor nearest that). At the
-practice tables your chips go with you: standing keeps your stack and rack for
-the page life, until your next seat's game starts everyone on its starting stack
-(a refill to it is still free once you are down to nothing).
+the chair it sat in, facing the table (or on the open floor nearest that). Your
+chips go back to your total (see **Playing from the seat**).
 Practice folds at the next eligible turn and settles the hand immediately.
 Already all-in chips remain eligible. In a live hand, the connected worker
 finishes its card shares, folds at its next legal turn and releases the chair
@@ -814,9 +812,23 @@ the sitting pose by eye.
 Walk up to an empty chair and press Y (the Action button on a touch screen) to
 sit, always in first person, whatever view the last seat was played in. At a live
 table that is at once, a hand under way or not, and you watch from your chair
-with no chips on the table until you press **Get chips · Post BB** or **Get chips
-· Wait for BB**. Do neither and the chair is yours for ten minutes, then your Ooga
-stands. The first to sit at a table of NPCs hosts it and chooses its rules.
+with no chips on the table, asked how many to sit with. Choose an amount, then post the big
+blind or wait for it. Do neither and the chair is yours for ten minutes, then your Ooga
+stands. The first to sit at a table of NPCs hosts it and chooses its rules, or
+stands up again with **Stand up** or Escape.
+
+However many sit down at once, one hosts: the first the server takes. The others see
+who is setting up and may choose their chips meanwhile. A host who keeps someone
+waiting a minute passes the choice to them.
+
+Your chips are one total, kept between sessions. The banner shows it beside your
+Ooga, read as you come to a table; chips you hold at another table (another tab or
+device) count there as you last drew them, and the button says so. A seat takes up to the table's
+starting stack from it, and standing puts the seat's chips back. With under 1,000
+in all you can top up to 1,000 for free; with more, nothing is free. Signed in,
+the total is your account's, the same at every table and on every device, and
+only the server counts it (`worker/src/games/poker-bank.js`). Signed out, it is
+kept in this browser (localStorage `ooga-poker-total`) for the practice tables.
 
 The chair you chose is the only one you are given. Taken first, you stay standing.
 If the table still holds another chair for you, you move to the one you chose,
