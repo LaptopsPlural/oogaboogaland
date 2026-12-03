@@ -130,6 +130,12 @@
     { const row = plan.querySelector("div"), standB = find('[data-seated-act="stand"]'); if (sitB && row && sitB.parentNode !== row) row.prepend(sitB); if (sitB && standB && sitB.nextElementSibling !== standB) sitB.after(standB);
       // Deal me in (back from sitting out) stands where Sit out does (one or the other shows), not on a line of its own under the row.
       if (sitB && backB && backB.previousElementSibling !== sitB) sitB.after(backB); }
+    // Watching from a chair at a live table: how to get chips and join, in the moves' place (made once for the page life).
+    let enterPost = find('[data-seated-act="enter-post"]'), enterWait = find('[data-seated-act="enter-wait"]');
+    if (!enterPost && foldB) {
+      const make = act => { const b = document.createElement("button"); b.type = "button"; b.dataset.seatedAct = act; b.hidden = true; foldB.parentNode.appendChild(b); return b; };
+      enterPost = make("enter-post"); enterWait = make("enter-wait"); enterPost.className = "poker-primary";
+    }
     // The refill lives in the moves' row, taking it while the seat is out of chips (moved there once for the page life).
     if (refillB && foldB && refillB.parentNode !== foldB.parentNode) foldB.parentNode.appendChild(refillB);
     // The visitor's turn with its clock, their numbers and the seat's buttons stand at the foot of the betting panel,
@@ -681,6 +687,7 @@
       if (name === "tools") { showTools(true, b.dataset.seatedPane); return; }
       if (name === "tools-back") { showTools(false); return; }
       if (name === "start") { b.blur(); act("start"); return; }
+      if (name === "enter-post" || name === "enter-wait") { b.blur(); act(name.slice(6)); return; }
       if (waiting && (name === "fold" || name === "call" || name === "raise")) { queue(name); b.blur(); return; }
       if (name) act(name, name === "raise" ? raiseTo() : 0, version);
       b.blur();
@@ -831,6 +838,13 @@
       }
       measure = document.createElement("canvas").getContext("2d");
     };
+    // The host's counter at a hosted table, as the carry's: the count asked for, up to the chairs people leave free.
+    const hostCounter = (seats, count) => {
+      let chairs = 0, sat = 0;
+      for (const p of seats) { if (!p || p.bot) chairs++; if (p && p.bot) sat++; }
+      const full = count >= Math.min(chairs, BL.pokerCarry.NPC_MAX);
+      return { count, add: !full, remove: count > 0, addWhy: full ? "No open seat" : "", removeWhy: count ? "" : "No bots at this table", note: count !== sat ? "From the next hand" : "" };
+    };
     // A change at the table: `s` is its snapshot as the visitor may see it, `seat` their own seat (-1 watching),
     // `index` the table, `opts` { autoDeal, sittingOut, live, labels }.
     const update = (s, seat, index, opts) => {
@@ -903,7 +917,8 @@
       // Out of chips between hands: the free refill, which the next hand waits for.
       const state = me ? me.state || "playing" : "playing", planning = state === "waiting" || state === "postBB" || state === "waitBB";
       // (at a practice table, which deals on without them, any time they are not in the hand: the refill waits for the deal)
-      broke = !!me && me.stack === 0 && (!!s.result || s.phase === "waiting" || !opts.live && !me.inHand);
+      const looking = !!me && !!opts.looking;
+      broke = !!me && !looking && me.stack === 0 && (!!s.result || s.phase === "waiting" || !opts.live && !me.inHand);
       // The seat's row stays at the panel's foot while seated, its note's line kept even when empty, so nothing over it
       // moves: Sit out while playing, Sit while sitting out, Post or Wait for the big blind as the seat joins, and
       // the refill when out of chips.
@@ -912,18 +927,22 @@
         // Sitting out: the blinds it has missed (the rules' `owe`, posted on coming back) and, at a live table, the wish
         // for the next deal and the time left before the seat is let go (`releaseAt`, counted down in `frame`).
         const owe = me.owe || 0, owed = owe === 3 ? "BB + SB" : owe & 2 ? "BB" : owe ? "SB" : "";
-        outNote = state === "sittingOut" ? opts.sitWish === 2 ? "Back next hand" : "Sitting out" + (owed ? " · missed " + owed : "") : "";
+        outNote = looking ? "Watching" : state === "sittingOut" ? opts.sitWish === 2 ? "Back next hand" : "Sitting out" + (owed ? " · missed " + owed : "") : "";
         releaseAt = state === "sittingOut" && opts.sitWish !== 2 && opts.releaseAt > 0 && opts.now ? opts.releaseAt : 0; releaseNow = opts.now; releaseShown = -1;
-        planText = (broke ? me.rack ? "Out of chips: refill from your rack" : "Out of chips: refill free" : state === "sittingOut" ? outNote : state === "waiting" ? "Joining after this hand" : state === "postBB" ? owe ? "Posting missed " + owed + " next hand" : "Posting BB next hand" : planning ? "Waiting for the BB" : "");
+        planText = (broke ? me.rack ? "Out of chips: refill from your rack" : "Out of chips: refill free" : looking ? outNote : state === "sittingOut" ? outNote : state === "waiting" ? "Joining after this hand" : state === "postBB" ? owe ? "Posting missed " + owed + " next hand" : "Posting BB next hand" : planning ? "Waiting for the BB" : "");
         write(planNote, "plan", planText || peekHint());
-        postB.hidden = waitB.hidden = !planning || broke || !!owe; backB.hidden = state !== "sittingOut" || broke; refillB.hidden = !broke;
+        postB.hidden = waitB.hidden = !planning || broke || !!owe; backB.hidden = state !== "sittingOut" || broke || looking; refillB.hidden = !broke;
         // Pressed mid-hand at a live table, Sit is a wish for the next deal; pressed again it is taken back, so it says so.
         backB.setAttribute("aria-pressed", "false");
         // (one line, as Sit out's, so the row keeps its height: what is owed is said in the note over it)
         write(backB, "backB", opts.sitWish === 2 ? "Stay out" : "Deal me in");
         // As the 2D panel's: a refill takes the visitor's own racked chips first, free ones only past them.
         // Out of chips, the refill takes the moves' row (Fold, Check and Raise put away until it is done).
-        for (const b of [foldB, callB, raiseB]) if (b.hidden !== broke) b.hidden = broke;
+        for (const b of [foldB, callB, raiseB]) if (b.hidden !== (broke || looking)) b.hidden = broke || looking;
+        // (with fewer than two playing the next hand starts the game again and nobody posts: one way in)
+        let playing = 0; for (const p of s.seats) if (p && p.stack > 0 && p.state === "playing") playing++;
+        enterPost.hidden = !looking; enterWait.hidden = !looking || playing < 2; enterPost.toggleAttribute("data-alone", playing < 2);
+        if (looking) { write(enterPost, "enterPost", "Get chips\n" + (playing < 2 ? "Join" : "Post BB")); write(enterWait, "enterWait", "Get chips\nWait for BB"); }
         refillB.disabled = !!opts.refillNext;
         if (broke) write(refillB, "refill", opts.refillNext ? "Refilling next hand" : me.rack ? "Refill to " + chips(BL.pokerRules.BUY_IN) + " · your rack" : "Refill chips (free)");
         postB.setAttribute("aria-pressed", String(me.plan === "post")); waitB.setAttribute("aria-pressed", String(me.plan === "wait"));
@@ -937,8 +956,9 @@
       sitB.setAttribute("aria-pressed", String(!!me && (!!me.sitNext || opts.sitWish === 1))); sitB.hidden = !me || planning && !unback || broke || state === "sittingOut";
       write(sitB, "sitB", unback ? "Stay out" : "Sit out");
       if (botsEl) {
-        botsEl.hidden = !!opts.live;
-        const b = BL.pokerCarry.botCounter(s.seats, s.phase !== "waiting" && s.phase !== "showdown");
+        // (a hosted table's host changes its count at any time, hand or no hand: it holds from the next hand)
+        botsEl.hidden = !!opts.live && !opts.setup;
+        const between = s.phase === "waiting" || s.phase === "showdown", b = opts.setup ? hostCounter(s.seats, opts.setup.bots) : BL.pokerCarry.botCounter(s.seats, !between);
         write(botsCount, "botsCount", String(b.count)); write(botsNote, "botsNote", b.note);
         botAddB.disabled = !b.add || !!opts.held; botRemoveB.disabled = !b.remove || !!opts.held;
         botAddB.title = b.addWhy; botRemoveB.title = b.removeWhy;

@@ -40,7 +40,7 @@ import {
   WALLET_CAP, WALLET_HZ, WALLET_BURST,
   PM_FEATURE, PM_HZ, PM_BURST, PM_INVITE_HZ, PM_INVITE_BURST, PM_CONTROL_HZ, PM_CONTROL_BURST, PM_INVITES, PM_BLOCKS, PM_ACCOUNT_KEEP,
   callFeatures, callOn, LINK_FEATURE, LINK_HZ, LINK_BURST, LINK_WANTS, LINK_ACCOUNTS, voiceLinked, restoreLinks, storedLinks, linkView, inVoice,
-  chatLog, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
+  chatLog, castIndex, bodyName, ownedBody, electHost, npcFollowers, claimRefusal, fromRail, parseClientMessage, playerFromHeaders, spawnPoint, takeToken, voicePeers,
   BLEND, BLEND_HZ, seenTogether, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, sessionGone, cleanupPass,
   copyRoom, COPY_FEATURE, TRAVEL_FEATURE,
 } from "./protocol.js";
@@ -1677,9 +1677,10 @@ export class Room extends DurableObject {
   updateVoice() {
     if (!this.sfu) return;
     const desired = this.voicePlan();
-    // Who hears a speaker without publishing is on no list of the speaker's own, so count them for it.
+    // Who hears a speaker the speaker does not hear (they publish nothing, or sit at a poker table it stands by) is on no
+    // list of the speaker's own, so count them for it.
     const quiet = new Map();
-    for (const q of this.players.values()) if (q.voice.sub && !q.voice.track) for (const id of desired.get(q.id) || []) quiet.set(id, (quiet.get(id) || 0) + 1);
+    for (const q of this.players.values()) if (q.voice.sub) for (const id of desired.get(q.id) || []) if (!q.voice.track || !(desired.get(id) || []).includes(q.id)) quiet.set(id, (quiet.get(id) || 0) + 1);
     for (const p of this.players.values()) {
       const peers = desired.get(p.id) || [];
       const reopened = p.voice.reopened || {}, gens = peers.map((id) => { const src = this.voiceSource(id), gen = src ? src.gen : 0;
@@ -1696,11 +1697,12 @@ export class Room extends DurableObject {
       // Someone back from an earlier session with the microphone closed, or a linked partner in a Studio audience.
       // Linked partners hearing it from Ooga Chat count too.
       const ears = p.zone === STUDIO_ZONE ? 0 : (quiet.get(p.id) || 0) + audienceRoom.ears(this, p.id);
-      const sig = peers.map((id, i) => `${id}:${gens[i]}`).join(",") + (listeners === undefined ? "" : `|${listeners}`) + (ears ? `+${ears}` : "");
+      const rail = peers.filter((id) => { const q = this.players.get(id); return !!q && fromRail(p, q) && !voiceLinked(this.links, p.id, id); });
+      const sig = peers.map((id, i) => `${id}:${gens[i]}`).join(",") + (listeners === undefined ? "" : `|${listeners}`) + (ears ? `+${ears}` : "") + (rail.length ? `r${rail.join()}` : "");
       if (p.sent === sig) continue;
       p.sent = sig;
       p.ws.serializeAttachment(this.attachment(p));
-      this.send(p.ws, { t: "voice", peers, gens, ...(listeners === undefined ? {} : { listeners }), ...(ears ? { ears } : {}) });
+      this.send(p.ws, { t: "voice", peers, gens, ...(listeners === undefined ? {} : { listeners }), ...(ears ? { ears } : {}), ...(rail.length ? { rail } : {}) });
     }
   }
 

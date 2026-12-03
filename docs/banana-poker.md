@@ -812,7 +812,25 @@ the sitting pose by eye.
 ## Playing from the seat
 
 Walk up to an empty chair and press Y (the Action button on a touch screen) to
-sit. A seat taken during a hand is not dealt in. When that hand ends it either
+sit, always in first person, whatever view the last seat was played in. At a live
+table that is at once, a hand under way or not, and you watch from your chair
+with no chips on the table until you press **Get chips · Post BB** or **Get chips
+· Wait for BB**. Do neither and the chair is yours for ten minutes, then your Ooga
+stands. The first to sit at a table of NPCs hosts it and chooses its rules.
+
+The chair you chose is the only one you are given. Taken first, you stay standing.
+If the table still holds another chair for you, you move to the one you chose,
+unless you are in the hand being played there.
+
+No NPC takes a chair a player has left. The host's count of computer opponents
+(Table rules as the game starts, then − and + in **Options** at any time) holds
+from the next hand: fewer leave, and more sit down only when the host adds them.
+
+Players at a table hear spectators standing within 8 m of them, unless **Hear
+spectators nearby** is off in **Options**; people walking the floor do not hear the
+tables.
+
+A seat taken during a hand is not dealt in. When that hand ends it either
 posts a live big blind and plays the next hand, or waits for the big blind to
 reach it: **Post the big blind** or **Wait for the big blind**, remembered on
 this device. Posting in plays the very next hand wherever the seat is (a seat

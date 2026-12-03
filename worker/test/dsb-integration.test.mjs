@@ -722,15 +722,15 @@ test("voicePeers keeps Studio listener and speaker rules and Ember Den table iso
   assert.deepEqual(peers.get(2), [1], "a bodiless Studio listener hears the host only, not an unpermitted attendee");
   assert.deepEqual(peers.get(3), [1]);
   assert.deepEqual(peers.get(1), [], "a presentation attendee microphone is not heard");
-  assert.deepEqual(peers.get(4), [6], "same table hears each other");
-  assert.deepEqual(peers.get(5), [], "a player at another table is not heard");
+  assert.deepEqual(peers.get(4), [6, 7], "same table hears each other, and the floor's spectators");
+  assert.deepEqual(peers.get(5), [7], "a player at another table is not heard");
   assert.deepEqual(peers.get(7), [], "the walking floor does not hear the tables");
   assert.deepEqual(peers.get(8), [], "outside the Studio a bodiless page hears nobody");
   assert.ok(!peers.get(6).includes(8));
   s.mode = "discussion";
   assert.deepEqual(protocol.voicePeers(players, s).get(2), [1, 3], "a seated attendee is heard once discussion permits it");
   players[2].zone = "emberden"; players[2].pokerVoice = 2;
-  assert.deepEqual(protocol.voicePeers(players, s).get(5), [3], "Studio permission never widens Ember Den table voice");
+  assert.deepEqual(protocol.voicePeers(players, s).get(5), [3, 7], "Studio permission never widens Ember Den table voice");
 });
 
 test("a pull keeps still-eligible tracks, closes the rest through cleanup and records only kept MIDs", async () => {
@@ -1055,4 +1055,18 @@ test("a speaker the room closed on a listener reads as new when it comes back, s
   speaker.zone = "outside";
   room.updateVoice();
   assert.deepEqual(gens(), [2], "the same publication, but no longer the track this page holds");
+});
+
+test("a poker table hears a spectator on the floor: the player is told which voice is the rail's, and the spectator, hearing nobody, that someone hears them", () => {
+  const { room, add } = studioRoom(), voice = id => ({ pub: `pub-${id}`, sub: `sub-${id}`, track: "mic", gen: 1, mids: {}, pubMid: "0" });
+  const seated = add(1, { zone: "emberden", pokerVoice: 2 }), floor = add(2, { zone: "emberden", pokerVoice: null });
+  seated.voice = voice(1); floor.voice = voice(2);
+  room.updateVoice();
+  const heard = p => p.ws.sent.filter(m => m.t === "voice").at(-1);
+  assert.deepEqual([heard(seated).peers, heard(seated).rail, heard(seated).ears], [[2], [2], undefined]);
+  assert.deepEqual([heard(floor).peers, heard(floor).rail, heard(floor).ears], [[], undefined, 1]);
+  // Sitting down at the same table, the spectator is a tablemate like any other.
+  floor.pokerVoice = 2; floor.sent = null;
+  room.updateVoice();
+  assert.deepEqual([heard(seated).peers, heard(seated).rail, heard(floor).peers, heard(floor).ears], [[2], undefined, [1], undefined]);
 });

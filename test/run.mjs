@@ -38936,7 +38936,9 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const count = P.room.tables.length, seats = P.room.tables.every(t => t.chairs.length === 9), dealers = P.room.tables.every(t => t.agent.body ? t.agent.body.rig.look === "ape:poker" :
       t.agent.parts.torso.children.some(n => n.geometry === suit.jacket)
       && [t.agent.parts.armL, t.agent.parts.armR].every(arm => [suit.sleeve, suit.cuff].every(g => arm.children.some(n => n.geometry === g))));
-    P.select(0); click("join");
+    // (a fresh seat is in first person: the Table view is chosen from it)
+    const join = () => { click("join"); P.action("seat-2d"); };
+    P.select(0); join();
     const cave = B.pilot.player, aiming = cave.weapon.aiming;
     BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "x", code: "KeyX", cancelable: true }));
     document.getElementById("mode-hud").click();
@@ -38950,7 +38952,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const stayed=!modal.open && held() && document.body.hasAttribute("data-poker-table-view");
     click("walk");modal.querySelector('[data-poker="confirm-leave"]').click(); const stood=pose(), released=!held();
     P.select(1);click("join"); const switched=P.session.tables[1].snapshot().seats.some(p=>p?.id==="local-player");click("stand");
-    P.select(0);click("join");
+    P.select(0);join();
     // Seated, the root (the hip) stands at the room's own sitting height for this Ooga's size (pokerModels.sitY), and the
     // position it sends identifies its chair at the selected table, so other pages seat it.
     const Pr = BL.pokerPresence, hipAt = BL.pokerModels.sitY(cave.traits.height);
@@ -40333,6 +40335,8 @@ const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: insp
     const call = () => {const s=t.snapshot(); t.act(s.seats[s.turn].id,"call");};
     while(t.playing)call();
     P.select(2); P.action("join");
+    // (a fresh seat is in first person: the Table view is chosen from it)
+    P.action("seat-2d");
     if(t.snapshot().seats.filter(Boolean).length<3)P.action("bots");
     for(let h=0;h<3;h++){P.action("start");if(t.snapshot().seats.find(p=>p?.id==="local-player").inHand)break;while(t.playing)call();}
     for(let i=0;i<30;i++){const s=t.snapshot("local-player");if(s.phase==="flop" && s.legal)break;call();}

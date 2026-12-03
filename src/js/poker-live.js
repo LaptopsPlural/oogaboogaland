@@ -93,7 +93,8 @@
       },
       action(name, value, expectedVersion) {
         if (name === "watch") { if (Number.isInteger(value) && value >= 0 && value < count && value !== selected) follow(value); return; }
-        const plan = value && value.plan === "wait" ? "wait" : "post";
+        // (`look`: the chair alone, watching; the chips come with `post` or `wait`, worker/src/games/poker.js)
+        const plan = value && (value.plan === "wait" || value.plan === "look") ? value.plan : "post";
         const style = value && Number.isInteger(value.style) ? { style: value.style } : null;
         if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan, ...style });
         else if (name === "join" || name === "quick") send({ t: "sit", plan, ...style });
@@ -120,6 +121,9 @@
       // clock, 0 for none), worker/src/games/poker.js.
       get sitWish() { return last && last.you ? last.you.out || 0 : 0; },
       get releaseAt() { return last && last.you && last.you.releaseAt ? last.you.releaseAt / 1000 : 0; },
+      // Watching from the chair, yet to get chips; and a seat asked for that the server gives once the hand ends.
+      get looking() { return !!(last && last.you && last.you.seat >= 0 && last.you.look); },
+      get asked() { return !!(last && last.you && last.you.seat < 0 && last.you.pending); },
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },
       // The followed table's rules (`{ blinds, act, bots, hosted }`, worker/src/games/poker.js) and whether the visitor hosts it.
       get setup() { return last && last.setup || null; }, get host() { return !!(last && last.you && last.you.host); },

@@ -103,6 +103,9 @@
     const preRoot = by("pre"), preButtons = Array.from(preRoot.querySelectorAll("[data-pre]"));
     const auto = el.querySelector('[data-poker-option="auto"]'), sound = el.querySelector('[data-poker-option="sound"]');
     const autoRefill = el.querySelector('[data-poker-option="refill"]');
+    // Hear spectators (the Options pane): voice.js keeps the choice.
+    const hearRail = el.querySelector('[data-poker-option="rail"]');
+    hearRail.checked = BL.voice.stats.rail;
     try { autoRefill.checked = localStorage.getItem(REFILL_KEY) === "1"; } catch {}
     // The visitor's chip stacking style (poker-chips.js), kept in this browser; the scene seats the visitor with it.
     const chipPicks = Array.from(el.querySelectorAll("[data-poker-chips]"));
@@ -481,6 +484,7 @@
       } else if (e.target === amount) setAmount(amount.value);
       else if (e.target === auto) { try { localStorage.setItem(AUTO_KEY, auto.checked ? "1" : "0"); } catch {} action("auto", auto.checked); }
       else if (e.target === autoRefill) { try { localStorage.setItem(REFILL_KEY, autoRefill.checked ? "1" : "0"); } catch {} }
+      else if (e.target === hearRail) BL.voice.setRail(hearRail.checked);
       else if (e.target === sound) { try { localStorage.setItem(SOUND_KEY, sound.checked ? "1" : "0"); } catch {} startSound(true); }
     };
     // Opens the table's sound (inside a gesture), or stops it when unchecked; `confirm` plays a chip to say it is on.

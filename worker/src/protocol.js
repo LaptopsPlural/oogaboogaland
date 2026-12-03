@@ -115,7 +115,8 @@ import "../../src/js/reaction-policy.js";
 //                                            microphone published again, to be pulled again); in the Studio also
 //                                            `listeners`, the other receive sessions there and linked partners'
 //                                            anywhere; `ears` elsewhere, how many can hear this page without
-//                                            publishing, so it hears none of them
+//                                            publishing, or hear it without its hearing them; `rail`, at a poker
+//                                            table, which of the peers are spectators on the floor round it
 //                 studio-state { state }     the Studio's host, mode, program anchor, seats and this page's own
 //                                            rights; studio-result { action, commandId, ok, error, revision }
 //                                            answers a command; studio-mic-revoked: drop the microphone now
@@ -656,7 +657,8 @@ const sharesPlace = (p, group, q) => p.blendTo || q.blendTo || BLEND.world(p.zon
   : zoneGroup(q.zone) === group;
 // The three halves of who hears whom, for `voicePeers`. Both restrictions hold together: a
 // bodiless listener counts only inside the Studio, a Studio speaker only while permitted, and Ember Den voice only
-// between players at the same poker table.
+// between players at the same poker table, who also hear the spectators on the floor (`fromRail`; the page keeps to the
+// near ones). The floor hears no table.
 /** Whether `p` is a voice participant who can hear anyone: a receive session, driving (or in the Studio), not `none`. */
 export const voiceListener = (p, studio = null) => !!((p.body || (studio && p.zone === STUDIO_ZONE)) && p.voice && p.voice.sub && zoneGroup(p.zone) !== NOWHERE);
 /** Whether `q` may be heard where they are, microphone aside. */
@@ -665,8 +667,10 @@ export const voiceAudible = (q, studio = null) => !!((q.body || (studio && q.zon
  *  table. Read from the listener's side: a crossing need not share both ways. */
 export const voiceTogether = (p, q) => {
   const group = zoneGroup(p.zone);
-  return sharesPlace(p, group, q) && (group !== "emberden" || (p.pokerVoice ?? null) === (q.pokerVoice ?? null));
+  return sharesPlace(p, group, q) && (group !== "emberden" || (p.pokerVoice ?? null) === (q.pokerVoice ?? null) || fromRail(p, q));
 };
+/** Whether `p`, at a poker table, hears `q` as a spectator on the Ember Den's floor. */
+export const fromRail = (p, q) => zoneGroup(p.zone) === "emberden" && zoneGroup(q.zone) === "emberden" && (p.pokerVoice ?? null) !== null && (q.pokerVoice ?? null) === null;
 
 /** Whether accounts `a` and `b` have each asked for a voice link with the other. */
 export const voiceLinked = (links, a, b) => !!links && !!links.get(a)?.has(b) && !!links.get(b)?.has(a);

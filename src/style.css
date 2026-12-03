@@ -12654,6 +12654,10 @@ body[data-raid-mirror] #overlay {
 .poker-seated-buttons { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.3fr); gap: 6px; }
 /* Out of chips, the refill takes the whole row in the moves' place. */
 .poker-seated-buttons > [data-seated-act="refill"] { grid-column: 1 / -1; }
+/* Watching from a chair: the two ways in share the row, or one takes it. */
+.poker-seated-buttons:has(> [data-seated-act="enter-post"]:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+#poker .poker-seated-buttons > :is([data-seated-act="enter-post"], [data-seated-act="enter-wait"]) { white-space: pre-line; }
+.poker-seated-buttons > [data-seated-act="enter-post"][data-alone] { grid-column: 1 / -1; }
 #poker .poker-seated-buttons > [hidden] { display: none; }
 /* (waiting to act the buttons keep their turn's size and type, so nothing in the row changes as the turn comes) */
 #poker .poker-seated > .poker-seated-between { left: 50%; top: calc(190px + var(--safe-top)); transform: translateX(-50%); max-width: min(420px, calc(100vw - 24px)); padding: 10px 18px; text-align: center; pointer-events: none; }

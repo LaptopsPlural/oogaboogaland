@@ -292,6 +292,8 @@
     // a person joining a table already dealing.
     // `racked` (a table with racks only) seats chips the player had racked elsewhere straight onto their rack, outside the
     // felt and its room (scene-poker.js carrying a live table into practice).
+    // How a player coming into the game now plays their first hand.
+    const entry = plan => playing() ? "waiting" : dealer < 0 || playingFunded() < 2 ? "playing" : planned({ plan });
     const join = (id, name, bot = false, index = -1, style, stack = null, plan = "post", racked = 0) => {
       if ((bot || sealed) && playing()) throw new Error("Take a seat between hands");
       if (!Number.isSafeInteger(racked) || racked < 0 || racked > 1000000000 || racked && !racks) throw new Error("Invalid rack");
@@ -302,7 +304,7 @@
       if (index === -1) index = seats.indexOf(null);
       if (!Number.isInteger(index) || index < 0 || index >= SEATS || seats[index]) throw new Error("No free seat");
       // A sealed table's checkpoint keeps no seat states, so there everyone plays the next hand.
-      const state = bot || sealed ? "playing" : playing() ? "waiting" : dealer < 0 || playingFunded() < 2 ? "playing" : plan === "wait" ? "waitBB" : "postBB";
+      const state = bot || sealed ? "playing" : entry(plan);
       // Chips a player brings (`stack`) are their own and never cut. A table with racks (practice, and the hosted ones)
       // makes room for at least a buy-in of them and puts what still does not fit on the player's own rack, off the felt;
       // any other makes room for them all, or refuses the join with the table unchanged but for computer opponents
@@ -321,6 +323,20 @@
       if (i < 0) return;
       if (playing() && seats[i].inHand) throw new Error("Stand between hands; your committed chips stay in this hand");
       log(`${seats[i].name} stands`); seats[i] = null;
+    };
+    // A player sitting out with nothing on the felt (a hosted table's newcomer, watching from their chair) gets `chips`, all
+    // of them their own, and joins by `plan`, as one sitting down does: at any time, since it moves no chip in play.
+    const buyIn = (id, chips, plan = "post") => {
+      const i = seats.findIndex(s => s && s.id === id), s = seats[i];
+      if (!s || !racks || s.state !== "sittingOut" || s.inHand && playing() || s.stack) throw new Error("No chips to bring");
+      if (!PLANS.includes(plan)) throw new Error("Choose to post or wait for the big blind");
+      if (!Number.isSafeInteger(chips) || chips < 1 || chips > 1000000000) throw new Error("Invalid stack");
+      if (!playing()) makeRoom(Math.min(chips, BUY_IN));
+      s.stack = Math.min(chips, room()); s.rack = chips - s.stack; s.plan = plan; s.owe = 0; s.timeouts = 0; s.sitNext = false;
+      s.state = entry(plan);
+      // (a hand called off after this gives the seat back what it has now, not what it had at the deal)
+      if (before && playing()) before[i] = null;
+      log(`${s.name} joins with ${s.stack}`);
     };
     // A waiting seat's choice: post the big blind and play the next hand, or wait for the big blind to reach it.
     const choose = (id, plan) => {
@@ -548,7 +564,7 @@
       log(`${s.name} starts with ${s.stack}`);
     };
     const newGame = () => { freshGame = true; };
-    const api = { join, leave, choose, back, show, newGame, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, setActTime, start, act, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    const api = { join, leave, buyIn, choose, back, show, newGame, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, setActTime, start, act, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
     // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
     // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
     if (!sealed) Object.assign(api, {
