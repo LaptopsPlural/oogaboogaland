@@ -53839,6 +53839,12 @@ const repoIslandChecks = (BL, island) => {
   record("repo feed: a first reading lights without celebrating, a newer merge is fresh, unknown repositories and merges older than the day are skipped, a malformed reply refuses and an empty one puts the totems out",
     first && fresh && refused && cleared, JSON.stringify({ first, fresh, refused, cleared, events: events.length }));
 };
+// A part missing from CI's matrix would drop its checks without a failure anywhere.
+const unitWorkflowChecks = () => {
+  const matrix = readFileSync(join(root, ".github/workflows/tests.yml"), "utf8").match(/^ +part: \[([^\]]+)\]$/m)?.[1] || "";
+  const run = matrix.split(/[,+]/).map((name) => name.trim()).sort().join(), all = [...Object.keys(UNIT_PARTS), "rest"].sort().join();
+  record("unit tier: CI's matrix runs every part once", run === all, JSON.stringify({ run, all }));
+};
 const artifactUnitProof = () => {
   const workflow = readFileSync(join(root, ".github/workflows/pages.yml"), "utf8");
   const script = workflow.split("      - name: Commit the built page\n        run: |\n")[1]?.split("        env:\n")[0]?.replace(/^          /gm, "");
@@ -56486,7 +56492,18 @@ const pokerUnitChecks = async BL => {
   await pokerPlaylistChecks(BL);
   await pokerPortableChecks();
 };
-const unitChecks = async () => {
+// CI runs the unit tier as these parts, each on its own machine (the matrix in .github/workflows/tests.yml):
+// UNIT_PART names one, "rest" is everything no part holds, and unset runs the whole tier.
+const UNIT_PARTS = {
+  games: () => gameRulesChecks(),
+  hopper: (BL) => cloudHopperFailureChecks(BL),
+  poker: (BL) => pokerUnitChecks(BL),
+  raid: async () => { await raidSaveChecks(); await raidChecks(); await raidSecretsChecks(); await raidMusicChecks(); }
+};
+const UNIT_PART = process.env.UNIT_PART || "";
+if (UNIT_PART && UNIT_PART !== "rest") for (const name of UNIT_PART.split("+")) if (!Object.hasOwn(UNIT_PARTS, name)) throw new Error(`Unknown UNIT_PART "${name}" (${Object.keys(UNIT_PARTS).join(" | ")} | rest)`);
+const unitPart = async (name, BL) => { if (!UNIT_PART) await UNIT_PARTS[name](BL); };
+const sourceChecks = async () => {
   await lecturePlayerChecks();
   dsbIslandWadingChecks();
   const caves = caveDirectoryProof();
@@ -56611,6 +56628,10 @@ record("character visibility source bakes: ownership wrappers share exact immuta
     Object.values(separateBodies).every(Boolean), JSON.stringify(separateBodies));
   await distributionAudioChecks();
   await worldMapChecks();
+  unitWorkflowChecks();
+};
+const unitChecks = async () => {
+  if (!UNIT_PART || UNIT_PART === "rest") await sourceChecks();
   const canvasStub = () => ({
     width: 0, height: 0,
     getContext: () => ({
@@ -56672,6 +56693,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   const BL = globalThis.BL;
   if (ARGS.includes("poker-unit")) { await pokerUnitChecks(BL); return; }
   if (ARGS.includes("cloud-hopper-controller")) { await cloudHopperFailureChecks(BL); return; }
+  if (UNIT_PART && UNIT_PART !== "rest") { for (const name of UNIT_PART.split("+")) await UNIT_PARTS[name](BL); return; }
   await tessCacheChecks(BL);
   variantCacheChecks(BL);
   modelResidencyChecks(BL);
@@ -56802,7 +56824,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   if(ARGS.includes("ink-unit"))return;
   bigBitcoinChecks(BL);
   if(ARGS.includes("big-unit"))return;
-  await pokerUnitChecks(BL);
+  await unitPart("poker", BL);
   {
     // A roof lip may intersect the visual pose, but a blocked core rejects a mount.
     const solid = (_x, y, z) => y > 1 && z >= 0;
@@ -56932,8 +56954,8 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   sharedTessNewsChecks(BL);
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
-  await cloudHopperFailureChecks(BL);
-  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await cosmosChecks(); await cosmosSkyChecks(); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await gameRulesChecks(); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await raidSaveChecks(); await raidChecks(); await raidSecretsChecks(); await raidMusicChecks();
+  await unitPart("hopper", BL);
+  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await cosmosChecks(); await cosmosSkyChecks(); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
 
   // Scene state built directly instead of booted; seed 1 matches scene-hub.js.
   // Sealed cave guides need the hub's seal nodes, so probes reading them stay in the browser tier.

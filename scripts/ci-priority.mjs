@@ -54,7 +54,8 @@ export const createPriority = (api, now = () => Date.now()) => {
     if (run.status === "completed") {
       const jobs = await list(`actions/runs/${id}/jobs?filter=latest`, "jobs");
       const job = jobs.find(row => row.name === UNIT_STATUS);
-      if (job && (deferredJob(job, "success") || deferredJob(job, "failure"))) {
+      // The gate is a job of its own, which the required job and the lane's parts wait on.
+      if (jobs.some(row => deferredJob(row, "success") || deferredJob(row, "failure"))) {
         description = "Deferred for release work; automatic retry pending";
       } else {
         const passed = run.conclusion === "success" && job?.conclusion === "success"

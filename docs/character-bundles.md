@@ -115,8 +115,10 @@ It recognizes fixed workflow paths and their events, not display titles. Waiting
 deployment approvals also hold lower-priority work. Deployment workflows and their
 manual triggers are unchanged; recovery cannot dispatch or approve a deployment.
 
-The unit job reads its admission gate from trusted `rock` before checking out PR
-code or running the expensive lane. A missing gate on `rock` lets this policy's
+The unit workflow's first job reads its admission gate from trusted `rock` before
+any job checks out PR code. The lane's parts, the site build and the Worker checks
+then run side by side, and the required **Unit · the browser-free lane** job passes
+only if all of them did. A missing gate on `rock` lets this policy's
 initial PR run the full old lane; other API errors fail closed. Character
 inspection still completes ordinary PRs outside the shared lock. When inspection
 needs a writer, it checks release priority before queuing. The writer checks again

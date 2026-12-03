@@ -13,10 +13,13 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  unit:
-    name: Unit · the browser-free lane
+  # Reads the trusted admission gate before any PR code. Recovery reruns this job, and with it every job below.
+  priority:
+    name: Release priority
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 5
+    outputs:
+      deferred: ${{ steps.priority.outputs.deferred }}
     steps:
       - name: Read trusted release-priority gate
         if: github.event_name == 'pull_request'
@@ -60,33 +63,93 @@ jobs:
           fi
         env:
           PENDING_STATUS: ${{ steps.priority.outputs.pending }}
-      - uses: actions/checkout@v6
-        if: steps.priority.outputs.deferred != 'true'
+
+  # The browser-free lane on separate machines: UNIT_PART picks a share of test/run.mjs's UNIT_PARTS, and the lane's own
+  # check fails if a part is missing here.
+  lane:
+    name: Unit part · ${{ matrix.part }}
+    needs: priority
+    if: needs.priority.outputs.deferred != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [games, hopper, poker+raid, rest]
+    steps:
+      - &checkout
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-node@v6
-        if: steps.priority.outputs.deferred != 'true'
+      - &node
+        uses: actions/setup-node@v6
         with:
           node-version: '22'
           package-manager-cache: false
-      - name: Refresh the deployment snapshot for a pinned account rename
-        if: steps.priority.outputs.deferred != 'true' && github.event_name == 'pull_request'
-        run: node scripts/account-rename-snapshot.mjs
+      # The rename check compares against the PR's base commit, the only history anything here reads.
+      - &rename
+        name: Refresh the deployment snapshot for a pinned account rename
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin "$CHARACTER_SNAPSHOT_BASE"
+          node scripts/account-rename-snapshot.mjs
         env:
           CHARACTER_SNAPSHOT_BASE: ${{ github.event.pull_request.base.sha }}
-      - name: Run the unit lane
-        if: steps.priority.outputs.deferred != 'true'
+      - name: Run this part
         run: npm run test:unit
-      # The Worker's whole suite, as the Cloudflare deploys run it, so a break shows on the pull request rather than at
-      # deploy. Its checks import what build:site writes (the cast and Tess's fact sheet, worker/src/*.gen.json) and the
-      # Worker's own locked dependencies (the Anthropic SDK).
+        env:
+          UNIT_PART: ${{ matrix.part }}
+
+  # The Worker's whole suite, as the Cloudflare deploys run it, so a break shows on the pull request rather than at
+  # deploy. Its checks import what build:site writes (the cast and Tess's fact sheet, worker/src/*.gen.json) and the
+  # Worker's own locked dependencies (the Anthropic SDK).
+  worker:
+    name: Site build and Worker
+    needs: priority
+    if: needs.priority.outputs.deferred != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *node
+      - *rename
       - name: Build and stage site
-        if: steps.priority.outputs.deferred != 'true'
         run: npm run build:site
       - name: Install Worker dependencies
-        if: steps.priority.outputs.deferred != 'true'
         run: npm ci --prefix worker --omit=dev
       - name: Worker checks
-        if: steps.priority.outputs.deferred != 'true'
         run: node --test "worker/test/*.test.mjs"
+
+  # The required check. A skipped job would satisfy branch protection, so this one always runs and fails unless every
+  # job above passed. scripts/ci-priority.mjs reads these step names before it passes the required commit status.
+  unit:
+    name: Unit · the browser-free lane
+    needs: [priority, lane, worker]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Release priority answered
+        run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.priority.result }}
+      - name: Run the unit lane
+        if: needs.priority.outputs.deferred != 'true'
+        run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.lane.result }}
+      - name: Build and stage site
+        if: needs.priority.outputs.deferred != 'true'
+        run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.worker.result }}
+      - name: Install Worker dependencies
+        if: needs.priority.outputs.deferred != 'true'
+        run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.worker.result }}
+      - name: Worker checks
+        if: needs.priority.outputs.deferred != 'true'
+        run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.worker.result }}

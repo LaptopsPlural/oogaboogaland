@@ -149,6 +149,20 @@ test("release priority yields before work and resumes only deferred checks for c
     f.add(2);
     assert.equal(await f.priority.resume(), 1, "old failing deferrals remain recoverable during rollout");
   });
+  await t.test("a deferral in the gate's own job holds the status pending, and recovery reruns that job with everything waiting on it", async () => {
+    for (const conclusion of ["success", "failure"]) {
+      const f = fixture(), run = f.add(1), [gate] = f.jobs.get(1);
+      run.conclusion = gate.conclusion = gate.steps[1].conclusion = conclusion;
+      gate.name = "Release priority";
+      // The required job always runs; deferred, its result steps are skipped.
+      f.jobs.set(1, [{ id: 101, name: UNIT_STATUS, conclusion, steps: [{ name: "Release priority answered", conclusion },
+        ...["Run the unit lane", "Build and stage site", "Install Worker dependencies", "Worker checks"].map(name => ({ name, conclusion: "skipped" }))] }, gate]);
+      await f.priority.report(1, "example/land");
+      assert.equal(f.statuses[0].state, "pending", conclusion);
+      assert.equal(await f.priority.resume(), 1);
+      assert.deepEqual(f.writes, ["actions/jobs/100/rerun"]);
+    }
+  });
   await t.test("only complete validation passes the required status; genuine failures, cancelled or skipped tests block", async () => {
     for (const condition of ["passed", "failed", "skipped", "cancelled", "running", "missing", "forged-source"]) {
       const f = fixture(), run = f.add(1), job = f.jobs.get(1)[0];
