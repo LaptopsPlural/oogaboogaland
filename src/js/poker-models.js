@@ -383,8 +383,9 @@
         for (const z of [z0 + 0.05, z1 - 0.05]) parts.push(block(1.9, 2.6, 0.1, K.WHITE, f.x, 1.3, z));
         // The back's face to the glass: a gold coping along its top and a darker marble foot.
         parts.push(flat(0.16, 0.05, 4.84, GOLD, x1 - 0.05, 3.425, f.z), flat(0.12, 0.12, 4.82, K.SHADE, x1 - 0.03, 0.06, f.z));
-        for (const z of [f.z - 1.25, f.z + 1.25]) parts.push(block(1.9, 0.15, 2.5, K.CREAM, f.x + 0.05, 2.675, z), block(0.06, 0.8, 2.5, OXBLOOD, x0 + 0.13, 3, z),
-          flat(0.04, 0.04, 2.5, K.BRASS, x0 + 0.09, 3.38, z), flat(0.04, 0.04, 2.5, K.BRASS, x0 + 0.09, 2.62, z));
+        // (the canopy ends inside the valance, so no two of their faces share a plane)
+        for (const z of [f.z - 1.25, f.z + 1.25]) parts.push(flat(1.8, 0.15, 2.48, K.CREAM, f.x + 0.05, 2.675, z + (z < f.z ? 0.01 : -0.01)), flat(0.06, 0.81, 2.5, OXBLOOD, x0 + 0.13, 2.995, z),
+          flat(0.04, 0.04, 2.5, K.BRASS, x0 + 0.08, 3.38, z), flat(0.04, 0.04, 2.5, K.BRASS, x0 + 0.08, 2.62, z));
       } else if (f.kind === "highRoller") {
         // The high-roller table's own inlay of Bitcoin-orange marble in 2 m squares, edged in gold (no red on the floor).
         for (let x = f.x - f.hx + 1; x < f.x + f.hx; x += 2) for (let z = f.z - f.hz + 1; z < f.z + f.hz; z += 2) parts.push(flat(2, 0.012, 2, BL.pokerFloor.ORANGE, x, 0.001, z));
@@ -883,7 +884,8 @@
       else if (f.kind === "cage") {
         // Turned to face the room from the canopy's front, centred on the booth.
         const sign = node(geo.cashier.geometry, f.x - f.hx + 0.22, 3.25, f.z - (geo.cashier.width - 0.24) / 2);
-        sign.rotation.y = -Math.PI / 2; S.addChild(environment, sign);
+        // (drawn over its board on Canvas 2D, whose faces are sorted whole)
+        sign.rotation.y = -Math.PI / 2; sign.depthBias = -1.4; S.addChild(environment, sign);
       }
     }
     S.addChild(environment, hall.root, statues.root);

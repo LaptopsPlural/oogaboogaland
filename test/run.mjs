@@ -44851,6 +44851,33 @@ const pokerChecks = (BL) => {
   }
   {
     const P = BL.pokerModels, L = P.CLUB_LIGHTS;
+    // Regression: the canopy's front shared the CASHIER signboard's plane, and the two flickered.
+    {
+      const C = BL.compactGeometry, hit = [], room = P.build();
+      const cage = P.FURNITURE.find(f => f.kind === "cage"), near = ([x, y, z]) => Math.abs(x - cage.x) <= cage.hx + 0.1 && Math.abs(z - cage.z) <= cage.hz + 0.1 && y > 0.02;
+      const check = (g, local) => {
+        const flats = [], cur = g.compactGeometry ? C.createCursor(g) : null;
+        for (let f = 0; f < g.faces.length; f++) {
+          const face = cur ? C.readFace(g, f, cur) : g.faces[f], pts = Array.from(face.i, i => [g.verts[i * 3], g.verts[i * 3 + 1], g.verts[i * 3 + 2]]);
+          if (!local && !pts.every(near)) continue;
+          const lo = [0, 1, 2].map(k => Math.min(...pts.map(q => q[k]))), hi = [0, 1, 2].map(k => Math.max(...pts.map(q => q[k]))), axis = [0, 1, 2].find(k => hi[k] - lo[k] < 1e-5);
+          // (the halves' own ends, back to back in the booth's middle, are never seen)
+          if (axis === undefined || pts.length !== 4 || !local && axis === 2 && Math.abs(lo[2] - cage.z) < 1e-4) continue;
+          const u = (axis + 1) % 3, v = (axis + 2) % 3, area = pts.reduce((n, q, k) => { const r = pts[(k + 1) % 4]; return n + q[u] * r[v] - r[u] * q[v]; }, 0);
+          // (whole rectangles only: a round piece's slices fill less than their bounds)
+          if (Math.abs(Math.abs(area) / 2 - (hi[u] - lo[u]) * (hi[v] - lo[v])) < 1e-5) flats.push({ axis, u, v, lo, hi, side: Math.sign(area), color: Array.from(face.color).join() });
+        }
+        for (let i = 0; i < flats.length; i++) for (let j = 0; j < i; j++) {
+          const a = flats[i], b = flats[j];
+          if (a.axis !== b.axis || a.side !== b.side || a.color === b.color || Math.abs(a.lo[a.axis] - b.lo[a.axis]) > 4e-4) continue;
+          const w = Math.min(a.hi[a.u], b.hi[a.u]) - Math.max(a.lo[a.u], b.lo[a.u]), h = Math.min(a.hi[a.v], b.hi[a.v]) - Math.max(a.lo[a.v], b.lo[a.v]);
+          if (w > 2e-3 && h > 2e-3) hit.push([["x", "y", "z"][a.axis], a.lo, a.hi, b.lo, b.hi].flat().map(n => typeof n === "number" ? +n.toFixed(3) : n).join(" "));
+        }
+      };
+      const walk = n => { if (n.geometry && !n.position.x && !n.position.z && n !== room.root) check(n.geometry, false); for (const c of n.children) if (c !== room.cashier.root) walk(c); };
+      walk(room.root); check(room.cashier.booth.geometry, true);
+      record("poker cashier: no two surfaces of the booth, its sign or what fills it lie in one plane, so nothing flickers", !hit.length, hit.length + " " + hit.slice(0, 12).join(" | "));
+    }
     record("poker furniture lights: Banana Club adds four after the room's, the bar's two, the cage's and the fountain's",
       L.length === 32 && L[0] === -10 && L[8] === 10 && L[16] === Math.fround(20.6) && L[17] === Math.fround(2.4) && L[19] === 7 &&
       L[24] === BL.pokerFountain.X && L[26] === BL.pokerFountain.Z && L[25] > 2.8 && L[27] === 6);
