@@ -3442,7 +3442,17 @@
       game.recordDonation(donation, counted && counted.exact);
       world.level = Math.min(BL.pile.MAX_BANANAS, world.level + (counted ? counted.exact : BL.game.bananasFor(donation.sats)));
     }, root: null, camera: null, input: null, debug: null,
-    agent: null, agentView: null, agentControls: null, agentHandoff: null, get inMotion() { return !!room; } });
+    agent: null, agentView: null, agentControls: null, agentHandoff: null, get inMotion() { return !!room; },
+    // A live table goes on in a hidden tab for someone playing at it, its dealer, chips, clock and sounds in step with
+    // the server's hand.
+    get runsHidden() { return !!panel && !!session?.live && !localTable(selected) && session.live.connection !== "failed" && seatTable >= 0 && !pendingStand && session.live.playing !== false; },
+    // Time this page never played (a frozen tab, a sleeping computer): the live tables are taken as they stand now,
+    // not played back from where they were.
+    skipped() {
+      if (!panel || !session?.live) return;
+      for (let i = 0; i < TABLE_N; i++) if (!localTable(i)) { forgetTable(i); snapshots[i] = null; if (session.show) session.show.hand[i] = -1; }
+      refresh();
+    } });
   // The room's few tips, where the title card had them: sitting down or opening a table at a chair, and what is played
   // here. Seated in 3D the table's own keys instead.
   scene.controlsHelp = touch => {

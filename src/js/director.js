@@ -772,6 +772,47 @@
   };
   const FRAME_ERRORS_MAX = 30;
   let frameErrors = 0;
+  // Longer than this with nothing stepped, and the scene is told its time was skipped (`skipped`).
+  const SKIPPED_MS = 2000;
+  const skipTime = (now) => { if (now - lastTime > SKIPPED_MS && active && !transition && active.skipped) active.skipped(); };
+  // A hidden page draws nothing, but a scene in a live game (`runsHidden`) is stepped on, HIDDEN_STEP_MS apart, by a
+  // worker's clock (hidden-clock-worker.js), or the page's own timer where there is none, which browsers slow down.
+  const HIDDEN_STEP_MS = 50;
+  let hiddenWorker = null, hiddenTimer = 0;
+  const stopHidden = () => {
+    clearInterval(hiddenTimer);
+    hiddenTimer = 0;
+    if (hiddenWorker) { hiddenWorker.onmessage = hiddenWorker.onerror = null; hiddenWorker.terminate(); }
+    hiddenWorker = null;
+  };
+  const stepHidden = () => {
+    if (!document.hidden || !active || transition || helpHeld && !active.runsBehindPanels || !active.runsHidden) return;
+    const now = performance.now();
+    skipTime(now);
+    let left = Math.min(SKIPPED_MS, now - lastTime) / 1e3;
+    lastTime = now;
+    try {
+      for (; left > 1e-4; left -= 0.1) {
+        const dt = Math.min(0.1, left);
+        sceneTime += dt;
+        active.update(dt, sceneTime);
+      }
+      frameErrors = 0;
+    } catch (error) { if (++frameErrors === 1) reportError(error); }
+  };
+  const startHidden = () => {
+    stopHidden();
+    if (!active || !("runsHidden" in active)) return;
+    const url = window.BL.hiddenClock && window.BL.hiddenClock.url;
+    const own = () => { stopHidden(); hiddenTimer = setInterval(stepHidden, HIDDEN_STEP_MS); };
+    if (!url || typeof Worker !== "function") { own(); return; }
+    try {
+      hiddenWorker = new Worker(url);
+      hiddenWorker.onmessage = stepHidden;
+      hiddenWorker.onerror = (event) => { event.preventDefault(); own(); };
+      hiddenWorker.postMessage(HIDDEN_STEP_MS);
+    } catch { own(); }
+  };
   const frame = (now) => {
     raf = window.requestAnimationFrame(frame);
     const interval = frameInterval();
@@ -783,6 +824,7 @@
     // A frame's timestamp is when it began, which can come before the `performance.now()` that the debug
     // `advance` just wrote into lastTime: a negative step would run the scene backwards.
     const dt = Math.max(0, Math.min(0.1, (now - lastTime) / 1e3));
+    skipTime(now);
     lastTime = now;
     // Only a displayed frame carries a real interval; `advance` must not tier. A step resizes the canvas, which
     // clears it, so it comes before this frame's draw: after it, the browser presented one black frame.
@@ -874,8 +916,13 @@
     if (document.hidden) {
       window.cancelAnimationFrame(raf);
       raf = 0;
-    } else if (!raf && (active || transition && transition.entering)) {
+      startHidden();
+      return;
+    }
+    stopHidden();
+    if (!raf && (active || transition && transition.entering)) {
       // The time away is no frame interval: the first one back would close a tier window as slow on its own.
+      skipTime(performance.now());
       lastTime = lastRender = performance.now();
       perf.frames = perf.total = perf.since = perf.bad = 0;
       raf = window.requestAnimationFrame(frame);
@@ -1272,6 +1319,7 @@
     document.removeEventListener("sheetchange", holdSheets);
     document.removeEventListener("pointerdown", focusWorld, true);
     document.removeEventListener("visibilitychange", onVisibility);
+    stopHidden();
     window.removeEventListener("online", checkVersion);
     positionDebug.removeEventListener("click", copyPositionDebug);
     try {

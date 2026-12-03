@@ -46,10 +46,15 @@
     };
     // The table version a move was sent at, until the server's state answers it (moved on, or `you.ack` refusing it).
     let link = null, selected = 0, last = null, failed = false, account = null, summaryTimer = 0, pending = -1;
+    // Seated and in the game: not watching from the chair, sitting out or leaving. Only then does a hidden page play on.
+    const playing = () => {
+      const you = last && last.you, seat = you && you.seat >= 0 ? last.game.seats[you.seat] : null;
+      return !!seat && !you.look && !you.standing && seat.state !== "sittingOut";
+    };
     const follow = i => {
       if (link) link.close();
       selected = i; last = null; pending = -1;
-      link = BL.gameNet.open("poker", `table-${i + 1}`, { state: msg => {
+      link = BL.gameNet.open("poker", `table-${i + 1}`, { keep: playing, state: msg => {
         const s = msg.s;
         if (!s || s.v !== 1 || s.table !== i) return;
         if (pending >= 0 && (s.game.version !== pending || s.you && s.you.ack === pending)) pending = -1;
@@ -132,6 +137,7 @@
       get buying() { return !!(last && last.you && last.you.buying); },
       get asked() { return !!(last && last.you && last.you.seat < 0 && last.you.pending); },
       get departing() { return !!(last && last.you && last.you.seat >= 0 && last.you.standing); },
+      get playing() { return playing(); },
       // The followed table's rules (`{ blinds, act, bots, hosted }`, worker/src/games/poker.js) and whether the visitor hosts it.
       get setup() { return last && last.setup || null; }, get host() { return !!(last && last.you && last.you.host); },
       get fairness() { return { phase: last ? fairOf(last.game.phase) : "idle" }; },

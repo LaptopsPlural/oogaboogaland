@@ -343,6 +343,8 @@ The scene contract, as `scene-lab.js` and `scene-hub.js` implement it:
 | `root`, `camera`, `input`, `debug` | set in `enter`; `input` and `debug` nulled in `leave` |
 | `agent`, `agentView`, `agentControls`, `agentHandoff` | the Agent hooks the director reads; the hub and lab set all four, the rally, drop and orbit only `agent` and `agentControls` |
 | `inMotion` | getter, true while the pile or fx animate; the governor keeps full rate for it even unfocused |
+| `runsHidden` | optional getter; while true a hidden tab goes on stepping this scene's `update` without drawing, 20 times a second, on `hidden-clock-worker.js`'s clock (staged by `scripts/distribution-clock.mjs`; the page's own slowed timer where there is none). The Ember Den uses it for a visitor seated and playing at a live table, so the dealer and the table sounds keep in step with the server |
+| `skipped()` | optional; over two seconds passed with nothing stepped (a hidden or frozen tab, a sleeping computer): take what is live as it stands now |
 | `warming` | optional getter, true for a frame the scene spent part of readying another behind a door; the quality auto-tier does not judge those frames |
 | `bootDeferred` | optional getter, read once at boot's ready: the share of its boot CPU the scene left for after its first paint (0 when none), added to the figure `tierFromBoot` judges so the deferral never starts a device a tier higher |
 | `cachesReleased()` | optional; the director has just dropped the builder caches another scene kept warm for this one (`keeps`), so what this scene holds for a quick return no longer applies (the Lightning Factory's `world.factoryKeep`) |
