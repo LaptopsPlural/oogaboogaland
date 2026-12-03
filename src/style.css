@@ -9886,14 +9886,14 @@ body[data-active-scene] :is(.world-clock, .world-block) {
 .sound-mixer[data-muted="true"] .sound-mixer-slab { opacity: 0.5; }
 .sound-mixer-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .sound-mixer-foot p { margin: 0; font-size: 10px; line-height: 1; white-space: nowrap; color: var(--accent-text); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
-:is(.sound-mixer, .hangar-sound) input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; }
-:is(.sound-mixer, .hangar-sound) input[type="range"]::-webkit-slider-runnable-track {
+:is(.sound-mixer, .hangar-sound, .den-page) input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; }
+:is(.sound-mixer, .hangar-sound, .den-page) input[type="range"]::-webkit-slider-runnable-track {
   height: 6px;
   border-radius: 3px;
   background: linear-gradient(to right, var(--accent) var(--fill, 100%), rgba(243, 239, 228, 0.16) var(--fill, 100%));
   box-shadow: inset 0 1px 0 rgba(0, 0, 0, 0.5);
 }
-:is(.sound-mixer, .hangar-sound) input[type="range"]::-webkit-slider-thumb {
+:is(.sound-mixer, .hangar-sound, .den-page) input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   width: 16px;
   height: 16px;
@@ -9903,9 +9903,9 @@ body[data-active-scene] :is(.world-clock, .world-block) {
   background: var(--paper);
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5);
 }
-:is(.sound-mixer, .hangar-sound) input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(243, 239, 228, 0.16); }
-:is(.sound-mixer, .hangar-sound) input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
-:is(.sound-mixer, .hangar-sound) input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--wood-edge); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
+:is(.sound-mixer, .hangar-sound, .den-page) input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: rgba(243, 239, 228, 0.16); }
+:is(.sound-mixer, .hangar-sound, .den-page) input[type="range"]::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+:is(.sound-mixer, .hangar-sound, .den-page) input[type="range"]::-moz-range-thumb { width: 12px; height: 12px; border: 2px solid var(--wood-edge); border-radius: 50%; background: var(--paper); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.5); }
 @media (max-width: 380px) {
   .sound-mixer-row { grid-template-columns: minmax(0, 1fr) 38px; gap: 0 10px; padding: 6px 0 2px; }
   .sound-mixer-row input[type="range"] { grid-row: 2; grid-column: 1 / -1; }
@@ -12524,7 +12524,7 @@ body[data-raid-mirror] #overlay {
 #poker button { color: var(--pk-text); background: color-mix(in srgb, var(--pk-text) 6%, transparent); border: 1px solid color-mix(in srgb, var(--pk-text) 16%, transparent); font-family: inherit; min-height: 44px; white-space: normal; border-radius: var(--ui-r-btn); box-shadow: none; }
 #poker button[aria-pressed="true"] { color: var(--ui-on-text); background: var(--ui-on-face); border-color: var(--ui-on); box-shadow: var(--ui-on-ring); }
 #poker button[aria-pressed="true"], .poker-tab-body button[aria-pressed="true"] { position: relative; }
-#poker button[aria-pressed="true"]::before, .poker-tab-body button[aria-pressed="true"]::before { content: ""; position: absolute; top: -4px; left: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--ui-on); box-shadow: 0 0 0 2px #0f1211; }
+#poker button[aria-pressed="true"]::before, :is(.poker-tab-body, .den-page) button[aria-pressed="true"]::before { content: ""; position: absolute; top: -4px; left: -4px; width: 9px; height: 9px; border-radius: 50%; background: var(--ui-on); box-shadow: 0 0 0 2px #0f1211; }
 #poker button:focus-visible, #poker input:focus-visible, #poker summary:focus-visible, #poker select:focus-visible { outline: 3px solid var(--pk-bright); outline-offset: 3px; }
 #poker button:disabled { cursor: default; opacity: 0.45; }
 /* Seated in 3D (#959, poker-seated.js): the game's HUD pinned to the screen's corners, off the board, the pot, the dealer,
@@ -12809,6 +12809,75 @@ body[data-raid-mirror] #overlay {
 /* Leaving (the leave dialogs' Leave, the seat's Stand up) is an outline in red: easy to find, never the loudest thing. */
 #poker dialog:is(.poker-leave, .poker-sheet) :is([data-poker="confirm-leave"], [data-poker="room-confirm"]) { color: #ffb4a6; background: transparent; border-color: #e5533d99; }
 #poker dialog:is(.poker-leave, .poker-sheet) :is([data-poker="confirm-leave"], [data-poker="room-confirm"]):not(:disabled):hover { background: #e5533d1f; border-color: #e5533d; }
+/* The Ember Den tab's pages (poker-den.js): the tables, the visitor's seat, how to play and their settings, one at a time. */
+.den-nav { display: flex; gap: 3px; margin: 0; padding: 3px; border-radius: var(--ui-r-btn); background: #1b1713; }
+.den-nav button { flex: 1 1 auto; min-height: 36px; padding: 4px 6px; border: 0; border-radius: var(--ui-r-in); background: none; color: #cfc6b4; font: 700 12px var(--ui-font); white-space: nowrap; cursor: pointer; }
+.den-nav button[hidden] { display: none; }
+.den-nav button:hover { color: #fff; }
+.den-nav button[aria-selected="true"] { color: var(--ui-on-text); background: var(--ui-on-face); box-shadow: inset 0 0 0 1px var(--ui-on); }
+#poker-panel > [data-den-page] { display: none; }
+#poker-panel[data-den="tables"] > [data-den-page="tables"], #poker-panel[data-den="seat"] > [data-den-page="seat"], #poker-panel[data-den="help"] > [data-den-page="help"], #poker-panel[data-den="settings"] > [data-den-page="settings"] { display: grid; }
+.den-page { grid-auto-rows: max-content; align-content: start; gap: 10px; padding: 12px; color: #ece9e2; font: 500 13px/1.45 var(--ui-font); }
+.den-page p { margin: 0; }
+.den-page h3 { margin: 6px 0 -2px; font-size: 10px; font-weight: 750; letter-spacing: 0.1em; text-transform: uppercase; color: #a9a59c; }
+.den-page button { min-height: 40px; padding: 6px 12px; border: 1px solid #ffffff26; border-radius: var(--ui-r-btn); background: #ffffff0f; color: #ece9e2; font: 700 12px var(--ui-font); cursor: pointer; }
+.den-page button:not(:disabled):hover { background: #ffffff1a; border-color: #ffffff4d; }
+.den-page button:disabled { cursor: default; opacity: 0.45; }
+.den-page button[hidden] { display: none; }
+.den-page button[aria-pressed="true"] { position: relative; color: var(--ui-on-text); background: var(--ui-on-face); border-color: var(--ui-on); box-shadow: var(--ui-on-ring); }
+.den-page button.poker-primary, .den-page button.poker-primary:not(:disabled):hover { color: var(--pk-ink); background: linear-gradient(120deg, var(--pk-bright), var(--pk-accent)); border-color: var(--pk-bright); }
+:is(.den-nav, .den-page) :is(button, input):focus-visible { outline: 2px solid var(--pk-bright); outline-offset: 2px; }
+.den-page .den-play { display: block; height: auto; padding: 10px 14px; text-align: left; }
+.den-play b, .den-play small { display: block; line-height: 1.35; }
+.den-play b { font-size: 16px; }
+.den-play small { font-size: 12px; font-weight: 500; }
+.den-list, .den-people, .den-hands { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.den-list:empty { display: none; }
+.den-table { border: 1px solid #ffffff14; border-radius: var(--ui-r-btn); background: #ffffff0a; }
+.den-table.yours { border-color: var(--ui-on); }
+.den-page .den-row { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 7px 10px 7px 8px; border: 0; background: none; text-align: left; }
+.den-no { display: grid; place-items: center; width: 32px; height: 32px; border: 2px solid #0006; border-radius: 50%; color: #fff; font-size: 13px; }
+.den-words b { display: block; font-size: 13.5px; color: #fff; }
+.den-words small { font-size: 11.5px; font-weight: 500; color: #b4b1a8; }
+.den-side { display: flex; font-size: 12px; color: var(--pk-accent); white-space: nowrap; }
+.den-page canvas, .den-ooga { width: 28px; height: 28px; border-radius: 50%; background: #2a2c2a; image-rendering: pixelated; }
+.den-ooga { display: grid; place-items: center; }
+.den-ooga svg { width: 14px; height: auto; }
+.den-side > canvas, .den-side > .den-ooga { border: 2px solid #171816; }
+.den-side > * + * { margin-left: -8px; }
+.den-more { display: grid; gap: 10px; padding: 2px 10px 10px; }
+.den-more[hidden] { display: none; }
+.den-more p { font-size: 12px; color: #b4b1a8; }
+.den-people { gap: 4px; }
+.den-people li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 9px; font-weight: 600; overflow-wrap: anywhere; }
+.den-people b { color: var(--pk-accent); font-variant-numeric: tabular-nums; }
+.den-acts { display: flex; gap: 8px; }
+.den-acts button { flex: 1; }
+.den-group { border: 1px solid #ffffff14; border-radius: var(--ui-r-btn); background: #ffffff0a; padding: 2px 12px; }
+.den-set { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; font-weight: 550; }
+.den-set + .den-set { border-top: 1px solid #ffffff12; }
+.den-page :is(.den-pick, .poker-chip-styles) { display: flex; gap: 6px; margin: 0; }
+.den-page :is(.den-pick, .poker-chip-styles) button { min-width: 38px; min-height: 32px; padding: 3px 10px; }
+.den-set input[type="checkbox"] { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 38px; height: 22px; margin: 0; border-radius: var(--ui-r-pill); background: #ffffff2b; cursor: pointer; transition: background 0.12s; }
+.den-set input[type="checkbox"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.12s; }
+.den-set input[type="checkbox"]:checked { background: var(--ui-on); }
+.den-set input[type="checkbox"]:checked::after { transform: translateX(16px); }
+.den-set input[type="range"] { width: 130px; }
+.den-moves { display: grid; gap: 5px; margin: 0; }
+.den-moves div { display: grid; grid-template-columns: 56px 1fr; gap: 8px; }
+.den-moves dt { font-weight: 750; color: var(--pk-accent); }
+.den-moves dd { margin: 0; }
+.den-hands li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+.den-hands b, .den-hands small { display: block; }
+.den-hands small { font-size: 11px; color: #b4b1a8; }
+.den-hands .poker-players-five { display: grid; grid-template-columns: repeat(5, 26px); gap: 3px; }
+.den-hands .poker-seated-card { box-sizing: border-box; width: 26px; }
+/* Tall enough for every table, until the visitor sizes the panel themselves. */
+.sheet[data-dock="right"][data-sized="false"]:has(#poker-panel:not([hidden])) { height: 740px; }
+.poker-sheet-content > .den-page { display: grid; margin: 0; padding: 12px 0 20px; border: 0; background: none; box-shadow: none; }
+#poker[data-seated-hud] .poker-sheet :is(.poker-mode-picker, .poker-mode-note, .poker-lobby-options), .poker-tab-tools-body :is(.poker-mode-picker, .poker-mode-note, .poker-lobby-options, details.poker-rules) { display: none; }
+body[data-poker-suits] .poker-seated-card[data-suit="♦"], body[data-poker-suits] .poker-card[data-suit="♦"] { color: #1f5fae; }
+body[data-poker-suits] .poker-seated-card[data-suit="♣"], body[data-poker-suits] .poker-card[data-suit="♣"] { color: #1d7a45; }
 /* The Ember Den tab (#poker-panel, poker-seated.js): the table's facts, the views and the seat's options, in the sheet
    while seated in 3D, with the poker emotes as its always-shown row. Its groups are named over their buttons. */
 .poker-tab-body { display: grid; align-content: start; gap: 14px; padding: 12px; color: var(--pk-text); font-family: var(--ui-font); }
@@ -12817,11 +12886,11 @@ body[data-raid-mirror] #overlay {
 .poker-tab-body .poker-seated-info p { margin: 0; }
 .poker-tab-body .poker-seated-head { font-size: 15px; font-weight: 750; color: var(--pk-bright); white-space: normal; }
 .poker-seated-head [data-seated="blinds"] { font-weight: 600; color: var(--pk-text); }
-.poker-tab-body .poker-seated-corner { display: grid; gap: 14px; }
-.poker-tab-body :is(.poker-seated-views, .poker-seated-tools) { position: static; display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 6px; }
+.poker-tab-body .poker-seated-corner { display: grid; grid-template-columns: 2fr 1fr; gap: 6px; }
+.poker-tab-body :is(.poker-seated-views, .poker-seated-tools) { position: static; display: grid; grid-template-columns: repeat(auto-fit, minmax(80px, 1fr)); gap: 6px; }
 .poker-tab-body :is(.poker-seated-views, .poker-seated-tools)::before { grid-column: 1 / -1; font-size: 9px; font-weight: 750; letter-spacing: 0.1em; text-transform: uppercase; color: var(--pk-muted); }
 .poker-tab-body .poker-seated-views::before { content: "View"; }
-.poker-tab-body .poker-seated-tools::before { content: "Your seat"; }
+.poker-tab-body .poker-seated-tools::before { content: "Your cards"; }
 /* Dark glass: quiet translucent buttons; one switched on gets a green ring and a dot, so its state never rests on colour
    alone; Stand up, which leaves the table, an outline in red, easy to find without outshouting the rest. */
 .poker-tab-body button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 4px 10px; color: #e9e4d6; background: #ffffff0f; border: 1px solid #ffffff26; border-radius: var(--ui-r-btn); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
@@ -16643,11 +16712,6 @@ dialog.poker-chips > p:empty { display:none; }
    and panes, which keep their contents and take the tab's look. */
 .poker-tab-tools { display: grid; gap: 12px; }
 .poker-tab-tools[hidden] { display: none; }
-.poker-tab-tools-head { display: flex; align-items: center; gap: 10px; }
-.poker-tab-tools-head h3 { margin: 0; font-size: 15px; font-weight: 750; color: var(--pk-bright); }
-.poker-tab-body .poker-tab-tools-head button { padding: 4px 12px; font-size: 12px; }
-.poker-tab-open { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.poker-tab-open[hidden] { display: none; }
 .poker-tab-tools-body .poker-bots { margin: 4px 0 8px; }
 .poker-tab-tools-body { display: grid; gap: 12px; font-size: 11px; line-height: 1.4; color: var(--pk-text); }
 .poker-tab-tools-body .poker-sheet-nav { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -16667,4 +16731,3 @@ dialog.poker-chips > p:empty { display:none; }
 .poker-tab-tools-body input[type="checkbox"] { accent-color: #4fd08f; }
 .poker-tab-tools-body label { display: flex; align-items: center; gap: 6px; }
 /* In the Ember Den tab the seat's own Auto deal button stands for it, so Table tools leaves its checkbox out there. */
-.poker-tab-tools-body label:has([data-poker-option="auto"]) { display: none; }

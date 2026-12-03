@@ -801,7 +801,7 @@ const create = (now, env, name = "") => {
         const o = !x.bot ? personAt(x.id) : null;
         return { name: x.name, bot: x.bot, style: o && o.style >= 0 ? o.style : x.style, stack: x.stack, roundBet: x.roundBet, totalBet: x.totalBet, inHand: x.inHand, folded: x.folded };
       });
-      return { v: 1, table: index, hand: s.hand, phase: s.phase, pot: s.pot, board: s.board, seats, people: seated, free, watching: connected, at };
+      return { v: 1, table: index, hand: s.hand, phase: s.phase, pot: s.pot, board: s.board, blinds: s.blinds, seats, people: seated, free, watching: connected, at };
     },
     /** What the Inspector shows of a table: never a card. */
     inspect() {

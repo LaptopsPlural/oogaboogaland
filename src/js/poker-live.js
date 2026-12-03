@@ -19,6 +19,7 @@
     if (!s || !Array.isArray(s.seats) || s.seats.length !== snap.seats.length) return { ...snap, fairPhase: "idle" };
     snap.phase = typeof s.phase === "string" ? s.phase : "waiting"; snap.hand = Number(s.hand) || 0; snap.pot = Number(s.pot) || 0;
     snap.board = Array.isArray(s.board) ? s.board.slice(0, 5) : [];
+    if (Array.isArray(s.blinds) && s.blinds.length === 2 && s.blinds.every(b => b > 0)) snap.blinds = s.blinds.map(Number);
     snap.seats = s.seats.map((x, k) => x ? { id: x.bot ? BL.pokerCarry.botId(i, k) : `seat-${k}`, name: String(x.name), bot: !!x.bot, style: Number.isInteger(x.style) ? x.style : 0, stack: Number(x.stack) || 0,
       inHand: !!x.inHand, folded: !!x.folded, roundBet: Number(x.roundBet) || 0, totalBet: Number(x.totalBet) || 0, lastAction: "", cards: x.inHand ? [null, null] : [] } : null);
     return { ...snap, fairPhase: fairOf(snap.phase) };

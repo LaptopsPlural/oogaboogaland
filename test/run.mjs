@@ -39507,6 +39507,28 @@ scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [
   record("poker lighting: three chandeliers light in order, hold into the last second, and clear on time", show.stages.join() === "4,6,7,7,0" && show.dark, JSON.stringify(show));
   record("poker lighting: reduced motion lights all three fixtures together and ends on time", show.calm === 7 && show.end === 0, JSON.stringify(show));
 } }, pokerSitStep] });
+// The Ember Den tab, as someone first walking in meets it (poker-den.js).
+const pokerDenStep = { name: "poker den tab", why: "playthrough: the Ember Den tab stands open from the door with every table, Play now seats the visitor, and their settings change the cards and amounts they read", run: async b => {
+  const r = await b.evaluate(`(() => {
+    const B = __ooga, panel = document.getElementById("poker-panel"), press = q => panel.querySelector(q).click();
+    BL.sheet.selectTab("poker"); B.advance(1 / 30, 1 / 30);
+    const first = { tab: !document.getElementById("poker-tab").hidden, page: panel.dataset.den, tables: panel.querySelectorAll(".den-table").length };
+    press('[data-den="play"]'); B.advance(1 / 30, 1 / 30);
+    document.querySelector('[data-poker="rules-done"]').click(); B.advance(10, 0.2);
+    const seat = { page: panel.dataset.den, shown: document.body.hasAttribute("data-poker-seated-3d"), list: document.querySelector(".poker-players-row:not([hidden]) .poker-players-chips b").textContent };
+    // The panes' own tabs (one that throws dirties the console), and a card on the page as the suits change under it.
+    for (const tool of panel.querySelectorAll(".poker-tab-tools [data-sheet]")) tool.click();
+    const diamond = document.body.appendChild(BL.pokerCards.svg(14)), inkOf = () => diamond.querySelector("[data-ink]").getAttribute("fill"), red = inkOf();
+    press('[data-pref="blinds"][value="1"]'); press('[data-pref="suits"][value="1"]'); B.advance(1 / 30, 1 / 30);
+    const blue = inkOf(); diamond.remove();
+    const heart = BL.pokerCards.geometry(0).faces.find(f => f.suit).color.slice(), mine = { list: document.querySelector(".poker-players-row:not([hidden]) .poker-players-chips b").textContent };
+    press('[data-pref="blinds"][value="0"]'); press('[data-pref="suits"][value="0"]'); B.advance(1 / 30, 1 / 30);
+    return { first, seat, mine, inked: red !== blue, repainted: BL.pokerCards.geometry(0).faces.find(f => f.suit).color.some((v, k) => v !== heart[k]), count: BL.pokerRules.TABLES };
+  })()`);
+  record("poker den: the tab is there from the door with every table, Play now seats the visitor and turns it to their seat, and four suit colours and amounts in blinds take effect at once", r.first.tab && r.first.page === "tables" && r.first.tables === r.count
+    && r.seat.page === "seat" && r.seat.shown && !r.seat.list.includes("BB") && r.mine.list.includes("BB") && r.repainted && r.inked, JSON.stringify(r));
+} };
+scene("poker", { label: "den tab", query: "character=portlandhodl", steps: [pokerDenStep] });
 scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640}, steps: [{ name: "Canvas bookshelf opening", why: "regression: closed chapel doors occlude the nave and opening them has a bounded texture draw cost", run: async b => {
   const result=await b.evaluate(`(()=>{
     const B=__ooga,D=BL.scenes.poker.debug,P=D.poker,door=P.salons.targets[0].position;

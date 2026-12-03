@@ -505,12 +505,40 @@
       <button type="button" class="sheet-expand" id="sheet-expand" data-dir="up" aria-label="Open panel" title="Open panel"><svg viewBox="0 0 12 12" aria-hidden="true" focusable="false"><path d="M2 6l4-4 4 4M2 10.5l4-4 4 4" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
       <div class="sheet-body">
       <div class="sheet-content">
-      <!-- Seated at an Ember Den table in 3D: the seat's controls (poker-seated.js moves its four groups in here). -->
+      <!-- The Ember Den tab (poker-den.js): the tables, the visitor's seat (poker-seated.js moves its groups into it), how to play, and settings. -->
       <section class="panel poker-tab" data-panel="poker" id="poker-panel" role="tabpanel" aria-labelledby="poker-tab" hidden>
         <header class="panel-title">
           <h2><span data-sign>Ember Den</span></h2>
         </header>
-        <div class="slab poker-tab-body" data-poker-tab="body"></div>
+        <div class="den-nav" role="tablist" aria-label="Ember Den">
+          <button type="button" role="tab" data-den="seat" hidden>My seat</button><button type="button" role="tab" data-den="tables" aria-selected="true">Tables</button><button type="button" role="tab" data-den="help">How to play</button><button type="button" role="tab" data-den="settings">Settings</button>
+        </div>
+        <div class="slab den-page" data-den-page="tables" role="tabpanel" aria-label="Tables">
+          <button type="button" class="poker-primary den-play" data-den="play"><b></b><small></small></button>
+          <button type="button" class="den-login" data-action="account-login" hidden>Sign in to play with people</button>
+          <h3 hidden>People playing</h3><ul class="den-list"></ul>
+          <h3 hidden>Open tables</h3><ul class="den-list"></ul>
+          <button type="button" data-den="chips">Chips and leaderboard</button>
+        </div>
+        <div class="slab poker-tab-body" data-den-page="seat" data-poker-tab="body" role="tabpanel" aria-label="My seat"></div>
+        <div class="slab den-page" data-den-page="help" role="tabpanel" aria-label="How to play">
+          <p>You get two cards only you can see. Five more are shared on the table. The best five-card hand wins the pot, or the last player left if everyone else folds.</p>
+          <h3>Your turn</h3>
+          <dl class="den-moves"><div><dt>Check</dt><dd>Pass for free, when nobody has bet</dd></div><div><dt>Call</dt><dd>Match the bet to stay in</dd></div><div><dt>Raise</dt><dd>Bet more, so others must match it</dd></div><div><dt>Fold</dt><dd>Give up this hand</dd></div></dl>
+          <h3>Hands, best first</h3>
+          <ol class="den-hands"></ol>
+          <p>Chips are free and have no cash value. Run out and the cashier tops you up to 1,000.</p>
+        </div>
+        <div class="slab den-page" data-den-page="settings" role="tabpanel" aria-label="Settings">
+          <h3>View</h3>
+          <div class="den-group"><label class="den-set"><span>Names over players</span><input type="checkbox" data-pref="names"></label><div class="den-set" role="group" aria-label="Player list size"><span>Player list</span><span class="den-pick"><button type="button" data-den-size="1" aria-label="Small">S</button><button type="button" data-den-size="1.25" aria-label="Medium">M</button><button type="button" data-den-size="1.5" aria-label="Large">L</button></span></div></div>
+          <h3>Cards and chips</h3>
+          <div class="den-group"><div class="den-set" role="group" aria-label="Suit colours"><span>Suit colours</span><span class="den-pick"><button type="button" data-pref="suits" value="0">2</button><button type="button" data-pref="suits" value="1">4</button></span></div><div class="den-set" role="group" aria-label="Show bets in"><span>Show bets in</span><span class="den-pick"><button type="button" data-pref="blinds" value="0">Chips</button><button type="button" data-pref="blinds" value="1">Blinds</button></span></div><div class="den-set"><span>My chip stacks</span><div class="poker-chip-styles" role="group" aria-label="How your chips stack"><button type="button" data-poker-chips="0" aria-pressed="false" aria-label="Five stacks" title="Five stacks">5</button><button type="button" data-poker-chips="1" aria-pressed="false" aria-label="Two towers" title="Two towers">2</button><button type="button" data-poker-chips="2" aria-pressed="false" aria-label="One tower" title="One tower">1</button></div></div></div>
+          <h3>Play</h3>
+          <div class="den-group"><label class="den-set"><span>Refill when I'm out of chips</span><input type="checkbox" data-poker-option="refill"></label><label class="den-set"><span>Deal the next practice hand</span><input type="checkbox" data-poker-option="auto" checked></label></div>
+          <h3>Sound</h3>
+          <div class="den-group"><label class="den-set"><span>Table sounds</span><input type="checkbox" data-poker-option="sound"></label><label class="den-set"><span>Table volume</span><input type="range" min="0" max="100" step="5" data-den-level="poker"></label><label class="den-set"><span>Music volume</span><input type="range" min="0" max="100" step="5" data-den-level="music"></label><label class="den-set"><span>Hear spectators nearby</span><input type="checkbox" data-poker-option="rail" checked></label></div>
+        </div>
       </section>
       <section class="panel" data-panel="roster" id="roster-panel" role="tabpanel" aria-labelledby="sheet-toggle">
         <!-- The title, Sorted by and the list (#roster) are built here by roster-panel.js, shared with Ooga Chat. -->
@@ -2122,7 +2150,7 @@
         <nav class="poker-sheet-nav" aria-label="Table tools"><button type="button" data-sheet="history">Hand history</button><button type="button" data-sheet="options">Options</button></nav>
         <p class="poker-sheet-turn" data-poker="sheet-turn" hidden><span data-poker="sheet-turn-label" role="status"></span><span data-poker="sheet-clock"></span></p>
         <section data-table-pane="history" hidden><div class="poker-activity"><h4>This hand</h4><div class="poker-log" data-poker="log" aria-label="Public action history">Take a seat to get started.</div></div><details class="poker-history"><summary>Recent hands</summary><ol data-poker="history"></ol></details></section>
-        <section data-table-pane="options" hidden><div class="poker-rail-title"><span class="poker-kicker">AT THE TABLE</span><span data-poker="seat-count">0 / 9</span></div><dl class="poker-table-facts"><div><dt>Blinds</dt><dd data-poker="blinds">5 / 10</dd></div><div data-poker="act-fact" hidden><dt>Time to act</dt><dd data-poker="act">15s</dd></div><div><dt>Starting stack</dt><dd data-poker="stack-fact">1,000</dd></div><div><dt>Hand</dt><dd data-poker="hand-number">—</dd></div></dl><p><span data-poker="voice-label">Table voice</span></p><div class="poker-table-footer"><div><div class="poker-preferences"><label><input type="checkbox" data-poker-option="auto" checked>Auto deal in practice</label><label><input type="checkbox" data-poker-option="refill">Auto refill</label><label><input type="checkbox" data-poker-option="sound">Table sounds</label><label><input type="checkbox" data-poker-option="rail" checked>Hear spectators nearby</label><div class="poker-chip-styles" role="group" aria-label="How your chips stack"><span>Chip stacks</span><button type="button" data-poker-chips="0" aria-pressed="false" aria-label="Five stacks" title="Five stacks">5</button><button type="button" data-poker-chips="1" aria-pressed="false" aria-label="Two towers" title="Two towers">2</button><button type="button" data-poker-chips="2" aria-pressed="false" aria-label="One tower" title="One tower">1</button></div></div><div class="poker-buttons"><button type="button" data-poker="pause" data-poker-action="pause" aria-pressed="false">Pause practice</button><button type="button" data-poker="stand" data-poker-action="stand" hidden>Leave seat</button></div></div>
+        <section data-table-pane="options" hidden><div class="poker-rail-title"><span class="poker-kicker">AT THE TABLE</span><span data-poker="seat-count">0 / 9</span></div><dl class="poker-table-facts"><div><dt>Blinds</dt><dd data-poker="blinds">5 / 10</dd></div><div data-poker="act-fact" hidden><dt>Time to act</dt><dd data-poker="act">15s</dd></div><div><dt>Starting stack</dt><dd data-poker="stack-fact">1,000</dd></div><div><dt>Hand</dt><dd data-poker="hand-number">—</dd></div></dl><p><span data-poker="voice-label">Table voice</span></p><div class="poker-table-footer"><div><div class="poker-buttons"><button type="button" data-poker="pause" data-poker-action="pause" aria-pressed="false">Pause practice</button><button type="button" data-poker="stand" data-poker-action="stand" hidden>Leave seat</button></div></div>
 
         <div class="poker-mode-picker" aria-label="Choose how to play">
           <button class="poker-primary" type="button" data-poker-action="quick"><span>Play a practice hand</span><small>Take a seat with computer opponents</small></button>
@@ -3098,6 +3126,8 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-games.js" data-defer="poker"></script>
   <script src="js/poker-cashier.js" data-defer="poker"></script>
   <script src="js/poker-chips-board.js" data-defer="poker"></script>
+  <script src="js/poker-prefs.js" data-defer="poker"></script>
+  <script src="js/poker-den.js" data-defer="poker"></script>
   <script src="js/poker-ice-map.js" data-defer="poker"></script>
   <script src="js/poker-ice.js" data-defer="poker"></script>
   <script src="js/poker-club.js" data-defer="poker"></script>

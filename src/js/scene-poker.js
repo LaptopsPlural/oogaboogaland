@@ -366,7 +366,7 @@
     highLightCount = offset / 8;
   };
   let salons = null, salon = -1, telescope = null, byScope = false, photo = null, terraceScope = null, updateWall = null, shownWins = null, nextMorningCheck = 0;
-  let tablePrompt, tableQuestion, tableSit, tableOpenKey, offeredTable = -1, passedTable = -1, roomLeave = null, chipsBoard = null, roomFocus = null, roomCanvas = null;
+  let tablePrompt, tableQuestion, tableSit, tableOpenKey, offeredTable = -1, passedTable = -1, roomLeave = null, chipsBoard = null, den = null, roomFocus = null, roomCanvas = null;
   let wantTerracePack = true, liftRide = null, atClub = false, promenade = false;
   // The secret way's arrival in Cold Storage (`ctx.place === "cold-storage"`): `tubeRise` seconds left of the Ooga's rise
   // from `TUBE_DEPTH` under the floor, the view held on the floor meanwhile; `tubeFx` the frost and whoosh still owed to
@@ -1196,7 +1196,7 @@
     if (back3d) back3d.hidden = !atOwnTable();
     if (!shown || !s) return;
     const own = s.seats.findIndex(p => p?.id === HERO), me = s.seats[own];
-    seatedUi.update(s, own, selected, { autoDeal: session.autoDeal[selected], live: !!session.live, labels: true, held: !!session.paused || pendingStand,
+    seatedUi.update(s, own, selected, { autoDeal: session.autoDeal[selected], live: !!session.live, labels: BL.pokerPrefs.state.names, held: !!session.paused || pendingStand,
       dealing: seatDealing = seatTable >= 0 && room.tables[seatTable].deal.dealing,
       pre: preAction && seatTable === selected ? preAction.kind : "", preAmount: preAction ? preAction.amount : 0,
       claim: claim < 0 || own >= 0 ? "" : session.live?.connected ? "seat" : "connect", looking: !!session.live?.looking && own >= 0,
@@ -1950,6 +1950,7 @@
     panel.setPre(preAction && seatTable === selected ? preAction.kind : "");
     shownCountdown = null;
     refreshSeated();
+    den?.update({ seat: pendingStand ? -1 : seatTable, me: HERO, ooga: avatar ? avatar.traits.name : "", live: !!session.live });
   };
   const refresh = (force = false) => {
     for (let i = 0; i < TABLE_N; i++) if (force || !snapshots[i] || room.tables[i].version !== session.tables[i].version) syncTable(i);
@@ -2098,6 +2099,19 @@
         showTablePrompt(index);
         if (name === "open-nearby") select(index);
       }
+      return;
+    }
+    if (name === "redraw") { updatePanel(); return; }
+    // From the Ember Den tab: a table to watch, or its first open chair.
+    if (name === "den-watch") { select(value); return; }
+    if (name === "den-sit") {
+      const j = snapshots[value] ? snapshots[value].seats.findIndex((p, k) => !p && !npcAt(value, k)) : -1;
+      if (j < 0) { hud.toast("No open seat there right now."); return; }
+      if (leavingSeat()) { hud.toast("You're still leaving your last seat. Try again after this hand."); return; }
+      passedTable = value;
+      if (BL.pokerLive.hosted() && seatTable < 0) { claimSeat(value * 9 + j); return; }
+      select(value);
+      if (selected === value) action("seat", j);
       return;
     }
     // Y at an empty chair the visitor faces: that table, that chair.
@@ -2677,7 +2691,8 @@
     const tubeArrival = tubeStart && seatTable < 0;
     if (!tubeArrival && (ctx.from === "bifrost" || !game.state.emberDen.visits)) game.recordDen("visit");
     root = S.createNode(); camera = S.createCamera({ fov: 55, near: 0.2, far: FAR });
-    hud = BL.hud.create({ signal: ctx.signal, roster: BL.contributors.activeRoster });
+    // (the Ember Den tab stands open from the door, so Escape is the room's unless the visitor is in the panel)
+    hud = BL.hud.create({ signal: ctx.signal, roster: BL.contributors.activeRoster, escapeHeld: () => BL.sheet.visible(document.getElementById("poker-panel")) });
     tablePrompt=document.querySelector('[data-poker="approach"]');tablePrompt.hidden=true;
     tableQuestion=document.getElementById("poker-approach-title");offeredTable=passedTable=offeredChair=-1;
     tableSit=tablePrompt.querySelector('[data-poker-action="sit-chair"]');tableOpenKey=tablePrompt.querySelector('[data-poker-action="open-nearby"] .poker-open-key');tableSit.hidden=true;tableOpenKey.hidden=false;wantTerracePack=true;
@@ -2925,12 +2940,14 @@
     if (seatTable >= 0 && !pendingStand) sit(session.tables[seatTable].snapshot().seats.findIndex(s => s?.id === HERO));
     while (faces.length < BL.pokerRules.SEATS) { const f = { key: "", cave: null, tag: null, paint: canvas => BL.hud.renderFaceIcon(canvas, f.cave, null, 96) }; faces.push(f); }
     panel = BL.pokerHud.create(action, faceFor, emote, hud, npcAt); panel.setDealer(room.tables[0].agent);
-    seatedUi = BL.pokerSeated.create({ act: action, emote, shuffle: toggleShuffle, setView: setSeatView, peek: () => {}, stand: () => panel.requestWalk(), tools: (host, kind) => host ? panel.dockTools(host, kind) : panel.undockTools(), canvas: ctx.canvas, hud, faceFor, personAt });
+    seatedUi = BL.pokerSeated.create({ act: action, emote, shuffle: toggleShuffle, setView: setSeatView, seat: on => den?.seated(on), peek: () => {}, stand: () => panel.requestWalk(), tools: (host, kind) => host ? panel.dockTools(host, kind) : panel.undockTools(), canvas: ctx.canvas, hud, faceFor, personAt });
     lineTimer = timerNode(seatedUi.paintTimer().canvas); S.addChild(root, lineTimer);
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
     roomLeave.addEventListener("click", onRoomLeave); roomLeave.addEventListener("close", roomLeaveClosed);
     hud.dismissOutside(roomLeave, () => roomLeave.close());
     chipsBoard = BL.pokerChipsBoard.create(hud);
+    den = BL.pokerDen.create({ action, hud, room: presented, resize: k => seatedUi.size(k), recolor: geometry => renderer.releaseGeometry(geometry) });
+    den.seated(seatedUi.shown);
     Themes.light(renderOpts, renderer.kind);
     if (salon===0) Object.assign(renderOpts,loungeFill);
     installHallLamps();
@@ -3500,7 +3517,7 @@
     roomLeave.removeEventListener("close", roomLeaveClosed); roomLeave.removeEventListener("click", onRoomLeave);
     if (roomLeave.open) roomLeave.close();
     roomLeave = roomFocus = roomCanvas = null;
-    chipsBoard.dispose(); chipsBoard = null;
+    chipsBoard.dispose(); den.dispose(); chipsBoard = den = null;
     people.dispose(); fx.dispose(); pilot.dispose();
     for (const n of targets) input.remove(n); targets.length = 0;
     mirror.phase.dispose(); mirror.body.dispose(); mirror.glass.mirrorRipples = null;

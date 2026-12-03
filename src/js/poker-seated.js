@@ -50,9 +50,10 @@
   // `emote(id)` sends an emote and answers whether it went; `shuffle()` starts or stops the visitor's chip shuffle
   // (poker-chip-shuffle.js) from the emote row's first button; `setView(mode)` asks the scene for a view; `peek(on)` sets
   // the visitor's peek; `canvas` is the 3D canvas, where a press on the visitor's own cards peeks while it is held.
+  // `seat(on)` hears the visitor sit down and stand up (the Ember Den tab turns to their seat).
   // The emote row's scrolling, wired on the first visit and kept with the row for the page life.
   let rowScroll = null;
-  const create = ({ act, emote, shuffle, setView, peek, stand, tools, canvas, hud, faceFor = null, personAt = null }) => {
+  const create = ({ act, emote, shuffle, setView, peek, stand, seat, tools, canvas, hud, faceFor = null, personAt = null }) => {
     const el = document.querySelector('[data-seated="root"]');
     // What is glanced at now and then lives in the side sheet's Ember Den tab (index.html `#poker-panel`, which sheet.js
     // offers while this shows): the table's facts, the views and the table options, moved there once for the page life.
@@ -65,24 +66,13 @@
       const own = el.querySelector(".poker-seated-own"), turnLine = el.querySelector('[data-seated="turn"]');
       if (own && turnLine) own.prepend(turnLine);
       for (const part of ["info", "corner"]) { const n = el.querySelector(".poker-seated-" + part); if (n) pane.appendChild(n); }
-      // Hand history and Options (chip style, pause, practice or live tables and, at a practice table, its computer
-      // opponents) open from the tab's top, so the visitor never has to leave the first person for them; Stand up stands
-      // beside Sit out with the seat's own options.
+      // Under the seat's own controls, the hand history and the table's options (poker-hud.js `dockTools`).
       const stand = pane.querySelector('[data-seated-act="stand"]'), group = pane.querySelector(".poker-seated-tools"), sitout = group && group.querySelector('[data-seated-act="sitout"]');
-      // The tab outlives a visit, so what goes into it is made on the first visit and found again after.
-      if (!pane.querySelector(".poker-tab-open")) {
-        const open = document.createElement("div"); open.className = "poker-tab-open"; open.setAttribute("role", "group"); open.setAttribute("aria-label", "Table");
-        open.innerHTML = '<button type="button" data-seated-act="tools" data-seated-pane="history">Hand history</button><button type="button" data-seated-act="tools" data-seated-pane="options">Options</button>';
-        pane.prepend(open);
-      }
-      // Under the table's title, over the view buttons.
-      const info = pane.querySelector(".poker-seated-info"), open = pane.querySelector(".poker-tab-open");
-      if (info && open) info.after(open);
       if (stand && sitout) sitout.after(stand);
-      // Hand history or Options in the tab itself, in place of the seat's own controls, with an arrow back to them.
+      // The tab outlives a visit, so what goes into it is made on the first visit and found again after.
       if (!pane.querySelector(".poker-tab-tools")) {
         const view = document.createElement("div"); view.className = "poker-tab-tools"; view.hidden = true;
-        view.innerHTML = '<div class="poker-tab-tools-head"><button type="button" data-seated-act="tools-back" aria-label="Back to your seat">&lt; Back</button></div><div class="poker-tab-tools-body"></div>';
+        view.innerHTML = '<div class="poker-tab-tools-body"></div>';
         pane.appendChild(view);
       }
     }
@@ -92,24 +82,18 @@
     const botsEl = document.createElement("div"); botsEl.className = "poker-bots"; botsEl.dataset.seated = "bots"; botsEl.setAttribute("role", "group"); botsEl.setAttribute("aria-label", "Computer opponents");
     botsEl.innerHTML = '<span class="poker-bots-label">Computer opponents</span><button type="button" data-seated-act="bot-remove" aria-label="Remove a computer opponent">\u2212</button><output data-seated="bots-count" aria-live="polite">0</output><button type="button" data-seated-act="bot-add" aria-label="Add a computer opponent">+</button><p class="poker-bots-note" data-seated="bots-note"></p>';
     const toolsView = pane && pane.querySelector(".poker-tab-tools"), toolsBody = toolsView && toolsView.querySelector(".poker-tab-tools-body");
-    let toolsPane = "";
-    const placeBots = () => {
-      const options = toolsPane === "options" && toolsBody.querySelector('[data-table-pane="options"]');
+    const placeBots = on => {
+      const options = on && toolsBody.querySelector('[data-table-pane="options"]');
       if (options) (options.querySelector(".poker-table-facts") || options.firstChild).after(botsEl); else botsEl.remove();
     };
-    const showTools = (on, kind = "history") => {
-      if (!toolsView || !toolsView.hidden === on && (!on || kind === toolsPane)) return;
-      toolsView.hidden = !on; toolsPane = on ? kind : "";
-      for (const part of pane.children) if (part !== toolsView) part.hidden = on;
-      if (tools) tools(on ? toolsBody : null, kind);
-      // The seat's own two buttons chose the pane, so the docked panes' tabs stay out of sight.
-      const nav = on && toolsBody.querySelector(".poker-sheet-nav"); if (nav) nav.hidden = true;
-      placeBots();
-      const focusOn = on ? toolsView.querySelector('[data-seated-act="tools-back"]') : pane.querySelector('[data-seated-pane="' + (kind || "history") + '"]');
-      if (focusOn) focusOn.focus();
+    // (the 2D view has them in a dialog of its own)
+    const showTools = on => {
+      if (!toolsView || toolsView.hidden === !on) return;
+      toolsView.hidden = !on;
+      if (tools) tools(on ? toolsBody : null, "history");
+      placeBots(on);
     };
     const find = sel => el.querySelector(sel) || (tab && tab.querySelector(sel));
-    const narrow = window.matchMedia("(width < 1140px), (pointer: coarse)");
     const findAll = sel => [...el.querySelectorAll(sel), ...(tab ? tab.querySelectorAll(sel) : [])];
     const by = name => find(`[data-seated="${name}"]`);
     const clockEl = by("clock"), clockBar = by("clock-bar"), clockNum = by("clock-num"), handName = by("hand-name");
@@ -157,6 +141,8 @@
       emoteB.hidden = false; emoteBox.hidden = true; emoteB.setAttribute("aria-expanded", "false");
     }
     const lines = Object.create(null);
+    // Amounts in play as the visitor likes to read them (poker-prefs.js), in chips or in this table's big blinds.
+    const bigBlind = () => (snap && snap.blinds || [BL.pokerRules.SMALL, BL.pokerRules.BIG])[1], money = n => BL.pokerPrefs.amount(n, bigBlind());
     const write = (node, key, text) => { if (lines[key] !== text) { lines[key] = text; node.textContent = text; } };
     // The player rail, broadcast style, at the top of the panel at the bottom left: a row a seated player in seat order,
     // each its place (D, SB, BB or its seat), face, name, two card slots (backs while in the hand; faces for the
@@ -354,14 +340,14 @@
         // (the visitor's own row says what they hold as it stands, the line the big cards under the rail carried)
         const holding = j === seat && !p.folded && railSeen === 3 && lines.handName || "";
         const note = drawing ? (j === drawWinner ? "High card" : "") : winner ? handName || "Winner" : p.folded ? "Folded" : s.result && handName ? handName : allIn ? holding || "All in" : holding || handName || p.lastAction || (j === s.turn ? "Thinking\u2026" : "");
-        const bet = drawing ? "" : winner ? "+" + chips(s.result.awards[j]) : p.roundBet ? chips(p.roundBet) : "";
+        const bet = drawing ? "" : winner ? "+" + money(s.result.awards[j]) : p.roundBet ? money(p.roundBet) : "";
         const turnNow = !drawing && j === s.turn && !s.result, stack = drawing ? p.stack + p.roundBet : p.stack;
-        const key = pos + "|" + name + "|" + note + "|" + bet + "|" + stack + "|" + turnNow + (p.folded || broke) + allIn + winner + (j === seat);
+        const key = pos + "|" + name + "|" + note + "|" + bet + "|" + money(stack) + "|" + turnNow + (p.folded || broke) + allIn + winner + (j === seat);
         if (key !== row.key) {
           row.key = key; row.pos.textContent = pos; row.pos.dataset.kind = pos.length === 1 && pos !== "D" ? "seat" : pos;
           row.name.textContent = name; row.name.title = name; row.note.textContent = note;
           row.blind = BLINDS[note] ? note : ""; row.note.toggleAttribute("data-blind", !!row.blind); if (row.blind) fitDue = true;
-          row.stack.textContent = allIn && !drawing ? "ALL IN" : chips(stack); row.bet.textContent = bet; row.bet.hidden = !bet;
+          row.stack.textContent = allIn && !drawing ? "ALL IN" : money(stack); row.bet.textContent = bet; row.bet.hidden = !bet;
           const li = row.li.classList;
           li.toggle("turn", turnNow); li.toggle("folded", !!p.folded || broke); li.toggle("allin", allIn); li.toggle("winner", winner); li.toggle("yours", j === seat);
           li.toggle("lost", !!s.result && !!s.result.revealed && !!p.inHand && !p.folded && !winner);
@@ -381,7 +367,7 @@
       if (fitDue) fitBlinds();
       write(railCount, "railCount", seated + " seated");
       write(stageEl, "stage", STREET[s.phase] || s.phase);
-      write(potLine, "potLine", s.pot ? "Pot " + chips(s.pot) : "");
+      write(potLine, "potLine", s.pot ? "Pot " + money(s.pot) : "");
       // The board's cards likewise, each once it lies face up on the felt (`railBoard`).
       let bk = "";
       for (let k = 0; k < 5; k++) bk += (Number.isInteger(board[k]) && railBoard[k] === board[k] ? board[k] : -1) + ",";
@@ -578,7 +564,7 @@
       const full = showsAll && s.board.length === 5 && s.board.every(Number.isInteger);
       const handOf = j => BL.pokerRules.evaluate(s.seats[j].cards.concat(s.board)).name;
       if (won.length <= 1) {
-        titleText = !won.length ? "Hand complete" : name(won[0]) + (won[0] === seat ? " win " : " wins ") + chips(r.awards[won[0]]);
+        titleText = !won.length ? "Hand complete" : name(won[0]) + (won[0] === seat ? " win " : " wins ") + money(r.awards[won[0]]);
         // A lone winner who did not show: their two cards face down over the board as far as it was dealt.
         const dealt = s.board.every(Number.isInteger);
         // Shown by their player after a win by folds, the hand is named once there are five cards to make it of.
@@ -599,11 +585,11 @@
         let left = pot.amount - share * pot.winners.length;
         pot.winners.forEach((j, i) => { const odd = Math.min(unit, left); left -= odd; entry.shares[i] += share + odd; });
       }
-      titleText = (shown.length > 1 ? "Side pots · " : "Split pot · ") + chips(total);
+      titleText = (shown.length > 1 ? "Side pots · " : "Split pot · ") + money(total);
       subText = "";
       if (full) showCards(null, s.board, shown.map((pot, k) => ({
-        label: shown.length > 1 ? (k ? "Side pot " + k : "Main pot") + " · " + chips(pot.amount) : "",
-        rows: pot.winners.map((j, i) => [s.seats[j].cards, name(j), handOf(j), "+" + chips(pot.shares[i])])
+        label: shown.length > 1 ? (k ? "Side pot " + k : "Main pot") + " · " + money(pot.amount) : "",
+        rows: pot.winners.map((j, i) => [s.seats[j].cards, name(j), handOf(j), "+" + money(pot.shares[i])])
       })));
       else showCards(null, null, null);
     };
@@ -709,14 +695,14 @@
       if (!snap || hi < lo) return;
       const value = BL.pokerRules.snapBet(v, lo, hi, step);
       slider.value = String(value);
-      if (document.activeElement !== amount) amount.value = chips(value);
+      if (document.activeElement !== amount) amount.value = BL.pokerPrefs.typed(value, bigBlind());
       if (asking) { enterLabels(); return; }
-      write(raiseB, "raise", (snap.currentBet ? "Raise to " : "Bet ") + chips(value) + " (R)");
+      write(raiseB, "raise", (snap.currentBet ? "Raise to " : "Bet ") + money(value) + " (R)");
     };
     const onClick = e => {
       const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b) && !(tab && tab.contains(b))) return;
-      // The docked panes' own tabs switch in place (poker-hud.js heard it first); the bot counter follows Options.
-      if (b.dataset.sheet && toolsView && toolsView.contains(b)) { toolsPane = b.dataset.sheet; placeBots(); return; }
+      // The docked panes' own tabs switch in place (poker-hud.js heard it first).
+      if (b.dataset.sheet) return;
       if (b.dataset.seatedView) { setView(b.dataset.seatedView); return; }
       if (b.dataset.railVoice) {
         const row = railRows[Number(b.dataset.railVoice)];
@@ -731,8 +717,6 @@
       if (name === "shuffle") { if (emoteScroll && emoteScroll.dragged(e)) return; if (!emoteBox) closeEmotes(); shuffle(); return; }
       if (name === "emote") { pressOnEmote = false; if (!closeEmotes()) { shut.hidden = false; emoteB.setAttribute("aria-expanded", "true"); if (planRow && emoteBox) planRow.setAttribute("data-emotes", ""); } return; }
       if (name === "stand") { b.blur(); stand(); return; }
-      if (name === "tools") { showTools(true, b.dataset.seatedPane); return; }
-      if (name === "tools-back") { showTools(false); return; }
       if (name === "start") { b.blur(); act("start"); return; }
       if (name === "enter-post" || name === "enter-wait") { b.blur(); act(name.slice(6), hi > 0 ? raiseTo() : 0); return; }
       if (waiting && (name === "fold" || name === "call" || name === "raise")) { queue(name); b.blur(); return; }
@@ -743,12 +727,12 @@
     // The amount beside the slider takes a typed one: a press selects it all to type over, and Enter or leaving the field
     // puts what was typed on the turn's range and step (`setAmount`, through the rules' `snapBet`); Escape keeps the
     // amount as it was. The keys typed there stay in the field, never reaching the table's shortcuts.
-    const typed = () => { const n = Number(amount.value.replace(/[^\d]/g, "")); if (amount.value.trim() && Number.isFinite(n)) { setAmount(n); requeue(); } amount.value = chips(raiseTo()); };
+    const typed = () => { const n = BL.pokerPrefs.read(amount.value, bigBlind()); if (Number.isFinite(n)) { setAmount(n); requeue(); } amount.value = BL.pokerPrefs.typed(raiseTo(), bigBlind()); };
     const onAmountFocus = () => amount.select();
     const onAmountKey = e => {
       e.stopPropagation();
       if (e.key === "Enter") { e.preventDefault(); typed(); amount.blur(); }
-      else if (e.key === "Escape") { e.preventDefault(); amount.value = chips(raiseTo()); amount.blur(); }
+      else if (e.key === "Escape") { e.preventDefault(); amount.value = BL.pokerPrefs.typed(raiseTo(), bigBlind()); amount.blur(); }
     };
     amount.addEventListener("focus", onAmountFocus); amount.addEventListener("keydown", onAmountKey); amount.addEventListener("change", typed); amount.addEventListener("blur", typed);
     for (const host of tab ? [el, tab] : [el]) { host.addEventListener("click", onClick); host.addEventListener("input", onInput); }
@@ -783,10 +767,8 @@
       shown = !!on; el.hidden = !shown;
       document.body.toggleAttribute("data-poker-seated-3d", shown);
       document.body.toggleAttribute("data-poker-seated-table", shown && view === "2d");
-      // Offered while seated; opened at once only where the sheet stands beside the view (a wide screen with a mouse),
-      // never as a drawer over the table.
-      if (!shown) showTools(false);
-      if (tab && BL.sheet && BL.sheet.offer) BL.sheet.offer("poker", shown, shown && !narrow.matches);
+      showTools(shown && view !== "2d");
+      seat(shown);
       if (!shown) { closeEmotes(); if (peekOn) setPeek(false); pointer = -1; mark.on = false; labelsWanted = false; boardAt.fill(-1); unhover(); showBoard(false); holding = false; peekB.disabled = true; between(false, -1); }
     };
     // The board's cards in 2D in the middle of the screen, the same faces the dealer has turned up and an empty slot for
@@ -834,6 +816,7 @@
       for (const b of viewBs) b.setAttribute("aria-pressed", String(b.dataset.seatedView === mode));
       el.dataset.view = mode;
       document.body.toggleAttribute("data-poker-seated-table", shown && mode === "2d");
+      showTools(shown && mode !== "2d");
       hand.hidden = false;
     };
     // The visitor's own hand in the bottom left's inset, first person and third: its faces (only the snapshot's own,
@@ -900,7 +883,7 @@
       // (while the dealer still deals, a game's draw for the button included, the turn waits for the cards: a move may be
       // chosen ahead, as while another acts, and is taken once they are down)
       const me = seat >= 0 ? s.seats[seat] : null, l = s.legal, mine = !!me && s.turn === seat && !!l && !opts.dealing;
-      write(table, "table", "Table " + (index + 1));
+      write(table, "table", BL.pokerTableHud.tables[index][0]);
       write(street, "street", STREET[s.phase] || s.phase);
       const b = s.blinds || [BL.pokerRules.SMALL, BL.pokerRules.BIG];
       write(blinds, "blinds", "Blinds " + chips(b[0]) + " / " + chips(b[1]));
@@ -911,9 +894,9 @@
       // (another seat's turn names that player beside the clock, in its violet, as the ring round their face shows it)
       turnText = opts.claim === "connect" ? "Connecting to the table\u2026" : opts.claim ? "Taking your seat\u2026" : mine ? "Your turn" : acting ? acting.name || "Seat " + (s.turn + 1) : alone ? "Add a bot or wait for players" : s.result ? "Hand complete" : "Waiting for the deal";
       write(turn, "turn", dealingIn >= 0 ? dealWord : turnText); turn.title = turn.textContent;
-      write(stack, "stack", me ? chips(me.stack) : "—");
-      write(pot, "pot", chips(s.pot));
-      write(call, "call", mine && l.call ? chips(Math.min(l.call, me.stack)) : "—");
+      write(stack, "stack", me ? money(me.stack) : "—");
+      write(pot, "pot", money(s.pot));
+      write(call, "call", mine && l.call ? money(Math.min(l.call, me.stack)) : "—");
       // Who took the pot is the winner card's to say, not a line here.
       write(result, "result", "");
       // (no result yet: the card only shows before a first hand to deal it, so it says the table is ready)
@@ -941,7 +924,7 @@
         hi = mine ? l.max : me.roundBet + me.stack; lo = mine ? Math.min(l.min, l.max) : Math.min(Math.ceil((s.currentBet ? 2 * s.currentBet : s.blinds ? s.blinds[1] : BL.pokerRules.BIG) / step) * step, hi);
         // (a break allowed after the slash, for a narrow button)
         write(foldB, "fold", (waiting && !owed ? "Check/\u200bFold" : "Fold") + " (F)");
-        write(callB, "callB", (owed ? "Call " + chips(Math.min(owed, me.stack)) : "Check") + " (C)");
+        write(callB, "callB", (owed ? "Call " + money(Math.min(owed, me.stack)) : "Check") + " (C)");
         raiseB.disabled = mine ? !l.canRaise : hi <= s.currentBet;
         slider.disabled = amount.disabled = raiseB.disabled; for (const b of sizeBs) b.disabled = raiseB.disabled;
         slider.min = String(lo); slider.max = String(hi); slider.step = "1";
@@ -1034,7 +1017,7 @@
         labelOn[j] = p && j !== seat ? 1 : 0;
         if (!labelOn[j]) continue;
         labelName[j] = p.name || "Seat " + (j + 1);
-        labelInfo[j] = chips(p.stack) + (p.roundBet ? " · bet " + chips(p.roundBet) : "") + (p.lastAction ? " · " + p.lastAction : p.folded ? " · Fold" : "");
+        labelInfo[j] = money(p.stack) + (p.roundBet ? " · bet " + money(p.roundBet) : "") + (p.lastAction ? " · " + p.lastAction : p.folded ? " · Fold" : "");
         measure.font = nameFont; const a = measure.measureText(labelName[j]).width;
         measure.font = infoFont; const b = measure.measureText(labelInfo[j]).width;
         labelW[j] = Math.ceil(Math.max(a, b)) + 12;
@@ -1227,6 +1210,8 @@
       widthHost.removeAttribute("data-wide"); widthHost.style.removeProperty("--poker-rail-k");
     };
     return { show, setMode, update, frame, setBoard, setLanded, setFaced, setDraw, between, announce, dealing, draw, paintTimer, key, setPeek, setShuffle, closeEmotes, pop, dispose,
+      // The player list's size, set with `k` (1 to 1.5).
+      size: k => { if (k) widen(k); return railK; },
       get shown() { return shown; }, get view() { return view; }, get peeking() { return peekOn; }, get shiftHeld() { return shiftHeld; } };
   };
   // The Controls dialog's rows while seated in 3D (`H` is BL.controlsHelp).

@@ -104,14 +104,16 @@
     const seatPlan = by("seat-plan"), planNote = by("plan-note"), planPost = by("plan-post"), planWait = by("plan-wait"), planBack = by("plan-back");
     const botAdd = el.querySelector('[data-poker-action="bot-add"]'), botRemove = el.querySelector('[data-poker-action="bot-remove"]');
     const preRoot = by("pre"), preButtons = Array.from(preRoot.querySelectorAll("[data-pre]"));
-    const auto = el.querySelector('[data-poker-option="auto"]'), sound = el.querySelector('[data-poker-option="sound"]');
-    const autoRefill = el.querySelector('[data-poker-option="refill"]');
+    // (the visitor's settings stand in the Ember Den tab, outside #poker; the 2D view's Options borrows them)
+    const settings = document.querySelector('[data-den-page="settings"]');
+    const auto = settings.querySelector('[data-poker-option="auto"]'), sound = settings.querySelector('[data-poker-option="sound"]');
+    const autoRefill = settings.querySelector('[data-poker-option="refill"]');
     // Hear spectators (the Options pane): voice.js keeps the choice.
-    const hearRail = el.querySelector('[data-poker-option="rail"]');
+    const hearRail = settings.querySelector('[data-poker-option="rail"]');
     hearRail.checked = BL.voice.stats.rail;
     try { autoRefill.checked = localStorage.getItem(REFILL_KEY) === "1"; } catch {}
     // The visitor's chip stacking style (poker-chips.js), kept in this browser; the scene seats the visitor with it.
-    const chipPicks = Array.from(el.querySelectorAll("[data-poker-chips]"));
+    const chipPicks = Array.from(settings.querySelectorAll("[data-poker-chips]"));
     let chipStyle = 0;
     // A hosted live table's rules, as its host chooses them in `rules` (the dialog the scene opens when the visitor
     // becomes the host, and Table rules after): `draft` holds the choice until Play with these rules sends it.
@@ -352,6 +354,8 @@
       slider.setAttribute("aria-valuetext", `${chips(n)} total this round, adds ${chips(extra)} chips`);
       for (const b of presets) b.setAttribute("aria-pressed", String(b.dataset.pokerSize === preset));
     };
+    // An amount in play as the visitor likes to read it (poker-prefs.js).
+    const money = n => BL.pokerPrefs.amount(n, (snapshot.blinds || [R.SMALL, R.BIG])[1]);
     const noticeText = text => {
       if (notice.textContent !== text) notice.textContent = text;
       if (text && !focused) hud?.toast(text);
@@ -382,7 +386,7 @@
       if (!focused && !force) return;
       const tool = panes.some(pane => pane.dataset.tablePane === kind);
       // Switching tools inside the dialog preserves its original focus-return target.
-      if (!tool || !sheet.open || toolsNav.hidden) closeSheet();
+      if (!tool || !sheet.open || toolsNav.hidden || moved.length) closeSheet();
       toolsNav.hidden = !tool;
       for (const pane of panes) pane.hidden = pane.dataset.tablePane !== kind;
       for (const tab of toolsNav.children) tab.setAttribute("aria-pressed", String(tab.dataset.sheet === kind));
@@ -407,6 +411,7 @@
         }
       } else {
         sheetTitle.textContent = "Table tools";
+        if (kind === "options") take(settings);
       }
       by("sheet-turn").hidden = !tool || el.dataset.yourTurn !== "true";
       if (!sheet.open) sheet.showModal();
@@ -458,7 +463,9 @@
     const cancelRules = e => { e.preventDefault(); leaveRules(); };
     rulesDialog.addEventListener("cancel", cancelRules);
     const onClick = e => {
-      const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b) && !(docked && docked.contains(b))) return;
+      // (borrowed by the dialog the settings stand in #poker too, and are heard once, as their own)
+      if (e.currentTarget === el && settings.contains(e.target)) return;
+      const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b) && !settings.contains(b) && !(docked && docked.contains(b))) return;
       if (docked && docked.contains(b) && b.dataset.sheet) { showPane(b.dataset.sheet); return; }
       if (b.dataset.pokerChips) {
         chipStyle = Number(b.dataset.pokerChips); showChips();
@@ -496,6 +503,7 @@
     };
     const onInput = e => { if (e.target === slider) setAmount(slider.value); };
     const onChange = e => {
+      if (e.currentTarget === el && settings.contains(e.target)) return;
       if (e.target === by("audit-file")) {
         const file = e.target.files?.[0]; e.target.value = "";
         if (!file) return;
@@ -530,6 +538,7 @@
     const wake = () => { removeEventListener("pointerdown", wake, true); removeEventListener("keydown", wake, true); if (!disposed && sound.checked && !audio) startSound(false); };
     try { if (localStorage.getItem(SOUND_KEY) === "1") { sound.checked = true; if (navigator.userActivation?.hasBeenActive) startSound(false); else { addEventListener("pointerdown", wake, true); addEventListener("keydown", wake, true); } } } catch {}
     el.addEventListener("click", onClick); el.addEventListener("input", onInput); el.addEventListener("change", onChange);
+    settings.addEventListener("click", onClick); settings.addEventListener("change", onChange);
     const setFocused = value => {
       // Returning to the floor gives Space back to the walker.
       const leaving = focused && !value;
@@ -576,7 +585,7 @@
       by("floor-turn").textContent = pendingStand ? "Leaving when the live hand settles" : blocked ? live?.connection === "failed" ? "Reconnect to recover your seat" : "Waiting for the table to confirm…" : legal ? "Your turn — return to act" : own?.folded ? "You folded · the hand continues" : own?.stack === 0 && own.inHand ? "All in · waiting for the result" : idle ? "Ready for the next hand" : "Your seat is waiting for you";
       el.dataset.yourTurn = String(!!legal && !paused && !pendingStand && !blocked);
       by("pot-label").textContent = s.result ? "LAST POT" : "TOTAL POT";
-      by("pot").textContent = chips(s.result ? s.lastPot : s.pot);
+      by("pot").textContent = money(s.result ? s.lastPot : s.pot);
       potChips(s.result ? s.lastPot : s.pot, chipScratch);
       for (let i = 0; i < 3; i++) {
         if (chipScratch[i] === chipHeights[i]) continue;
@@ -607,8 +616,8 @@
         if ((f ? f.key : "") !== node.faceKey) { node.faceKey = f ? f.key : ""; node.faceBox.hidden = !f; if (f) f.paint(node.face); }
         node.name.textContent = p ? p.name : "Open seat";
         node.name.title = p ? p.name + (p.bot ? " · Computer opponent" : "") : "Open seat";
-        node.stack.textContent = p ? chips(p.stack) : idle && !viewer ? "Sit here" : "Open";
-        node.last.textContent = !p ? "" : winner ? `Won ${chips(s.result.awards[i])}` : p.folded ? "Folded" : p.inHand && !p.stack ? "All in" : p.lastAction || (i === s.turn ? "Thinking" : "");
+        node.stack.textContent = p ? money(p.stack) : idle && !viewer ? "Sit here" : "Open";
+        node.last.textContent = !p ? "" : winner ? `Won ${money(s.result.awards[i])}` : p.folded ? "Folded" : p.inHand && !p.stack ? "All in" : p.lastAction || (i === s.turn ? "Thinking" : "");
         node.badge.textContent = p && s.hand && i === s.dealer ? "D" : "";
         node.badge.hidden = !node.badge.textContent;
         const npc = npcAt ? npcAt(index, i) : 0;
@@ -625,7 +634,7 @@
         emphasize(node.cards, highlights?.seats[i] || 0, !!s.result?.revealed);
         const revealedHand = s.result?.revealed && p?.inHand && !p.folded && p.cards.length === 2 && p.cards.every(Number.isInteger) && s.board.length === 5 && s.board.every(Number.isInteger);
         node.handName.textContent = s.result?.revealed ? revealedHand ? R.evaluate(p.cards.concat(s.board)).name : "" : i === ownIndex ? (winner ? "WINNER · " : "") + by("hand-name").textContent : "";
-        node.bet.textContent = p?.roundBet ? chips(p.roundBet) : ""; node.bet.hidden = !p?.roundBet;
+        node.bet.textContent = p?.roundBet ? money(p.roundBet) : ""; node.bet.hidden = !p?.roundBet;
       }
       by("join").hidden = !!viewer; by("join").disabled = !idle && !!live || s.seats.every(Boolean) || paused || blocked;
       // The bot counter (practice only; setLive hides it at a live table): − N +, each end shut with its reason.
@@ -820,7 +829,7 @@
       closeEmoteMenu(); for (let i = 0; i < seats.length; i++) showEmote(i, "");
       emoteOn = false; emoteLabel(false); for (const b of emoteButtons) b.hidden = true;
       if (hud) window.removeEventListener("pointerdown", notePress, true);
-      undockTools(); el.removeEventListener("click", onClick); el.removeEventListener("input", onInput); el.removeEventListener("change", onChange);
+      undockTools(); settings.removeEventListener("click", onClick); settings.removeEventListener("change", onChange); el.removeEventListener("click", onClick); el.removeEventListener("input", onInput); el.removeEventListener("change", onChange);
       seatRoot.replaceChildren(); board.replaceChildren(); hand.replaceChildren(); potRoot.replaceChildren(); by("history").replaceChildren();
       el.removeAttribute("data-your-turn"); el.removeAttribute("data-connection");
       el.removeAttribute("data-hand-complete");
