@@ -3961,6 +3961,11 @@ const { soloDebugParsingProbe, soloDebugSnapshot, soloDebugLifecycleProbe, soloD
 })();
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+// Runs a game module in a vm context as runInNewContext does, several times faster: a context answers every global read
+// through a slow interceptor, so the globals the rules' loops read are bound once, around the module. The checks that
+// measure allocation keep the plain call, since what the engine allocates depends on how the code is compiled.
+const GAME_GLOBALS = ["Math", "Object", "Array", "Number", "Map", "Set", "Infinity", "NaN", "Float64Array", "Float32Array", "Int32Array", "Uint32Array", "Uint16Array", "Uint8Array", "Int16Array", "Int8Array"];
+const runGame = (code, ...rest) => runInNewContext(`{const ${GAME_GLOBALS.map((name) => `${name}=globalThis.${name}`).join(",")};${code}\n}`, ...rest);
 // Diagnostics may be written before the ledger, including on a fresh checkout.
 mkdirSync(join(root, "untracked"), { recursive: true });
 // Three, measured: cutting this to 1 and the tips to 12 saved 35 s of lane work across all seven
@@ -5175,7 +5180,7 @@ const hudNoticeChecks = async () => {
 // new contributor is covered without editing this suite.
 const characterChecks = async () => {
   const context = { window: {}, URLSearchParams, location: { search: "" } };
-  for (const name of CONTRIBUTOR_SOURCES) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  for (const name of CONTRIBUTOR_SOURCES) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const BL = context.window.BL, all = BL.characters.all(), hooks = ["torso", "club", "gear", "skull", "crown", "hat", "hatNodes", "eyes", "mark", "hatY", "headgear", "extras", "tint", "refine", "model"], mirrorGeometries = new Set();
   // `hatY` placed the loot crates' swag hats; nothing calls it now, and a file that still defines it builds the same.
   const collect = node => {
@@ -5211,12 +5216,12 @@ const characterChecks = async () => {
   const ordered = all.every((c, i) => !i || all[i - 1].joined <= c.joined);
   record("characters: every src/characters file registers one handle, builds a whole Ooga and uses only known hooks", rows.length === CAST && CAST === BL.contributors.roster.length && unique && ordered && rows.every((r) => r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette), JSON.stringify(rows.filter((r) => !(r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette))));
   Object.assign(BL, { pilot: { WALK: { speed: 2.8, gravity: 9.8 } }, crew: { JUMP_SPEED: 4 } });
-  for (const name of ["convex", "agent"]) runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
+  for (const name of ["convex", "agent"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   // A gorilla is drawn as the new clanker body (clanker-body.js); the old rig's voxel parts, coat and suits only drive it
   // off the scene and are never drawn. Its meshes in both forms: every part, the chest's two, the first and the standing
   // torso weld, the live sleeve, and the glyph form's code rain, every frame of its loop (r.rain shows one a twelfth of a
   // second, as a child of the part it falls down, made the first time it shows).
-  runInNewContext(await readFile(join(root, "src/js/clanker-model.js"), "utf8"), context);
+  runGame(await readFile(join(root, "src/js/clanker-model.js"), "utf8"), context);
   const rainFrames = new Set();
   for (const form of ["ape", "code"]) {
     const M = BL.clankerModel, rig = M.rig(M.sets.B, form);
@@ -5228,7 +5233,7 @@ const characterChecks = async () => {
     for (const geo of [rig.chestGeo, rig.chestWeld, M.weld(rig, 0), M.weld(rig, rig.weldGeos.length - 1)]) if (geo) mirrorGeometries.add(geo);
   }
   // and dressed (clanker-dress.js): each outfit's painted meshes and the pieces worn with it
-  runInNewContext(await readFile(join(root, "src/js/clanker-dress.js"), "utf8"), context);
+  runGame(await readFile(join(root, "src/js/clanker-dress.js"), "utf8"), context);
   for (const outfit of Object.keys(BL.clankerDress.OUTFITS)) {
     const M = BL.clankerModel, rig = BL.clankerDress.look("ape:" + outfit, () => {});
     collect(rig.root);
@@ -5240,13 +5245,13 @@ const characterChecks = async () => {
   }
   // The worn jetpack and its flame come from the hub's kit, not the caveman builder (#290 review).
   Object.assign(context, { document: { createElement: () => ({ getContext: () => null }) }, performance, console });
-  for (const name of ["terrain", "sign-glyphs", "hub-models"]) runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
+  for (const name of ["terrain", "sign-glyphs", "hub-models"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   const worn = [BL.hubModels.jetpack(), BL.hubModels.jetFlame()];
   for (const geo of worn) mirrorGeometries.add(geo);
   // A record run uploads its ghost only when the Ooga's look passes the shared replay codec, which the Worker also
   // reads; the modelled hands' eleven-corner faces failed it for every Ooga, so no level had a record ghost (#897).
   Object.assign(context, { BL, TextEncoder, TextDecoder });
-  for (const name of ["cloud-hopper-replay-codec", "cloud-hopper-ghost"]) runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
+  for (const name of ["cloud-hopper-replay-codec", "cloud-hopper-ghost"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   const unreplayable = all.filter(c => {
     BL.models.setScope("character-replay");
     const actor = BL.models.caveman(BL.contributors.traitsFor(c.handle)), ghost = BL.cloudHopperGhost.create({ root: BL.scene.createNode(), renderer: { releaseGeometry() {} } });
@@ -5260,7 +5265,7 @@ const characterChecks = async () => {
   const spare = BL.models.spareMagazine();
   collect(spare.node);
   for (const name of ["jumbotron-font", "jumbotron", "factory-kiosk-core", "factory-kiosk", "factory-models", "kortik-models", "tess"])
-    runInNewContext(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
+    runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   const kortik = BL.kortikModels.rig(), kortikHeads = ["headOpen", "headClosed", "headTalk", "redOpen", "redClosed", "redTalk"];
   collect(kortik.root);
   for (const key of kortikHeads) mirrorGeometries.add(kortik[key]);
@@ -5498,7 +5503,7 @@ const cloudHopperFailureChecks = async engine => {
       removeEventListener(type, listener) { if (type === "visibilitychange") visibilityListeners.delete(listener); } },
     localStorage: { getItem: key => key === guideKey ? "1" : null } };
   for (const name of ["math", "scene", "grapple", "cloud-hopper-course", "cloud-hopper-levels"])
-    runInNewContext(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), context);
+    runGame(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), context);
   const BL = context.window.BL, S = BL.scene, rootNode = S.createNode(), camera = S.createCamera();
   // Repeat selected draws deliberately: every start must still produce new
   // landing positions, even after winning or returning through the cabinet.
@@ -5568,7 +5573,7 @@ const cloudHopperFailureChecks = async engine => {
       update: noop, setGhost: noop, setHighscores: noop, setHighscoreStatus: noop, setLevels: noop, setRunner: noop, setGuide: noop, setPowers: noop, setGust: noop, setDq: noop, hide: noop, dispose: noop, frameY: 0.4
     }; } } });
   const controllerSource = await readFile(join(root, "src/js/cloud-hopper.js"), "utf8");
-  runInNewContext(controllerSource, context);
+  runGame(controllerSource, context);
   const seaY = -70, dock = S.createNode({ position: { x: 50, y: 0, z: 0 } });
   let panelsHidden = false;
   // Level 1 already finished here and Level 2 open: a visit starts on Level 2, the old course's challenge.
@@ -5607,7 +5612,7 @@ const cloudHopperFailureChecks = async engine => {
   const saveContext = { window: {}, URLSearchParams, location: { search: "" },
     localStorage: { getItem: () => JSON.stringify({ cloudHopper: savedCloud }) } };
   for (const name of GAME_SOURCES)
-    runInNewContext(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), saveContext);
+    runGame(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), saveContext);
   const savedLevels = [];
   for (const [last, unlocked, expectedLast, expectedUnlocked] of [
     [0, 1, 0, 1], [1, 1, 1, 1], [2, 2, 2, 2], [3, 3, 3, 3], [4, 4, 4, 4], [5, 5, 5, 5],
@@ -6270,7 +6275,7 @@ const cloudHopperFailureChecks = async engine => {
   // (its underside up at the height its top had, so the rider lands and stands on that),
   // and that each mechanic shows and works turned over as it does upright.
   {
-    runInNewContext(controllerSource, context);
+    runGame(controllerSource, context);
     cloudSave.unlocked = 5;
     const cross = (a, b) => ({ x: a.y * b.z - a.z * b.y, y: a.z * b.x - a.x * b.z, z: a.x * b.y - a.y * b.x });
     const unit = (v) => { const l = Math.hypot(v.x, v.y, v.z) || 1; return { x: v.x / l, y: v.y / l, z: v.z / l }; };
@@ -6802,7 +6807,7 @@ const cloudHopperFailureChecks = async engine => {
     { const memo = (build) => { const made = new Map(); return (key = 0) => { if (!made.has(key)) made.set(key, build(key)); return made.get(key); }; };
       BL.models = { variants: memo, cached: memo, makeVox: () => ({ set: noop }), voxelGeometry: () => ({}), box: () => ({}), noShadow: (g) => g };
       BL.cloudHopperSky.bolt = () => ({}); }
-    for (const name of ["cloud-hopper-tornado", "cloud-hopper-gust"]) runInNewContext(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), context);
+    for (const name of ["cloud-hopper-tornado", "cloud-hopper-gust"]) runGame(await readFile(join(root, "src/js/" + name + ".js"), "utf8"), context);
     flipper.dispose();
     flipper = BL.cloudHopper.create({ ...hopperOptions, renderer });
     const bands = { upright: [], over: [] }; let bandOk = true, calmLeast = null;
@@ -7113,12 +7118,12 @@ const cloudHopperFailureChecks = async engine => {
   // Reload within the same session, then start a fresh session while the old
   // localStorage marker still exists. Leaving the fresh guide is not completion.
   BL.math.randomInt = () => 9381;
-  runInNewContext(controllerSource, context);
+  runGame(controllerSource, context);
   const returning = BL.cloudHopper.create(hopperOptions);
   returning.launch(); callbacks.onStart(); returning.preUpdate(BL.cloudHopper.LIFT_SECONDS); returning.postUpdate();
   const reloadedGuide = returning.phase === "ready" && active && !returning.held && returning.time === 0;
   returning.dispose();
-  storage.clear(); runInNewContext(controllerSource, context);
+  storage.clear(); runGame(controllerSource, context);
   const cancelled = BL.cloudHopper.create(hopperOptions);
   cancelled.launch(); callbacks.onStart(); cancelled.preUpdate(BL.cloudHopper.LIFT_SECONDS); cancelled.postUpdate();
   const newSessionGuide = cancelled.phase === "briefing" && !storage.has(guideKey);
@@ -8104,7 +8109,7 @@ const hammockChecks = async () => {
   // The page's default: finished character bakes are packed compactly, as the live crew's are.
   const real = { window: { location: { search: "" } }, location: { search: "" }, URLSearchParams, document: { createElement: () => ({ getContext: () => null }) }, performance, console };
   for (const name of ["math", "compact-geometry", "scene", "models", "hero-body", "sign-glyphs", "hub-models", "convex", "solid-props", "hub-hammock"])
-    runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
+    runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
   const R = real.window.BL, H = R.hubHammock, flat = () => 0, clear = (x, z, r) => z > 1 + r;
   const plan = (a, b, fits = clear) => H.plan({ a: { ...a, ground: 0 }, b: { ...b, ground: 0 }, clear: fits, surfaceAt: flat });
   const fit = plan({ x: -3, z: 4 }, { x: 3, z: 4 });
@@ -8413,13 +8418,13 @@ const hammockChecks = async () => {
   const a = remote(), b = remote();
   ham.poseRemote(a, feet); a.root.parent = null; ham.poseRemote(b, feet);
   const pruned = !a.hammockRest && !a.root.quaternion;
-  runInNewContext(await readFile(new URL("../src/js/characters.js", import.meta.url), "utf8"), real);
+  runGame(await readFile(new URL("../src/js/characters.js", import.meta.url), "utf8"), real);
   for (const handle of ["w-s-bitcoin", "MrHodlX", "2140data"])
-    runInNewContext(await readFile(new URL(`../src/characters/${handle}.js`, import.meta.url), "utf8"), real);
+    runGame(await readFile(new URL(`../src/characters/${handle}.js`, import.meta.url), "utf8"), real);
   R.contributors = { roster: [] };
   // This fixture runs the real equipment poser, without creating movement or NPC systems.
   R.pilot = { WALK: { speed: 0, gravity: 1, step: 0 } };
-  runInNewContext(await readFile(new URL("../src/js/crew.js", import.meta.url), "utf8"), real);
+  runGame(await readFile(new URL("../src/js/crew.js", import.meta.url), "utf8"), real);
   // The drawn cloth's own footprint at rest, from the bed's mesh in its frame (x along, z across, the holder's too): as
   // long as the cloth and the spreaders' thickness, as wide as the cloth and its edge cords away from the spreaders.
   let clothLong = 0, clothWide = 0;
@@ -8629,9 +8634,9 @@ const hammockChecks = async () => {
   // Every Ooga on the roster as the live crew builds it (its hashed or authored traits, so its own height scales its
   // club, rifle and jetpack), its own pack or the hub's put on as the crew puts it on, stowed by a resting peer's pose.
   for (const file of readdirSync(new URL("../src/characters/", import.meta.url)))
-    if (!R.characters.get(file.replace(/\.js$/, ""))) runInNewContext(await readFile(new URL(`../src/characters/${file}`, import.meta.url), "utf8"), real);
+    if (!R.characters.get(file.replace(/\.js$/, ""))) runGame(await readFile(new URL(`../src/characters/${file}`, import.meta.url), "utf8"), real);
   for (const name of ["caves", "contributor-identities", "activity-repos", "roster-panel", "contributors"])
-    runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
+    runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
   const roster = R.characters.all().map((definition) => {
     const handle = definition.handle, cave = R.models.caveman(R.contributors.traitsFor(handle));
     const pack = cave.parts.jetpack || R.crew.jetpackNode(cave.root, cave.traits.height, 0, R.hubModels.jetpack(), R.hubModels.jetFlame());
@@ -9163,7 +9168,7 @@ const GAME_SOURCES = ["math", "grapple", "contributor-identities", "donations", 
 const gameRulesChecks = async () => {
   const store = new Map();
   const context = { window: {}, URLSearchParams, location: { search: "" }, localStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) } };
-  for (const name of GAME_SOURCES) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  for (const name of GAME_SOURCES) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const BL = context.window.BL, M = BL.mineSim, R = BL.mineRigs;
   {
     const S = BL.blockSim, W = BL.blockWire, L = BL.blockLive;
@@ -9859,7 +9864,7 @@ const gameRulesChecks = async () => {
     idle.live.dispose();
     {
       const viewerCtx = { window: { BL: {} } };
-      runInNewContext(await readFile(new URL("../src/js/block-viewer.js", import.meta.url), "utf8"), viewerCtx);
+      runGame(await readFile(new URL("../src/js/block-viewer.js", import.meta.url), "utf8"), viewerCtx);
       const V = viewerCtx.window.BL.blockViewer, arena = S.ARENAS.town, cam = { position: {}, target: {} };
       const set = (v, x, y, z) => { v.x = x; v.y = y; v.z = z; };
       V.look(cam, arena, 0, 0, set);
@@ -11269,8 +11274,8 @@ const gameRulesChecks = async () => {
     // The jackpot wheel, from arcade-models.js and its scene half on the builders they load with: the house wins slowly, and every
     // wedge, from a turn at rest and one far round after many spins, stops under the clapper wherever in it the spin
     // aims, after its whole turns and less than one more.
-    for (const name of ["scene", "models", "blaze", "contributor-identities", "activity-repos", "jumbotron-font", "jumbotron", "sign-glyphs", "hub-models", "hockey-wire", "arcade-models", "haunt-models", "ooga-portal-models", "ooga-portal", "arcade-block-watch", "arcade-scene-models", "zipline-models", "zipline"]) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
-    runInNewContext(await readFile(new URL("../src/js/arcade-games.js", import.meta.url), "utf8"), context);
+    for (const name of ["scene", "models", "blaze", "contributor-identities", "activity-repos", "jumbotron-font", "jumbotron", "sign-glyphs", "hub-models", "hockey-wire", "arcade-models", "haunt-models", "ooga-portal-models", "ooga-portal", "arcade-block-watch", "arcade-scene-models", "zipline-models", "zipline"]) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+    runGame(await readFile(new URL("../src/js/arcade-games.js", import.meta.url), "utf8"), context);
     // The Block Frenzy watch door: signed-in only, it opens Block Frenzy's watch deck, the real portal is crossed from the
     // hall's side within the opening, and the door opens no new way out of the hall.
     {
@@ -11433,7 +11438,7 @@ const gameRulesChecks = async () => {
       JSON.stringify({ H, posters: rallyPosters }));
     // HALLOWEEN: the hunt's own copy of the arena (ghost-sim.js `ARENA`, which the server's hunt runs too) is the arena the
     // arcade builds: its radius, the wall top the ghosts come over and each elixir in front of its totem.
-    runInNewContext(await readFile(new URL("../src/js/ghost-sim.js", import.meta.url), "utf8"), context);
+    runGame(await readFile(new URL("../src/js/ghost-sim.js", import.meta.url), "utf8"), context);
     const GA = BL.ghostSim.ARENA, built = A.haunt().totems;
     record("ghost arena: the hunt's arena, the server's too, is the one the arcade builds",
       GA.r === A.HAUNT.arena.r && GA.wall === A.HAUNT.arena.wall && GA.spots[1] === A.HAUNT.arena.wall + 1.2 && built.length === GA.elixirs.length
@@ -11442,7 +11447,7 @@ const gameRulesChecks = async () => {
     // Block Frenzy's models on the builders they load with: everything its scene and the hall's racks place is built here,
     // and each tool's gun is one cached mesh a team, kept modest.
     let modelsLoad = "";
-    try { runInNewContext(await readFile(new URL("../src/js/block-models.js", import.meta.url), "utf8"), context); } catch (e) { modelsLoad = String(e); }
+    try { runGame(await readFile(new URL("../src/js/block-models.js", import.meta.url), "utf8"), context); } catch (e) { modelsLoad = String(e); }
     // Ooga Town (Block Frenzy's first map) has no z-fighting: no two up-facing faces of different colours lie in one plane
     // over the same ground, unless a face just above (within 10 cm) covers where they meet. The saloon's and store's
     // cream caps once sat level with their walls' tops and flickered red and teal through the cream.
@@ -45793,7 +45798,7 @@ function dsbIslandWadingChecks(BL) {
   }}};
   for(const name of ["dsb-coast.js","dsb-geography.js","dsb-water.js"]){
     const file=readFileSync(new URL("../src/js/"+name,import.meta.url),"utf8");
-    runInNewContext(file,context,{filename:name,timeout:30000});
+    runGame(file,context,{filename:name,timeout:30000});
   }
   BL=context.window.BL;
   const C=BL.dsbCoast,L=BL.dsbGeography.build(),actor={bodyHeight:1.370,bodyRadius:.697};
@@ -53842,7 +53847,7 @@ const repoIslandChecks = (BL, island) => {
 // A part missing from CI's matrix would drop its checks without a failure anywhere.
 const unitWorkflowChecks = () => {
   const matrix = readFileSync(join(root, ".github/workflows/tests.yml"), "utf8").match(/^ +part: \[([^\]]+)\]$/m)?.[1] || "";
-  const run = matrix.split(/[,+]/).map((name) => name.trim()).sort().join(), all = [...Object.keys(UNIT_PARTS), "rest"].sort().join();
+  const run = matrix.split(/[,+]/).map((name) => name.trim()).sort().join(), all = [...UNIT_PART_NAMES].sort().join();
   record("unit tier: CI's matrix runs every part once", run === all, JSON.stringify({ run, all }));
 };
 const artifactUnitProof = () => {
@@ -56458,7 +56463,7 @@ const pokerDealChecks = (BL) => {
       least < 8 * 6000 && k > snaps.length / 2, JSON.stringify({ least, perFrame: +(least / 6000).toFixed(2), windows, played: k, of: snaps.length }));
   }
 };
-const pokerUnitChecks = async BL => {
+const pokerRoomChecks = async (BL) => {
   pokerChecks(BL);
   await pokerSmokeChecks(BL);
   pokerMarbleChecks(BL);
@@ -56474,6 +56479,8 @@ const pokerUnitChecks = async BL => {
     record("poker: stained-glass light peaks at 16:30 UTC in " + (month ? "summer" : "winter"),
       samples.every((value, i) => value === [0, .5, 1, 1, .5, 0, 0][i]), JSON.stringify(samples));
   }
+};
+const pokerPlayChecks = async (BL) => {
   pokerEveningChecks(BL);
   pokerCardLayerChecks(BL);
   pokerTellPropChecks(BL);
@@ -56492,16 +56499,21 @@ const pokerUnitChecks = async BL => {
   await pokerPlaylistChecks(BL);
   await pokerPortableChecks();
 };
-// CI runs the unit tier as these parts, each on its own machine (the matrix in .github/workflows/tests.yml):
-// UNIT_PART names one, "rest" is everything no part holds, and unset runs the whole tier.
+const pokerUnitChecks = async (BL) => { await pokerRoomChecks(BL); await pokerPlayChecks(BL); };
+// CI runs the unit tier as parts on separate machines (the matrix in .github/workflows/tests.yml): UNIT_PART names one
+// or several joined by "+", and unset runs the whole tier. "source" is what runs before the page's modules load, and
+// "rest" everything no other part holds.
 const UNIT_PARTS = {
   games: () => gameRulesChecks(),
   hopper: (BL) => cloudHopperFailureChecks(BL),
-  poker: (BL) => pokerUnitChecks(BL),
+  room: (BL) => pokerRoomChecks(BL),
+  table: (BL) => pokerPlayChecks(BL),
+  sky: async () => { await cosmosChecks(); await cosmosSkyChecks(); },
   raid: async () => { await raidSaveChecks(); await raidChecks(); await raidSecretsChecks(); await raidMusicChecks(); }
 };
-const UNIT_PART = process.env.UNIT_PART || "";
-if (UNIT_PART && UNIT_PART !== "rest") for (const name of UNIT_PART.split("+")) if (!Object.hasOwn(UNIT_PARTS, name)) throw new Error(`Unknown UNIT_PART "${name}" (${Object.keys(UNIT_PARTS).join(" | ")} | rest)`);
+const UNIT_PART_NAMES = ["source", ...Object.keys(UNIT_PARTS), "rest"];
+const UNIT_PART = process.env.UNIT_PART ? process.env.UNIT_PART.split("+") : null;
+for (const name of UNIT_PART || []) if (!UNIT_PART_NAMES.includes(name)) throw new Error(`Unknown UNIT_PART "${name}" (${UNIT_PART_NAMES.join(" | ")})`);
 const unitPart = async (name, BL) => { if (!UNIT_PART) await UNIT_PARTS[name](BL); };
 const sourceChecks = async () => {
   await lecturePlayerChecks();
@@ -56631,7 +56643,7 @@ record("character visibility source bakes: ownership wrappers share exact immuta
   unitWorkflowChecks();
 };
 const unitChecks = async () => {
-  if (!UNIT_PART || UNIT_PART === "rest") await sourceChecks();
+  if (!UNIT_PART || UNIT_PART.includes("source")) await sourceChecks();
   const canvasStub = () => ({
     width: 0, height: 0,
     getContext: () => ({
@@ -56693,7 +56705,8 @@ const unitChecks = async () => {
   const BL = globalThis.BL;
   if (ARGS.includes("poker-unit")) { await pokerUnitChecks(BL); return; }
   if (ARGS.includes("cloud-hopper-controller")) { await cloudHopperFailureChecks(BL); return; }
-  if (UNIT_PART && UNIT_PART !== "rest") { for (const name of UNIT_PART.split("+")) await UNIT_PARTS[name](BL); return; }
+  for (const name of UNIT_PART || []) if (UNIT_PARTS[name]) await UNIT_PARTS[name](BL);
+  if (UNIT_PART && !UNIT_PART.includes("rest")) return;
   await tessCacheChecks(BL);
   variantCacheChecks(BL);
   modelResidencyChecks(BL);
@@ -56824,7 +56837,7 @@ const unitChecks = async () => {
   if(ARGS.includes("ink-unit"))return;
   bigBitcoinChecks(BL);
   if(ARGS.includes("big-unit"))return;
-  await unitPart("poker", BL);
+  await unitPart("room", BL); await unitPart("table", BL);
   {
     // A roof lip may intersect the visual pose, but a blocked core rejects a mount.
     const solid = (_x, y, z) => y > 1 && z >= 0;
@@ -56955,7 +56968,7 @@ const unitChecks = async () => {
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
   await unitPart("hopper", BL);
-  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await cosmosChecks(); await cosmosSkyChecks(); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
+  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
 
   // Scene state built directly instead of booted; seed 1 matches scene-hub.js.
   // Sealed cave guides need the hub's seal nodes, so probes reading them stay in the browser tier.

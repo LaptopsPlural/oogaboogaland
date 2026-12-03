@@ -28,12 +28,13 @@ import { MAP_ENTRY, stageMap } from "./distribution-map.mjs";
 import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "./distribution-modules.mjs";
 import { writeTerrainWorker } from "./distribution-terrain.mjs";
 import { writeMicFilter } from "./distribution-mic.mjs";
-import { writeKeepGeometry } from "./distribution-keep.mjs";
+import { bakeKeepGeometry, writeKeepGeometry } from "./distribution-keep.mjs";
 import { writeHiddenClock } from "./distribution-clock.mjs";
 import { catalogPageAttributes } from "./character-catalog-build.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(root, process.argv[2] || "untracked/site");
+const keepGeometry = bakeKeepGeometry(root);
 const { deferred, block, portableLounge } = await import("./build.mjs");
 
 const context = { window: {} };
@@ -77,7 +78,7 @@ const hostedModule = (src, text) => {
   if (src === portableLounge) return "";
   return pictures && PICTURE_MODULES.includes(src) ? externalizePictures(src, text, out) : text;
 };
-shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, [...inlinePictures, portableLounge], writeMicFilter(root, out), writeKeepGeometry(root, out), writeHiddenClock(root, out));
+shell = externalizeModules(shell, out, deferred, block, writeTerrainWorker(root, out), hostedModule, [...inlinePictures, portableLounge], writeMicFilter(root, out), writeKeepGeometry(await keepGeometry, out), writeHiddenClock(root, out));
 if (process.argv.includes("--page-assets")) shell = externalizePage(shell, out, block, ["js/jumbotron-data.js"]);
 if (shell.split("</title>").length !== 2 || shell.split("</head>").length !== 2) throw new Error("oogaboogaland.html: expected one <title> and one </head>");
 

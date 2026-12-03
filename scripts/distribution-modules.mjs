@@ -20,15 +20,16 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
   const oldPolicy = `script-src 'sha256-${hash(script[1], "base64")}'`;
   if (html.split(oldPolicy).length !== 2) throw new Error("distribution: script hash not found");
   let body = script[1];
-  const named = {};
+  const named = {}, taken = [];
   mkdirSync(join(out, "js"), { recursive: true });
   for (const [group, sources] of deferred) {
     const parts = sources.map((src) => {
       const text = block(src);
       // A hosted-only group is not in the portable page at all: its bundle comes from the source.
       if (hostedOnly(group)) { if (body.includes(text)) throw new Error(`distribution: ${src} is hosted only but is in the page`); return transform(src, text); }
-      if (body.split(text).length !== 2) throw new Error(`distribution: ${src} is not in the page exactly once`);
-      body = body.split(text).join("");
+      const at = body.indexOf(text);
+      if (at < 0 || body.indexOf(text, at + text.length) >= 0) throw new Error(`distribution: ${src} is not in the page exactly once`);
+      taken.push([at, at + text.length, src]);
       return transform(src, text);
     });
     // Script evaluation can finish while another scene is active. Eager builders belong to the requested group;
@@ -44,6 +45,14 @@ export function externalizeModules(html, out, deferred, block, terrainWorker = n
     writeFileSync(join(out, "js", name), bundle);
     named[group] = `/js/${name}`;
   }
+  // The page is tens of megabytes: what the groups took is cut out of it once, not copied again for each module.
+  let end = 0, kept = "";
+  for (const [from, to, src] of taken.sort((a, b) => a[0] - b[0])) {
+    if (from < end) throw new Error(`distribution: ${src} is not in the page exactly once`);
+    kept += body.slice(end, from);
+    end = to;
+  }
+  body = kept + body.slice(end);
   // A module that stays in the page's own script (`inline`) goes through `transform` where it stands.
   for (const src of inline) {
     const text = block(src);

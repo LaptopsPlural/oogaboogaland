@@ -9,7 +9,7 @@
 // The bake runs in a child process: the modules are classic scripts that expect one global `window`, which a child
 // can give them as its own global object (a `vm` context of its own runs this code some fifteen times slower).
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,16 +40,26 @@ const bake = (root) => {
   return { key, buffer: making.done() };
 };
 
-/** Stage the file under `out`; `{ url, key }` for the page, or null (and a line on stderr) when it could not be baked.
- *  The last bake is kept in the gitignored untracked/keep-geometry/ under its sources' hash, so a site build bakes
- *  again (about ten seconds) only when one of `MODULES` changed. */
-export const writeKeepGeometry = (root, out) => {
+/** Bake in a child process, alongside the caller's own work: the bake's file and key, or null (and a line on stderr) when it
+ *  could not be baked. The last bake is kept in the gitignored untracked/keep-geometry/ under its sources' hash, so a
+ *  site build bakes again (about ten seconds) only when one of `MODULES` changed. */
+export const bakeKeepGeometry = async (root) => {
   const key = hash(sources(root).join("\n")).slice(0, 16), kept = join(root, "untracked/keep-geometry"), file = join(kept, `${key}.bin`);
   if (!existsSync(file)) {
-    const child = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "--bake", root, file], { encoding: "utf8", maxBuffer: 1 << 20 });
-    if (child.status !== 0 || !existsSync(file)) { process.stderr.write(`Valhodl's geometry not baked: ${(child.stderr || "").trim().split("\n").pop()}; the page builds it instead\n`); return null; }
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "--bake", root, file], { stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    child.stderr.on("data", (text) => { stderr += text; });
+    const status = await new Promise((done) => child.on("error", (err) => { stderr += err.message; done(1); }).on("close", done));
+    if (status !== 0 || !existsSync(file)) { process.stderr.write(`Valhodl's geometry not baked: ${stderr.trim().split("\n").pop()}; the page builds it instead\n`); return null; }
     for (const old of readdirSync(kept)) if (old !== `${key}.bin`) rmSync(join(kept, old));
   }
+  return { file, key };
+};
+
+/** Stage a bake under `out`; `{ url, key }` for the page, or null without one. */
+export const writeKeepGeometry = (baked, out) => {
+  if (!baked) return null;
+  const { file, key } = baked;
   // Gzipped here and opened by the page itself (a `DecompressionStream`): a host does not compress a binary type, and
   // grid coordinates shrink to about a quarter.
   const bytes = gzipSync(readFileSync(file), { level: 9 }), name = `keep-geometry-${hash(bytes).slice(0, 16)}.bin`;
