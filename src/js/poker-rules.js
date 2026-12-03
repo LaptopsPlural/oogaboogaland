@@ -171,7 +171,7 @@
   const create = (sealed = false, initial = null, racks = false) => {
     const seats = new Array(SEATS).fill(null);
     let deck = [], cursor = 0, board = [], phase = "waiting", turn = -1, dealer = -1;
-    let small = SMALL, big = BIG, limit = TABLE_MAX;
+    let small = SMALL, big = BIG, limit = TABLE_MAX, actTime = ACT_TIME;
     let currentBet = 0, lastRaise = BIG, hand = 0, version = 0, lastPot = 0, result = null, history = [], smallBlind = -1, bigBlind = -1;
     let known = new Map(), before = null, beforeDealer = -1, sequence = [];
     const clockOn = !sealed;
@@ -205,7 +205,7 @@
       const s = seats[turn];
       bankLeft = s.bank;
       if (s.state === "sittingOut") { actEnd = bankEnd = now; return; }
-      actEnd = now + ACT_TIME; bankEnd = actEnd + bankLeft;
+      actEnd = now + actTime; bankEnd = actEnd + bankLeft;
     };
     const pay = (s, amount) => { const paid = Math.min(s.stack, amount); s.stack -= paid; s.roundBet += paid; s.totalBet += paid; };
     const finish = () => {
@@ -349,6 +349,11 @@
     };
     // A hosted table's starting stack, one of STACKS: its limit becomes nine seats of it, never under TABLE_MAX nor what
     // it holds now, so its players' starting chips fit on the felt.
+    // A practice table's action clock, seconds (its host's choice, as a hosted table's); from the next turn.
+    const setActTime = seconds => {
+      if (!Number.isInteger(seconds) || seconds < 5 || seconds > 120) throw new Error("Unknown action clock");
+      actTime = seconds;
+    };
     const setStack = stack => {
       if (!STACKS.includes(stack)) throw new Error("Unknown starting stack");
       limit = Math.max(TABLE_MAX, SEATS * stack, total());
@@ -471,7 +476,7 @@
     const snapshot = (viewer = null) => ({
       phase, turn, dealer, smallBlind, bigBlind, blinds: [small, big], currentBet, hand, version, pot: pot(), lastPot, board: sealed ? board.map(c => known.get(c) ?? null) : board.slice(), history: history.slice(), sequence: sequence.slice(),
       result: result ? { revealed: result.revealed, names: result.names.slice(), awards: result.awards.slice(), pots: result.pots.map(p => ({ ...p, winners: p.winners.slice() })) } : null,
-      clock: clockOn && playing() && turn >= 0 ? { seat: turn, actEnd, bankEnd, bankLeft } : null,
+      clock: clockOn && playing() && turn >= 0 ? actTime === ACT_TIME ? { seat: turn, actEnd, bankEnd, bankLeft } : { seat: turn, actEnd, bankEnd, bankLeft, span: actTime } : null,
       seats: seats.map(s => s ? { id: s.id, name: s.name, bot: s.bot, style: s.style, stack: s.stack, inHand: s.inHand, folded: s.folded, roundBet: s.roundBet, totalBet: s.totalBet, dead: s.dead || 0, lastAction: s.lastAction, state: s.state, plan: s.plan, sitNext: !!s.sitNext, owe: s.owe || 0,
         ...(racks ? { rack: s.rack } : null), cards: s.id === viewer || phase === "showdown" && result?.revealed && s.inHand && !s.folded ? s.cards.map(c => sealed ? known.get(c) ?? null : c) : s.cards.map(() => null) } : null),
       legal: legal(viewer)
@@ -496,7 +501,7 @@
       else { makeRoom(to - s.stack); const add = Math.min(to - s.stack, room()), own = sealed ? 0 : Math.min(add, s.rack); s.rack -= own; s.stack += add; }
       log(`${s.name} starts with ${s.stack}`);
     };
-    const api = { join, leave, choose, back, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, start, act, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    const api = { join, leave, choose, back, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, setActTime, start, act, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
     // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
     // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
     if (!sealed) Object.assign(api, {

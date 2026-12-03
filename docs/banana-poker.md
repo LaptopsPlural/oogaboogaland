@@ -72,12 +72,14 @@ the room, as do Escape and a press outside the question; **Leave** goes.
 
 On the gaming floor, walk up to a chair to see its table number and name. Choose **Open table** (Y on a keyboard) to watch, then **Take a seat** when you want to play. **Keep walking** dismisses the offer until you approach again. Jump and Act let you move past tables.
 
-In **Table tools → Options**, **Play a practice hand** takes a free seat, adds enough computer opponents for four
-players and deals. If every table is mid-hand, it keeps a seat at the table shown
-and sits you down when that hand ends. You can also pick a chair at any table,
-take that seat between hands, add up to three bots at a time, and deal when
-ready. Every table has nine player seats plus a suited gorilla dealer. Two funded
-seats suffice; there is no table owner or privileged host.
+In **Table tools → Options**, **Play a practice hand** takes a free seat at the table shown (or the first with
+one), and you can pick a chair at any table. Sitting down works as it does at a live table: the computer
+opponents' hand there is called off at once (every chip back where it was), you sit in first person, and the
+table's rules open (blinds, starting stack, time to act and how many computer opponents). Nothing is dealt
+until you enter them (**Start game**, or Deal hand to keep the table as it stands); then a new game starts at
+once with every seat, yours and each opponent's, on exactly the starting stack chosen. **Table rules** changes
+them later, from the next hand. Leaving the seat gives the table back to its computer opponents. Every table
+has nine player seats plus a suited gorilla dealer.
 
 ### Computer opponents and Ask Ooga To Move
 
@@ -92,6 +94,17 @@ at eight. + seats one in the next free chair and − takes back the latest; both
 work between hands only, and neither shows at a live table. A table of
 computer opponents deals its next hand five seconds after the last ends, or nine
 when you are more than 25 m from it. A paused practice is left as it was.
+
+Only one table plays for real at a time (`playedTable` in scene-poker.js): the one you sit at, are walking a
+guest to, or have open in the panel, else the one nearest your Ooga on the floor (kept until another is 2 m
+nearer); none out on the terrace or the promenade, in a side room or looking at the building from outside.
+Every other table stands as it is, a hand under way with its cards and chips out and its dealer looking round
+the players, its clock stopped, and takes up where it stood when it comes back into play; one that leaves play
+between hands is dealt a hand part played (`warmTableHand`) once its dealer has shown the last. The rules cost
+next to nothing, but each hand event a table shows (its dealer, chips and figures) is a stall on a slow
+computer: under a 4× CPU slowdown, playing every table gave 18 scene updates over 4 ms in 30 s (the worst
+25.5 ms), playing one gave 5 (the worst 5.7 ms). Signed in, the tables nobody sits at follow the same rule,
+played on the page itself (`docs/game-host.md`).
 
 A computer opponent's seat card in the table view reads **Ask Ooga To Move**,
 and opens a card with **Ask Ooga to move** and **Remove bot**. Remove bot sends
@@ -178,8 +191,8 @@ table. Taking a second seat requires leaving the first.
 **Stay at table** keeps the hand open. Confirming stands your Ooga right behind
 the chair it sat in, facing the table (or on the open floor nearest that). At the
 practice tables your chips go with you: standing keeps your stack and rack for
-the page life, and your next seat, at any practice table, brings that count
-instead of a fresh 1,000 (a refill is still free once you are down to nothing).
+the page life, until your next seat's game starts everyone on its starting stack
+(a refill to it is still free once you are down to nothing).
 Practice folds at the next eligible turn and settles the hand immediately.
 Already all-in chips remain eligible. In a live hand, the connected worker
 finishes its card shares, folds at its next legal turn and releases the chair

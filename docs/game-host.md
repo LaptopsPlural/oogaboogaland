@@ -307,17 +307,22 @@ and practice is shut while they are signed in. Signed out, or with no Worker off
 tables and the external service as before. A remote player's own Ooga sits at their chair on every other page: at the
 table a page follows by the name the server gave their seat, at the others (seen only through the lobby's labels) by
 their seat alone (`poker-presence.js`). It holds one socket at a time, to the table the visitor watches or sits at (scene-poker.js's `watch`
-moves it), and shows the others from the lobby's summaries, read every 20 s while the page shows.
+moves it), and shows the others from the lobby's summaries, read every 20 s while the page shows. A table nobody sits at
+deals nothing on the server: each page plays its computer opponents itself, at its own practice table (`local`, stepped
+by scene-poker.js's practice loop on the practice clock), until the followed state or a summary says someone sits there,
+when the server's table takes its place and the page's hand under way is called off (`abort`).
 
 **A table's rules.** The first person to sit at a hosted table nobody sits at hosts it: their page opens Set up your
 table (blinds from the rules' `BLINDS`, 5/10 to 50/100; a starting stack from `STACKS`, 1,000 to 10,000, which a
 person with no chips kept there sits down with, everyone refills to and the host's opponents bring, the table's felt
 limit growing to nine seats of it, `setStack`, up to `FELT_MAX`, which poker-chips.js sizes its pool from; time to act
 from `ACT_CHOICES`, 10 to 45 s; 0 to `NPC_MAX` computer opponents) and sends `setup { blinds, act, bots, stack }`, which
-only the host may. Sitting down at a table only its computer opponents play ends their hand at once (`abort`, every stack
-refunded) and seats the person there and then; nothing is dealt until the host sends their rules (`setup.awaiting`, shown
-to pages as `setup.awaiting`), or `RULES_WAIT_MS` (45 s) passes, when the table deals by the rules as they stand. Either
-way every seat starts that first hand on exactly the starting stack (`rebuy`: a person's chips past it go onto their
+only the host may. Sitting down at a table only its computer opponents play seats the person there and then (a hand the
+server still had under way, from before tables of NPCs alone stopped dealing there, ends at once, `abort`, every stack
+refunded); nothing is dealt until the host sends their rules (`setup.awaiting`, with `setup.hostSeat` their chair), however
+long that takes. Others may sit meanwhile, in first person, with the host's name over the middle of the table ("… is
+starting a game"); a host gone `AWAY_MS` while choosing stands, their chair left empty, and the choice passes to the
+person seated longest, or with nobody left the table is its NPCs' again. Whoever becomes host of a table nobody sat at chooses first however they came to the chair, including a seat asked for during a hand and given once everyone else has stood. Every seat starts that first hand on exactly the starting stack (`rebuy`: a person's chips past it go onto their
 rack, still theirs). The page draws the server's turn clock (`clock`, converted by poker-live.js into the panel's form in
 seconds on the server's clock, `now`) on the acting seat, over the visitor's cards and, on their own turn, across the
 top of the betting buttons in first person. The blinds and opponents change
@@ -329,8 +334,7 @@ summary, never put in the rules, so it bumps no version and voids no move in fli
 page shows no Deal button at these tables.
 
 **Not yet.** #962's verifiable dealing (the per-position commitments, player seeds, card openings and hand record);
-the page playing `play` back (its dealer, #955); the practice game standing in for an NPC-only table nobody is near, with the switch to the live hand as
-the visitor walks up; following the table the Ooga is near (with hysteresis) rather than the one selected; the HUD's
+the page playing `play` back (its dealer, #955); following the table the Ooga is near (with hysteresis) rather than the one selected; the HUD's
 wording for a hosted table (it still speaks of checked shuffles); retiring the encrypted-deck code and the `/poker/*`
 gateway once hosted tables are live.
 

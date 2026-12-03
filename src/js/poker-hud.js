@@ -117,7 +117,8 @@
     };
     const openRules = (setup, first) => {
       draft.blinds = setup.blinds; draft.act = setup.act; draft.bots = Math.max(0, setup.bots); draft.stack = setup.stack || R.BUY_IN; rulesFirst = !!first;
-      by("rules-detail").textContent = first ? "You sat down first, so this table plays by your rules. The first hand deals as you press Play, everyone starting with the stack you choose. You can change them later from Table rules." : "You host this table. Changes to blinds and opponents start with the next hand.";
+      by("rules-done").textContent = first ? "Start game" : "Play with these rules";
+      by("rules-detail").textContent = first ? "You sat down first, so this table plays by your rules. The game starts as soon as you choose them, everyone on the stack you choose. You can change them later from Table rules." : "You host this table. Changes to blinds and opponents start with the next hand.";
       showRules();
       if (!rulesDialog.open) rulesDialog.showModal();
     };
@@ -595,7 +596,7 @@
       by("bots-note").textContent = bots.note;
       // A hosted table's server deals by itself: no deal button there. Its host may change its rules (Table rules).
       by("start").hidden = !own && !!live || !!live?.serverDeals;
-      by("rules-open").hidden = !live?.host || !own;
+      by("rules-open").hidden = !(live ? live.host : practiceRules) || !own;
       const blinds = s.blinds || [R.SMALL, R.BIG], blindText = chips(blinds[0]) + " / " + chips(blinds[1]);
       if (by("blinds").textContent !== blindText) by("blinds").textContent = blindText;
       by("act-fact").hidden = !live?.setup;
@@ -603,7 +604,7 @@
       by("start").disabled = !idle || s.seats.filter(p => p && (p.stack > 0 || p.bot && !live)).length < 2 || paused || blocked || !!live && !own;
       by("start").textContent = s.hand ? "Deal next hand" : "Deal hand";
       // A hosted table refills to its starting stack.
-      const fill = live?.setup?.stack || R.BUY_IN;
+      const fill = live?.setup?.stack || practiceRules?.stack || R.BUY_IN;
       if (by("stack-fact").textContent !== chips(fill)) by("stack-fact").textContent = chips(fill);
       by("refill").hidden = !own || !idle || own.stack >= fill; by("refill").disabled = paused || blocked;
       by("refill").textContent = own ? `Refill to ${chips(fill)} · ${own.rack ? "your rack" : "free"}` : "Free refill";
@@ -639,7 +640,7 @@
       }
       const seatText = own && !pendingStand ? { waiting: "Seated · waiting for this hand to end", waitBB: "Seated · waiting for the big blind", postBB: "Seated · posting the big blind next hand", sittingOut: "Sitting out · press I’m back to play" }[own.state] : "";
       const turnText = paused ? "Demo paused · resume when ready" : seatText && !legal ? seatText : pendingStand ? "Walking · your remaining turns check or fold" : legal ? `Your turn · ${legal.check ? "check for free or bet" : chips(legal.call) + " to call"}` : idle ? own?.stack === 0 ? "Out of chips? Your refill is free." : !live && own && s.seats.every(p => !p || p === own) ? "Add a bot or wait for players" : s.result ? "Hand complete" : "Take a seat, add bots, deal a hand" : own?.folded ? "You folded · watching the hand" : own?.inHand && !own.stack ? "You’re all in · waiting for the result" : `${s.seats[s.turn]?.name || "Dealer"} to act`;
-      const turnLabel = blocked ? live?.connection === "failed" ? "Connection stopped" : live?.connection === "reconnecting" ? "Reconnecting to your table…" : live?.busy ? "Sending your move…" : "Connecting to live tables…" : live && !["idle", "complete", "betting"].includes(s.fairPhase) ? fairName[s.fairPhase] || "Preparing the hand" : live?.setup?.awaiting && idle ? live.host ? "Choose the table’s rules to deal" : "Waiting for the host’s rules" : live && idle && !s.result ? own ? "Ready when you are" : "There’s a seat for you" : turnText;
+      const turnLabel = blocked ? live?.connection === "failed" ? "Connection stopped" : live?.connection === "reconnecting" ? "Reconnecting to your table…" : live?.busy ? "Sending your move…" : "Connecting to live tables…" : live && !["idle", "complete", "betting"].includes(s.fairPhase) ? fairName[s.fairPhase] || "Preparing the hand" : (live ? live.setup?.awaiting : practiceRules?.awaiting) && idle ? !live || live.host ? "Choose the table’s rules to deal" : "Waiting for the host’s rules" : live && idle && !s.result ? own ? "Ready when you are" : "There’s a seat for you" : turnText;
       if (by("turn").textContent !== turnLabel) by("turn").textContent = turnLabel;
       if (by("sheet-turn-label").textContent !== turnLabel) by("sheet-turn-label").textContent = turnLabel;
       by("sheet-turn").hidden = toolsNav.hidden || el.dataset.yourTurn !== "true";
@@ -713,6 +714,9 @@
       by("countdown").classList.toggle("idle", !text);
       by("countdown").classList.toggle("urgent", !!live && seconds >= 0 && seconds <= 15);
     };
+    // The rules the visitor chose for the practice table they sit at (scene-poker.js `hostPractice`), else null.
+    let practiceRules = null;
+    const setPracticeRules = value => { practiceRules = value; };
     const setLive = value => {
       // Joining or leaving the live tables swaps every table's state, so the next update counts as a switch: no deal.
       // So does coming back live after connecting, reconnecting or a stopped connection's retry, which brings a new session.
@@ -758,7 +762,7 @@
     // Seated in the Table view, the seated HUD (poker-seated.js) carries the table's buttons, timer, hand and betting,
     // so the panel keeps only its table: its own header buttons and dock stand aside.
     const setSeatedHud = on => { el.toggleAttribute("data-seated-hud", !!on); };
-    return { setSeatedHud, openRules, tableSound, actions, get autoRefill() { return autoRefill.checked; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+    return { setSeatedHud, openRules, tableSound, actions, get autoRefill() { return autoRefill.checked; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);
