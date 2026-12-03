@@ -39395,11 +39395,13 @@ const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at the emp
     const stack = P.session.rules[i].stack;
     el.querySelector('[data-poker="rules-done"]').click(); B.advance(1 / 30, 1 / 30);
     const dealt = t.snapshot().seats.filter(Boolean);
-    return { j, prompt, playing, waiting, held, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), closed: !rules.open, started: t.playing,
+    // Regression: a chair put in place at once left the Ooga where the empty chair had stood, 0.3 m into the rail.
+    const hip = M.chairHip(j, M.CHAIR_SEATED, M.seatFwd(cave), {}), off = +Math.hypot(cave.root.position.x - T.x - hip.x, cave.root.position.z - T.z - hip.z).toFixed(3);
+    return { off, j, prompt, playing, waiting, held, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), closed: !rules.open, started: t.playing,
       level: dealt.length > 1 && dealt.every(p => p.stack + p.totalBet === stack) };
   })()`);
-  record("poker seats: Y at the empty chair faced sits the Ooga in exactly that chair in first person, stops the computer opponents' hand, deals nothing while the visitor chooses the table's rules, and starts a new game with every seat on the stack chosen once they enter them",
-    r.j >= 0 && r.prompt.shown && /^Table \d+ · .+, seat \d+$/.test(r.prompt.text) && r.playing && r.waiting.at === "local-player" && r.waiting.stopped && r.waiting.view === "first" && r.waiting.rules
+  record("poker seats: Y at the empty chair faced sits the Ooga in exactly that chair in first person, stops the computer opponents' hand, deals nothing while the visitor chooses the table's rules, and starts a new game with every seat on the stack chosen once they enter them, the Ooga on its chair where a seated one stands",
+    r.j >= 0 && r.off < 0.005 && r.prompt.shown && /^Table \d+ · .+, seat \d+$/.test(r.prompt.text) && r.playing && r.waiting.at === "local-player" && r.waiting.stopped && r.waiting.view === "first" && r.waiting.rules
       && !r.held.playing && r.held.hand === r.waiting.hand && r.selected === 3 && r.seated && r.closed && r.started && r.level, JSON.stringify(r));
 } };
 // A hosted seat given back after the Ooga stands in Cold Storage: the page signed in, the poker table's link faked (the
@@ -55461,8 +55463,15 @@ const pokerChipChecks = (BL) => {
       const a = list[i], b = list[k];
       // Touching columns (2 * CHIP_R apart, as ZONES.styles stands them) meet at a line; float32 places keep 1e-5 m.
       if (Math.hypot(a.x - b.x, a.z - b.z) >= 2 * P.CHIP_R - 1e-5) continue;
-      const lo = Math.max(a.y - a.tilt, b.y - b.tilt), hi = Math.min(a.y + C.CHIP_H + a.tilt, b.y + C.CHIP_H + b.tilt);
-      if (hi > lo - 0.0004) bad.push("overlap " + a.bucket + "/" + b.bucket);
+      // Over every point both cover, one lies over the other: chips lean on each other, so heights are taken point by point.
+      let over = 0, through = false;
+      for (let t = 0; t < 120 && !through; t++) {
+        const f = Math.sqrt((t % 5 + 1) / 5) * P.CHIP_R * 0.995, u = a.x + f * Math.cos(t * 0.2618), v = a.z + f * Math.sin(t * 0.2618);
+        if (Math.hypot(u - b.x, v - b.z) > P.CHIP_R * 0.995) continue;
+        const d = a.y + a.gx * (u - a.x) + a.gz * (v - a.z) - b.y - b.gx * (u - b.x) - b.gz * (v - b.z), side = Math.sign(d);
+        through = Math.abs(d) < C.CHIP_H + 0.0004 || over !== 0 && side !== over; over = side;
+      }
+      if (through) bad.push("overlap " + a.bucket + "/" + b.bucket);
     }
     return { bad, list };
   };

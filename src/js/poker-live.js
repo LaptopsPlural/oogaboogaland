@@ -103,6 +103,8 @@
         else if (name === "post" || name === "wait") send({ t: "plan", plan: name });
         else if (name === "depart" || name === "stand") send({ t: "stand" });
         else if (name === "refill") send({ t: "refill" });
+        // An NPC the visitor's Ooga picks up out of chair `value`: out of the game, as a player who leaves.
+        else if (name === "move") send({ t: "move", seat: value });
         // Sitting out and back (at once between hands, else from the next deal; asked again, taken back).
         else if (name === "sitout" || name === "back") send({ t: name });
         // Showing the visitor's cards once a hand they won by folds is over.

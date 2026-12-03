@@ -35,6 +35,9 @@
   // The edge spots are SPOT_D deep and set into the rim, their outer corners at CHIP_R, so a chip drawn is CHIP_R round
   // and columns ZONES.styles stands 2 * CHIP_R apart touch, whichever way they are turned, and never cut into each other.
   const SPOT_D = 0.003;
+  // A splashed pile: a chip new to it tries SPOT_TRIES spots, leans at most LEAN (its slope), and counts as touching
+  // another EDGE round, the few millimetres a leaning chip's upper rim reaches past its lower.
+  const SPOT_TRIES = 28, LEAN = 0.34, EDGE = CHIP_R + 0.003;
   const SEATS = R.SEATS, POTS = SEATS - 1, BET = SEATS, POT = SEATS * 2, BUCKETS = POT + POTS;
   // Up to TOTAL (nine buy-ins) stacks and pots look generous (`spread`: a few of each colour, the rest in the top
   // chip); a bet is the fewest chips (`greedy`). Past TOTAL a table goes `dense` (every bucket the fewest chips), which
@@ -256,8 +259,8 @@
     const px = new Float32Array(CAP), py = new Float32Array(CAP), pz = new Float32Array(CAP), pw = new Float32Array(CAP), pa = new Float32Array(CAP), pk = new Float32Array(CAP);
     const qx = new Float32Array(CAP), qy = new Float32Array(CAP), qz = new Float32Array(CAP), qw = new Float32Array(CAP), qa = new Float32Array(CAP), qk = new Float32Array(CAP);
     const sx = new Float32Array(CAP), sy = new Float32Array(CAP), sz = new Float32Array(CAP), sw = new Float32Array(CAP), sa = new Float32Array(CAP), sk = new Float32Array(CAP);
-    const vx = new Float32Array(CAP), vy = new Float32Array(CAP), vz = new Float32Array(CAP), top = new Float32Array(CAP);
-    const t0 = new Float64Array(CAP), d1 = new Float32Array(CAP), hold = new Float32Array(CAP), d2 = new Float32Array(CAP), arc = new Float32Array(CAP), via = new Uint8Array(CAP);
+    const vx = new Float32Array(CAP), vy = new Float32Array(CAP), vz = new Float32Array(CAP);
+    const t0 = new Float64Array(CAP), d1 = new Float32Array(CAP), hold = new Float32Array(CAP), d2 = new Float32Array(CAP), arc = new Float32Array(CAP), slopeX = new Float32Array(CAP), slopeZ = new Float32Array(CAP), near = new Int16Array(CAP), via = new Uint8Array(CAP);
     const free = new Int16Array(CAP);
     let freeN = CAP;
     for (let c = 0; c < CAP; c++) {
@@ -274,6 +277,7 @@
     // Five stacks' places (its columns, by the colour each holds when all five are there): the near row's from the cards
     // out, and the far row's from the cards out.
     const ROWS_NEAR = Int8Array.of(0, 1, 2), ROWS_FAR = Int8Array.of(3, 4);
+    let nearN = 0;
     let step = 1, clock = 0, seq = 0, rng = (index + 1) * 0x9e3779b1 >>> 0, potN = 0, dense = false, busy = 0, flowN = 0, used = 0, snapping = false;
     // Chips that have landed from a flight, ever: the table sounds (poker-hud.js) play the difference since they last looked.
     let flown = 0;
@@ -517,28 +521,67 @@
         target(c, toX(q, u, v), FELT + level++ * STEP, toZ(q, u, v), pw[c], 0, 0);
       }
     };
-    // A messy pile in the k-th of `shares` equal widths of zone q, from bucket b's chips not in a column: a chip new to
-    // the pile picks its spot (concentrated toward the middle) and its own tilt, then every chip rests just over those
-    // before it that it overlaps, so the pile grows and nothing in it shares a plane.
+    // How high chip c's base must stand, its middle at (x, z) and its underside sloping by (gx, gz), to lie clear over the
+    // felt and the `nearN` chips it overlaps (`near`). The clearance between two sloping discs is linear, so its least is
+    // at the rim of one inside the other or where the rims cross.
+    const restAt = (x, z, gx, gz) => {
+      let y = FELT + GAP + CHIP_R * Math.sqrt(gx * gx + gz * gz);
+      for (let e = 0; e < nearN; e++) {
+        const o = near[e], ox = qx[o] - x, oz = qz[o] - z, ax = slopeX[o], az = slopeZ[o], d2 = ox * ox + oz * oz, d = Math.sqrt(d2);
+        // Over the point (u, v) from c's middle: the other's top there less c's own slope.
+        const base = qy[o] + CHIP_H * Math.sqrt(1 + ax * ax + az * az) + GAP - ax * ox - az * oz, dx = ax - gx, dz = az - gz, g = Math.sqrt(dx * dx + dz * dz);
+        if (g > 1e-6) {
+          const ex = dx / g * EDGE, ez = dz / g * EDGE;
+          if ((ex - ox) * (ex - ox) + (ez - oz) * (ez - oz) <= EDGE * EDGE) y = Math.max(y, base + dx * ex + dz * ez);
+          if ((ox + ex) * (ox + ex) + (oz + ez) * (oz + ez) <= EDGE * EDGE) y = Math.max(y, base + dx * (ox + ex) + dz * (oz + ez));
+        } else y = Math.max(y, base);
+        if (d > 1e-6) {
+          const h = Math.sqrt(Math.max(0, EDGE * EDGE - d2 / 4)) / d, mx = ox / 2, mz = oz / 2;
+          y = Math.max(y, base + dx * (mx - oz * h) + dz * (mz + ox * h), base + dx * (mx + oz * h) + dz * (mz - ox * h));
+        }
+      }
+      return y;
+    };
+    // A splashed pile in the k-th of `shares` equal widths of zone q, from bucket b's chips not in a column: a chip new to
+    // the pile takes the lowest of a few spots near the middle, the pile spreading as it holds more, then every chip
+    // settles on those before it as low as it will lie, flat or leaning on a neighbour's edge.
     const messy = (b, q, shares, k) => {
-      const key = b * 16 + shares, w = q.hw * 2 / shares, cu = -q.hw + (k + 0.5) * w, ru = w / 2 - CHIP_R, rv = q.hd - CHIP_R;
-      const a = first[b], n = size[b], reach = 4 * CHIP_R * CHIP_R;
+      const key = b * 16 + shares, w = q.hw * 2 / shares, cu = -q.hw + (k + 0.5) * w;
+      const a = first[b], n = size[b], spread = CHIP_R * 1.2 * Math.sqrt(b < BET ? loose[b] : n), ru = Math.min(w / 2 - CHIP_R, spread * 1.25), rv = Math.min(q.hd - CHIP_R, spread * 0.85);
       let m = 0;
       for (let i = a; i < a + n; i++) {
         const c = list[i]; if (b < BET && sorted[c]) continue;
         if (place[c] !== key) {
-          place[c] = key;
-          const u = cu + ru * (random() + random() - 1), v = rv * 0.85 * (random() + random() - 1);
-          qx[c] = toX(q, u, v); qz[c] = toZ(q, u, v);
-          qa[c] = (random() - 0.5) * 0.09; qk[c] = (random() - 0.5) * 0.09; qw[c] = random() * Math.PI * 2;
+          place[c] = key; qw[c] = random() * Math.PI * 2;
+          let best = Infinity, bx = 0, bz = 0;
+          for (let t = 0; t < SPOT_TRIES; t++) {
+            const f = Math.sqrt(random()), turn = random() * Math.PI * 2, u = cu + ru * f * Math.cos(turn), v = rv * f * Math.sin(turn), x = toX(q, u, v), z = toZ(q, u, v);
+            let high = FELT;
+            for (let e = 0; e < m; e++) { const o = pile[e], dx = qx[o] - x, dz = qz[o] - z; if (dx * dx + dz * dz < 4 * CHIP_R * CHIP_R && qy[o] + CHIP_H > high) high = qy[o] + CHIP_H; }
+            const cost = (high - FELT) / CHIP_H + f * f * 0.45;
+            if (cost < best) { best = cost; bx = x; bz = z; }
+          }
+          qx[c] = bx; qz[c] = bz;
         }
-        let support = FELT;
-        const tilt = CHIP_R * (Math.abs(qa[c]) + Math.abs(qk[c]));
-        for (let e = 0; e < m; e++) { const o = pile[e], dx = qx[o] - qx[c], dz = qz[o] - qz[c]; if (dx * dx + dz * dz < reach && top[o] > support) support = top[o]; }
-        pile[m++] = c;
-        const y = support + GAP + tilt;
-        top[c] = y + CHIP_H + tilt;
-        target(c, qx[c], y, qz[c], qw[c], qa[c], qk[c]);
+        const x = qx[c], z = qz[c];
+        nearN = 0;
+        for (let e = 0; e < m; e++) { const o = pile[e], dx = qx[o] - x, dz = qz[o] - z; if (dx * dx + dz * dz < 4 * EDGE * EDGE) near[nearN++] = o; }
+        let gx = 0, gz = 0, y = restAt(x, z, 0, 0);
+        if (nearN) for (let h = 0.16; h > 0.004; h /= 2) for (let more = 4; more > 0; more--) {
+          let to = -1, low = y - 1e-6;
+          for (let t = 0; t < 8; t++) {
+            const ux = gx + h * Math.cos(t * Math.PI / 4), uz = gz + h * Math.sin(t * Math.PI / 4);
+            if (ux * ux + uz * uz > LEAN * LEAN) continue;
+            const at = restAt(x, z, ux, uz);
+            if (at < low) { low = at; to = t; }
+          }
+          if (to < 0) break;
+          gx += h * Math.cos(to * Math.PI / 4); gz += h * Math.sin(to * Math.PI / 4); y = low;
+        }
+        slopeX[c] = gx; slopeZ[c] = gz; pile[m++] = c;
+        // The slope in the chip's own turned frame, as the node's rotation about x and z.
+        const cw = Math.cos(qw[c]), sn = Math.sin(qw[c]), tilt = -Math.atan(gx * sn + gz * cw);
+        target(c, x, y, z, qw[c], tilt, Math.atan((gx * cw - gz * sn) * Math.cos(tilt)));
       }
     };
     const layout = () => {
@@ -721,12 +764,17 @@
         if (mode[c] === REST) arrive(c);
       }
     };
+    // The underside's slope in the table's plane, and how far it lifts or drops the rim, for the checks.
+    const slopeOf = c => {
+      const lx = Math.tan(qk[c]) / Math.cos(qa[c]), lz = -Math.tan(qa[c]), cw = Math.cos(qw[c]), sn = Math.sin(qw[c]);
+      return { gx: lx * cw + lz * sn, gz: lz * cw - lx * sn, tilt: CHIP_R * Math.hypot(lx, lz) };
+    };
     return {
       sync, update, reach, settle,
       value: valueOf,
       counts: (b, out) => { for (let d = 0; d < N; d++) out[d] = cnt[b * N + d]; return out; },
       // A chip's bucket, colour and resting place, for the checks; null for a free one.
-      chip: c => bucket[c] >= 0 ? { bucket: bucket[c], den: den[c], sorted: !!sorted[c], x: qx[c], y: qy[c], z: qz[c], tilt: CHIP_R * (Math.abs(qa[c]) + Math.abs(qk[c])) } : null,
+      chip: c => bucket[c] >= 0 ? { bucket: bucket[c], den: den[c], sorted: !!sorted[c], x: qx[c], y: qy[c], z: qz[c], ...slopeOf(c) } : null,
       dispose: () => S.removeChild(root, holder),
       get used() { return used; }, get busy() { return busy; }, get landed() { return flown; }, get potN() { return potN; }, get dense() { return dense; }, get stagePending() { return stagePending; }, get loose() { return loose; }, holder
     };

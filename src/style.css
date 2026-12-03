@@ -12547,7 +12547,7 @@ body[data-raid-mirror] #overlay {
 :is(.poker-players-cards, .poker-players-five) .poker-seated-card[data-red="true"] { color: #a32c40; }
 /* The visitor's own block at the top of the betting panel: whose turn it is over the clock, the numbers, then the seat's
    buttons, in the same rhythm, with a rule under it before the emotes. */
-.poker-seated-mine { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 6px; padding-bottom: 10px; border-bottom: 1px solid var(--pk-line); }
+.poker-seated-mine { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 6px; padding-top: 10px; border-top: 1px solid var(--pk-line); }
 .poker-seated-mine > * { grid-column: 1 / -1; }
 .poker-seated-mine > .poker-seated-turn:not(:empty) { grid-column: 1; max-width: 170px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .poker-seated-mine > .poker-seated-turn:not(:empty) + .poker-seated-clock { grid-column: 2; }
@@ -12606,7 +12606,21 @@ body[data-raid-mirror] #overlay {
 .poker-players-row.yours { background: #dfbe771a; border-color: var(--pk-line); }
 .poker-players-row.turn { border-color: #4fd08f; box-shadow: inset 3px 0 0 #4fd08f; }
 .poker-players-row.turn .poker-players-who small { color: #c9f5dd; }
-.poker-players-row.folded { opacity: 0.45; }
+.poker-players-row.folded :is(.poker-players-pos, .poker-players-face, .poker-players-who b, .poker-players-who small, .poker-players-cards, .poker-players-chips) { opacity: 0.45; }
+.poker-players-row.yours.folded { background: #dfbe770c; border-color: #dfbe772e; }
+/* An emote over the face, as Ooga Chat's `.cloud-pop` over a portrait (never faded with a folded row). */
+.poker-players-pop { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; padding-top: 0.09em; font-size: calc(26px * var(--lk)); line-height: 1; translate: 0 3.25px; pointer-events: none; }
+.poker-players-pop[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .poker-players-pop { translate: none; } }
+/* The voice mark to the right of the name, in the middle of the row; the name gives way to it and the note under it wraps. */
+.poker-players-who { grid-template-columns: minmax(0, 1fr) auto; }
+.poker-players-who > :is(b, small) { grid-column: 1; }
+.poker-players-who:has(> .poker-players-voice:not([hidden])) small:not([data-blind]) { white-space: normal; }
+#poker .poker-seated .poker-players-voice { min-width: 0; min-height: 0; grid-area: 1 / 2 / 3 / 3; align-self: center; margin: -4px -4px -4px 0; padding: 4px; border: 0; background: none; border-radius: 6px; color: var(--pk-muted); }
+#poker .poker-seated .poker-players-voice[hidden] { display: none; }
+#poker .poker-seated .poker-players-voice[data-voice="speaking"] { color: #35ff7e; }
+#poker .poker-seated .poker-players-voice[data-voice="muted"] { color: #ff7a5c; }
+#poker .poker-seated .poker-players-voice svg { width: calc(12px * var(--lk)); height: calc(12px * var(--lk)); }
 .poker-players-row.allin .poker-players-chips b { padding: 0 5px; border-radius: 8px; color: #fff4d6; background: #b3262b; font-size: 9.5px; font-weight: 800; }
 .poker-players-row.winner { background: #dfbe7738; border-color: var(--pk-accent); }
 .poker-players-row.winner .poker-players-who small { color: var(--pk-bright); font-weight: 700; }

@@ -129,14 +129,18 @@ table view, taking a seat or switching between practice and live while carrying
 puts the guest down; leaving the room drops it and heals every pane at once. A
 seat you cleared stays empty for the rest of your visit.
 
-On live tables there are no computer opponents and the server owns the seats.
-There, up to five seats no player holds keep a seated guest's figure, the same
-pattern of seats as practice, and Ask Ooga To Move works on those figures too:
-only the figure moves, no seat changes. A figure is gone the moment a player
-sits in its seat. While you are seated at a live table it asks you to leave the
-seat first.
+At a live table the NPCs are the server's, and any signed-in player there may ask
+one to move. It goes as a player who leaves does (`move` in
+`worker/src/games/poker.js`): between hands its chair empties at once, during a
+hand its remaining turns are checked or folded at once and the chair empties
+before the next deal. The table keeps one NPC fewer until its host adds one in
+Table rules. Seated there yourself, you go once your own hand ends or is folded,
+sit out meanwhile, and are dealt in again when you sit back down; your seat and
+chips are kept. Nobody sits at a table of NPCs alone, so there it changes only
+your page's own game. The external live service seats no NPCs: its free seats
+keep a guest's figure, and only the figure moves.
 
-All of this is your page's own. Nothing about it is sent to the room: other
+Beyond that, all of this is your page's own. Nothing about it is sent to the room: other
 players see your Ooga walking as usual (the room is sent its place and head
 pitch, not its arms), never the guest it carries. Nothing here
 reads any seat's private cards: the opponents are the rules' own computer
