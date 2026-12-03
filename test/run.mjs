@@ -46612,6 +46612,109 @@ const pokerEmoteChecks = () => {
   record("poker emotes: five gestures, none a knock (two raps are a check's alone), each starting and ending on the sitting pose and moving in between", E.GESTURES.length === 6 && !E.GESTURES.includes("knock") && everyGestureSettles && everyGestureMoves);
   record("poker emotes: a gesture writes only the arms and the head", foreign === 0, "foreign writes " + foreign);
 };
+// The Ember Den's chip shuffle (poker-chip-shuffle.js) in a bare context: one loop lands each of its ten chips once,
+// one every 0.059 s or so through the riffle, alternating sides from the finger side's bottom chip, with two
+// squaring taps and the set-down; the loop meets itself (two stacks of five, flat, at its start and end); and a pose's
+// shuffle bit is one the room accepts (inside the visual flags' range) and none another flag uses.
+const pokerChipShuffleChecks = BL => {
+  const context = { window: { BL: {} } };
+  runInNewContext(readFileSync(join(root, "src/js/poker-chip-shuffle.js"), "utf8"), context);
+  const C = context.window.BL.pokerChipShuffle;
+  const kinds = []; C.events(-1, C.LOOP, k => kinds.push(k));
+  const gaps = Array.from(C.LANDS).slice(1).map((t, k) => t - C.LANDS[k]);
+  record("poker chip shuffle: a loop is 2.7 s and lands ten chips one every 0.059 s, then taps the pile square twice and sets the top half down",
+    Math.abs(C.LOOP - 2.7) < 1e-9 && kinds.filter(k => k === "shuffle").length === 10 && kinds.filter(k => k === "square").length === 3
+      && gaps.every(g => Math.abs(g - 0.0587) < 0.001), kinds.join() + " " + gaps.map(g => g.toFixed(4)).join());
+  const a = C.solve(0, new Float32Array(40)).slice(), b = C.solve(C.LOOP - 1e-6, new Float32Array(40)).slice();
+  const stacks = out => { const x = []; for (let k = 0; k < 10; k++) x.push(Math.sign(out[k * 4]) * (k % 2 ? -1 : 1)); return x; };
+  const flat = out => [0, 1, 2, 3, 4, 5, 6, 7, 8, 9].every(k => Math.abs(out[k * 4 + 3]) < 1e-6);
+  record("poker chip shuffle: the loop starts and ends as two flat stacks of five side by side", flat(a) && flat(b) && stacks(a).every(s => s === 1) && Math.abs(Math.abs(b[0]) - Math.abs(a[0])) < 0.02, JSON.stringify([Array.from(a.slice(0, 8)), Array.from(b.slice(0, 8))]));
+  // Mid riffle the chip in flight is between its leaning stack and the pile, never under the felt.
+  let under = 0; for (let t = 0; t < C.LOOP; t += 1 / 120) { const o = C.solve(t, new Float32Array(40)); for (let k = 0; k < 10; k++) if (o[k * 4 + 1] < 0.055 / 2 - 1e-6) under++; }
+  record("poker chip shuffle: no chip dips into the felt over a loop", under === 0, "under " + under);
+  // Two chips' cross sections (2R by H), by separating axes: how deep one cuts into the other, in chip thicknesses.
+  const cut = (o, i, j) => {
+    let least = 1;
+    for (const t of [o[i * 4 + 3], o[j * 4 + 3], o[i * 4 + 3] + Math.PI / 2, o[j * 4 + 3] + Math.PI / 2]) {
+      const x = Math.cos(t), y = Math.sin(t), half = k => 0.17 * Math.abs(Math.cos(o[k * 4 + 3]) * x + Math.sin(o[k * 4 + 3]) * y) + 0.0275 * Math.abs(Math.cos(o[k * 4 + 3]) * y - Math.sin(o[k * 4 + 3]) * x);
+      least = Math.min(least, half(i) + half(j) - Math.abs((o[i * 4] - o[j * 4]) * x + (o[i * 4 + 1] - o[j * 4 + 1]) * y));
+    }
+    return least / 0.055;
+  };
+  let deepest = 0; for (let t = 0; t < C.LOOP; t += 1 / 120) { const o = C.solve(t, new Float32Array(40)); for (let i = 0; i < 10; i++) for (let j = 0; j < i; j++) deepest = Math.max(deepest, cut(o, i, j)); }
+  record("poker chip shuffle: the chips interlace without cutting into each other", deepest < 0.05, "deepest " + deepest.toFixed(3));
+  // The chips shuffled are the seat's own (poker-chips.js `lend`): none made or lost, a peek (`stop`) puts them back where
+  // they stood, an all in takes them, and a stack under ten has none to shuffle.
+  const view = BL.pokerModels.build().tables[0], chips = BL.pokerChips.create([view]), tb = chips.tables[0], near = { full: true, drawn: () => true, listen: () => 0, panOf: () => 0 };
+  runInNewContext(readFileSync(join(root, "src/js/poker-chip-shuffle.js"), "utf8"), { window: { BL } });
+  const room = BL.pokerChipShuffle.create({ chips: chips.tables, sound: () => {} });
+  const seat = (stack, bet = 0) => ({ id: "a", name: "A", stack, style: 0, roundBet: bet, totalBet: bet, dead: 0, inHand: true, folded: false, lastAction: bet ? "All in" : "" });
+  const table = (p, hand = 1) => ({ hand, blinds: [5, 10], result: null, seats: [p, ...new Array(8).fill(null)] });
+  const run = (seconds, each = () => {}) => { for (let f = 0; f < seconds * 60; f++) { chips.update(1 / 60); room.update(1 / 60, near); each(); } };
+  const where = () => tb.holder.children.filter(n => n.visible).map(n => [n.position.x, n.position.y, n.position.z].map(v => v.toFixed(3)).join()).sort().join(" ");
+  const first = table(seat(1000)); chips.sync(0, first, null, false); run(1);
+  const still = where(), used = tb.used;
+  let most = 0; room.want(0, true, 0); run(4, () => { most = Math.max(most, tb.holder.children.filter(n => n.visible).length); });
+  const left = new Set(where().split(" ")), stay = still.split(" ").filter(p => left.has(p)).length;
+  const lent = room.held(0), away = where() !== still, worth = tb.value(0);
+  room.stop(0); const let0 = room.held(0), back = where() === still; run(0.6);
+  record("poker chip shuffle: it shuffles ten of the seat's own chips, and stopping puts them back where they stood at once", lent && away && stay === used - 10 && most === used && tb.used === used && worth === 1000 && !let0 && back && where() === still,
+    JSON.stringify({ lent, away, stay, most, used, now: tb.used, worth, let0, back, later: where() === still }));
+  // Two colours where they come to ten between them (8 and 2), more where they don't (5, 3 and 3), each as its stack holds.
+  const P = BL.pokerModels, Z = P.ZONES, hand = () => tb.holder.children.filter((n, c) => n.visible && tb.holds(0, c)).length;
+  const colours = stack => {
+    chips.sync(0, table(seat(stack), stack), null, false); run(1);
+    const had = tb.counts(0, new Int32Array(8)); room.stop(0); room.want(0, true, 1e6 + stack); run(1);
+    const out = new Int32Array(8); for (let c = 0; c < BL.pokerChips.CAP; c++) if (tb.holds(0, c)) out[tb.chip(c).den]++;
+    room.stop(0); run(0.6);
+    const order = [...had].map((n, d) => [n, d]).filter(x => x[0]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+    return { stack, had: [...had].join(" "), out: [...out].join(" "), sum: out.reduce((a, b) => a + b), used: out.filter(Boolean).length, two: order[0][0] + (order[1] ? order[1][0] : 0), total: had.reduce((a, b) => a + b) };
+  };
+  const mixes = []; for (let stack = 5; stack <= 1500; stack += 5) mixes.push(colours(stack));
+  const wrong = mixes.filter(m => m.total < 10 ? m.sum : m.sum !== 10 || (m.two >= 10) !== (m.used <= 2));
+  record("poker chip shuffle: ten chips of two colours, or more where the two biggest stacks fall short of ten, and none from fewer than ten chips",
+    !wrong.length && mixes.some(m => m.total < 10) && mixes.some(m => m.used > 2) && mixes.some(m => m.used === 2), JSON.stringify(wrong.slice(0, 4)));
+  const before = table(seat(1000), 9000); chips.sync(0, before, null, false); run(1); room.want(0, true, 2e6); run(1);
+  const again = hand(), part = table(seat(700, 300), 9000); part.seats[0].lastAction = "Raise"; chips.sync(0, part, before, false);
+  const all = table(seat(0, 1000), 9000); chips.sync(0, all, part, false); const taken = hand(); run(3);
+  record("poker chip shuffle: an all in takes the chips being shuffled", again === 10 && taken === 0 && tb.value(BL.pokerChips.BET) === 1000 && tb.value(0) === 0 && !room.held(0),
+    JSON.stringify({ again, taken, bet: tb.value(BL.pokerChips.BET), held: room.held(0) }));
+  // Regression: a shuffle started while a won pot is still being sorted took chips of the loose pile, which the sorting
+  // then flew out of the hand, so it kept starting over.
+  const sorts = [105, 155, 205, 255, 305, 405].map((kept, h) => {
+    const pot = 900, rival = { ...seat(0, pot), id: "b", name: "B" }, call = table(seat(kept, pot), 9100 + h), won = table({ ...seat(kept + 2 * pot), totalBet: pot, lastAction: "" }, 9100 + h);
+    call.seats[1] = rival; won.seats[1] = { ...rival, roundBet: 0 };
+    won.result = { awards: [2 * pot, 0, 0, 0, 0, 0, 0, 0, 0], revealed: true, pots: [{ amount: 2 * pot, winners: [0] }] };
+    chips.sync(0, call, null, false); run(1); chips.sync(0, won, call, false);
+    let last = -1, restarts = 0, unsorted = 0, sorting = 0;
+    run(16, () => {
+      if (tb.loose[0]) room.want(0, true, 3e6 + h * 10);
+      if (!room.held(0)) { if (last >= 0) restarts++; last = -1; return; }
+      const at = room.time(0); if (at < last) restarts++; last = at;
+      if (tb.loose[0]) sorting++;
+      for (let c = 0; c < BL.pokerChips.CAP; c++) if (tb.holds(0, c) && !tb.chip(c).sorted) unsorted++;
+    });
+    room.stop(0);
+    return { kept, sorting, unsorted, restarts };
+  });
+  record("poker chip shuffle: while a won pot is sorted it keeps to the sorted chips and never starts over", sorts.some(r => r.sorting) && sorts.every(r => !r.unsorted && !r.restarts), JSON.stringify(sorts));
+  // Every seat's place: its two columns wholly on the felt, clear of every seat's bet and button and of every chip column of every stacking style, and at most a little
+  // over half a chip over the sitter's own cards.
+  const K = P.CARD_K, off = [];
+  for (let k = 0; k < 9; k++) {
+    const x = room.spot[k * 3], z = room.spot[k * 3 + 1], yaw = room.spot[k * 3 + 2];
+    for (const side of [-1, 1]) for (let a = 0; a < 24; a++) {
+      const r = 0.17 * K, u = side * 0.182 * K + r * Math.cos(a * Math.PI / 12), v = r * Math.sin(a * Math.PI / 12), px = x + Math.cos(yaw) * u + Math.sin(yaw) * v, pz = z - Math.sin(yaw) * u + Math.cos(yaw) * v;
+      if ((px / P.FELT_A) ** 2 + (pz / P.FELT_B) ** 2 > 1) off.push(k + " felt");
+      Z.seats.forEach((st, i) => { for (const name of ["cards", "bet", "button"]) { if (i === k && name === "cards") continue; const q = st[name], dx = px - q.x, dz = pz - q.z; if (Math.abs(dx * Math.cos(q.yaw) - dz * Math.sin(q.yaw)) < q.hw && Math.abs(dx * Math.sin(q.yaw) + dz * Math.cos(q.yaw)) < q.hd) off.push(k + " " + i + name); }
+        if (i !== k) for (const style of Object.values(Z.styles)) for (const col of style.columns) if (Math.hypot(px - st.stack.x - Math.cos(st.stack.yaw) * col.side - Math.sin(st.stack.yaw) * col.fwd, pz - st.stack.z + Math.sin(st.stack.yaw) * col.side - Math.cos(st.stack.yaw) * col.fwd) < P.CHIP_R) off.push(k + " " + i + "chips"); });
+    }
+  }
+  const lap = Z.seats.map((st, k) => { const q = st.cards, dx = room.spot[k * 3] - q.x, dz = room.spot[k * 3 + 1] - q.z; return dx * Math.cos(q.yaw) - dz * Math.sin(q.yaw) + (0.182 + 0.17) * K + q.hw; });
+  record("poker chip shuffle: at every seat the chips lie on the felt by the cards, a little over their edge at most, clear of everyone else's cards and chips", !off.length && Math.max(...lap) < 0.085, [...new Set(off)].join() + " over the cards " + lap.map(l => l.toFixed(3)).join());
+  chips.dispose();
+  record("poker chip shuffle: its pose bit is inside the room's visual flags (8191) and clear of the others (1 to 64, 256 to 4096)", C.BIT === 128 && C.BIT <= 8191 && (C.BIT & (1 | 2 | 4 | 8 | 16 | 32 | 64 | 768 | 1024 | 2048 | 4096)) === 0);
+};
 // BEGIN pokerCarryChecks
 // Ask Ooga To Move's pure parts (grand hall wave 3, Task B1): poker-carry.js's poses for the carrier (lift, hold, wind,
 // release) and the carried figure (rise, squirm, flail, settle), where the figure lies over the carrier's head, the
@@ -56297,6 +56400,7 @@ const pokerUnitChecks = async BL => {
   pokerChipChecks(BL);
   pokerPresenceChecks();
   pokerEmoteChecks();
+  pokerChipShuffleChecks(BL);
   pokerCarryChecks(BL);
   pokerSeatingChecks(BL);
   pokerClockChecks(BL);

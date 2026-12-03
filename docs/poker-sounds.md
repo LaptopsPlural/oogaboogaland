@@ -7,6 +7,7 @@ The reviewed casino foley replaces the table's synthesized card/chip bursts and 
 | Animated riffle | `shuffle-short.wav`, the short riffle cut for each animated pass |
 | Dealt card | `deal-3.wav` (C) |
 | Chip landing (winnings stacked, pots pushed) | `chip.wav` (A) and `chip-2.wav` (B), alternating |
+| A seat's chip shuffle (`poker-chip-shuffle.js`) | the chip landing's two takes, alternating, for each chip landing in the riffle and each squaring tap, at a level and pan from the seat's distance and side, never taking the last three ordinary voices |
 | Bet, raise, call or blind | `bet.wav` (A), `bet-2.wav` (B) and `bet-3.wav` (C) in turn, each cut before its second chip hit (at 0.22, 0.30 and 0.29 s, a 50 ms fade out): `bet-1-short.wav`, `bet-2-short.wav`, `bet-3-short.wav` |
 | Check | `check-3.wav` (C) twice, a double knock: each knock meets the felt as the checking hand raps it (`pokerTells.RAPS`, 0.36 and 0.52 s into the tell), the second a little softer |
 | Fold | `fold-3.wav` (C) |

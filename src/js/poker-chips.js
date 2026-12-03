@@ -242,7 +242,7 @@
   // each for AWARD_TIME, all within AWARD_ALL, so one dealer can push each in its turn.
   const PUSH = 0, SWEEP = 1, SPLIT = 2, AWARD = 3, BACK = 4, OTHER = 5;
   const ROUTE = [[0, 0.03, 0.38, 0.02], [0.55, 0.012, 0.55, 0.04], [0.2, 0.004, 0.45, 0.03], [0.1, 0.008, 0.85, 0.05], [0.2, 0.03, 0.45, 0.03], [0.1, 0.01, 0.5, 0.04]];
-  const SETTLE_HOLD = 1.25, SORT_LIFT = 0.08, SWEEP_SPREAD = 0.25, PUSH_IN = 0.15, PUSH_OUT = 0.85, AWARD_FROM = 0.1, AWARD_TIME = 0.85, AWARD_ALL = 3;
+  const LEND = 10, SETTLE_HOLD = 1.25, SORT_LIFT = 0.08, SWEEP_SPREAD = 0.25, PUSH_IN = 0.15, PUSH_OUT = 0.85, AWARD_FROM = 0.1, AWARD_TIME = 0.85, AWARD_ALL = 3;
   const REST = 1, MOVE = 2, SHRINK = 3, GROW = 4, FLIP = 5;
   // The one place the dealer's own gesture starts (poker-deal.js, #955), as the chips it moves do and for as long as they
   // move: "sweep" of the bets into the pot (seat -1, the pot's middle) or "push" of an award to seat `seat` (its winnings
@@ -254,6 +254,8 @@
   const createTable = (index, root, geos, deal) => {
     const holder = S.createNode(); S.addChild(root, holder);
     const nodes = new Array(CAP), den = new Int8Array(CAP), bucket = new Int16Array(CAP).fill(-1), mode = new Uint8Array(CAP), sorted = new Uint8Array(CAP);
+    // Chips in a sitter's hand (`lend`): seat + 1, else 0. They stay in their stack's bucket, at rest, out of its columns.
+    const held = new Uint8Array(CAP);
     const ord = new Int32Array(CAP), place = new Int16Array(CAP).fill(-1);
     // Where a chip is (p), where it is going (q), where its flight started (s), its waypoint (v); w yaw, a and k tilt.
     const px = new Float32Array(CAP), py = new Float32Array(CAP), pz = new Float32Array(CAP), pw = new Float32Array(CAP), pa = new Float32Array(CAP), pk = new Float32Array(CAP);
@@ -273,7 +275,7 @@
     const style = new Uint8Array(SEATS), loose = new Int32Array(SEATS), sortAt = new Float64Array(SEATS), sortGap = new Float32Array(SEATS), sortLast = new Float64Array(SEATS).fill(-1e9);
     const flows = new Int32Array(3 * 96), comp = new Int32Array(N), gotLoose = new Uint8Array(SEATS), pile = new Int16Array(CAP);
     const stageAmount = new Int32Array(BUCKETS), stageAward = new Int32Array(POTS * SEATS), amounts = new Int32Array(BUCKETS);
-    const colCount = new Int32Array(N), colSeen = new Int32Array(N), colSlot = new Int8Array(N);
+    const colCount = new Int32Array(N), colHas = new Uint8Array(N), colSeen = new Int32Array(N), colSlot = new Int8Array(N);
     // Five stacks' places (its columns, by the colour each holds when all five are there): the near row's from the cards
     // out, and the far row's from the cards out.
     const ROWS_NEAR = Int8Array.of(0, 1, 2), ROWS_FAR = Int8Array.of(3, 4);
@@ -299,7 +301,7 @@
     const valueOf = b => { let v = 0; for (let d = 0; d < N; d++) v += cnt[b * N + d] * DENOMS[d]; return v; };
     const release = c => {
       if (mode[c] && mode[c] !== REST) busy--;
-      mode[c] = 0; bucket[c] = -1; nodes[c].visible = false; free[freeN++] = c; used--;
+      mode[c] = 0; held[c] = 0; bucket[c] = -1; nodes[c].visible = false; free[freeN++] = c; used--;
     };
     const take = () => {
       // Chips still on their way out give their nodes up at once before the pool runs dry.
@@ -319,17 +321,17 @@
     const fly = (c, delay, dur, lift) => {
       if (mode[c] === FLIP) nodes[c].geometry = geos[den[c]];
       if (mode[c] === REST) busy++;
-      mode[c] = MOVE;
+      mode[c] = MOVE; held[c] = 0;
       sx[c] = px[c]; sy[c] = py[c]; sz[c] = pz[c]; sw[c] = pw[c]; sa[c] = pa[c]; sk[c] = pk[c];
       t0[c] = clock + delay; d1[c] = 0; hold[c] = 0; d2[c] = dur; arc[c] = lift; via[c] = 0;
     };
     // The chip of colour d in bucket b to give up first: one from the winnings pile before a stacked one when `loosely`,
-    // else the highest, so a column gives its top chip.
+    // else the highest, so a column gives its top chip. One in the sitter's hand goes last.
     const pick = (b, d, loosely) => {
-      let best = -1, bestY = -Infinity, bestLoose = 0;
+      let best = -1, bestY = -Infinity, bestLoose = -1;
       for (let c = 0; c < CAP; c++) {
         if (bucket[c] !== b || den[c] !== d) continue;
-        const l = loosely && !sorted[c] ? 1 : 0;
+        const l = held[c] ? 0 : loosely && !sorted[c] ? 2 : 1;
         if (l > bestLoose || l === bestLoose && qy[c] > bestY) { best = c; bestY = qy[c]; bestLoose = l; }
       }
       return best;
@@ -443,11 +445,11 @@
           cnt[b * N + d]--;
           if (e >= 0) {
             cnt[b * N + e]++; den[c] = e;
-            if (snap || mode[c] === GROW) nodes[c].geometry = geos[e];
+            if (snap || mode[c] === GROW || held[c]) nodes[c].geometry = geos[e];
             else if (mode[c] === REST) { busy++; mode[c] = FLIP; t0[c] = clock; d2[c] = 0.28; }
           } else if (snap) release(c);
           else if (mode[c] === MOVE) leave(c, b);
-          else { if (mode[c] === REST) busy++; mode[c] = SHRINK; bucket[c] = -2; t0[c] = clock; d2[c] = 0.25; }
+          else { if (mode[c] === REST) busy++; mode[c] = SHRINK; held[c] = 0; bucket[c] = -2; t0[c] = clock; d2[c] = 0.25; }
         }
       }
       for (let b = 0; b < BUCKETS; b++) for (let d = 0; d < N; d++) {
@@ -485,23 +487,24 @@
     // column's chips by arrival; then its winnings pile.
     const stackLayout = j => {
       const q = Z.seats[j].stack, at = COLUMN[style[j]], under = TOWER[style[j]], a = first[j], n = size[j];
-      colCount.fill(0); colSeen.fill(0);
-      for (let i = a; i < a + n; i++) if (sorted[list[i]]) colCount[den[list[i]]]++;
+      colCount.fill(0); colSeen.fill(0); colHas.fill(0);
+      // Chips in the sitter's hand leave their columns' places as they were.
+      for (let i = a; i < a + n; i++) { const c = list[i]; if (!sorted[c]) continue; colHas[den[c]] = 1; if (!held[c]) colCount[den[c]]++; }
       // Five stacks: the highest colours it holds always in the far row (two of four or more, one of two or three), the
       // rest in the near row from the cards out, so a colour it lacks leaves the near row's outer end empty, not its own.
       // Past five colours the near row holds the three lowest, the far row's first the next, and its last the rest, a
       // tower with the higher above the lower.
       const rows = style[j] === 0;
       if (rows) {
-        let held = 0; for (let d = 0; d < N; d++) if (colCount[d]) held++;
+        let held = 0; for (let d = 0; d < N; d++) if (colHas[d]) held++;
         const far = held <= 1 ? 0 : held <= 3 ? 1 : 2, near = held - far > 3 ? 3 : held - far;
         for (let d = 0, r = 0; d < N; d++) {
-          if (!colCount[d]) { colSlot[d] = d < 5 ? d : 4; continue; }
+          if (!colHas[d]) { colSlot[d] = d < 5 ? d : 4; continue; }
           colSlot[d] = r < near ? ROWS_NEAR[r] : ROWS_FAR[r - near < 1 ? r - near : 1]; r++;
         }
       } else for (let d = 0; d < N; d++) colSlot[d] = d;
       for (let i = a; i < a + n; i++) {
-        const c = list[i]; if (!sorted[c]) continue;
+        const c = list[i]; if (!sorted[c] || held[c]) continue;
         const d = den[c], below = under[d];
         let level = colSeen[d]++;
         if (rows) { for (let k = 0; k < d; k++) if (colSlot[k] === colSlot[d]) level += colCount[k]; }
@@ -597,6 +600,7 @@
       for (let b = 0; b < BUCKETS; b++) total += to[b];
       if (total > MAX_TOTAL) throw new Error("Poker chips: a table of " + total + " is past the most the pool shows exactly (" + MAX_TOTAL + ")");
       dense = total > TOTAL; potN = piles; gotLoose.fill(0);
+      if (snap) held.fill(0);
       for (let b = 0; b < BUCKETS; b++) { compose(b, to[b], dense, comp, step); for (let d = 0; d < N; d++) want[b * N + d] = comp[d]; delta[b] = to[b] - valueOf(b); amount[b] = to[b]; }
       for (let f = 0; f < flowN; f++) { const a = flows[f * 3], b = flows[f * 3 + 1], v = flows[f * 3 + 2]; flow(a, b, v, snap, f); delta[a] += v; delta[b] -= v; }
       flowN = 0;
@@ -752,10 +756,54 @@
       const t = (clock - sortLast[j]) / sortGap[j];
       return t < 0 || t > 1 ? 0 : Math.sin(Math.PI * t);
     };
+    // Lends seat j's sitter LEND chips off the tops of their columns to handle, written into `out` from `at`: half of each
+    // of the two colours they hold most of, or as near as those have, and the next colours where the two fall short. False,
+    // and none lent, while any of the stack is moving or with fewer to lift. The rest stay in their
+    // places, those over a chip lifted from under them in a mixed tower coming down.
+    // (never a chip of a won pot still to be sorted, which `restOf` leaves out too)
+    const restOf = new Int32Array(N);
+    const topOf = (j, d) => { let top = -1; for (let c = 0; c < CAP; c++) if (bucket[c] === j && den[c] === d && sorted[c] && !held[c] && (top < 0 || qy[c] > qy[top])) top = c; return top; };
+    const lend = (j, out, at) => {
+      let total = 0, most = 0, next = 0, n = 0;
+      restOf.fill(0);
+      for (let c = 0; c < CAP; c++) {
+        if (bucket[c] !== j || !sorted[c]) continue;
+        if (mode[c] !== REST || held[c]) return false;
+        restOf[den[c]]++; total++;
+      }
+      if (total < LEND) return false;
+      for (let d = 0; d < N; d++) if (restOf[d] > most) { next = most; most = restOf[d]; } else if (restOf[d] > next) next = restOf[d];
+      for (let want = LEND - Math.min(LEND / 2, next); n < LEND; want = LEND - n) {
+        let d = 0;
+        for (let k = 1; k < N; k++) if (restOf[k] > restOf[d]) d = k;
+        for (let i = Math.min(want, restOf[d]); i > 0; i--) { const c = topOf(j, d); held[c] = j + 1; out[at + n++] = c; }
+        restOf[d] = 0;
+      }
+      restack(j);
+      return true;
+    };
+    // Seat j's columns as they now stand, at once.
+    const restack = j => {
+      gather(); snapping = true; stackLayout(j); snapping = false;
+      for (let c = 0; c < CAP; c++) if (bucket[c] === j && mode[c] === REST && !held[c]) arrive(c);
+    };
+    // Whether chip c is still in seat j's hand: a bet takes it like any other.
+    const holds = (j, c) => held[c] === j + 1;
+    // Chip c in the hand, at (x, y, z), turned `yaw` and tipped `tilt`.
+    const carry = (c, x, y, z, yaw, tilt) => { px[c] = x; py[c] = y; pz[c] = z; pw[c] = yaw; pa[c] = 0; pk[c] = tilt; write(c, 1, 1); };
+    // The LEND chips in `out` from `at` back on top of their columns at once, those still in seat j's hand.
+    const putBack = (j, out, at) => {
+      let any = false;
+      for (let i = at; i < at + LEND; i++) { const c = out[i]; if (holds(j, c)) { held[c] = 0; ord[c] = ++seq; any = true; } }
+      if (any) restack(j);
+    };
+    // How many chips seat j's stack holds.
+    const chipsOf = j => { let n = 0; for (let d = 0; d < N; d++) n += cnt[j * N + d]; return n; };
     // Every chip where it is going, at once: the hand's end run through, winnings sorted (reduced motion, or a check).
     const settle = () => {
       if (stagePending) runStage(true);
       dropGestures();
+      if (held.some(h => h)) { held.fill(0); layout(); }
       for (let j = 0; j < SEATS; j++) if (loose[j]) startSort(j, true);
       for (let c = 0; c < CAP; c++) {
         if (bucket[c] === -2) { release(c); continue; }
@@ -770,7 +818,7 @@
       return { gx: lx * cw + lz * sn, gz: lz * cw - lx * sn, tilt: CHIP_R * Math.hypot(lx, lz) };
     };
     return {
-      sync, update, reach, settle,
+      sync, update, reach, settle, lend, holds, carry, putBack, chipsOf,
       value: valueOf,
       counts: (b, out) => { for (let d = 0; d < N; d++) out[d] = cnt[b * N + d]; return out; },
       // A chip's bucket, colour and resting place, for the checks; null for a free one.
@@ -794,6 +842,6 @@
       dispose: () => { for (const t of list) t.dispose(); list.length = 0; }
     };
   };
-  BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, CAP, MAX_TOTAL, SPREAD_LOW, GREEDY_LOW, DENSE_MOST, FEW, STYLE_NAMES, STYLE_KEYS,
+  BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, CAP, MAX_TOTAL, LEND, SPREAD_LOW, GREEDY_LOW, DENSE_MOST, FEW, STYLE_NAMES, STYLE_KEYS,
     spread, greedy, stacked, compose, targets, settleInto, geometry, create });
 })();

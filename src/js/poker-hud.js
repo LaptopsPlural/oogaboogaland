@@ -42,6 +42,9 @@
   const CHIP_KEY = "ooga-poker-chip-style", OLD_CHIP_KEY = "ooga-poker-chips";
   // Auto refill (the Options pane): out of chips once a hand ends, the seat refills by itself. This browser's choice.
   const REFILL_KEY = "ooga-poker-auto-refill";
+  // A chip shuffle's clicks and taps (poker-chip-shuffle.js), from every seat heard, none closer than SHUFFLE_GAP, and
+  // never taking the last SHUFFLE_SPARE of the table's voices, which the dealer's and the players' own sounds keep.
+  const SHUFFLE_GAP = 0.012, SHUFFLE_SPARE = 3;
   // Table sounds (the Options pane), this browser's choice: on, they start with the next press or key, the gesture a
   // browser wants before it plays sound.
   const SOUND_KEY = "ooga-poker-table-sound";
@@ -302,13 +305,22 @@
       if (kind === "check") { const raps = BL.pokerTells.RAPS; foley?.play(kind, false, 0, raps[0] - BL.pokerFoley.KNOCK_AT); foley?.play(kind, false, 0, raps[1] - BL.pokerFoley.KNOCK_AT, 0.8); return; }
       if (foley?.play(kind, alert) && ["bet", "allin", "pot", "win"].includes(kind)) chipQuietUntil = audio.currentTime + (kind === "bet" ? .65 : 1.8);
     };
-    const tableSound = (kind, n) => {
+    // `level` (0 to 1) and `pan` are a seat's chip shuffle's (poker-chip-shuffle.js), heard softer and to the side with
+    // its distance from the eye through the chip recording: "shuffle" a chip landing in the riffle, "square" a tap
+    // squaring the pile, a little louder.
+    let shuffleFree = 0;
+    const tableSound = (kind, n, level = 1, pan = 0) => {
       if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running" || !(n > 0)) return;
       // One landing per rendered batch: a pot's many individual chips must not pile up dozens of identical hits.
       if (kind === "chip" && audio.currentTime < chipQuietUntil) return;
       if (kind === "riffle") {
         if (audio.currentTime < riffleUntil) return;
         riffleUntil = audio.currentTime + .75;
+      }
+      if (kind === "shuffle" || kind === "square") {
+        if (!(level > 0.02) || audio.currentTime < shuffleFree) return;
+        if (foley?.play("chip", false, pan, 0, (kind === "square" ? 1 : 0.7) * level, SHUFFLE_SPARE)) shuffleFree = audio.currentTime + SHUFFLE_GAP;
+        return;
       }
       foley?.play(kind);
     };
@@ -800,7 +812,7 @@
       seatRoot.replaceChildren(); board.replaceChildren(); hand.replaceChildren(); potRoot.replaceChildren(); by("history").replaceChildren();
       el.removeAttribute("data-your-turn"); el.removeAttribute("data-connection");
       el.removeAttribute("data-hand-complete");
-      disposed = true; soundEpoch++; sound.checked = false; removeEventListener("pointerdown", wake, true); removeEventListener("keydown", wake, true); setFocused(false); foley?.dispose(); foley = null; soundChannel.release(); if (audio) { audio.close().catch(() => {}); audio = null; }
+      disposed = true; soundEpoch++; sound.checked = false; removeEventListener("pointerdown", wake, true); removeEventListener("keydown", wake, true); setFocused(false); foley?.dispose(); foley = null; soundChannel.release(); shuffleFree = 0; if (audio) { audio.close().catch(() => {}); audio = null; }
     } };
   };
   // The lounge music's credits as one board for `hud.openBoard`, on the statues' placard pattern: a page a track with

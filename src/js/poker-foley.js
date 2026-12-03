@@ -63,7 +63,9 @@
     // Reserve one voice for the clock and another for all-in/win, so neither can be swallowed by a busy pot.
     // A new clock stage stops the preceding tick/knock. No queue: a late card should remain silent.
     // `delay` (s) starts it that much later on the audio clock and `level` scales its loudness (a check's two raps).
-    const play = (key, alert = false, pan = 0, delay = 0, level = 1) => {
+    // `spare` keeps that many ordinary voices free for others (a chip shuffle's clicks, poker-chip-shuffle.js, take
+    // neither the dealer's nor the players' sounds).
+    const play = (key, alert = false, pan = 0, delay = 0, level = 1, spare = 0) => {
       const takes = VARIANTS[key], clip = takes ? takes[(next[key] = ((next[key] ?? -1) + 1) % takes.length)] : key;
       if (disposed || ctx.state !== "running" || !buffers[clip]) return false;
       // An automatic check can open the next street with the same player on turn, in the very frame the bank
@@ -73,6 +75,7 @@
       if (alert) release(voices[8]);
       if (important) release(voices[9]);
       const first = alert ? 8 : important ? 9 : 0, end = ambience ? 1 : alert ? 9 : important ? 10 : 8;
+      if (spare) { let idle = 0; for (let i = first; i < end; i++) if (!voices[i].source) idle++; if (idle <= spare) return false; }
       for (let i = first; i < end; i++) {
         const voice = voices[i];
         if (voice.source) continue;

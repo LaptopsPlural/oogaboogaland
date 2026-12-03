@@ -12785,6 +12785,11 @@ body[data-raid-mirror] #overlay {
 #poker .poker-seated-emote-row .reaction-bar { max-width: none; padding: 0 0 8px; border: 0; border-bottom: 1px solid #ffffff1f; border-radius: 0; background: none; box-shadow: none; }
 #poker .poker-seated-emote-row .reaction { width: auto; min-height: 0; height: var(--reaction-cell); padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; font: 24px/1 "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; }
 #poker .poker-seated-emote-row .reaction:not(:disabled):hover { background: rgba(243, 239, 228, 0.1); border: 0; }
+/* The chip shuffle's button before the ten emotes (poker-seated.js), lit while it runs; the row keeps one line. */
+#poker .poker-seated-emote-row .reaction[aria-pressed="true"] { background: rgba(216, 137, 43, 0.22); box-shadow: inset 0 0 0 2px var(--accent); }
+@container reactions (min-width: 460px) { #poker .poker-seated-emote-row .reaction-grid { grid-template-columns: repeat(11, minmax(0, 1fr)); } }
+/* The menu variant's (a seat without the row) pressed look. */
+#poker .poker-seated-emotes [data-seated-act="shuffle"][aria-pressed="true"] { background: rgba(216, 137, 43, 0.32); box-shadow: inset 0 0 0 2px var(--accent); }
 #poker .poker-seated-emote-row .reaction-more { min-height: 0; padding: 0 2px 0 0; border: 0; border-radius: 0; background: linear-gradient(90deg, transparent, #0f1211 62%); }
 #poker .poker-seated-emote-row .reaction-back { padding: 0 0 0 2px; background: linear-gradient(270deg, transparent, #0f1211 62%); }
 .poker-seated-turn:empty { display: none; }
