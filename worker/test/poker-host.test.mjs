@@ -3,7 +3,7 @@
 // follows keeps no timer, and each account's chips outlive a reload, a restart and nothing past the account's deletion.
 // Also the Worker's side: a signed-out page watches, the lobby's summaries are cached, and DELETE /api/me reaches every
 // table.
-import { test } from "node:test";
+import { test as run } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -17,6 +17,14 @@ import { PLAY, CARD_MS, LAND_MS } from "../src/games/poker-play.js";
 import "../../src/js/game-wire.js";
 
 const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry;
+// Every test plays the same deal, with the same NPC judgement, every run: each draw comes from a generator seeded as the
+// test starts, whatever ran before it. A test that needs a hand to go a certain way scripts it (`fixedDraws`).
+const test = (name, body) => run(name, async () => {
+  const random = Math.random;
+  Math.random = globalThis.BL.math.mulberry32(1);
+  globalThis.crypto.getRandomValues = (a) => { for (let i = 0; i < a.length; i++) a[i] = Math.random() * 0x100000000; return a; };
+  try { await body(); } finally { Math.random = random; delete globalThis.crypto.getRandomValues; }
+});
 // The first person to sit at a table chooses its rules before anything is dealt: this keeps them as they stand, which
 // deals the first hand at once.
 const keepRules = (s) => ({ t: "setup", blinds: s.blinds, act: s.act, bots: s.bots, stack: s.stack });
@@ -117,6 +125,19 @@ const autoplay = (h, sockets) => () => {
   }
 };
 const totalChips = (game) => game.seats.reduce((n, s) => n + (s ? s.stack + s.totalBet : 0), 0);
+
+// The NPCs as calling stations (every one checks or calls), so a scripted hand plays out the same whatever the bots'
+// own judgement, and every draw 99, so the deal is fixed too.
+const callingNpcs = () => {
+  const real = RULES.botAction;
+  RULES.botAction = (t, id) => { const l = t.snapshot(id).legal; if (l) t.act(id, l.check ? "check" : "call"); };
+  globalThis.crypto.getRandomValues = (a) => { a[0] = 99; return a; };
+  return () => { RULES.botAction = real; delete globalThis.crypto.getRandomValues; };
+};
+const fixedDraws = (body) => async () => {
+  const undo = callingNpcs();
+  try { await body(); } finally { undo(); }
+};
 
 test("each table is its own instance at venues the practice list names, and signed-out pages may only watch", async () => {
   assert.equal(TABLE_COUNT, CARRY.npcSeats.length, "the count comes from the practice tables' list");
@@ -563,7 +584,7 @@ test("a repeated or late act is refused once the table has moved on, even when i
   }
 });
 
-test("a host recreated mid-flop resumes the same hand: the same cards, pot and clocks, and no decision replayed or lost", async () => {
+test("a host recreated mid-flop resumes the same hand: the same cards, pot and clocks, and no decision replayed or lost", fixedDraws(async () => {
   const stored = new Map();
   const h = harness({ stored });
   const a = (await h.player(1)).ws;
@@ -595,9 +616,9 @@ test("a host recreated mid-flop resumes the same hand: the same cards, pot and c
   const end = playUntil(again, b, (s) => s.game.hand === flop.game.hand && s.game.phase === "showdown");
   assert.ok(end, "the same hand reached its showdown");
   assert.equal(totalChips(end.game), chips, "no chip made or lost across the restart");
-});
+}));
 
-test("a hand's settlement is written whole with the table's record, and a failed write leaves the hand to be settled again", async () => {
+test("a hand's settlement is written whole with the table's record, and a failed write leaves the hand to be settled again", fixedDraws(async () => {
   const stored = new Map(), puts = [], failing = { put: false };
   const h = harness({ stored, puts, failing });
   const a = (await h.player(1)).ws;
@@ -627,7 +648,7 @@ test("a hand's settlement is written whole with the table's record, and a failed
   await again.settle();
   assert.equal(stored.get("account:1").stack, settled.game.seats[3].stack, "settled once storage takes it");
   assert.ok(puts.some((keys) => keys.includes("account:1") && keys.includes("game")), "the stack and the table's record in one write");
-});
+}));
 
 test("everyone gone mid-hand: the clocks keep their absolute deadlines, an alarm plays the hand out, and nothing moves forward", async () => {
   const h = harness();
@@ -697,18 +718,6 @@ const atTurn = (phase) => {
 const wakes = (g, now, late = 0, until = () => false) => {
   for (let at = g.wakeAt(now), guard = 0; at && guard < 500 && !until(); at = g.wakeAt(now), guard++) { now = Math.max(now, at) + late; g.step(now); }
   return now;
-};
-// The NPCs as calling stations (every one checks or calls), so a scripted hand plays out the same whatever the bots'
-// own judgement, and every draw 99, so the deal is fixed too.
-const callingNpcs = () => {
-  const real = RULES.botAction;
-  RULES.botAction = (t, id) => { const l = t.snapshot(id).legal; if (l) t.act(id, l.check ? "check" : "call"); };
-  globalThis.crypto.getRandomValues = (a) => { a[0] = 99; return a; };
-  return () => { RULES.botAction = real; delete globalThis.crypto.getRandomValues; };
-};
-const fixedDraws = (body) => () => {
-  const undo = callingNpcs();
-  try { body(); } finally { undo(); }
 };
 const restarted = (data, at) => { const g = poker.create(at, {}, TABLE); g.restore(JSON.parse(JSON.stringify(data)), at); return g; };
 
@@ -1005,7 +1014,7 @@ test("a first host's table deals only once they choose; others sit meanwhile, an
   assert.equal(rules.playing, true, "dealt as the new host chooses");
 });
 
-test("a seat asked for mid-hand is given once the only person seated stands, and its taker hosts and chooses before any deal", () => {
+test("a seat asked for mid-hand is given once the only person seated stands, and its taker hosts and chooses before any deal", fixedDraws(() => {
   for (const when of ["between hands", "mid-hand"]) {
     const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
     const a = { id: 1, login: "a", display: "A" }, b = { id: 2, login: "b", display: "B" };
@@ -1040,7 +1049,7 @@ test("a seat asked for mid-hand is given once the only person seated stands, and
     assert.equal(g.message(b, keepRules(s.setup), now), true);
     assert.equal(rules.playing, true, `${when}: B's rules deal`);
   }
-});
+}));
 
 test("the first person to sit hosts the table and sets its rules; alone with no NPCs the dealer waits; a style shows at once", () => {
   const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
@@ -1088,7 +1097,7 @@ test("the first person to sit hosts the table and sets its rules; alone with no 
   assert.ok(npcs() > 0);
 });
 
-test("a host's rules: a starting stack chosen mid-hand seats the next newcomer whole, and the last host gone leaves the practice tables' own NPCs", () => {
+test("a host's rules: a starting stack chosen mid-hand seats the next newcomer whole, and the last host gone leaves the practice tables' own NPCs", fixedDraws(() => {
   const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
   const person = (id) => ({ id, login: "p" + id, display: "P" + id }), [p1, p2, p3] = [person(1), person(2), person(3)];
   let now = 1.7e12;
@@ -1114,7 +1123,7 @@ test("a host's rules: a starting stack chosen mid-hand seats the next newcomer w
   assert.equal(g.stateFor(p1).setup.hosted, false);
   assert.deepEqual(bots(), own, "the practice tables' own NPCs, in their own seats");
   for (const k of own) { const s = rules.snapshot(null).seats[k]; assert.equal(s.stack + s.totalBet + s.rack, RULES.BUY_IN, `the NPC in seat ${k} at a buy-in`); }
-});
+}));
 
 test("at a hosted table an NPC that takes a gone player's chair joins the host's count, so the host's rules keep it", () => {
   const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
@@ -1133,7 +1142,7 @@ test("at a hosted table an NPC that takes a gone player's chair joins the host's
   assert.equal(rules.snapshot(null).seats.filter((s) => s && s.bot).length, 2, "and none trimmed away");
 });
 
-test("a gone player's chair gets its NPC even at a table full of them, the host's count never past NPC_MAX", () => {
+test("a gone player's chair gets its NPC even at a table full of them, the host's count never past NPC_MAX", fixedDraws(() => {
   const g = poker.create(1.7e12, {}, TABLE), rules = g.debug.rules;
   const person = (id) => ({ id, login: "p" + id, display: "P" + id }), [p1, p2] = [person(1), person(2)];
   let now = 1.7e12;
@@ -1151,7 +1160,7 @@ test("a gone player's chair gets its NPC even at a table full of them, the host'
   assert.equal(rules.snapshot(null).seats.filter((s) => s && s.bot).length, CARRY.NPC_MAX, "eight NPCs and the host");
   assert.equal(g.stateFor(p1).setup.bots, CARRY.NPC_MAX, "the host's count stays within what a host may send");
   assert.ok(poker.parse({ t: "setup", blinds: 0, act: 15, bots: g.stateFor(p1).setup.bots, stack: 2500 }), "so the host can send it back");
-});
+}));
 
 test("a hosted table racks what does not fit: an account's kept chips are seated whole, and a table one player has won keeps dealing", async () => {
   const MAX = RULES.TABLE_MAX, BUY = RULES.BUY_IN, kept = MAX - 500;
@@ -1184,7 +1193,7 @@ test("a hosted table racks what does not fit: an account's kept chips are seated
   assert.ok(t.playing, "and a hand is dealt");
 });
 
-test("a table the page does not follow shows its bets and pot from the summary", async () => {
+test("a table the page does not follow shows its bets and pot from the summary", fixedDraws(async () => {
   const h = harness();
   const a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
@@ -1194,29 +1203,29 @@ test("a table the page does not follow shows its bets and pot from the summary",
   const seats = (await h.host.summary(TABLE)).seats;
   const bets = seats.reduce((n, x) => n + (x ? x.totalBet : 0), 0);
   assert.equal(bets, mid.game.pot, "the summary's bets add up to the pot");
-});
+}));
 
-test("a newcomer at a hosted table that is dealing waits for the big blind when they ask to, and can change their mind", async () => {
+test("a newcomer at a hosted table that is dealing waits for the big blind when they ask to, and can change their mind", fixedDraws(async () => {
   const h = harness();
   const a = (await h.player(1)).ws, b = (await h.player(2)).ws;
   await h.send(a, { t: "sit", seat: 3 });
   await choose(h, [a]);
   const playing = playUntil(h, a, (s) => s.game.hand >= 1 && s.game.phase !== "waiting");
   assert.ok(playing, "a hand under way");
-  await h.send(b, { t: "sit", seat: 1, plan: "wait" });
+  // (a chair neither this deal's next big blind nor the one after falls to)
+  await h.send(b, { t: "sit", seat: 7, plan: "wait" });
   await choose(h, [b]);
   assert.ok(playUntil(h, a, (s) => s.game.hand > playing.game.hand), "the next hand comes");
-  const g = last(b).game, seat = g.seats[1];
+  const g = last(b).game, seat = g.seats[7];
   assert.ok(seat, "seated at the next hand");
-  assert.ok(seat.state === "waitBB" && !seat.inHand || g.bigBlind === 1, "waiting for the big blind, not dealt in, unless it is the big blind");
-  if (seat.state === "waitBB") {
-    await h.send(b, { t: "plan", plan: "post" });
-    assert.equal(last(b).game.seats[1].state, "waitBB", "a change of mind during a hand waits for it to end");
-    assert.ok(playUntil(h, a, (s) => s.game.hand > g.hand && s.game.phase !== "waiting"), "the next hand is dealt");
-    assert.equal(last(b).game.seats[1].inHand, true, "and the seat, now posting, is dealt into it");
-  }
+  assert.ok(seat.state === "waitBB" && !seat.inHand, "waiting for the big blind, not dealt in");
+  await h.send(b, { t: "plan", plan: "post" });
+  assert.equal(last(b).game.seats[7].state, "waitBB", "a change of mind during a hand waits for it to end");
+  assert.ok(playUntil(h, a, (s) => s.game.hand > g.hand && s.game.phase !== "waiting"), "the next hand is dealt");
+  assert.equal(last(b).game.seats[7].inHand, true, "and the seat, now posting, is dealt into it");
+  assert.notEqual(last(b).game.bigBlind, 7, "out of the big blind");
   assert.equal(await h.send(b, { t: "plan", plan: "maybe" }), undefined);
-});
+}));
 
 test("a hosted table's page draws the server's clock, never the rules' own, and sends post or wait to the host", async () => {
   const sent = [];
