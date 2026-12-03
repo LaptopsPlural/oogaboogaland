@@ -105,6 +105,8 @@
         else if (name === "refill") send({ t: "refill" });
         // Sitting out and back (at once between hands, else from the next deal; asked again, taken back).
         else if (name === "sitout" || name === "back") send({ t: name });
+        // Showing the visitor's cards once a hand they won by folds is over.
+        else if (name === "show") send({ t: "show" });
         else if (name === "fold") act("fold", expectedVersion);
         else if (name === "call") { const l = snapshots[selected].legal; act(l && l.check ? "check" : "call", expectedVersion); }
         else if (name === "raise") act("raise", expectedVersion, value);

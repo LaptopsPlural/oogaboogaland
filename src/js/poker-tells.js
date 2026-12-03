@@ -35,6 +35,17 @@
   const PEEK_TIME = 2, PEEK_IN = 0.22, PEEK_OUT = 0.18, PEEK_FIRST = 0.5, PEEK_AGAIN = 0.15, PEEK_START = 1e-4;
   const ROUND = new Map([["preflop", 1], ["flop", 2], ["turn", 3], ["river", 4]]);
   const roundOf = phase => ROUND.get(phase) || 0;
+  // A check's two raps (s into its KNOCK): the hand up, down on the felt at RAPS[0], a short bounce, down again at
+  // RAPS[1], and there until the tell lets go. `knockLift` is how far the arm is raised (rad) that far in.
+  const RAPS = [0.36, 0.52], KNOCK_UP = 0.5, KNOCK_BOUNCE = 0.2;
+  const knockLift = s => {
+    const [a, b] = RAPS, mid = (a + b) / 2;
+    if (s < 0.22) { const u = s / 0.22; return KNOCK_UP * u * u * (3 - 2 * u); }
+    if (s < a) { const u = (s - 0.22) / (a - 0.22); return KNOCK_UP * (1 - u * u); }
+    if (s < mid) { const u = (s - a) / (mid - a); return KNOCK_BOUNCE * (1 - (1 - u) * (1 - u)); }
+    if (s < b) { const u = (s - mid) / (b - mid); return KNOCK_BOUNCE * (1 - u * u); }
+    return 0;
+  };
   const TIME = [0, GULP_TIME, TOSS_TIME, PUSH_TIME, CHEER_TIME, SLUMP_TIME, KNOCK_TIME];
   // `lastAction` as a small code, so a chair remembers what it last saw without holding a string; any other text is 9.
   const ACTION = new Map([["", 0], ["Fold", 1], ["All in", 2], ["Call", 3], ["Check", 4], ["Bet", 5], ["Raise", 6], ["Small blind", 7], ["Big blind", 8]]);
@@ -334,8 +345,9 @@
       // Head down and arms dropped to the sides, a slow sag.
       rx = lx = SIT_ARMS + 0.75 * e; ry = -0.1 * e; ly = -ry; hx = e * (0.5 + 0.05 * Math.sin(TAU * t));
     } else if (kind === TELL.KNOCK) {
-      // A check: the right hand lifts and raps the table twice; the left stays put.
-      rx = SIT_ARMS - e * (0.15 + 0.35 * (0.5 - 0.5 * Math.cos(TAU * 2 * t))); ry = 0.25 * e;
+      // A check: the right hand lifts and raps the table twice, coming down on the felt at RAPS (the knocks the table
+      // sounds play then); the left stays put.
+      rx = SIT_ARMS - knockLift(t * KNOCK_TIME); ry = 0.25 * e;
     } else if (fidget === FIDGET.RIFFLE) {
       // The right hand over its chips, riffling: held at one height and only drifting a little from side to side, so it
       // never bobs at the felt as a check's raps do.
@@ -349,7 +361,7 @@
     if (p.head) { p.head.rotation.x = hx; p.head.rotation.y = hy; }
   };
   BL.pokerTells = Object.freeze({
-    TELL, FIDGET, SWEAT_AT, SWEAT_MORE, BIG_BET, GULP_TIME, TOSS_TIME, PUSH_TIME, CHEER_TIME, SLUMP_TIME, KNOCK_TIME, FIDGET_TIME,
+    TELL, RAPS, FIDGET, SWEAT_AT, SWEAT_MORE, BIG_BET, GULP_TIME, TOSS_TIME, PUSH_TIME, CHEER_TIME, SLUMP_TIME, KNOCK_TIME, FIDGET_TIME,
     FIDGET_GAP_MIN, FIDGET_GAP_MAX, PEEK_TIME, PEEK_IN, PEEK_OUT, PEEK_FIRST, PEEK_AGAIN, BOT_HOLD, makeView, view, create, step, pose, settle, botHold, reset, forget, peek, peekLift,
     unreach, THINK, THINK_RANGE, TANK_CHANCE, TANK_MIN, TANK_MAX, DIP_MAX, THINK_MARGIN, tempo, thinkKind, think
   });

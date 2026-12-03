@@ -14,7 +14,7 @@ The approved table sounds and casino room bed (`src/js/poker-foley-data.js`) use
 - craigsmith, [G16-05-Casino Ambience.wav](https://freesound.org/people/craigsmith/sounds/438129/): vintage casino room bed.
 - Breviceps, [Busy Room Ambience / People talking in background #2](https://freesound.org/people/Breviceps/sounds/465699/): distant crowd texture.
 
-Freesound inputs are the publicly available HQ MP3 previews, not WAV masters. Edits include trims, filtering, level matching, fades, panning, sequencing and ambience layering. The approved mixes are encoded as 160 kbps stereo MP3; Take C is used for dealing, single chips, bets, checks and folds. See [poker sound mapping](docs/poker-sounds.md).
+Freesound inputs are the publicly available HQ MP3 previews, not WAV masters. Edits include trims, filtering, level matching, fades, panning, sequencing and ambience layering. The approved mixes are encoded as 160 kbps stereo MP3; Take C is used for dealing, checks and folds; takes A and B for single chips, and A, B and C, trimmed, for bets. See [poker sound mapping](docs/poker-sounds.md).
 
 ## Music
 

@@ -42,6 +42,11 @@
   const CHIP_KEY = "ooga-poker-chip-style", OLD_CHIP_KEY = "ooga-poker-chips";
   // Auto refill (the Options pane): out of chips once a hand ends, the seat refills by itself. This browser's choice.
   const REFILL_KEY = "ooga-poker-auto-refill";
+  // Table sounds (the Options pane), this browser's choice: on, they start with the next press or key, the gesture a
+  // browser wants before it plays sound.
+  const SOUND_KEY = "ooga-poker-table-sound";
+  // A practice table's Auto deal (the Options pane), this browser's choice; the scene reads it as the visitor sits.
+  const AUTO_KEY = "ooga-poker-auto-deal";
   const position = (seat, own) => (seat - Math.max(0, own) + R.SEATS) % R.SEATS;
   // Only public, revealed winners contribute highlights. Pick one deterministic
   // best five per winner; the board shows their union for split and side pots.
@@ -108,15 +113,16 @@
     const rulesLess = rulesDialog.querySelector('[data-rules-bots="-1"]'), rulesMore = rulesDialog.querySelector('[data-rules-bots="1"]');
     const draft = { blinds: 0, act: 15, bots: 0, stack: R.BUY_IN };
     // (whether the dialog is the first host's, whose table deals its first hand, everyone level, on Play)
-    let rulesFirst = false;
+    // `rulesMin`: the fewest computer opponents the rules may ask for (a practice table, which no other person can join, needs one).
+    let rulesFirst = false, rulesMin = 0;
     const showRules = () => {
       for (const b of rulesPicks) b.setAttribute("aria-pressed", String(b.dataset.rulesBlinds !== undefined ? Number(b.dataset.rulesBlinds) === draft.blinds : b.dataset.rulesStack !== undefined ? Number(b.dataset.rulesStack) === draft.stack : Number(b.dataset.rulesAct) === draft.act));
       by("rules-bots").textContent = String(draft.bots);
-      rulesLess.disabled = draft.bots <= 0; rulesMore.disabled = draft.bots >= BL.pokerCarry.NPC_MAX;
+      rulesLess.disabled = draft.bots <= rulesMin; rulesMore.disabled = draft.bots >= BL.pokerCarry.NPC_MAX;
       by("rules-note").textContent = !draft.bots ? "With no computer opponents, the dealer waits for another player to sit down." : rulesFirst ? "Everyone at the table starts the first hand with the starting stack." : "Changes start with the next hand. Players already seated keep their chips.";
     };
-    const openRules = (setup, first) => {
-      draft.blinds = setup.blinds; draft.act = setup.act; draft.bots = Math.max(0, setup.bots); draft.stack = setup.stack || R.BUY_IN; rulesFirst = !!first;
+    const openRules = (setup, first, min = 0) => {
+      rulesMin = min; draft.blinds = setup.blinds; draft.act = setup.act; draft.bots = Math.max(min, setup.bots); draft.stack = setup.stack || R.BUY_IN; rulesFirst = !!first;
       by("rules-done").textContent = first ? "Start game" : "Play with these rules";
       by("rules-detail").textContent = first ? "You sat down first, so this table plays by your rules. The game starts as soon as you choose them, everyone on the stack you choose. You can change them later from Table rules." : "You host this table. Changes to blinds and opponents start with the next hand.";
       showRules();
@@ -284,9 +290,13 @@
         n.classList.toggle("unused", revealed && face && !(mask & (1 << i)));
       }
     };
+    // Seconds before the action clock runs out that the ticking starts.
+    const TICK_AT = 3;
     let chipQuietUntil = 0, riffleUntil = 0, soundEpoch = 0;
     const cue = (kind, alert = false) => {
       if (!sound.checked || paused || BL.sound.muted || !audio || audio.state !== "running") return;
+      // A check is two knocks, each meeting the felt as the checking hand raps it (`pokerTells.RAPS`).
+      if (kind === "check") { const raps = BL.pokerTells.RAPS; foley?.play(kind, false, 0, raps[0] - BL.pokerFoley.KNOCK_AT); foley?.play(kind, false, 0, raps[1] - BL.pokerFoley.KNOCK_AT, 0.8); return; }
       if (foley?.play(kind, alert) && ["bet", "allin", "pot", "win"].includes(kind)) chipQuietUntil = audio.currentTime + (kind === "bet" ? .65 : 1.8);
     };
     const tableSound = (kind, n) => {
@@ -436,7 +446,7 @@
       else if (b.dataset.rulesBlinds !== undefined) { draft.blinds = Number(b.dataset.rulesBlinds); showRules(); }
       else if (b.dataset.rulesAct !== undefined) { draft.act = Number(b.dataset.rulesAct); showRules(); }
       else if (b.dataset.rulesStack !== undefined) { draft.stack = Number(b.dataset.rulesStack); showRules(); }
-      else if (b.dataset.rulesBots !== undefined) { draft.bots = Math.max(0, Math.min(BL.pokerCarry.NPC_MAX, draft.bots + Number(b.dataset.rulesBots))); showRules(); }
+      else if (b.dataset.rulesBots !== undefined) { draft.bots = Math.max(rulesMin, Math.min(BL.pokerCarry.NPC_MAX, draft.bots + Number(b.dataset.rulesBots))); showRules(); }
       else if (b.dataset.poker === "rules-done") { rulesDialog.close(); action("setup", { blinds: draft.blinds, act: draft.act, bots: draft.bots, stack: draft.stack }); }
       else if (b.dataset.poker === "rules-open") { b.blur(); action("rules-open"); }
       else if (b.dataset.poker === "stay") leaveDialog.close();
@@ -469,26 +479,32 @@
         if (file.size > 12 * 1024 * 1024) { noticeText("This record is too large."); return; }
         file.text().then(text => action("verify-file", JSON.parse(text))).catch(() => noticeText("That file is not a valid hand record."));
       } else if (e.target === amount) setAmount(amount.value);
-      else if (e.target === auto) action("auto", auto.checked);
+      else if (e.target === auto) { try { localStorage.setItem(AUTO_KEY, auto.checked ? "1" : "0"); } catch {} action("auto", auto.checked); }
       else if (e.target === autoRefill) { try { localStorage.setItem(REFILL_KEY, autoRefill.checked ? "1" : "0"); } catch {} }
-      else if (e.target === sound) {
-        const epoch = ++soundEpoch;
-        if (!sound.checked) { foley?.stop(); return; }
-        try {
-          const Audio = window.AudioContext || window.webkitAudioContext;
-          if (!Audio) throw new Error("Sound is unavailable in this browser");
-          if (!audio) {
-            audio = new Audio();
-            foley = BL.pokerFoley.create(audio, soundChannel.node(audio));
-          }
-          Promise.all([audio.resume(), foley.prepare()]).then(() => {
-            if (!disposed && epoch === soundEpoch && sound.checked) cue("turn", true);
-          }).catch(() => {
-            if (!disposed && epoch === soundEpoch && sound.checked) { sound.checked = false; foley.stop(); noticeText("Sound could not load. You can keep playing silently, or try Table sounds again."); }
-          });
-        } catch (error) { sound.checked = false; noticeText(error.message); }
-      }
+      else if (e.target === sound) { try { localStorage.setItem(SOUND_KEY, sound.checked ? "1" : "0"); } catch {} startSound(true); }
     };
+    // Opens the table's sound (inside a gesture), or stops it when unchecked; `confirm` plays a chip to say it is on.
+    const startSound = confirm => {
+      const epoch = ++soundEpoch;
+      if (!sound.checked) { foley?.stop(); return; }
+      try {
+        const Audio = window.AudioContext || window.webkitAudioContext;
+        if (!Audio) throw new Error("Sound is unavailable in this browser");
+        if (!audio) {
+          audio = new Audio();
+          foley = BL.pokerFoley.create(audio, soundChannel.node(audio));
+        }
+        Promise.all([audio.resume(), foley.prepare()]).then(() => {
+          // (a chip landing to say the table's sounds are on; the action reaching the visitor plays none)
+          if (confirm && !disposed && epoch === soundEpoch && sound.checked) cue("chip");
+        }).catch(() => {
+          if (!disposed && epoch === soundEpoch && sound.checked) { sound.checked = false; foley.stop(); noticeText("Sound could not load. You can keep playing silently, or try Table sounds again."); }
+        });
+      } catch (error) { sound.checked = false; noticeText(error.message); }
+    };
+    // Saved on, the sound starts with the first press or key of the visit (a browser plays nothing before one).
+    const wake = () => { removeEventListener("pointerdown", wake, true); removeEventListener("keydown", wake, true); if (!disposed && sound.checked && !audio) startSound(false); };
+    try { if (localStorage.getItem(SOUND_KEY) === "1") { sound.checked = true; if (navigator.userActivation?.hasBeenActive) startSound(false); else { addEventListener("pointerdown", wake, true); addEventListener("keydown", wake, true); } } } catch {}
     el.addEventListener("click", onClick); el.addEventListener("input", onInput); el.addEventListener("change", onChange);
     const setFocused = value => {
       // Returning to the floor gives Space back to the walker.
@@ -618,7 +634,7 @@
       if (!seatPlan.hidden) {
         // A seat sitting out the blinds passed over owes them (the rules' `owe`): coming back posts them.
         const owe = own.owe || 0, owed = owe === 3 ? "big and small blinds" : owe & 2 ? "big blind" : "small blind";
-        const note = state === "sittingOut" ? owe ? `Sitting out · you missed the ${owed}; I’m back posts it` : "Sitting out · I’m back deals you in again" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? owe ? `You post the missed ${owed} and play the next hand` : "You post the big blind and play the next hand" : "You play from the hand the big blind reaches you";
+        const note = state === "sittingOut" ? owe ? `Sitting out · you missed the ${owed}; Deal me in posts it` : "Sitting out · Deal me in to play again" : state === "waiting" ? "You sat down mid-hand and join when it ends" : state === "postBB" ? owe ? `You post the missed ${owed} and play the next hand` : "You post the big blind and play the next hand" : "You play from the hand the big blind reaches you";
         if (planNote.textContent !== note) planNote.textContent = note;
         planPost.hidden = planWait.hidden = !planning || !!owe; planBack.hidden = planning;
         planPost.setAttribute("aria-pressed", String(own.plan === "post")); planWait.setAttribute("aria-pressed", String(own.plan === "wait"));
@@ -638,7 +654,7 @@
         if (legal.canRaise && key !== turnKey) setAmount(betAmount(s, "min"), "min");
         if (!legal.canRaise) { raiseButton.textContent = "Raise unavailable"; amount.value = slider.value = String(legal.max); by("bet-help").textContent = "You can call or fold. Raising is not available for this action."; }
       }
-      const seatText = own && !pendingStand ? { waiting: "Seated · waiting for this hand to end", waitBB: "Seated · waiting for the big blind", postBB: "Seated · posting the big blind next hand", sittingOut: "Sitting out · press I’m back to play" }[own.state] : "";
+      const seatText = own && !pendingStand ? { waiting: "Seated · waiting for this hand to end", waitBB: "Seated · waiting for the big blind", postBB: "Seated · posting the big blind next hand", sittingOut: "Sitting out · press Deal me in to play" }[own.state] : "";
       const turnText = paused ? "Demo paused · resume when ready" : seatText && !legal ? seatText : pendingStand ? "Walking · your remaining turns check or fold" : legal ? `Your turn · ${legal.check ? "check for free or bet" : chips(legal.call) + " to call"}` : idle ? own?.stack === 0 ? "Out of chips? Your refill is free." : !live && own && s.seats.every(p => !p || p === own) ? "Add a bot or wait for players" : s.result ? "Hand complete" : "Take a seat, add bots, deal a hand" : own?.folded ? "You folded · watching the hand" : own?.inHand && !own.stack ? "You’re all in · waiting for the result" : `${s.seats[s.turn]?.name || "Dealer"} to act`;
       const turnLabel = blocked ? live?.connection === "failed" ? "Connection stopped" : live?.connection === "reconnecting" ? "Reconnecting to your table…" : live?.busy ? "Sending your move…" : "Connecting to live tables…" : live && !["idle", "complete", "betting"].includes(s.fairPhase) ? fairName[s.fairPhase] || "Preparing the hand" : (live ? live.setup?.awaiting : practiceRules?.awaiting) && idle ? !live || live.host ? "Choose the table’s rules to deal" : "Waiting for the host’s rules" : live && idle && !s.result ? own ? "Ready when you are" : "There’s a seat for you" : turnText;
       if (by("turn").textContent !== turnLabel) by("turn").textContent = turnLabel;
@@ -667,7 +683,9 @@
         if (s.result && !previous.result) {
           foley?.stopAlerts(true);
           cue(s.result.pots.some(pot => !pot.refund && pot.winners.includes(ownIndex)) ? "win" : "pot");
-        } else if (legal && !pendingStand && (!previous.legal || s.phase !== previous.phase)) cue("turn", true);
+        // The action reaching the visitor plays nothing (the maintainer's choice); a warning still sounding from the turn
+        // before is cut, the expiry's bell let finish.
+        } else if (legal && !pendingStand && (!previous.legal || s.phase !== previous.phase)) foley?.stopAlerts(true);
         else if (!legal && previous.legal) foley?.stopAlerts(true);
       }
       if (switched) { if (clockSeat >= 0) seats[clockSeat].clock.hidden = true; clockSeat = -1; clockEnd = -1; clockTime = -1; }
@@ -696,9 +714,10 @@
       if (number !== clockNumber) { clockNumber = number; n.clockNum.textContent = number < 0 ? "" : String(number); }
       if (mine && own && !held && !viewBusy && (!live || live.connection === "live" && !live.busy)) {
         // Crossings, not remaining-time tests: no stale warnings on table switch, reconnect or resumed play.
+        // The ticking TICK_AT seconds before the action clock runs out, the bell as the time runs out; the time bank
+        // starting plays nothing (the maintainer's choice; its knock, `bank`, is still packaged).
         if (clockTime < c.bankEnd && now >= c.bankEnd) cue("expired", true);
-        else if (clockTime < c.actEnd && now >= c.actEnd && c.bankEnd > c.actEnd) cue("bank", true);
-        else if (clockTime > 0 && clockTime < c.actEnd - 5 && now >= c.actEnd - 5 && now < c.actEnd) cue("alert", true);
+        else if (clockTime > 0 && clockTime < c.actEnd - TICK_AT && now >= c.actEnd - TICK_AT && now < c.actEnd) cue("alert", true);
       }
       clockTime = now;
     };
@@ -777,7 +796,7 @@
       seatRoot.replaceChildren(); board.replaceChildren(); hand.replaceChildren(); potRoot.replaceChildren(); by("history").replaceChildren();
       el.removeAttribute("data-your-turn"); el.removeAttribute("data-connection");
       el.removeAttribute("data-hand-complete");
-      disposed = true; soundEpoch++; sound.checked = false; setFocused(false); foley?.dispose(); foley = null; soundChannel.release(); if (audio) { audio.close().catch(() => {}); audio = null; }
+      disposed = true; soundEpoch++; sound.checked = false; removeEventListener("pointerdown", wake, true); removeEventListener("keydown", wake, true); setFocused(false); foley?.dispose(); foley = null; soundChannel.release(); if (audio) { audio.close().catch(() => {}); audio = null; }
     } };
   };
   // The lounge music's credits as one board for `hud.openBoard`, on the statues' placard pattern: a page a track with
@@ -857,5 +876,5 @@
     };
     return { openLock, openPay, refuse, hold, dispose, get lockOpen() { return lock.open; }, get shown() { return lock.open || card.open; } };
   };
-  BL.pokerHud = { create, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE };
+  BL.pokerHud = { create, htlc, betAmount, potChips, preDecision, position, resultText, winningCards, creditsBoard, CREDIT_NOTE, AUTO_KEY };
 })();

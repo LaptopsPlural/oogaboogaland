@@ -815,7 +815,7 @@ this device. Posting in plays the very next hand wherever the seat is (a seat
 that falls on a blind posts that blind). While the table has no button yet, or fewer than two
 funded players, a new seat plays the next hand with no post. Computer
 opponents always play. **Sit out** (O) keeps the seat out of the next hands
-until **I'm back**, and two timeouts in a row sit a player out too (`sitOut`,
+until **Deal me in**, and two timeouts in a row sit a player out too (`sitOut`,
 `back` and `choose` in `poker-rules.js`).
 
 Every decision has a 15 s action clock and, behind it, a time bank that starts

@@ -104,7 +104,7 @@ const parse = (m) => {
     return { t: "setup", blinds: m.blinds, act: m.act, bots: m.bots, stack: m.stack };
   }
   if (m.t === "plan") return m.plan === "post" || m.plan === "wait" ? { t: "plan", plan: m.plan } : null;
-  if (m.t === "stand" || m.t === "refill" || m.t === "sitout" || m.t === "back") return { t: m.t };
+  if (m.t === "stand" || m.t === "refill" || m.t === "sitout" || m.t === "back" || m.t === "show") return { t: m.t };
   if (m.t === "act") {
     if (!ACTIONS.has(m.a) || !Number.isSafeInteger(m.h) || m.h < 1 || !Number.isSafeInteger(m.v) || m.v < 0) return null;
     if (m.a === "raise" && !(Number.isSafeInteger(m.n) && m.n > 0 && m.n <= MAX_STACK)) return null;
@@ -123,7 +123,7 @@ const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
   // With racks: chips of a person's own that do not fit on the felt under TABLE_MAX wait beside it (poker-rules.js).
-  const rules = RULES.create({ racks: true });
+  const rules = RULES.create({ racks: true, draw: true });
   CARRY.preseat(rules, index);
   // Account id → { id, seatId, name, connected, awayAt, stack (while standing), bank, hands, standing, forgotten, pending }.
   const people = new Map();
@@ -275,6 +275,8 @@ const create = (now, env, name = "") => {
     for (const x of seated) if (x.stack > setup.stack) rules.rebuy(x.id, setup.stack);
     for (const x of seated) if (x.stack < setup.stack) rules.rebuy(x.id, setup.stack);
     for (const q of people.values()) if (seatOf(q) >= 0) keep(q, stackOf(q));
+    // (a new game on the host's rules: its first hand draws for the button)
+    rules.newGame();
     startHand(now);
   };
   const handEnded = (now) => {
@@ -441,6 +443,8 @@ const create = (now, env, name = "") => {
         if (turn.id === q.seatId) turn.dueAt = at;
         return true;
       }
+      // A hand over with the player's cards face down: they may show them to the table (the rules' `show`).
+      if (m.t === "show") return seated && rules.show(q.seatId);
       // Sitting out and back: at once between hands, else a wish for the next deal (asked again, taken back).
       if (m.t === "sitout" || m.t === "back") {
         if (!seated) return false;

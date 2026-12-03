@@ -18,7 +18,13 @@ const SHUFFLE = ms(D.GATHER + 2 * (D.SPLIT + D.RIFFLE + D.BRIDGE + D.SQUARE) + D
 // dealer waits RUNOUT before each street after the first of them and half of it after the last, before the hands are
 // turned over or the result shown.
 const RUNOUT = ms(D.RUNOUT);
-export const CARD_MS = Object.freeze({ [PLAY.HOLE]: TAKE + BEAT_HOLE, [PLAY.BURN]: TAKE + BEAT_BURN, [PLAY.BOARD]: TAKE + BEAT_BOARD });
+// A game's draw for the button (DRAW, a card face up to each player, then DRAWN): dealt as hole cards are; DRAWN lasts
+// the hold, the collect and the shuffle that follow it before the hand's own deal, as the page's dealer plays them (one
+// event, so every id keeps its place in the sequence).
+const DRAW_HOLD = ms(D.DRAW_HOLD) + MUCK + SHUFFLE;
+// Before a game's draw: the spread arch gathered (GATHER_ARCH) and the deck shuffled, as the page's dealer plays them.
+const ARCH_LEAD = ms(D.GATHER_ARCH) + SHUFFLE;
+export const CARD_MS = Object.freeze({ [PLAY.HOLE]: TAKE + BEAT_HOLE, [PLAY.BURN]: TAKE + BEAT_BURN, [PLAY.BOARD]: TAKE + BEAT_BOARD, [PLAY.DRAW]: TAKE + ms(D.BEAT_DRAW) });
 /** From a card event's start until its card lies on the felt, at most. */
 export const LAND_MS = TAKE + FLY + FLY_M * FLY_REACH;
 
@@ -28,12 +34,13 @@ export const createPlay = () => {
   let events = [], next = 0, down = 0, n = 0, last = { hand: 0, read: 0, over: true }, paused = 0;
   const push = (hand, kind, a, b, ms, at) => {
     // As the page's dealer, a fold, a reveal and the collect wait for the cards before them to land.
-    const from = Math.max(at, next, kind > PLAY.BOARD ? down : 0);
+    const card = kind <= PLAY.BOARD || kind === PLAY.DRAW;
+    const from = Math.max(at, next, card ? 0 : down);
     next = from + ms;
-    if (kind <= PLAY.BOARD) down = from + LAND_MS;
+    if (card) down = from + LAND_MS;
     events.push([hand, n++, kind, a, b, from, next]);
   };
-  const lasts = (kind, a) => kind === PLAY.FOLD ? BEAT_FOLD : kind === PLAY.REVEAL ? BEAT_REVEAL : kind === PLAY.RESULT ? a ? SHOW : FOLD_WIN : CARD_MS[kind] ?? 0;
+  const lasts = (kind, a) => kind === PLAY.FOLD ? BEAT_FOLD : kind === PLAY.REVEAL ? BEAT_REVEAL : kind === PLAY.RESULT ? a ? SHOW : FOLD_WIN : kind === PLAY.DRAWN ? DRAW_HOLD : CARD_MS[kind] ?? 0;
   return {
     /** Times what the rules' public snapshot `s` added to its sequence since the last read, queued behind what still plays. */
     read(s, at) {
@@ -50,9 +57,12 @@ export const createPlay = () => {
       for (; last.read < seq.length; last.read += 3) {
         const kind = seq[last.read], a = seq[last.read + 1];
         let wait = 0;
-        if (kind === PLAY.BURN && street) { wait = RUNOUT; ran = true; }
+        // A game's draw for the button comes after the deck its pages spread while the table waited is gathered and
+        // shuffled (poker-deal.js `spread`): its clocks wait that out too.
+        if (kind === PLAY.DRAW && last.read === 0) wait = ARCH_LEAD;
+        else if (kind === PLAY.BURN && street) { wait = RUNOUT; ran = true; }
         else if (ran && (kind === PLAY.REVEAL || kind === PLAY.RESULT)) { wait = RUNOUT / 2; ran = false; }
-        if (wait) { next = Math.max(at, next) + wait; paused += wait; }
+        if (wait) { next = Math.max(at, next) + wait; if (kind !== PLAY.DRAW) paused += wait; }
         if (kind === PLAY.BOARD) street = true;
         push(s.hand, kind, a, seq[last.read + 2], lasts(kind, a), at);
         if (kind !== PLAY.RESULT) continue;

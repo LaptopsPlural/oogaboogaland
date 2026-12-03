@@ -183,17 +183,21 @@ test("the deal follows poker-rules.js: two rounds from the dealer's left, then a
     g.join(p1, now); g.join(p2, now);
     g.message(p1, { t: "sit", seat: 2 }, now);
     g.message(p2, { t: "sit", seat: 7 }, now);
-    // Table 1's NPCs sit at 0 and 5 (poker-carry.js), so the dealer is seat 0 and the deal goes 2, 5, 7, 0, twice.
+    // Table 1's NPCs sit at 0 and 5 (poker-carry.js). The game's first hand draws for the button from a deck of its own,
+    // shuffled after the hand's: both in order, seats 0, 2, 5 and 7 draw cards 0 to 3, and the highest (card 3, the 5 of
+    // clubs) gives seat 7 the button, so the deal goes 0, 2, 5, 7, twice.
     assert.deepEqual(rules.snapshot(null).seats.map((s, i) => s ? i : -1).filter((i) => i >= 0), [0, 2, 5, 7]);
-    queue = Array.from({ length: 51 }, (_, k) => 51 - k);
+    queue = [...Array.from({ length: 51 }, (_, k) => 51 - k), ...Array.from({ length: 51 }, (_, k) => 51 - k)];
     g.message(p1, keepRules(g.stateFor(p1).setup), now);
     const hole = (id) => rules.snapshot(id).seats.find((s) => s && s.id === id).cards;
-    assert.equal(rules.snapshot(null).dealer, 0);
-    assert.deepEqual(hole("u1"), [0, 4]);
-    assert.deepEqual(hole(CARRY.botId(0, 5)), [1, 5]);
-    assert.deepEqual(hole("u2"), [2, 6]);
-    assert.deepEqual(hole(CARRY.botId(0, 0)), [3, 7]);
-    assert.deepEqual(g.stateFor(p1).game.seats[2].cards, [0, 4], "a page hears its own cards");
+    assert.deepEqual(rules.snapshot(null).draw, [0, -1, 1, -1, -1, 2, -1, 3, -1]);
+    assert.equal(rules.snapshot(null).dealer, 7);
+    assert.deepEqual(rules.snapshot(null).sequence.slice(0, 15), [PLAY.DRAW, 0, 0, PLAY.DRAW, 2, 0, PLAY.DRAW, 5, 0, PLAY.DRAW, 7, 0, PLAY.DRAWN, 7, 0]);
+    assert.deepEqual(hole(CARRY.botId(0, 0)), [0, 4]);
+    assert.deepEqual(hole("u1"), [1, 5]);
+    assert.deepEqual(hole(CARRY.botId(0, 5)), [2, 6]);
+    assert.deepEqual(hole("u2"), [3, 7]);
+    assert.deepEqual(g.stateFor(p1).game.seats[2].cards, [1, 5], "a page hears its own cards");
     assert.deepEqual(g.stateFor(p1).game.seats[7].cards, [null, null], "and nobody else's");
     for (let guard = 0; guard < 200 && rules.playing; guard++) {
       for (const p of [p1, p2]) {
@@ -808,7 +812,8 @@ test("a page that joins, reconnects or comes back to a restarted table mid-deal 
   await choose(h, [a, b]);
   let dealt = null;
   h.run(60000, () => { const s = last(a); if (s.game.hand === 1) { dealt = s; return true; } });
-  h.clock.now += 700;
+  // (0.7 s into the hand's first event: a game's draw for the button waits first for the spread deck's gather and shuffle)
+  h.clock.now = Math.max(h.clock.now, dealt.play.find((e) => e[0] === 1)[5]) + 700;
   assert.ok(dealt.clock.startAt > h.clock.now, "the deal is still under way");
   const w = (await h.watcher()).ws, again = (await h.player(1)).ws;
   for (const ws of [w, again, b]) {
@@ -833,16 +838,17 @@ test("an all-in runout, its showdown, collect and shuffle are one ordered timeli
   // Everyone left calls the all in: one decision deals the whole board.
   t.g.message(t.p, { t: "act", a: "raise", n: all.game.legal.max, h: 1, v: all.game.version }, t.now);
   for (let guard = 0; guard < 600 && t.state().game.phase !== "showdown"; guard++) { t.now += 250; t.g.step(t.now); }
-  const ended = t.now, s = t.state(), ev = s.play, tail = ev.slice(ev.findIndex((e) => e[2] === PLAY.BURN));
+  const ended = t.now, s = t.state(), ev = s.play, tail = ev.slice(ev.findIndex((e) => e[2] === PLAY.REVEAL));
   const { BURN, BOARD, REVEAL, RESULT, COLLECT, SHUFFLE } = PLAY, live = s.game.seats.filter((x) => x && x.inHand && !x.folded).length;
-  assert.deepEqual(tail.map((e) => e[2]), [BURN, BOARD, BOARD, BOARD, BURN, BOARD, BURN, BOARD, ...Array(live).fill(REVEAL), RESULT, COLLECT, SHUFFLE]);
+  // Betting over, the hands are turned up first, then the board is run out.
+  assert.deepEqual(tail.map((e) => e[2]), [...Array(live).fill(REVEAL), BURN, BOARD, BOARD, BOARD, BURN, BOARD, BURN, BOARD, RESULT, COLLECT, SHUFFLE]);
   assert.ok(ev.every((e, i) => !i || e[5] >= ev[i - 1][6]), "in order, none overlapping");
   assert.deepEqual(t.g.stateFor(w).play, ev, "the spectator's is the same");
   assert.equal(tail.at(-1)[6] - tail.at(-1)[5], 3630, "poker-deal.js's shuffle");
-  // The dealer waits before the turn and the river and, half as long, before the hands are turned over: the reveals
-  // start that much after the eight cards' own beats, and the next hand waits that much longer than the gap.
+  // The dealer waits before the turn and the river and, half as long, before the result: it starts that much after the
+  // runout's eight cards' own beats, and the next hand waits that much longer than the gap.
   const waits = 2.5 * globalThis.BL.pokerRules.DEAL.RUNOUT * 1000, cards = 3 * CARD_MS[BURN] + 5 * CARD_MS[BOARD];
-  assert.equal(tail.find((e) => e[2] === REVEAL)[5] - tail[0][5], cards + waits, "the runout's streets each get their wait");
+  assert.equal(tail.find((e) => e[2] === RESULT)[5] - tail.find((e) => e[2] === BURN)[5], cards + waits, "the runout's streets each get their wait");
   t.g.step(ended + HAND_GAP_MS);
   assert.equal(t.state().game.hand, 1, "the gap alone would deal before the result is shown");
   // The deal is announced at the gap past those waits; its cards, and so its first clock, wait for the shuffle.

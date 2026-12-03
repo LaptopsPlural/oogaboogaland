@@ -66,7 +66,7 @@
 #poker:not([data-chair-view]) .poker-seat-cards .poker-card { width:var(--card-w);flex:0 0 var(--card-w); }
 #poker:not([data-chair-view]) .poker-seat-cards .poker-card svg { visibility:visible; }
 #poker:not([data-chair-view]) .poker-seat-cards .poker-card::after { display:none; }
-#poker:not([data-chair-view]) .poker-seat.folded .poker-card { opacity:1;filter:saturate(.15) brightness(.58);transform:translateY(8px) scale(.94); }
+#poker:not([data-chair-view]) .poker-seat.folded .poker-card { opacity:1;filter:saturate(.15) brightness(.58);transform:translateY(8px); }
 #poker .poker-seat-hand-name { position:absolute;top:calc(100% + 9px);left:50%;transform:translateX(-50%);max-width:230px;width:max-content;color:var(--pk-accent);font:600 12px/16px var(--poker-number-font);text-align:center; }
 #poker .poker-seat-hand-name:empty { display:none; }
 #poker .poker-seat-plus { display:none; }

@@ -152,7 +152,7 @@
     let doorGain, doorFilter, doorPan, lastDistance = -1, lastPan = -2, bellPass = 1;
     const musicChannel = BL.sound.channel("music"), roomChannel = BL.sound.channel("room");
     const triangles = [], sines = [], noises = [], brushes = [], roomSines = [], bed = {};
-    let roomLoaded = false, roomStarted = false;
+    let roomLoaded = false, roomStarted = false, quietRoom = false;
     const motors = [];
     let exhaust = null, hearthWait = 0;
     let wingBuffer=null,flutter=null,nextFlutter=0;
@@ -430,10 +430,9 @@
       }
       bed.level = gain(BED_FLOOR, room);
       if (BL.pokerFoley) {
-        // The approved room bed already contains distant chips and card handling. Keep its original stereo image
-        // under the existing room/distance gates; no synthetic chip layer competes with it.
-        roomFoley = BL.pokerFoley.create(ctx, bed.level, true);
-        roomFoley.prepare().then(() => { if (!disposed) roomLoaded = true; }).catch(() => {});
+        // The recorded room hum is off (the maintainer's word, 2026-12-02), and nothing stands in for it: no
+        // synthesized bed, no synthetic chips (`quietRoom`). Its player and clip are kept (poker-foley.js `ambience`).
+        quietRoom = true;
       } else {
         // Standalone music consumers without the recording player retain the original quiet bed.
         bed.gain = gain(BED_LEVEL, bed.level);
@@ -882,7 +881,7 @@
           taps(voice,1,0,between(.12,.4),between(.028,.18),now);
         }
       }
-      if (!roomFoley && (chipWait -= dt) <= 0) {
+      if (!roomFoley && !quietRoom && (chipWait -= dt) <= 0) {
         chipWait = between(CHIP_MIN, CHIP_MAX);
         const t = tables[Math.random() * tables.length | 0];
         cue("chip", t.x, t.z);

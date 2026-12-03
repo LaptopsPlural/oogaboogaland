@@ -4,12 +4,15 @@
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const TABLE = ["riffle", "card", "chip", "bet", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot"];
+  // A sound with more than one take plays them in turn (`VARIANTS`), so a run of chips or bets never repeats one hit.
+  const VARIANTS = { chip: ["chip", "chipb"], bet: ["bet", "betb", "betc"] };
+  const TABLE = ["riffle", "card", "chip", "chipb", "bet", "betb", "betc", "check", "fold", "turn", "alert", "bank", "expired", "allin", "win", "pot"];
   const LEVEL = { riffle: .8, card: .8, chip: .65, bet: .8, check: .8, fold: .8, turn: .85,
     alert: .8, bank: .85, expired: .8, allin: .9, win: .9, pot: .8, room: 1 };
   const create = (ctx, destination, ambience = false) => {
     const buffers = Object.create(null), pending = Object.create(null), controllers = new Set(), voices = [];
     let disposed = false, loading = null;
+    const next = Object.create(null);
     for (let i = 0; i < (ambience ? 1 : 10); i++) {
       const gain = ctx.createGain(), pan = ctx.createStereoPanner();
       gain.connect(pan); pan.connect(destination);
@@ -59,8 +62,10 @@
     };
     // Reserve one voice for the clock and another for all-in/win, so neither can be swallowed by a busy pot.
     // A new clock stage stops the preceding tick/knock. No queue: a late card should remain silent.
-    const play = (key, alert = false, pan = 0) => {
-      if (disposed || ctx.state !== "running" || !buffers[key]) return false;
+    // `delay` (s) starts it that much later on the audio clock and `level` scales its loudness (a check's two raps).
+    const play = (key, alert = false, pan = 0, delay = 0, level = 1) => {
+      const takes = VARIANTS[key], clip = takes ? takes[(next[key] = ((next[key] ?? -1) + 1) % takes.length)] : key;
+      if (disposed || ctx.state !== "running" || !buffers[clip]) return false;
       // An automatic check can open the next street with the same player on turn, in the very frame the bank
       // expires. Let the bell finish; skip that turn knock instead of replacing it or queuing a stale alert.
       if (alert && key === "turn" && voices[8].key === "expired") return false;
@@ -72,12 +77,12 @@
         const voice = voices[i];
         if (voice.source) continue;
         const source = ctx.createBufferSource();
-        source.buffer = buffers[key]; source.loop = ambience;
-        voice.gain.gain.setValueAtTime(LEVEL[key], ctx.currentTime);
+        source.buffer = buffers[clip]; source.loop = ambience;
+        voice.gain.gain.setValueAtTime(LEVEL[key] * level, ctx.currentTime);
         voice.pan.pan.setValueAtTime(pan, ctx.currentTime);
         source.connect(voice.gain); voice.source = source; voice.key = key;
         source.onended = () => { if (voice.source === source) { voice.source = null; voice.key = ""; } source.disconnect(); };
-        source.start();
+        source.start(ctx.currentTime + delay);
         return true;
       }
       return false;
@@ -92,5 +97,7 @@
       for (const key of Object.keys(buffers)) delete buffers[key];
     } };
   };
-  BL.pokerFoley = { create };
+  // Where the check recording's knock lands (s from its start), so a rap can be played to meet the hand on the felt.
+  const KNOCK_AT = 0.05;
+  BL.pokerFoley = { create, KNOCK_AT };
 })();
