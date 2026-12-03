@@ -182,17 +182,26 @@
     if (ownPanel) { ownPanel.prepend(railEl); ownPanel.setAttribute("data-rail", ""); setRail(railOpen); }
     // The panel's top edge is a grip: dragged up or down (or the arrow keys on it) it gives the rail's list more or less
     // of the screen, a row's height at a time from the keys, kept for this browser (localStorage GRIP_KEY); a double
-    // press puts it back. The style sheet still holds the list to the room the screen has.
-    // Never less than one row (the first shown, which grows with the cards on a widened panel).
+    // press puts it back. It may go past the rows, which share the spare room; the style sheet holds the panel under the banner.
+    // Never less than one row (the first shown, which grows with the cards on a widened panel), by the height it needs,
+    // not the one it is stretched to.
     const GRIP_KEY = "ooga-poker-rail-h", GRIP_MIN = 46, grip = document.createElement("div");
-    const rowMin = () => { const r = railRows.find(x => !x.li.hidden); return Math.max(GRIP_MIN, r ? r.li.offsetHeight : 0); };
+    const rowMin = () => { const r = railRows.find(x => !x.li.hidden); return Math.max(GRIP_MIN, r ? Math.ceil(parseFloat(getComputedStyle(r.li).minHeight)) : 0); };
     grip.className = "poker-players-grip"; grip.tabIndex = 0; grip.setAttribute("role", "separator"); grip.setAttribute("aria-orientation", "horizontal");
     grip.setAttribute("aria-label", "Players list height: drag, or use the up and down arrow keys"); grip.title = "Drag to resize";
     const setRailH = h => {
       if (!(h > 0)) { ownPanel.style.removeProperty("--poker-rail-h"); try { localStorage.removeItem(GRIP_KEY); } catch { /* storage refused */ } return; }
-      h = Math.round(Math.max(rowMin(), Math.min(railList.scrollHeight, window.innerHeight, h)));
-      ownPanel.style.setProperty("--poker-rail-h", h + "px");
+      ownPanel.style.setProperty("--poker-rail-h", Math.round(Math.max(rowMin(), h)) + "px");
+      // (kept as the height it came to, so a drag back down moves it at once)
+      h = railList.offsetHeight; ownPanel.style.setProperty("--poker-rail-h", h + "px");
       try { localStorage.setItem(GRIP_KEY, String(h)); } catch { /* storage refused: this page only */ }
+    };
+    // The height the rows need, whatever the list was given.
+    const rowsH = () => {
+      const was = ownPanel.style.getPropertyValue("--poker-rail-h");
+      ownPanel.style.setProperty("--poker-rail-h", "auto"); const h = railList.scrollHeight;
+      if (was) ownPanel.style.setProperty("--poker-rail-h", was); else ownPanel.style.removeProperty("--poker-rail-h");
+      return h;
     };
     let gripY = -1, gripH = 0;
     grip.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.preventDefault(); gripY = e.clientY; gripH = railList.offsetHeight; grip.setPointerCapture(e.pointerId); grip.dataset.drag = ""; });
@@ -221,13 +230,13 @@
     const widthHost = el.closest("#poker") || el;
     const widen = (k, keep = true) => {
       // (a list showing every player before keeps showing them all: its height follows the rows' new height)
-      const whole = keep && railOpen && railList.scrollHeight <= railList.clientHeight + 1;
+      const spare = keep && railOpen ? railList.clientHeight - rowsH() : -2;
       railK = Math.round(Math.max(1, Math.min(WIDE_MAX, k)) * 100) / 100;
       // (on #poker, so the betting panel under the left one and the Table view's room for it widen with it)
       if (railK > 1) { widthHost.style.setProperty("--poker-rail-k", String(railK)); widthHost.dataset.wide = ""; }
       else { widthHost.style.removeProperty("--poker-rail-k"); delete widthHost.dataset.wide; }
       if (keep) try { if (railK > 1) localStorage.setItem(WIDE_KEY, String(railK)); else localStorage.removeItem(WIDE_KEY); } catch { /* storage refused: this page only */ }
-      if (whole) setRailH(railList.scrollHeight);
+      if (spare >= -1 && (ownPanel.style.getPropertyValue("--poker-rail-h") || railList.scrollHeight > railList.clientHeight + 1)) setRailH(rowsH() + Math.max(0, spare));
     };
     let wideX = -1, wideK = 1, wideW = 300;
     wgrip.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.preventDefault(); wideX = e.clientX; wideK = railK; wideW = ownPanel.offsetWidth; wgrip.setPointerCapture(e.pointerId); wgrip.dataset.drag = ""; });

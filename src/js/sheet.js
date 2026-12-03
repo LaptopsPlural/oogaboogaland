@@ -137,6 +137,12 @@
       const v = window.visualViewport;
       return { x: v?.offsetLeft || 0, y: v?.offsetTop || 0, width: v?.width || window.innerWidth, height: v?.height || window.innerHeight };
     };
+    // No panel stands over the top banner: `foot` is as high as one may reach under its controls (hud.js, fitBanner), and
+    // `corner` under the smaller buttons at its right end, for one wholly right of `edge`.
+    const banner = { foot: 0, corner: 0, edge: 0 };
+    // The highest a panel whose left side is at x may stand, its tabs over it where it docks at the foot.
+    const ceiling = (b, dock, x) => dock === "bottom" ? Math.max(b.y, banner.foot) + TAB_EDGE
+      : Math.max(b.y, x - (dock === "right" ? TAB_EDGE : 0) > banner.edge ? banner.corner : banner.foot);
     const nearestDock = (r) => {
       const b = viewport(), left = Math.abs(r.x - b.x), right = Math.abs(b.x + b.width - r.x - r.width);
       const bottom = Math.abs(b.y + b.height - r.y - r.height);
@@ -159,13 +165,14 @@
       const b = viewport(), preferred = w.rect, r = w.bounds || (w.bounds = { ...preferred });
       if (!w.dock) w.dock = nearestDock(preferred);
       // A phone's panels stay a full-width drawer at the foot of the screen: only their height moves. The dock stays saved.
-      const dock = phone.matches ? "bottom" : w.dock, atBottom = dock === "bottom", width = Math.max(1, b.width - (atBottom ? 0 : TAB_EDGE)), height = Math.max(1, b.height - (atBottom ? TAB_EDGE : 0));
+      const dock = phone.matches ? "bottom" : w.dock, atBottom = dock === "bottom", width = Math.max(1, b.width - (atBottom ? 0 : TAB_EDGE)), foot = b.y + b.height;
       // Fitting a keyboard-reduced viewport must not overwrite the saved size.
       // Minimum sizes belong to explicit resizing, not closing a short default drawer.
       r.width = phone.matches ? width : Math.min(width, Math.max(1, preferred.width));
-      r.height = Math.min(height, Math.max(1, preferred.height, atBottom && bananaTall(w) ? BANANA_DRAWER : 0));
       r.x = dock === "left" || phone.matches ? b.x : dock === "right" ? b.x + b.width - r.width : Math.max(b.x, Math.min(b.x + b.width - r.width, preferred.x));
-      r.y = atBottom ? b.y + b.height - r.height : Math.max(b.y, Math.min(b.y + b.height - r.height, preferred.y));
+      const top = ceiling(b, dock, r.x);
+      r.height = Math.min(Math.max(1, foot - top), Math.max(1, preferred.height, atBottom && bananaTall(w) ? BANANA_DRAWER : 0));
+      r.y = atBottom ? foot - r.height : Math.max(top, Math.min(foot - r.height, preferred.y));
       w.node.dataset.sized = "true"; w.node.dataset.dock = dock;
       w.node.style.left = `${r.x}px`; w.node.style.top = `${r.y}px`;
       w.node.style.width = `${r.width}px`; w.node.style.height = `${r.height}px`;
@@ -439,7 +446,7 @@
     });
     const resize = (w, r, corner, dx, dy) => {
       const dock = w.node.dataset.dock, b = viewport(), minLeft = b.x + (dock === "right" ? TAB_EDGE : 0), maxRight = b.x + b.width - (dock === "left" ? TAB_EDGE : 0);
-      const minTop = b.y + (dock === "bottom" ? TAB_EDGE : 0), minWidth = Math.min(300, Math.max(1, maxRight - minLeft)), minHeight = Math.min(coarse.matches && dock === "bottom" ? drawerHeight(b) : 263, Math.max(1, b.y + b.height - minTop));
+      const minTop = ceiling(b, dock, r.x), minWidth = Math.min(300, Math.max(1, maxRight - minLeft)), minHeight = Math.min(coarse.matches && dock === "bottom" ? drawerHeight(b) : 263, Math.max(1, b.y + b.height - minTop));
       let left = r.x, top = r.y, right = r.x + r.width, foot = r.y + r.height;
       if (corner.includes("w")) left = Math.max(minLeft, Math.min(right - minWidth, left + dx));
       else if (corner.includes("e")) right = Math.min(maxRight, Math.max(left + minWidth, right + dx));
@@ -586,6 +593,11 @@
         return true;
       },
       setPlaying,
+      setBanner(foot, corner, edge) {
+        if (foot === banner.foot && corner === banner.corner && edge === banner.edge) return;
+        banner.foot = foot; banner.corner = corner; banner.edge = edge;
+        refresh();
+      },
       selectTab(name) { select(ownerOf(name) || main, name); },
       // A scene's tab comes and goes with what it needs: offered, it shows on the rail and, with `open`, opens at once on
       // the panel that holds it; taken back, that panel goes back to the tab and the open or closed state it had before.

@@ -8,6 +8,8 @@
 // chips, op, got }`: the sitting's own id, what it held when it last drew, its last draw's number and what that gave. Each
 // change can be asked for again safely (a table that restarts asks again): a draw already made answers what it gave, and
 // a sitting already paid back is paid nothing more.
+//
+// `free` counts every free chip a player is given, for the leaderboard (poker-chips.js).
 import "../../../src/js/poker-rules.js";
 
 /** The total a player is topped up to for free. */
@@ -36,7 +38,7 @@ export const apply = (w, op) => {
   if (op.t === "read") return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op) };
   // The cashier's top-up: to FREE, for a player off the tables.
   if (op.t === "top") {
-    if (!Object.keys(w.play).length && w.chips < FREE) { got = FREE - w.chips; w.chips = FREE; }
+    if (!Object.keys(w.play).length && w.chips < FREE) { got = FREE - w.chips; w.chips = FREE; w.free += got; }
     return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op) };
   }
   // A sitting here that was never paid back (its table's record lost): its chips as last known come home first.
@@ -46,26 +48,27 @@ export const apply = (w, op) => {
     const free = freeFor(w, op.venue, op.hold), own = Math.min(op.want, w.chips);
     got = own + Math.min(op.want - own, free);
     w.chips -= own;
+    if (got > own) w.free += got - own;
     if (got) w.play[op.venue] = { sid: op.sid, chips: op.hold + got, op: op.op, got };
   }
   return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op) };
 };
 
-const blank = () => ({ chips: 0, play: {} });
+const blank = () => ({ chips: 0, play: {}, free: 0 });
 /** Runs a table's change on the player's row; null for an account that is gone. Throws when the database does not answer. */
 export const run = async (db, op) => {
   for (let i = 0; i < TRIES; i++) {
-    const row = await db.prepare("SELECT chips, play, revision FROM poker_chips WHERE player_id = ?1").bind(op.id).first();
-    const w = row ? { chips: row.chips, play: JSON.parse(row.play) } : blank(), before = JSON.stringify(w);
+    const row = await db.prepare("SELECT chips, play, free, revision FROM poker_chips WHERE player_id = ?1").bind(op.id).first();
+    const w = row ? { chips: row.chips, play: JSON.parse(row.play), free: row.free } : blank(), before = JSON.stringify(w);
     const result = apply(w, op);
     if (JSON.stringify(w) === before) return result;
     const play = JSON.stringify(w.play), now = Date.now();
     const done = row
-      ? await db.prepare("UPDATE poker_chips SET chips = ?1, play = ?2, revision = revision + 1, updated_at = ?3 WHERE player_id = ?4 AND revision = ?5")
-        .bind(w.chips, play, now, op.id, row.revision).run()
-      : await db.prepare(`INSERT INTO poker_chips (player_id, chips, play, revision, updated_at)
-          SELECT id, ?1, ?2, 1, ?3 FROM players WHERE id = ?4 ON CONFLICT(player_id) DO NOTHING`)
-        .bind(w.chips, play, now, op.id).run();
+      ? await db.prepare("UPDATE poker_chips SET chips = ?1, play = ?2, revision = revision + 1, updated_at = ?3, free = ?6 WHERE player_id = ?4 AND revision = ?5")
+        .bind(w.chips, play, now, op.id, row.revision, w.free).run()
+      : await db.prepare(`INSERT INTO poker_chips (player_id, chips, play, revision, updated_at, free)
+          SELECT id, ?1, ?2, 1, ?3, ?5 FROM players WHERE id = ?4 ON CONFLICT(player_id) DO NOTHING`)
+        .bind(w.chips, play, now, op.id, w.free).run();
     if (done.meta.changes) return result;
     if (!row && !await db.prepare("SELECT id FROM players WHERE id = ?1").bind(op.id).first()) return null;
   }

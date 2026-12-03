@@ -2108,6 +2108,12 @@
         <fieldset><legend>Computer opponents</legend><div class="poker-rules-bots" role="group" aria-label="Computer opponents"><button type="button" data-rules-bots="-1" aria-label="One fewer computer opponent">−</button><output data-poker="rules-bots" aria-live="polite">0</output><button type="button" data-rules-bots="1" aria-label="One more computer opponent">+</button></div><p class="poker-rules-note" data-poker="rules-note"></p></fieldset>
         <div class="poker-rules-foot"><button type="button" data-poker="rules-cancel">Cancel</button><button type="button" class="poker-primary" data-poker="rules-done" autofocus>Play with these rules</button></div>
       </dialog>
+      <dialog class="poker-leave poker-rules poker-chips" data-poker="chips-board" aria-labelledby="poker-chips-title" aria-describedby="poker-chips-detail" tabindex="-1">
+        <header class="poker-rules-head"><div><h3 id="poker-chips-title">Chip leaderboard</h3><span id="poker-chips-detail">Net winnings after each sitting</span></div><button type="button" aria-label="Close">×</button></header>
+        <ol></ol>
+        <p role="status"></p>
+        <footer><span>Your chips</span><output></output><small></small></footer>
+      </dialog>
       <dialog class="poker-leave" data-poker="room-leave" aria-labelledby="poker-room-leave-title" aria-describedby="poker-room-leave-detail">
         <h3 id="poker-room-leave-title">Leave the Ember Den?</h3><p id="poker-room-leave-detail">You go back through the mirror to ₿IFRÖST.</p>
         <div><button type="button" data-poker="room-stay" autofocus>Stay</button><button type="button" data-poker="room-confirm">Leave</button></div>
@@ -3091,6 +3097,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-glazing.js" data-defer="poker"></script>
   <script src="js/poker-games.js" data-defer="poker"></script>
   <script src="js/poker-cashier.js" data-defer="poker"></script>
+  <script src="js/poker-chips-board.js" data-defer="poker"></script>
   <script src="js/poker-ice-map.js" data-defer="poker"></script>
   <script src="js/poker-ice.js" data-defer="poker"></script>
   <script src="js/poker-club.js" data-defer="poker"></script>

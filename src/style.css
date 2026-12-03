@@ -12540,7 +12540,7 @@ body[data-raid-mirror] #overlay {
    on #poker so the table sees it too). */
 #poker { --poker-left-w: min(250px, 44vw); }
 #poker:has(.poker-seated > .poker-seated-own[data-rail]) { --poker-left-w: min(300px, 46vw); }
-.poker-seated-own { left: max(12px, var(--safe-left)); bottom: calc(12px + var(--safe-bottom, 0px)); display: grid; gap: 8px; width: var(--poker-left-w); }
+.poker-seated-own { --own-foot: calc(12px + var(--safe-bottom, 0px)); left: max(12px, var(--safe-left)); bottom: var(--own-foot); display: grid; gap: 8px; width: var(--poker-left-w); }
 #poker .poker-seated > .poker-seated-own { padding: 12px 14px; }
 .poker-seated-own .poker-seated-card { width: 64px; }
 .poker-seated-mine dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
@@ -12567,14 +12567,15 @@ body[data-raid-mirror] #overlay {
 @keyframes poker-seated-board-in { from { opacity: 0; transform: translate(-50%, -46%); } }
 @media (prefers-reduced-motion: reduce) { #poker .poker-seated > .poker-seated-board { animation: none; } }
 /* The player rail (poker-seated.js `rail`), broadcast style, atop the panel at the bottom left, which widens to hold it. */
-.poker-seated-own[data-rail] { gap: 12px; }
+/* It reaches up to the banner's foot (`--banner-foot`, kept by hud.js) and no further: the players list gives way first. */
+.poker-seated-own[data-rail] { display: flex; flex-direction: column; gap: 12px; max-height: calc(100dvh - var(--own-foot) - var(--banner-foot, 63px)); }
 /* Widened by the panel's right edge (poker-seated.js `widen`): the cards grow with it, the rail's two in
    each row and the board's five, by --rk (1 to 1.5, this browser's choice); the labels by --lk, at 0.4 of that. Never past
    the screen. Set on #poker, so the betting panel under the left one and the Table view widen with it. */
 #poker { --rk: var(--poker-rail-k, 1); --lk: calc(1 + (var(--rk) - 1) * 0.4); }
 #poker[data-wide]:has(.poker-seated > .poker-seated-own[data-rail]) { --poker-left-w: min(calc(300px * var(--rk)), calc(100vw - 24px - var(--safe-left, 0px) - var(--safe-right, 0px))); }
 .poker-players-wgrip { position: absolute; top: 12px; bottom: 0; right: 0; width: 12px; cursor: ew-resize; touch-action: none; outline: none; border-radius: 0 12px 12px 0; }
-.poker-players-wgrip::after { content: ""; position: absolute; top: 50%; right: 4px; width: 4px; height: 40px; margin-top: -20px; border-radius: 2px; background: #ffffff33; transition: background .12s; }
+.poker-players-wgrip::after { content: ""; position: absolute; top: calc(50% - 6px); right: 4px; width: 4px; height: 40px; margin-top: -20px; border-radius: 2px; background: #ffffff33; transition: background .12s; }
 .poker-players-wgrip:is(:hover, :focus-visible, [data-drag])::after { background: var(--pk-accent); }
 /* With the rail, one rhythm: 12 px between its sections (the rail, the board), 6 px inside one, and every label on the
    rows' inner edge (5 px in). */
@@ -12612,7 +12613,7 @@ body[data-raid-mirror] #overlay {
 .poker-seated-mine > .poker-seated-plan > p:empty::before { content: "\00a0"; }
 /* The visitor's own row in the rail carries their cards and hand, so the big cards under it give way. */
 .poker-seated-own[data-rail] > :is(.poker-seated-hand, .poker-seated-hand-name) { display: none; }
-.poker-players { display: grid; gap: 6px; min-width: 0; }
+.poker-players { --row: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px)); display: flex; flex-direction: column; gap: 6px; min-width: 0; min-height: calc(var(--row) + 28px); }
 /* The panel's top edge, a grip that sets the players list's height (poker-seated.js `grip`): a pill that lights when
    pointed at, focused or dragged; gone while the list is folded away. */
 .poker-players-grip { position: absolute; top: 0; left: 0; right: 0; height: 12px; cursor: ns-resize; touch-action: none; outline: none; border-radius: 12px 12px 0 0; }
@@ -12625,8 +12626,8 @@ body[data-raid-mirror] #overlay {
 .poker-players[data-closed] .poker-players-head i { transform: rotate(-45deg); }
 /* Folded by its header, the list keeps only the visitor's own row, whatever height it was given. */
 .poker-players[data-closed] .poker-players-row:not(.yours) { display: none; }
-#poker .poker-players[data-closed] .poker-players-list { max-height: none; }
-.poker-players-list { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; max-height: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px), min(var(--poker-rail-h, 450px), calc(100dvh - 272px - var(--safe-top, 0px) - var(--safe-bottom, 0px)))); overflow-y: auto; overscroll-behavior: contain; }
+#poker .poker-players[data-closed] .poker-players-list { height: auto; max-height: none; }
+.poker-players-list { display: grid; gap: 1px; margin: 0; padding: 0; list-style: none; height: var(--poker-rail-h, auto); min-height: var(--row); max-height: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px), var(--poker-rail-h, min(450px, calc(100dvh - 272px - var(--safe-top, 0px) - var(--safe-bottom, 0px))))); overflow-y: auto; overscroll-behavior: contain; }
 /* A row is never shorter than its cards (5:7, `28px * --rk` wide) with its padding and border, even when the list is short
    of room: it scrolls instead of squeezing the rows. */
 .poker-players-row { min-height: max(45px, calc(28px * var(--rk) * 7 / 5 + 8px)); box-sizing: border-box; display: grid; grid-template-columns: calc(22px * var(--lk)) calc(32px * var(--lk)) minmax(0, 1fr) auto calc(54px * var(--lk)); align-items: center; gap: 5px; padding: 3px 5px; border-radius: 7px; border: 1px solid transparent; background: #ffffff0a; }
@@ -12779,8 +12780,8 @@ body[data-raid-mirror] #overlay {
   /* The rail needs about 200px a row (place, face, a name, two cards, the chips), so on a phone it spans the width. */
   #poker .poker-seated > .poker-seated-own[data-rail] { left: max(12px, var(--safe-left)); right: max(12px, var(--safe-right)); width: auto; --rk: 1; --lk: 1; }
   .poker-players-wgrip { display: none; }
-  .poker-players-list { max-height: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px), min(var(--poker-rail-h, 100dvh), calc(100dvh - 272px - var(--poker-actions-h, 212px) - var(--safe-top, 0px) - var(--safe-bottom, 0px)))); }
-  #poker .poker-seated:has(.poker-seated-actions:not([hidden])) .poker-seated-own { bottom: calc(var(--poker-actions-h, 212px) + 24px + var(--safe-bottom, 0px)); }
+  .poker-players-list { max-height: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px), var(--poker-rail-h, min(100dvh, calc(100dvh - 272px - var(--poker-actions-h, 212px) - var(--safe-top, 0px) - var(--safe-bottom, 0px))))); }
+  #poker .poker-seated:has(.poker-seated-actions:not([hidden])) .poker-seated-own { --own-foot: calc(var(--poker-actions-h, 212px) + 24px + var(--safe-bottom, 0px)); }
   .poker-seated-own .poker-seated-card { width: 50px; }
 }
 @media (max-height: 460px) {
@@ -12878,7 +12879,7 @@ body[data-raid-mirror] #overlay {
    actions in the bottom right corner, under a sheet open at the right; both kept over the sheet's tab rail where it
    docks at the foot. */
 .poker-seated-mine .poker-seated-turn, .poker-seated-mine .poker-seated-turn:empty { display: block; min-height: 1.3em; margin: 0; font-size: 14px; line-height: 1.3; }
-body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated > :is(.poker-seated-own, .poker-seated-actions) { bottom: calc(53px + var(--safe-bottom, 0px)); }
+body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated > :is(.poker-seated-own, .poker-seated-actions) { --own-foot: calc(53px + var(--safe-bottom, 0px)); bottom: var(--own-foot); }
 /* Seated in 3D, a sheet open at the right stops 12px above the betting panel under it (`--poker-actions-h`, kept by poker-seated.js). */
 body[data-poker-seated-3d] .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - var(--poker-actions-h, 230px) - 24px - var(--safe-bottom, 0px)); }
 /* Wide and tall enough, the betting panel stands under the left panel as one with it, as wide as it (the width setting
@@ -12887,14 +12888,17 @@ body[data-poker-seated-3d] .sheet[data-dock="right"] { max-height: calc(100% - 7
    across the width, and on a phone on its side (520px tall or less) the betting panel keeps to the right. */
 @media (min-width: 561px) and (min-height: 521px) {
   #poker .poker-seated > .poker-seated-actions { left: max(12px, var(--safe-left)); right: auto; width: var(--poker-left-w); }
-  #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { bottom: calc(12px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { --own-foot: calc(12px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+  /* The width grip runs down both, its pill at the middle of the two. */
+  .poker-seated:has(> .poker-seated-actions:not([hidden])) .poker-players-wgrip { bottom: calc(-1 * var(--poker-actions-h, 212px)); z-index: 1; width: 10px; }
   body:not([data-poker-seated-table]) #poker .poker-seated:has(> .poker-seated-own) > .poker-seated-actions { border-top-left-radius: 0; border-top-right-radius: 0; border-top-color: #ffffff12; }
-  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { bottom: calc(53px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); }
+  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { --own-foot: calc(53px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); }
   body[data-poker-seated-3d] .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - 12px - var(--safe-bottom, 0px)); }
-  .poker-players-list { max-height: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px), min(var(--poker-rail-h, 450px), calc(100dvh - 272px - var(--poker-actions-h, 212px) - var(--safe-top, 0px) - var(--safe-bottom, 0px)))); }
+  body[data-poker-seated-3d] .sheet[data-dock="right"][data-sized="true"] { max-height: none; }
+  .poker-players-list { max-height: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px), var(--poker-rail-h, min(450px, calc(100dvh - 272px - var(--poker-actions-h, 212px) - var(--safe-top, 0px) - var(--safe-bottom, 0px))))); }
 }
 @media (max-width: 560px) {
-  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(.poker-seated-actions:not([hidden])) .poker-seated-own { bottom: calc(53px + var(--poker-actions-h, 212px) + 24px + var(--safe-bottom, 0px)); }
+  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(.poker-seated-actions:not([hidden])) .poker-seated-own { --own-foot: calc(53px + var(--poker-actions-h, 212px) + 24px + var(--safe-bottom, 0px)); }
 }
 /* The top corners are free now, so on a phone or a short screen the between-hands card starts just under the banner and
    scrolls past the room it has: over the visitor's hand on a phone held upright (220px for it and the tab rail), and
@@ -16464,6 +16468,27 @@ dialog.poker-rules .poker-rules-bots { align-items:center; flex-wrap:nowrap; }
 .poker-rules-bots output { min-width:2.5ch; text-align:center; font-size:20px; font-weight:650; }
 dialog.poker-rules .poker-rules-note { margin:8px 0 0; min-height:1.5em; font-size:13px; line-height:1.4; color:#c9c5bc; }
 dialog.poker-rules .poker-rules-foot { padding-bottom:20px; }
+/* The chip leaderboard (poker-chips-board.js), in the table rules' clothes. */
+#poker dialog.poker-chips { width:min(380px,calc(100% - 24px)); outline:none; }
+.poker-chips .poker-rules-head { position:sticky; top:0; z-index:1; justify-content:space-between; flex-wrap:nowrap; }
+.poker-chips .poker-rules-head h3 { font-size:21px; white-space:nowrap; }
+.poker-chips .poker-rules-head span { display:block; margin-top:4px; font-size:12.5px; color:#ffffffc7; }
+#poker dialog.poker-chips .poker-rules-head button { flex:none; width:44px; margin-right:-10px; padding:0; font-size:22px; line-height:1; background:none; border-color:transparent; }
+dialog.poker-chips > ol { margin:8px 12px; padding:0; list-style:none; }
+.poker-chips li { display:grid; grid-template-columns:2ch 34px minmax(0,1fr) auto; align-items:center; gap:10px; min-height:46px; padding:0 10px 0 4px; border-radius:8px; }
+.poker-chips li.yours { background:color-mix(in srgb,var(--pick) 14%,transparent); }
+.poker-chips li span { text-align:right; font-size:12.5px; color:#a9a59c; font-variant-numeric:tabular-nums; }
+.poker-chips canvas { width:34px; height:34px; border-radius:50%; background:#ffffff12; image-rendering:pixelated; }
+.poker-chips li b { font-size:14px; font-weight:600; line-height:1.2; overflow-wrap:anywhere; }
+.poker-chips li strong { font-size:15px; font-weight:650; color:#a9a59c; font-variant-numeric:tabular-nums; }
+.poker-chips li strong.up { color:var(--pick); }
+.poker-chips li strong.down { color:#ffb4a6; }
+dialog.poker-chips > p { margin-block:20px; text-align:center; }
+dialog.poker-chips > p:empty { display:none; }
+.poker-chips footer { display:grid; grid-template-columns:1fr auto; gap:3px 12px; padding:13px 22px 15px; border-top:1px solid #ffffff1f; font-size:14px; }
+.poker-chips footer output { font-weight:650; font-variant-numeric:tabular-nums; }
+.poker-chips footer small { grid-column:1 / -1; font-size:12px; color:#c9c5bc; }
+.poker-chips footer small:empty { display:none; }
 /* Cold Storage's frozen coin: the padlock's dialog and the pretend card, frosted ice on the room's own tokens. The hash
    wraps anywhere rather than truncate; the card's words are carved in the signs' alphabet, never a code to scan. */
 #poker .htlc-card { --pk-surface:#1b2f3c; --pk-deep:#0e1c25; --pk-accent:#a9d8ee; --pk-bright:#e4f6ff; --pk-ink:#0e2230; --pk-line:#a9d8ee66;

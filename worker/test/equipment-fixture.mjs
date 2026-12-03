@@ -20,6 +20,7 @@ export const equipmentDatabase = () => {
       return sql.prepare(numbered)[method](...(values.length ? values : args));
     };
     return { bind: (...values) => prepare(query, values), first: async () => { const row = execute("get"); return row ? { ...row } : null; },
+      all: async () => ({ results: execute("all").map(row => ({ ...row })) }),
       run: async () => ({ success: true, meta: execute("run") }), execute: () => ({ success: true, meta: execute("run") }) };
   };
   return { sql, prepare, batch: async statements => {

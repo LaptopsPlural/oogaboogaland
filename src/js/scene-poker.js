@@ -366,7 +366,7 @@
     highLightCount = offset / 8;
   };
   let salons = null, salon = -1, telescope = null, byScope = false, photo = null, terraceScope = null, updateWall = null, shownWins = null, nextMorningCheck = 0;
-  let tablePrompt, tableQuestion, tableSit, tableOpenKey, offeredTable = -1, passedTable = -1, roomLeave = null, roomFocus = null, roomCanvas = null;
+  let tablePrompt, tableQuestion, tableSit, tableOpenKey, offeredTable = -1, passedTable = -1, roomLeave = null, chipsBoard = null, roomFocus = null, roomCanvas = null;
   let wantTerracePack = true, liftRide = null, atClub = false, promenade = false;
   // The secret way's arrival in Cold Storage (`ctx.place === "cold-storage"`): `tubeRise` seconds left of the Ooga's rise
   // from `TUBE_DEPTH` under the floor, the view held on the floor meanwhile; `tubeFx` the frost and whoosh still owed to
@@ -1934,8 +1934,8 @@
     document.getElementById("chips-count").textContent = shortChips(n);
   };
   const tellChips = () => {
-    const say = n => n.toLocaleString("en-US"), n = chipRest + chipSeat;
-    hud.toast(chipOut ? `You have about ${say(n)} chips: ${say(chipOut)} at another table as last counted.` : chipSeat ? `You have ${say(n)} chips: ${say(chipSeat)} at this table.` : n < BL.pokerRules.BUY_IN ? `You have ${say(n)} chips. The cashier tops you up to ${say(BL.pokerRules.BUY_IN)} for free.` : `You have ${say(n)} chips.`);
+    const n = chipRest + chipSeat, full = BL.pokerRules.BUY_IN;
+    chipsBoard.open(n, chipOut ? `${chipOut.toLocaleString("en-US")} at another table, as last counted` : !chipSeat && n < full ? `The cashier tops you up to ${full.toLocaleString("en-US")} for free` : "");
   };
   const updatePanel = () => {
     showChipTotal();
@@ -2929,6 +2929,7 @@
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
     roomLeave.addEventListener("click", onRoomLeave); roomLeave.addEventListener("close", roomLeaveClosed);
     hud.dismissOutside(roomLeave, () => roomLeave.close());
+    chipsBoard = BL.pokerChipsBoard.create(hud);
     Themes.light(renderOpts, renderer.kind);
     if (salon===0) Object.assign(renderOpts,loungeFill);
     installHallLamps();
@@ -3498,6 +3499,7 @@
     roomLeave.removeEventListener("close", roomLeaveClosed); roomLeave.removeEventListener("click", onRoomLeave);
     if (roomLeave.open) roomLeave.close();
     roomLeave = roomFocus = roomCanvas = null;
+    chipsBoard.dispose(); chipsBoard = null;
     people.dispose(); fx.dispose(); pilot.dispose();
     for (const n of targets) input.remove(n); targets.length = 0;
     mirror.phase.dispose(); mirror.body.dispose(); mirror.glass.mirrorRipples = null;

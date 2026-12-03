@@ -18,6 +18,7 @@ import { purgeExpiredSessions } from "./db.js";
 import { handleDonations } from "./donations.js";
 import { handleHighscores } from "./highscores.js";
 import { handleArcadePlays } from "./arcade-plays.js";
+import { handlePokerChips } from "./poker-chips.js";
 import { handleCloudHopperReplays } from "./cloud-hopper-replays.js";
 import { pruneCloudHopperReplays } from "./cloud-hopper-replay-store.js";
 import { allowed, asPlayer, asWatcher, clientIp, fromSite, getSessionForRemoval, readBody, serviceSession, text } from "./http.js";
@@ -124,6 +125,7 @@ export default {
     if (url.pathname === "/api/tess") return handleTess(request, env);
     if (url.pathname.startsWith("/api/highscores/")) return handleHighscores(request, env, ctx);
     if (url.pathname === "/api/arcade-plays" || url.pathname.startsWith("/api/arcade-plays/")) return handleArcadePlays(request, env);
+    if (url.pathname === "/api/poker-chips") return handlePokerChips(request, env);
     if (url.pathname.startsWith("/api/cloud-hopper-replays/")) return handleCloudHopperReplays(request, env, ctx);
     if (url.pathname === "/api/connection-reports") return handleConnectionReports(request, env);
     if (url.pathname.startsWith("/api/avatar/")) return handleAvatar(request, env, url, ctx);

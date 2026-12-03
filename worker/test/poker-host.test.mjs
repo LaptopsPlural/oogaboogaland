@@ -3,6 +3,7 @@
 // follows keeps no timer, and each account's chips outlive a reload, a restart and nothing past the account's deletion.
 // Also the Worker's side: a signed-out page watches, the lobby's summaries are cached, and DELETE /api/me reaches every
 // table.
+import { createPokerChipsHandler, readLeaders } from "../src/poker-chips.js";
 import { test as check } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -394,7 +395,7 @@ test("chips left at a table whose player never comes back are paid into their to
   assert.equal(stored.get("account:1").owed[0].stack, RULES.BUY_IN, "owed while the database is away");
   h.bank.down = false;
   await h.alarms(10000);
-  assert.deepEqual([h.bank.wallets.get(1), stored.has("account:1")], [{ chips: RULES.BUY_IN, play: {} }, false], "paid once it answers");
+  assert.deepEqual([h.bank.wallets.get(1), stored.has("account:1")], [{ chips: RULES.BUY_IN, play: {}, free: 1000 }, false], "paid once it answers");
   // The object started again with only the account's record left: its alarm pays it, once.
   const gone = new Map([["account:2", { sid: "old", op: 1, stack: 640, name: TABLE, at: h.clock.now }]]);
   h.bank.wallets.set(2, { chips: 5, play: { [TABLE]: { sid: "old", chips: 1000, op: 1, got: 1000 } } });
@@ -1496,7 +1497,7 @@ test("a newcomer sits with no chips and draws as many as they ask for from their
   g.message(a, poker.parse({ t: "sit", seat: free()[0], plan: "look" }), now);
   assert.deepEqual([g.stateFor(a).you.host, g.stateFor(a).you.stack, g.stateFor(a).you.chips], [true, 0, 1000]);
   g.message(a, { t: "stand" }, now);
-  assert.deepEqual([g.stateFor(a).setup.hosted, bank.wallets.get(1)], [false, { chips: 0, play: {} }]);
+  assert.deepEqual([g.stateFor(a).setup.hosted, bank.wallets.get(1)], [false, { chips: 0, play: {}, free: 0 }]);
   g.message(a, poker.parse({ t: "sit", seat: free()[0], plan: "look" }), now);
   chooseG(g, [a], now);
   assert.equal(rules.playing, true);
@@ -1557,7 +1558,7 @@ test("the cashier tops a player on their feet up to 1,000, and gives nobody else
 
 test("the database keeps one row a player: changes made at once both land, and an account that is gone gets nothing", async () => {
   const db = equipmentDatabase();
-  db.sql.exec(readFileSync(new URL("../migrations/0016_poker_chips.sql", import.meta.url), "utf8"));
+  for (const file of ["0016_poker_chips", "0017_poker_free_chips"]) db.sql.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
   await equipmentAccount(db, 1);
   const op = (venue, more) => ({ id: 1, venue, sid: venue, op: 1, hold: 0, ...more });
   assert.equal((await run(db, op("a", { t: "read" }))).chips, 0);
@@ -1570,6 +1571,31 @@ test("the database keeps one row a player: changes made at once both land, and a
   db.sql.exec("DELETE FROM players WHERE id = 1");
   assert.equal(db.sql.prepare("SELECT count(*) n FROM poker_chips").get().n, 0, "deleted with the account");
   assert.equal(await run(db, op("a", { t: "buy", want: 1000 })), null);
+});
+
+test("the chip leaderboard takes off every free chip, so breaking even is 0, and shows the ten highest", async () => {
+  const db = equipmentDatabase();
+  db.sql.exec(readFileSync(new URL("../migrations/0016_poker_chips.sql", import.meta.url), "utf8"));
+  for (let id = 1; id <= 12; id++) await equipmentAccount(db, id);
+  // Someone who played before the count began keeps their chips, at a table too, and starts level.
+  db.sql.exec(`INSERT INTO poker_chips VALUES (3, 1500, '{"t":{"sid":"x","chips":300,"op":1,"got":300}}', 1, 1)`);
+  db.sql.exec(readFileSync(new URL("../migrations/0017_poker_free_chips.sql", import.meta.url), "utf8"));
+  const op = (id, n, more) => run(db, { id, venue: "a", sid: "s" + n, op: 1, hold: 0, ...more });
+  // One draws 200 of their first 1,000 and wins; two loses 1,000 and is topped up twice, at the cashier and at a table.
+  await op(1, 1, { t: "buy", want: 200 }); await op(1, 1, { t: "cash", stack: 900 });
+  await op(2, 1, { t: "buy", want: 1000 }); await op(2, 1, { t: "buy", want: 1000 }); await op(2, 1, { t: "cash", stack: 0 });
+  await op(2, 2, { t: "top" }); await op(2, 2, { t: "buy", want: 1000 }); await op(2, 2, { t: "cash", stack: 0 });
+  await op(2, 3, { t: "buy", want: 1000 });
+  const row = (login, balance) => ({ login, name: login, balance });
+  assert.deepEqual(await readLeaders(db), [row("owner1", 700), row("owner3", 0), row("owner2", -2000)], "chips at a table count, and chips lost stand below 0 however often they were topped up");
+  for (let id = 4; id <= 12; id++) await op(id, 1, { t: "top" });
+  const leaders = await readLeaders(db);
+  assert.deepEqual([leaders.length, leaders.some(p => p.balance < 0)], [10, false], "those below 0 only fill places left");
+  db.sql.exec("UPDATE players SET banned_at = 1 WHERE id = 1");
+  assert.equal((await readLeaders(db))[0].login, "owner3");
+  // The public route: GET alone, one shared read.
+  const handler = createPokerChipsHandler(() => null), ask = (method) => handler(new Request("https://ooga.test/api/poker-chips", { method }), { DB: db });
+  assert.deepEqual([(await ask("POST")).status, (await (await ask("GET")).json()).leaders.length], [405, 10]);
 });
 
 test("the chair asked for is the only one given: a taken one is refused, and a chair held already is left for the one chosen", () => {
