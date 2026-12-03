@@ -1,9 +1,9 @@
 // The Ember Den's chip leaderboard: the ten highest totals once the free chips each player was given are taken off (poker-bank.js
-// keeps the count). Public, and shared through the edge cache for 15 seconds. Chips at a table count as they were when
-// their player last drew some, so a sitting's winnings and losses show once it ends.
+// keeps the count). Public, and shared through the edge cache for 5 seconds. Chips at a table count as they stood after
+// its last hand.
 import { allowed, clientIp, json } from "./http.js";
 
-const TOP = 10, SNAPSHOT_MS = 15000;
+const TOP = 10, SNAPSHOT_MS = 5000;
 const closed = () => json({ error: "closed" }, 503, { "retry-after": "60" });
 
 export const readLeaders = async (db) => (await db.prepare(`SELECT login, name, held - free AS balance FROM (
@@ -27,7 +27,7 @@ export const createPokerChipsHandler = (cacheFor = () => globalThis.caches?.defa
       } catch { /* A cache failure still permits a fresh public read. */ }
     }
     const leaders = await readLeaders(env.DB);
-    if (cache) try { await cache.put(key, json({ leaders, expiresAt: Date.now() + SNAPSHOT_MS }, 200, { "cache-control": "public, max-age=15" })); } catch { /* Serve the fresh read. */ }
+    if (cache) try { await cache.put(key, json({ leaders, expiresAt: Date.now() + SNAPSHOT_MS }, 200, { "cache-control": "public, max-age=5" })); } catch { /* Serve the fresh read. */ }
     return json({ leaders });
   } catch { return closed(); }
 };

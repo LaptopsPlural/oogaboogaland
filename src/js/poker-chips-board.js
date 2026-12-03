@@ -1,10 +1,10 @@
 // The chip leaderboard the banner's chips button opens in the Ember Den: the ten highest totals once the free chips
 // each player was given are taken off (the Worker's /api/poker-chips), each beside their Ooga's face, with the visitor's
-// own chips under them. Read each time it opens.
+// own chips under them. Read as it opens and every REFRESH_MS while it stays open.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const WAIT_MS = 300, FACE_PX = 96;
+  const WAIT_MS = 300, REFRESH_MS = 10000, FACE_PX = 96;
   const say = (n) => n.toLocaleString("en-US").replace("-", "−");
   // An Ooga's face is drawn once, on its own canvas, and kept while they are on the board.
   const faces = new Map();
@@ -13,7 +13,7 @@
     const dialog = document.querySelector('[data-poker="chips-board"]');
     const list = dialog.querySelector("ol"), status = dialog.querySelector('[role="status"]');
     const total = dialog.querySelector("output"), note = dialog.querySelector("small");
-    let request = null, frame = 0;
+    let request = null, frame = 0, timer = 0, shown = "", own = null;
     const cell = (tag, text, kind = "") => { const n = document.createElement(tag); n.textContent = text; n.className = kind; return n; };
     // One face a frame, so the list is up at once.
     const paint = (missing) => {
@@ -38,29 +38,36 @@
       status.textContent = leaders.length ? "" : "Nobody has played yet.";
       paint(missing);
     };
-    const fail = (words) => { list.replaceChildren(); status.textContent = words; };
+    const fail = (words) => { list.replaceChildren(); shown = ""; status.textContent = words; };
+    const showOwn = () => { const [chips, words] = own(); total.textContent = say(chips); note.textContent = words; };
+    // A hidden page asks for nothing until it shows again.
+    const again = (mine) => { timer = setTimeout(() => { showOwn(); if (document.hidden) again(mine); else read(mine); }, REFRESH_MS); };
     const read = async (mine) => {
       if (!BL.net.state.backend) return fail("The leaderboard isn't available here.");
       try {
         const r = await fetch("/api/poker-chips", { signal: mine.signal });
         if (!r.ok) throw new Error(String(r.status));
         const { leaders } = await r.json();
-        if (request === mine) show(leaders);
-      } catch { if (request === mine) fail("The leaderboard can't be reached. Try again in a moment."); }
+        if (request !== mine) return;
+        const key = JSON.stringify(leaders);
+        if (key !== shown) { show(leaders); shown = key; }
+      } catch { if (request === mine && !shown) fail("The leaderboard can't be reached. Try again in a moment."); }
+      // (the last list stands through a refresh that fails)
+      if (request === mine) again(mine);
     };
-    const stop = () => { if (request) request.abort(); request = null; cancelAnimationFrame(frame); frame = 0; };
+    const stop = () => { if (request) request.abort(); request = null; clearTimeout(timer); cancelAnimationFrame(frame); frame = 0; };
     const close = () => dialog.close();
     const closed = () => { stop(); document.activeElement?.blur(); };
     const pressed = (e) => { if (e.target.closest("button")) close(); };
     dialog.addEventListener("close", closed); dialog.addEventListener("click", pressed);
     hud.dismissOutside(dialog, close);
     return {
-      // `words`: a line about the visitor's own chips, "" for none. It opens with its list in it, unless that is slow.
-      async open(chips, words) {
+      // `chips` answers the visitor's own chips and a line about them, "" for none. It opens with its list in it, unless that is slow.
+      async open(chips) {
         if (dialog.open) return;
         stop();
         const mine = request = new AbortController();
-        total.textContent = say(chips); note.textContent = words;
+        own = chips; showOwn(); shown = "";
         if (!list.children.length) status.textContent = "Counting chips…";
         await Promise.race([read(mine), new Promise((done) => setTimeout(done, WAIT_MS))]);
         if (request === mine && !dialog.open) { dialog.showModal(); dialog.focus(); }

@@ -1,6 +1,6 @@
 // A signed-in player's poker chips, one total kept between sessions and across the Ember Den's tables (D1 `poker_chips`).
 // A table draws chips out as a player sits down or tops up (`buy`) and pays back what they leave with (`cash`); nothing
-// else changes a total, and no page ever names one. Only `buy`, and the cashier's `top` for a player at no table, make
+// else changes a total, and no page ever names one. Between the two it says what each seat holds (`hold`). Only `buy`, and the cashier's `top` for a player at no table, make
 // chips: free ones, up to FREE in all, and only for a player with no chips at another table, so nobody at FREE or over is
 // given any.
 //
@@ -32,6 +32,12 @@ export const apply = (w, op) => {
       w.chips = Math.min(MAX, w.chips + op.stack + (at.op > op.op ? at.got : 0));
       delete w.play[op.venue];
     }
+    return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op) };
+  }
+  // What a sitting holds after a hand, for the leaderboard: nothing is drawn or paid. (A draw the table has yet to hear of
+  // is not in its count.)
+  if (op.t === "hold") {
+    if (at && at.sid === op.sid) at.chips = op.hold + (at.op > op.op ? at.got : 0);
     return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op) };
   }
   // Only looking: nothing moves.

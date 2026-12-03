@@ -286,7 +286,8 @@ which the host runs in order (`game-host.js` `work`), trying again every 5 s whi
 nobody follows stands its players after two minutes, so their chips are free for another. Records from before players had a
 total are not carried over. The row also counts every free chip a player is given (`free`, migration
 `0017_poker_free_chips.sql`), and the chips button in the banner opens the ten highest totals less that
-count (`/api/poker-chips`, `poker-chips.js`). A reload keeps the seat (the newer socket replaces the older); a player whose page
+count (`/api/poker-chips`, `poker-chips.js`). Each table says what
+its seats hold (`hold`) as the next hand starts, so the board follows play without showing a result early. A reload keeps the seat (the newer socket replaces the older); a player whose page
 has been gone 30 s stands at the next hand's start, their stack kept, and an NPC with the table's starting stack takes the chair,
 counting among a host's NPCs (one who asks to stand leaves it empty; the last person gone leaves the table to its
 own NPCs). DELETE /api/me drops the account's seat and record at every table, an NPC

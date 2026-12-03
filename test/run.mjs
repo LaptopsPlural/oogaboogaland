@@ -56515,7 +56515,23 @@ const UNIT_PART_NAMES = ["source", ...Object.keys(UNIT_PARTS), "rest"];
 const UNIT_PART = process.env.UNIT_PART ? process.env.UNIT_PART.split("+") : null;
 for (const name of UNIT_PART || []) if (!UNIT_PART_NAMES.includes(name)) throw new Error(`Unknown UNIT_PART "${name}" (${UNIT_PART_NAMES.join(" | ")})`);
 const unitPart = async (name, BL) => { if (!UNIT_PART) await UNIT_PARTS[name](BL); };
+// rule: every Ember Den panel, dialog and button is made from the one set of styles at the top of its part of style.css
+// (--ui-*), so a new one looks like the rest: its corners, and how a chosen button looks, are never written out by hand.
+const emberDenStyles = () => {
+  const off = [], SHAPE = /^((0|inherit|[\d.]+%|\/|var\(--ui-r(-\w+)?\))\s*)+$/;
+  for (const file of ["style.css", "poker-panel.css"]) {
+    const css = readFileSync(join(root, "src", file), "utf8").replace(/\/\*[^]*?\*\//g, "");
+    for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/poker|htlc/.test(selector) || selector.trim().startsWith("@")) continue;
+      const at = `${file} ${selector.trim().replace(/\s+/g, " ").slice(0, 110)}`;
+      for (const [, value] of body.matchAll(/border(?:-(?:top|bottom)-(?:left|right))?-radius:\s*([^;]+)/g)) if (!SHAPE.test(value.trim())) off.push(`${at}: border-radius ${value.trim()}`);
+      if (/aria-pressed="true"/.test(selector) && /#4fd08f\b/i.test(body)) off.push(`${at}: a chosen look of its own`);
+    }
+  }
+  record("Ember Den styles: every poker panel, dialog and button takes its corners (--ui-r*) and its chosen look (--ui-on*) from the one set in style.css", off.length === 0, off.join("\n"));
+};
 const sourceChecks = async () => {
+  emberDenStyles();
   await lecturePlayerChecks();
   dsbIslandWadingChecks();
   const caves = caveDirectoryProof();

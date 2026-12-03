@@ -1933,10 +1933,11 @@
     b.hidden = n < 0; document.getElementById("chips-tip").textContent = words; b.setAttribute("aria-label", "Your chips: " + words);
     document.getElementById("chips-count").textContent = shortChips(n);
   };
-  const tellChips = () => {
+  const ownChips = () => {
     const n = chipRest + chipSeat, full = BL.pokerRules.BUY_IN;
-    chipsBoard.open(n, chipOut ? `${chipOut.toLocaleString("en-US")} at another table, as last counted` : !chipSeat && n < full ? `The cashier tops you up to ${full.toLocaleString("en-US")} for free` : "");
+    return [n, chipOut ? `${chipOut.toLocaleString("en-US")} at another table, as last counted` : !chipSeat && n < full ? `The cashier tops you up to ${full.toLocaleString("en-US")} for free` : ""];
   };
+  const tellChips = () => chipsBoard.open(ownChips);
   const updatePanel = () => {
     showChipTotal();
     for (let i = 0; i < TABLE_N; i++) shownList[i] = presented(i);

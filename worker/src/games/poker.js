@@ -334,8 +334,21 @@ const create = (now, env, name = "") => {
     return any;
   };
   const releaseAt = () => { let at = Infinity; for (const q of people.values()) if (seatOf(q) >= 0 && !dealtIn(q)) at = Math.min(at, releaseOf(q)); return at; };
+  // What each seat holds after the last hand, for the chip leaderboard (poker-chips.js), each change once. Told as the next
+  // hand starts, never as one ends: its cards may still be turning over.
+  const told = new WeakMap();
+  const tell = () => {
+    for (const q of people.values()) {
+      if (q.forgotten || !q.done || seatOf(q) < 0) continue;
+      const hold = stackOf(q), key = `${q.sid}:${q.done}:${hold}`;
+      if (told.get(q) === key) continue;
+      told.set(q, key);
+      job("hold", q, { op: q.done, hold });
+    }
+  };
   const startHand = (now) => {
     nextHandAt = 0;
+    tell();
     freeMoved();
     // A reset owed since the last host left mid-hand, before anyone waiting sits down and hosts.
     if (setup.reset) applySetup();
@@ -742,6 +755,7 @@ const create = (now, env, name = "") => {
     /** The changes to players' chips since the last call, for the host to run in order (`run`), and each one's answer. */
     jobs() { const out = queue; queue = []; return out; },
     ran(j, r, at) {
+      if (j.t === "hold") return false;
       // (a page walking the floor holds no sitting, nor does its balance)
       const q = people.get(j.id), here = !!q && q.sid === j.sid, read = (r) => { q.purse = r ? r.chips : 0; q.away = !!r && r.away; q.rest = r ? r.out : 0; };
       if (j.t === "cash") {
@@ -808,7 +822,8 @@ export const poker = {
   limits: { sockets: 48, watchers: 24, chars: 96 },
   buckets: { poker: { rate: 4, burst: 8 } },
   bucketOf: () => "poker",
-  // The host runs the tables' changes to players' chips (poker-bank.js).
-  run: (env, job) => run(env.DB, job),
+  // The host runs the tables' changes to players' chips (poker-bank.js). What a seat holds is only for the leaderboard: one
+  // the database does not take is let go, never holding up the changes behind it.
+  run: (env, job) => job.t === "hold" ? run(env.DB, job).catch(() => null) : run(env.DB, job),
   parse, create
 };

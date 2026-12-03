@@ -1598,6 +1598,34 @@ test("the chip leaderboard takes off every free chip, so breaking even is 0, and
   assert.deepEqual([(await ask("POST")).status, (await (await ask("GET")).json()).leaders.length], [405, 10]);
 });
 
+test("a seat's chips follow the table after every hand, told as the next one starts, and its total is never changed by it", () => {
+  const bank = memoryBank(), g = create(1.7e12, {}, TABLE, bank), p = { id: 1, login: "a", display: "A" }, rules = g.debug.rules;
+  let now = 1.7e12, hands = 0, moved = 0;
+  g.join(p, now); g.message(p, { t: "sit", seat: rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now);
+  chooseG(g, [p], now);
+  const seat = () => rules.snapshot(null).seats[g.stateFor(p).you.seat], kept = () => bank.wallets.get(1).play[TABLE].chips;
+  // (a called-down player: their stack changes most hands)
+  for (let guard = 0, hand = rules.snapshot(null).hand, before = kept(); guard < 6000 && hands < 4; guard++) {
+    now += 250; g.step(now);
+    const s = rules.snapshot(null);
+    if (s.hand === hand) { assert.equal(kept(), before, "nothing told while a hand plays or its result shows"); continue; }
+    assert.equal(kept(), seat().stack + seat().totalBet + (seat().rack || 0), "what the seat holds as the next hand starts");
+    if (kept() !== before) moved++;
+    hand = s.hand; before = kept(); hands++;
+  }
+  assert.ok(hands === 4 && moved > 0, JSON.stringify({ hands, moved }));
+  g.message(p, { t: "stand" }, now);
+  for (let n = 0; n < 900 && g.stateFor(p).you.seat >= 0; n++) g.step(now += 250);
+  assert.deepEqual(Object.keys(bank.wallets.get(1).play), []);
+  // A draw the table has yet to hear of stays in the count, and a sitting that is over, or another's, is left alone.
+  const b = memoryBank(new Map([[3, { chips: 5000, play: {} }]])), w = b.wallets.get(3), op = { id: 3, venue: "t", sid: "s", op: 1, hold: 0 };
+  b.run({ ...op, t: "buy", want: 800 }); b.run({ ...op, t: "buy", op: 2, hold: 300, want: 500 });
+  b.run({ ...op, t: "hold", op: 1, hold: 200 }); assert.equal(w.play.t.chips, 700);
+  b.run({ ...op, t: "hold", op: 2, hold: 650, sid: "x" }); assert.equal(w.play.t.chips, 700);
+  b.run({ ...op, t: "cash", op: 2, stack: 650 }); b.run({ ...op, t: "hold", op: 2, hold: 9000 });
+  assert.deepEqual(w, { chips: 4350, play: {} });
+});
+
 test("the chair asked for is the only one given: a taken one is refused, and a chair held already is left for the one chosen", () => {
   const g = create(1.7e12, {}, TABLE), rules = g.debug.rules;
   const a = { id: 1, login: "a", display: "A" }, b = { id: 2, login: "b", display: "B" };
