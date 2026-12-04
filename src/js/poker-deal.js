@@ -1099,6 +1099,8 @@
       /** Whether the dealer is shuffling through the wait before a deal. */
       get idling() { return F[IDLE] >= 0; },
       /** Whether the felt is clear, the deck whole and shuffled and nothing queued: the next hand may be dealt. */
+      /** The last hand's cards gathered and the deck shuffled at once, with no motion: the next hand is wanted now. */
+      hurry: () => { clearAll(); qClear = true; },
       get ready() { return !count && !playing && deckN === 52; },
       /** Whether a card is being dealt or is queued to be (bots wait for it before acting). */
       get dealing() { for (let k = 0; k < count; k++) if (deckDraw(qKind[(head + k) % Q])) return true; for (let n = 0; n < POOL; n++) if (state[n] === FLYING && land[n] !== L_DECK && land[n] !== L_PILE) return true; return false; },

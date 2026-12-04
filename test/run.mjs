@@ -38762,8 +38762,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   await walkingModeControls(b, "poker");
   // The computer opponents at every table, and Ask Ooga To Move at table two (its four opponents, beside the mirror):
   // after the minute above, a table nobody touched (table nine) has dealt hands among its own. Its seat card offers
-  // Ask Ooga To Move on an opponent and not on an empty seat; pressed mid-hand the request waits for the hand's end,
-  // then the visitor's Ooga walks to the chair and lifts the guest overhead, its rule seat freed. The guest rides over
+  // Ask Ooga To Move on an opponent and not on an empty seat; pressed mid-hand
+  // the visitor's Ooga walks to the chair and lifts the guest overhead, its rule seat freed. The guest rides over
   // the visitor's head as it moves. A throw at a pane of the +x side's lower tier (the camera held from outside the
   // pilot, as the capture tool holds it, and aimed along the pane until the aim says a throw goes) shatters that pane,
   // takes the guest past the window and off the graph, leaves the seat free in the panel, and the glass is whole again
@@ -38786,9 +38786,14 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const HAND_MAX = 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX);
     const liftNext = (at = 4) => {
       P.select(T); B.advance(1 / 30, 1 / 30);
+      // (each one lifted leaves the table one fewer, and a hand takes two)
+      if (!table.playing && bots(T) < 2) { C.addBots(table, T, 2); B.advance(0.9, 0.9); }
       const deal = document.querySelector('[data-poker-action="start"]');
       if (!table.playing && !deal.disabled) { deal.click(); B.advance(1 / 30, 1 / 30); }
-      const seat = table.snapshot().seats.findIndex(p => p?.bot), mid = table.playing;
+      const plays = p => p?.bot && p.inHand && !p.folded;
+      // (picked up only while it plays a hand)
+      until(() => table.playing && table.snapshot().seats.some(plays), HAND_MAX, 0.5);
+      const seat = table.snapshot().seats.findIndex(plays), mid = table.playing;
       // A practice bot's card opens its sheet (#1014), whose Ask Ooga to move asks: pressed at once, since the sheet
       // closes when the table moves on (a bot acting in a frame between would take it away).
       seatNode(seat).querySelector("button").click();
@@ -38800,11 +38805,14 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
       return { seat, queued, held, npc: P.carry.npc };
     };
     const empty = table.snapshot().seats.findIndex(p => !p);
+    // (an NPC is picked up only out of a game some player is in; nobody plays this one's turns but the clock)
+    table.join("guest-seated", "Guest", false, table.snapshot().seats.findIndex((p, j) => !p && j !== empty)); B.advance(0.9, 0.9);
     P.select(T); B.advance(1 / 30, 1 / 30);
-    const shown = { npc: label(table.snapshot().seats.findIndex(p => p?.bot)), empty: label(empty) };
+    { const deal = document.querySelector('[data-poker-action="start"]'); if (!table.playing && !deal.disabled) { deal.click(); B.advance(1 / 30, 1 / 30); } }
+    const shown = { npc: label(table.snapshot().seats.findIndex(p => p?.bot && p.inHand && !p.folded)), empty: label(empty) };
     const first = liftNext();
     out.ask = { shown, queued: first.queued, held: first.held, freed: !table.snapshot().seats[first.seat],
-      ok: shown.npc === "Ask Ooga To Move" && shown.empty === "" && first.queued.mid && first.queued.phase === 1 && first.queued.label === "Moves after this hand" && first.queued.bot && first.held && !table.snapshot().seats[first.seat] };
+      ok: shown.npc === "Ask Ooga To Move" && shown.empty === "" && first.queued.mid && first.queued.phase === 2 && first.queued.bot && first.held && !table.snapshot().seats[first.seat] };
     // Overhead and moving with the visitor: three frames after a step of a metre along x.
     const npc = first.npc, over = () => ({ dy: npc.root.position.y - cave.root.position.y, dx: Math.abs(npc.root.position.x - cave.root.position.x), dz: Math.abs(npc.root.position.z - cave.root.position.z) });
     const above = over(), x0 = npc.root.position.x, legs0 = npc.parts.legL.rotation.x;
@@ -38875,10 +38883,11 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const fourth = liftNext();
     window.__pokerCarried = fourth.npc;
     out.leaving = { held: fourth.held };
+    if (!table.quit("guest-seated")) table.leave("guest-seated");
     return out;
   })()`);
   record("rule: every table plays among its own computer opponents, two to five a table, and one the visitor never touched has dealt hands", npcs.tables.ok, JSON.stringify(npcs.tables));
-  record("rule: Ask Ooga To Move shows on a computer opponent's seat and not on an empty one; pressed mid-hand it waits for the hand's end, then the guest is lifted and its seat is free", npcs.ask.ok, JSON.stringify(npcs.ask));
+  record("rule: Ask Ooga To Move shows on a computer opponent's seat and not on an empty one; pressed mid-hand by a visitor who is not in the hand, the guest is lifted at once and its seat is free", npcs.ask.ok, JSON.stringify(npcs.ask));
   record("rule: the lifted guest rides over the visitor's head, squirming, and moves with them", npcs.carry.ok, JSON.stringify(npcs.carry));
   record("rule: a throw at a side pane shatters it, lets the guest fall and removes it from the graph, leaves its seat free in the panel, and the glass is whole again within its heal time", !!npcs.thrown?.ok, JSON.stringify({ aim: npcs.aim, thrown: npcs.thrown }));
   record("rule: Put down leaves nothing posed, the guest walks out through the mirror, and a guest comes back in through it a minute later", npcs.putDown.ok, JSON.stringify(npcs.putDown));
@@ -39393,14 +39402,14 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     await b.screenshot(join(process.env.POKER_SHOTS, "poker-floor.png"));
   }
 } }, pokerTellsStep, pokerTrip, pokerGloss] });
-// Y at the empty chair the visitor faces, at a table its computer opponents are mid-hand at: the Ooga sits in exactly
-// that chair, their hand is called off, and the visitor chooses the table's rules, as a hosted table's first player
+// Y at the chair of a computer opponent playing a hand, at a table with no player: the Ooga sits in exactly
+// that chair, the opponent gone, their hand is called off, and the visitor chooses the table's rules, as a hosted table's first player
 // does; entering them deals a new game with every seat on the stack chosen.
-const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at the empty chair the visitor faces sits the Ooga in exactly that chair, stops the computer opponents' hand and starts a new game, everyone level, once the visitor enters the table's rules", run: async b => {
+const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at a computer opponent's chair, at a table with no player, sits the Ooga in exactly that chair, stops the computer opponents' hand and starts a new game, everyone level, once the visitor enters the table's rules", run: async b => {
   const r = await b.evaluate(`(() => {
     const B = __ooga, D = BL.scenes.poker.debug, P = D.poker, M = BL.pokerModels, el = document.getElementById("poker"), i = 3, t = P.session.tables[i];
     for (let g = 0; g < 200 && !t.playing; g++) B.advance(0.2, 0.2);
-    const j = t.snapshot().seats.findIndex(p => !p), T = M.TABLES[i], c = M.SEATS[j], cave = D.pilot.player, d = cave.bodyRadius + 0.45;
+    const j = t.snapshot().seats.findIndex(p => p?.bot && p.inHand && !p.folded), T = M.TABLES[i], c = M.SEATS[j], cave = D.pilot.player, d = cave.bodyRadius + 0.45;
     cave.root.position.x = T.x + c.x + c.nx * d; cave.root.position.z = T.z + c.z + c.nz * d; cave.root.position.y = cave.baseY; cave.root.rotation.y = c.yaw;
     B.advance(1 / 30, 1 / 30);
     const sit = el.querySelector('[data-poker-action="sit-chair"]'), prompt = { shown: !el.querySelector('[data-poker="approach"]').hidden && !sit.hidden, text: document.getElementById("poker-approach-title").textContent };
@@ -39416,11 +39425,16 @@ const pokerSitStep = { name: "poker sit with Y", why: "playthrough: Y at the emp
     const dealt = t.snapshot().seats.filter(Boolean);
     // Regression: a chair put in place at once left the Ooga where the empty chair had stood, 0.3 m into the rail.
     const hip = M.chairHip(j, M.CHAIR_SEATED, M.seatFwd(cave), {}), off = +Math.hypot(cave.root.position.x - T.x - hip.x, cave.root.position.z - T.z - hip.z).toFixed(3);
-    return { off, j, prompt, playing, waiting, held, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), closed: !rules.open, started: t.playing,
+    // Out of chips between hands: no vote to deal now until they top up, at a live table or a practice one.
+    const broke = (live, stack = 0) => { const s = t.snapshot("local-player"); s.phase = "showdown"; s.turn = -1; s.seats[j].stack = stack; s.result = { revealed: false, names: s.seats.map(p => p && p.name), awards: s.seats.map(() => 0), pots: [] };
+      P.seated.ui.update(s, j, i, { live, labels: false }); P.seated.ui.between(true, 9, "Deal now (D)", -1, false); return !el.querySelector('[data-seated-act="start"]').hidden; };
+    // (and topping up while the dealer shuffles brings the button, on the same wait)
+    const votes = [broke(true), broke(true, 1000), broke(false)];
+    return { votes, off, j, prompt, playing, waiting, held, selected: P.selected, seated: document.body.hasAttribute("data-poker-seated"), closed: !rules.open, started: t.playing,
       level: dealt.length > 1 && dealt.every(p => p.stack + p.totalBet === stack) };
   })()`);
-  record("poker seats: Y at the empty chair faced sits the Ooga in exactly that chair in first person, stops the computer opponents' hand, deals nothing while the visitor chooses the table's rules, and starts a new game with every seat on the stack chosen once they enter them, the Ooga on its chair where a seated one stands",
-    r.j >= 0 && r.off < 0.005 && r.prompt.shown && /^Table \d+ · .+, seat \d+$/.test(r.prompt.text) && r.playing && r.waiting.at === "local-player" && r.waiting.stopped && r.waiting.view === "first" && r.waiting.rules
+  record("poker seats: Y at a computer opponent's chair, mid-hand at a table with no player, sits the Ooga in exactly that chair in first person, stops the computer opponents' hand, deals nothing while the visitor chooses the table's rules, and starts a new game with every seat on the stack chosen once they enter them, the Ooga on its chair where a seated one stands",
+    r.votes.join() === "false,true,false" && r.j >= 0 && r.off < 0.005 && r.prompt.shown && /^Table \d+ · .+, seat \d+$/.test(r.prompt.text) && r.playing && r.waiting.at === "local-player" && r.waiting.stopped && r.waiting.view === "first" && r.waiting.rules
       && !r.held.playing && r.held.hand === r.waiting.hand && r.selected === 3 && r.seated && r.closed && r.started && r.level, JSON.stringify(r));
 } };
 // A hosted seat given back after the Ooga stands in Cold Storage: the page signed in, the poker table's link faked (the
@@ -39492,6 +39506,70 @@ const coldStorageSeat = { name: "cold storage held seat", why: "regression: a ho
       lost.error === null && lost.going && !lost.player && cold(lost) && lost.glow === 1 && lost.dialogs.length === 0, JSON.stringify(lost));
   } finally { await b.evaluate(`(() => { const T = window.__seat; BL.net.subscribe = T.was.subscribe; BL.net.state.me = T.was.me; BL.net.state.games = T.was.games; BL.gameNet.open = T.was.open; window.fetch = T.was.fetch; })()`); }
 } };
+// A hosted table whose state this check sends (`coldStorageSeat`'s way), its NPCs mid-hand.
+const pokerJoinStep = { name: "poker join live table", why: "regression: nobody could take an NPC's chair during a hand, a seat the server was still to give was given up after 12 s, and a spectator by a live table or watching it did not hear its players", run: async b => {
+  const r = await b.evaluate(`(async () => {
+    const N = BL.net.state, G = BL.gameNet, was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch, voice: BL.net.setPokerVoice, hear: BL.voice.overhearTable }, heard = [], sent = [], voices = [], B = __ooga, M = BL.pokerModels;
+    const i = 2, t = BL.pokerRules.create(); let hooks = null, at = -1, pending = false;
+    window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : was.fetch.call(window, url, opts);
+    BL.net.setPokerVoice = (table, near = null) => { voices.push([table, near]); return was.voice(table, near); };
+    BL.voice.overhearTable = (on, watched = false) => { heard.push(on + "," + watched); };
+    G.open = (kind, venue, h) => { if (kind !== "poker") return was.open(kind, venue, h); at = Number(venue.slice(6)) - 1; hooks = h; return link = { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} }; };
+    let link = null, later = 0;
+    N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"];
+    try {
+      B.go("poker"); const t0 = performance.now();
+      while ((B.transitioning || B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
+      const D = BL.scenes.poker.debug, P = D.poker, cave = D.pilot.player, T = M.TABLES[i], voice = () => voices.at(-1).join(), p = cave.root.position;
+      t.join("u8", "Bea", false, 0); t.join("bot-a", "Bot", true, 1); t.join("bot-b", "Bot", true, 2); t.join("bot-c", "Bot", true, 3); t.start();
+      // The NPC to act is playing its hand: j is its chair.
+      const j = t.snapshot().turn, state = () => { const game = t.snapshot(null); game.hand += later; game.seats[0].id = "seat-0"; hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false, pending }, clock: null } }); };
+      // Far from every table, then walking up to this one, never pressing Watch.
+      p.x = 0; p.z = M.EXIT_Z - 3; B.advance(0.1, 1 / 30); const far = voice();
+      const c = M.SEATS[j], d = cave.bodyRadius + 0.45;
+      const stand = () => { p.x = T.x + c.x + c.nx * d; p.z = T.z + c.z + c.nz * d; p.y = cave.baseY; cave.root.rotation.y = c.yaw; B.advance(1 / 30, 1 / 30); };
+      const button = document.querySelector('#poker [data-poker-action="sit-chair"]'), offer = () => button.hidden ? "" : button.firstChild.data + "|" + document.getElementById("poker-approach-title").textContent;
+      stand(); B.advance(0.1, 1 / 30); const near = voice();
+      state(); stand(); const active = offer();
+      t.act(t.snapshot().seats[j].id, "fold"); state(); stand();
+      const playing = t.playing, idle = offer(), actor = P.room.tables[i].actors[j];
+      BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); B.advance(1 / 30, 1 / 30);
+      const seated = () => document.body.hasAttribute("data-poker-seated");
+      // The button had only just changed from Pick up: that press was not for this, and does nothing.
+      const early = seated() || sent.some(m => m.t === "sit"), listens = heard.at(-1);
+      // The 2D table view offers that chair too, mid-hand.
+      P.select(i); B.advance(1 / 30, 1 / 30); document.querySelectorAll("#poker .poker-seat")[j].querySelector("button").click();
+      const choose = document.querySelector("[data-choose-seat]"), flat = choose ? choose.textContent : "";
+      document.querySelector('[data-poker="close-sheet"]').click(); P.action("walk"); B.advance(1 / 30, 1 / 30); stand();
+      // Pressed with the link down, and the next hand dealt before it is up: the server still hears the hand it was seen in.
+      const seenHand = t.snapshot().hand; link.state = "connecting";
+      { const now = performance.now; performance.now = () => now.call(performance) + 700; try { BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); } finally { performance.now = now; } B.advance(1 / 30, 1 / 30); }
+      // In the same frame: the visitor is in the chair, and the NPC is out of it, on its feet in the room.
+      const sat = seated() && P.seated.heroChair === i * 9 + j, up = !!actor && !P.room.tables[i].actors[j] && !!actor.root.parent && actor.root.parent !== P.room.tables[i].root;
+      const held = !sent.some(m => m.t === "sit"); later = 1; link.state = "live"; state(); B.advance(1 / 30, 1 / 30);
+      const ask = sent.find(m => m.t === "sit"), sawHand = held && !!ask && ask.h === seenHand;
+      pending = true; state(); B.advance(1 / 30, 1 / 30);
+      // Half a minute with nothing said by the table, as one slow turn takes.
+      const now = performance.now; performance.now = () => now.call(performance) + 30000;
+      let waited = false; try { B.advance(1 / 30, 1 / 30); waited = seated(); } finally { performance.now = now; }
+      const atTable = voice();
+      // Another page, hearing the sitter's pose before the table's word: theirs is the chair of an NPC out of the hand, never of one playing.
+      const owners = idle => { const rec = { id: 9, login: "cy", display: "Cy", zone: "emberden", body: "cy", x: T.x + c.x, y: 0.05, z: T.z + c.z }, out = new Array(M.TABLES.length * 9).fill(null);
+        BL.pokerPresence.resolve({ tables: M.TABLES, seats: M.SEATS, remotes: [rec], zone: "emberden", live: true, heroId: "u7", followed: i, seatOf: () => ({ id: "bot", bot: true, name: "Bot" }), npcIdle: () => idle }, out); return out[i * 9 + j] === rec; };
+      // Bea, seated and not in the room: her own character in the chair, joining, then leaving once the table says so.
+      const told = (leaving, gone = false) => { const game = t.snapshot(null); Object.assign(game.seats[0], { id: "seat-0", login: "tiffanyvarty", ...(leaving ? { leaving } : null), ...(gone ? { gone } : null) }); hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: -1, standing: false, pending }, clock: null } }); };
+      const bea = () => { B.advance(1 / 30, 1 / 30); B.advance(1 / 30, 1 / 30); return [P.room.tables[i].actors[0]?.traits.name || "", P.noteAt(i * 9)]; };
+      told(false); bea(); await new Promise(r => setTimeout(r, 1700)); const joining = bea();
+      told(true); const leaving = bea();
+      told(false, true); const dropped = bea();
+      return { flat, sawHand, early, listens, at, j, far, near, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
+    } finally { BL.net.setPokerVoice = was.voice; BL.voice.overhearTable = was.hear; N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  record("poker join live table: walking up to a live table is enough to hear its players; an NPC playing its hand can be picked up, and one out of it gets up as the visitor sits down in its chair, at once, on every page; a seated player not in the room is shown as their own Ooga, joining or leaving",
+    r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && /^Pick up\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
+      && r.joining.join("|") === "tiffanyvarty|Bea is joining\u2026" && r.leaving.join("|") === "tiffanyvarty|Bea is leaving\u2026" && r.dropped.join("|") === "tiffanyvarty|Bea is reconnecting\u2026", JSON.stringify(r));
+} };
+scene("poker", { label: "join live", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerJoinStep] });
 scene("poker", { label: "held seat", query: "character=portlandhodl", opts: { motion: true }, steps: [coldStorageSeat] });
 scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [{ name: "Ember Den block lighting", why: "regression: one socket block travels from the hourglass to the vault and fades on wall time, also in reduced motion", run: async b => {
   const show = await b.evaluate(`(() => {

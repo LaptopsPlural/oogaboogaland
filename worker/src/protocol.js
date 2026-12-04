@@ -41,7 +41,8 @@ import "../../src/js/reaction-policy.js";
 // Client → room:  { t: "pose", x, y, z, yaw }   the driven body's feet and heading, at most MOVE_HZ
 //                 { t: "body", name }            Ooga handle, `gorilla:<handle>` for its companion, or null
 //                 { t: "zone", name }            where that body is (see Zones below)
-//                 { t: "poker-voice", table }   0-14 while watching a casino table, null for the Ember Den floor
+//                 { t: "poker-voice", table, near? }   0-14 while seated at a casino table, null for the Ember Den floor, where
+//                                                `near` is the table stood by or watched, whose players are heard
 //                 { t: "blend", to, k }          crossing toward voice group `to`, k of BLEND.STEPS along (null, 0: none)
 //                 { t: "hub", on, props? }       this page shows the island and is visible (host candidates); `props`: it reads prop frames
 //                 { t: "prop", k, a }            a follower's round, blow or poke at a loose prop, for the host
@@ -116,7 +117,9 @@ import "../../src/js/reaction-policy.js";
 //                                            `listeners`, the other receive sessions there and linked partners'
 //                                            anywhere; `ears` elsewhere, how many can hear this page without
 //                                            publishing, or hear it without its hearing them; `rail`, at a poker
-//                                            table, which of the peers are spectators on the floor round it
+//                                            table, which of the peers are spectators on the floor round it, and
+//                                            `near`, how many people there hear the table; on the
+//                                            floor, `table`, which of the peers play at the one stood by or watched
 //                 studio-state { state }     the Studio's host, mode, program anchor, seats and this page's own
 //                                            rights; studio-result { action, commandId, ok, error, revision }
 //                                            answers a command; studio-mic-revoked: drop the microphone now
@@ -548,7 +551,11 @@ export const parseClientMessage = (text) => {
   // browser saw (0 when there was none) and how long it was out of the room.
   if (msg.t === "back") return BACK_WHY.includes(msg.why) && Number.isInteger(msg.code) && msg.code >= 0 && msg.code <= 4999 && typeof msg.clean === "boolean"
     && Number.isInteger(msg.down) && msg.down >= 0 && msg.down <= 86400000 ? { t: "back", why: msg.why, code: msg.code, clean: msg.clean, down: msg.down } : null;
-  if (msg.t === "poker-voice") return msg.table === null || Number.isInteger(msg.table) && msg.table >= 0 && msg.table < 15 ? { t: "poker-voice", table: msg.table } : null;
+  if (msg.t === "poker-voice") {
+    const table = (v) => Number.isInteger(v) && v >= 0 && v < 15;
+    if (msg.table !== null) return table(msg.table) ? { t: "poker-voice", table: msg.table } : null;
+    return table(msg.near) ? { t: "poker-voice", table: null, near: msg.near } : { t: "poker-voice", table: null };
+  }
   return null;
 };
 
@@ -658,7 +665,7 @@ const sharesPlace = (p, group, q) => p.blendTo || q.blendTo || BLEND.world(p.zon
 // The three halves of who hears whom, for `voicePeers`. Both restrictions hold together: a
 // bodiless listener counts only inside the Studio, a Studio speaker only while permitted, and Ember Den voice only
 // between players at the same poker table, who also hear the spectators on the floor (`fromRail`; the page keeps to the
-// near ones). The floor hears no table.
+// near ones). A spectator hears the players of the one table they stand by or watch (`pokerNear`), and no other.
 /** Whether `p` is a voice participant who can hear anyone: a receive session, driving (or in the Studio), not `none`. */
 export const voiceListener = (p, studio = null) => !!((p.body || (studio && p.zone === STUDIO_ZONE)) && p.voice && p.voice.sub && zoneGroup(p.zone) !== NOWHERE);
 /** Whether `q` may be heard where they are, microphone aside. */
@@ -667,10 +674,21 @@ export const voiceAudible = (q, studio = null) => !!((q.body || (studio && q.zon
  *  table. Read from the listener's side: a crossing need not share both ways. */
 export const voiceTogether = (p, q) => {
   const group = zoneGroup(p.zone);
-  return sharesPlace(p, group, q) && (group !== "emberden" || (p.pokerVoice ?? null) === (q.pokerVoice ?? null) || fromRail(p, q));
+  return sharesPlace(p, group, q) && (group !== "emberden" || (p.pokerVoice ?? null) === (q.pokerVoice ?? null) || fromRail(p, q) || toRail(p, q));
 };
 /** Whether `p`, at a poker table, hears `q` as a spectator on the Ember Den's floor. */
 export const fromRail = (p, q) => zoneGroup(p.zone) === "emberden" && zoneGroup(q.zone) === "emberden" && (p.pokerVoice ?? null) !== null && (q.pokerVoice ?? null) === null;
+/** Whether `p`, on the Ember Den's floor, stands by or watches the table `q` plays at. */
+export const toRail = (p, q) => zoneGroup(p.zone) === "emberden" && zoneGroup(q.zone) === "emberden" && (p.pokerVoice ?? null) === null && (q.pokerVoice ?? null) !== null && p.pokerNear === q.pokerVoice;
+
+/** Whether `p` hears `q` across an Ember Den table without having joined voice: at that table, or standing by it. */
+const tableHeard = (p, q) => !!p.body && zoneGroup(p.zone) === "emberden" && zoneGroup(q.zone) === "emberden" && (q.pokerVoice ?? null) !== null && (p.pokerVoice === q.pokerVoice || toRail(p, q));
+/** How many people on the floor hear the table `p` plays at. */
+export const tableListeners = (players, p) => {
+  let n = 0;
+  if ((p.pokerVoice ?? null) !== null) for (const q of players) if (q !== p && q.body && q.voice && q.voice.sub && toRail(q, p)) n++;
+  return n;
+};
 
 /** Whether accounts `a` and `b` have each asked for a voice link with the other. */
 export const voiceLinked = (links, a, b) => !!links && !!links.get(a)?.has(b) && !!links.get(b)?.has(a);
@@ -700,16 +718,17 @@ export const linkView = (links, id) => {
 };
 
 /** Map of player id → sorted ids that player should hear. A voice link needs only a receive session and a live microphone.
- *  A player overhearing (room-audience.js `overhearing`) hears no place: only what `addSources` lists, and a linked partner. */
+ *  A player overhearing (room-audience.js `overhearing`) hears no place: only what `addSources` lists, a linked partner, and
+ *  in the Ember Den the table they sit at or stand by. */
 export const voicePeers = (players, studio = null, links = null) => {
   const out = new Map();
   for (const p of players) {
     const ids = [];
     if (p.voice && p.voice.sub) {
-      const listens = voiceListener(p, studio) && !overhearing(p);
+      const passive = overhearing(p), listens = voiceListener(p, studio) && !passive;
       for (const q of players) {
         if (q === p || !q.voice || !q.voice.track) continue;
-        if (voiceLinked(links, p.id, q.id) || listens && voiceAudible(q, studio) && voiceTogether(p, q)) ids.push(q.id);
+        if (voiceLinked(links, p.id, q.id) || listens && voiceAudible(q, studio) && voiceTogether(p, q) || passive && voiceAudible(q, studio) && tableHeard(p, q)) ids.push(q.id);
       }
       ids.sort((a, b) => a - b);
     }

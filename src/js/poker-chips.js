@@ -236,7 +236,10 @@
   // have already paid every award into the stacks.
   const targets = (s, out) => {
     out.fill(0);
-    let most = 0, potN = 0, dead = 0;
+    // (bets left in by a seat gone mid-hand are in the pot with no seat of their own: they lie on the main pile)
+    let most = 0, potN = 0, dead = s.result ? 0 : s.pot;
+    if (dead) for (let j = 0; j < SEATS; j++) if (s.seats[j]) dead -= s.seats[j].totalBet;
+    if (!(dead > 0)) dead = 0;
     for (let j = 0; j < SEATS; j++) {
       const p = s.seats[j]; if (!p) continue;
       out[j] = p.stack; dead += p.dead || 0;

@@ -65,7 +65,7 @@
 // an outdoor speaker from being alone with no other player near, and `sources` names the bodyless public speakers the room
 // lists to be heard, who play at full whatever the hearing range or a crossing, as a voice link does.
 // Exports support, probe, ICE_BLOCKED, enable, listen, dropMic, preflight, cancelPreflight, devices, selectDevice, setReceiveLevel, setPlayersLevel, setMuted, toggle, leave, restart, resumed, stop,
-// setPeers, setOutdoor, subscribe, dispose, inspect, speaking, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, setRadius, setRail, setKeyFilter, falloff, fades,
+// setPeers, setOutdoor, overhearTable, subscribe, dispose, inspect, speaking, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, setRadius, setRail, setKeyFilter, falloff, fades,
 // RADIUS_MIN, RADIUS_MAX and stats.
 (() => {
   "use strict";
@@ -140,6 +140,8 @@
   // Overhearing (below, `overhear`): a receive session this page opened by itself to hear the main island's public
   // conversation without joining voice. `passive` while it is up, `passiveWanted` while the bridge says the body
   // stands in that conversation, `passiveOpening` while it connects, `passiveArmed` while it waits for a first press.
+  // (so is a table in the Ember Den, for whoever sits at it or stands by it: `overhearTable`)
+  let outdoorHeard = false, tableHeard = false, tableWatched = false, tableTried = -Infinity;
   let passive = false, passiveWanted = false, passiveOpening = false, passiveArmed = false, soundWatched = false;
   // A session is up: the visitor's own voice, or the overheard conversation.
   const up = () => stats.enabled || passive;
@@ -397,6 +399,7 @@
     // At a poker table a spectator on the floor is heard from near it alone, and only while this visitor wants them.
     const rail = BL.net.state.rail;
     if (rail && rail.has(id)) return stats.rail ? railRange(id) : 0;
+    if (tableWatched && BL.net.state.tableVoices.has(id)) return 1;
     if (!stats.radius || BL.net.voiceLink(id) === "linked" || outdoorSource(id)) return 1;
     const s = BL.net.state, zone = s.zone, me = s.self, rec = BL.net.remotes.get(id);
     if (me.zone !== zone) return 1;
@@ -1035,8 +1038,17 @@
     gate();
     subs.forEach(nearSub);
     if (stats.alone !== was || stats.held !== wasHeld) emit();
-    passiveWanted = scope === "main";
+    outdoorHeard = scope === "main"; passiveWanted = outdoorHeard || tableHeard;
     if (passiveWanted) overhear();
+  };
+  // Every frame from the Ember Den: whether players sit at the table the visitor is at or by. Tried again now and then, for
+  // a room or connection that was not ready.
+  // `watched`: the table is followed from anywhere in the room, so the visitor's own hearing range does not cut it off.
+  const overhearTable = (on, watched = false) => {
+    if (watched !== tableWatched) { tableWatched = watched; subs.forEach(nearSub); }
+    if (on === tableHeard && !(on && !passive && !stats.enabled && performance.now() - tableTried > 5000)) return;
+    tableHeard = on; tableTried = performance.now(); passiveWanted = outdoorHeard || on;
+    if (on) overhear();
   };
 
   // Overhearing: a signed-in player standing in the main island's public conversation hears its speakers (island
@@ -1530,5 +1542,5 @@
     playback: GAIN_PLAY ? "gain" : "element", context: audio ? audio.state : "none", relay: relayConfig !== ICE, bare,
     relayRenewals: relayRenewals.map(sample => ({ ...sample })) });
 
-  BL.voice = { support, probe, ICE_BLOCKED, warnLeaving, hangUp, preflight, cancelPreflight, devices, selectDevice, microphone, setReceiveLevel, setPlayersLevel, enable, listen, dropMic, setMuted, toggle, leave, restart, resumed, stop, setPeers, setOutdoor, subscribe, dispose, inspect, speaking, level, ownLevel, subscribeLevels, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, duel, setMuteDuels, mutedByDuel, setRadius, setRail, setKeyFilter, falloff, fades: ELEMENT_VOLUME || GAIN_PLAY, RADIUS_MIN, RADIUS_MAX, stats };
+  BL.voice = { overhearTable, support, probe, ICE_BLOCKED, warnLeaving, hangUp, preflight, cancelPreflight, devices, selectDevice, microphone, setReceiveLevel, setPlayersLevel, enable, listen, dropMic, setMuted, toggle, leave, restart, resumed, stop, setPeers, setOutdoor, subscribe, dispose, inspect, speaking, level, ownLevel, subscribeLevels, inEarshot, muteLocal, mutedLocally, setVolume, volumeOf, VOLUME_MAX, duel, setMuteDuels, mutedByDuel, setRadius, setRail, setKeyFilter, falloff, fades: ELEMENT_VOLUME || GAIN_PLAY, RADIUS_MIN, RADIUS_MAX, stats };
 })();

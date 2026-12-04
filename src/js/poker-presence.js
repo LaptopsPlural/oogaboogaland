@@ -49,8 +49,8 @@
     const n = cur.seats.length, t = (k / n) | 0, seat = cur.seatOf(t, k % n);
     // Live, only a human seat that is not the visitor's and carries the remote's name, or at a table this page only
     // sees in the lobby's summary (`followed` is the one it follows) a seat named by its label alone or one the summary
-    // has not yet shown taken; practising, only a chair this page has empty.
-    if (cur.live ? !seat ? !(cur.followed >= 0 && t !== cur.followed) : seat.bot || seat.id === cur.heroId || !named(seat.name, rec, t !== cur.followed) : seat) return;
+    // has not yet shown taken; or an NPC's who is out of the hand (`npcIdle`), whose chair the remote has just sat down in; practising, only a chair this page has empty.
+    if (cur.live ? !seat ? !(cur.followed >= 0 && t !== cur.followed) : seat.bot ? !(cur.npcIdle && cur.npcIdle(t, k % n)) : seat.id === cur.heroId || !(seat.login && seat.login === rec.login) && !named(seat.name, rec, t !== cur.followed) : seat) return;
     if (!into[k] || rec.id < into[k].id) into[k] = rec;
   };
   const resolve = (input, owner) => {

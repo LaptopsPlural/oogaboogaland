@@ -702,6 +702,10 @@ test("room scopes poker voice to Ember Den and clears it on departure", () => {
   send({ t: "zone", name: "outside" });
   assert.equal(attachment.pokerVoice, null);
   send({ t: "zone", name: "emberden" }); assert.equal(player.pokerVoice, null);
+  // The table a spectator stands by survives a hibernation, and goes with the zone.
+  send({ t: "poker-voice", table: null, near: 4 });
+  assert.deepEqual([attachment.pokerVoice, attachment.pokerNear, room.record(ws, attachment).pokerNear], [null, 4, 4]);
+  send({ t: "zone", name: "outside" }); assert.equal(attachment.pokerNear, null);
 });
 
 // The merged rules: the Studio's bodiless listeners and permitted speakers, and Ember Den table voice, hold together.
@@ -1065,6 +1069,10 @@ test("a poker table hears a spectator on the floor: the player is told which voi
   const heard = p => p.ws.sent.filter(m => m.t === "voice").at(-1);
   assert.deepEqual([heard(seated).peers, heard(seated).rail, heard(seated).ears], [[2], [2], undefined]);
   assert.deepEqual([heard(floor).peers, heard(floor).rail, heard(floor).ears], [[], undefined, 1]);
+  // Beside the table, the spectator hears the player, and the player still hears them as the rail's.
+  floor.pokerNear = 2; room.updateVoice();
+  assert.deepEqual([heard(seated).rail, heard(floor).peers, heard(floor).rail, heard(floor).ears], [[2], [1], undefined, undefined]);
+  assert.deepEqual([heard(seated).near, heard(floor).table, heard(floor).near], [1, [1], undefined], "the player is told how many hear them, the spectator whose voices are the table's");
   // Sitting down at the same table, the spectator is a tablemate like any other.
   floor.pokerVoice = 2; floor.sent = null;
   room.updateVoice();

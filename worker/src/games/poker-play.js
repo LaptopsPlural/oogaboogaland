@@ -78,6 +78,10 @@ export const createPlay = () => {
     /** When the last card dealt lies on the felt: a decision's clock opens no sooner. */
     get down() { return down; },
     get events() { return events; },
+    /** The hand's end as shown: when its result comes up and when that has been seen (null with none). */
+    get over() { const e = events.find((x) => x[0] === last.hand && x[2] === PLAY.RESULT); return e ? { at: e[5], seen: e[6] } : null; },
+    /** What still plays let go (a collect and shuffle the players will not wait for): the next hand is dealt from `at`. */
+    cut(at) { events = []; next = down = at; },
     /** How long the last read's runout waits added up to (0 for none): the next hand waits that much longer. */
     get paused() { return paused; },
     /** Moves everything on by d ms (a table that slept mid-hand). */

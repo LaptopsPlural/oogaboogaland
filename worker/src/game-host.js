@@ -204,10 +204,11 @@ export class GameHost extends DurableObject {
     const p = this.record(server, a), now = Date.now();
     this.sockets.set(id, p);
     this.inspect.event("join", p, { replaced: !!older });
-    this.game.join(p, now, kept);
+    // (`true` from a game's `join` or `leave`: the others are told at once too)
+    const told = this.game.join(p, now, kept) === true;
     this.flush();
     this.send(server, { t: "welcome", you: id, kind: this.kind.id, now, tickMs: this.kind.tickMs });
-    this.send(server, this.stateMessage(now, p));
+    if (told) this.broadcastState(now); else this.send(server, this.stateMessage(now, p));
     this.schedule();
     this.work();
     return new Response(null, { status: 101, webSocket: client });
@@ -257,9 +258,10 @@ export class GameHost extends DurableObject {
     this.inspect.event("leave", p, { reason, ...detail });
     this.sockets.delete(p.id);
     const now = Date.now();
-    this.game.leave(p, now);
+    const told = this.game.leave(p, now) === true;
     if (this.kind.durable) this.save(now);
     else this.flush();
+    if (told) this.broadcastState(now);
     this.work();
     this.wake();
   }

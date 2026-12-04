@@ -121,8 +121,10 @@ out through the mirror. Either way a guest walks back in through the mirror a
 minute later, so the room does not empty. The seat is then free, and the panel
 offers it like any other; nothing sits you there.
 
-Pressed during a hand, the request waits: the card reads "Moves after this hand"
-(a seat cannot empty during a hand) and your Ooga goes when the hand ends. If you
+At a table with no players, sit down in any chair: the computer opponents' game ends,
+the one in your chair leaves, and you set the table up. With a player seated, a
+computer opponent can be picked up only while it plays a hand, and not while you are
+playing that hand yourself: the card then reads "Finish your hand first". If you
 are sitting at a practice table when it starts, you stand and give up that seat
 first, so the next hand cannot deal you in while your hands are full. Opening a
 table view, taking a seat or switching between practice and live while carrying
@@ -130,10 +132,8 @@ puts the guest down; leaving the room drops it and heals every pane at once. A
 seat you cleared stays empty for the rest of your visit.
 
 At a live table the NPCs are the server's, and any signed-in player there may ask
-one to move. It goes as a player who leaves does (`move` in
-`worker/src/games/poker.js`): between hands its chair empties at once, during a
-hand its remaining turns are checked or folded at once and the chair empties
-before the next deal. The table keeps one NPC fewer until its host adds one in
+one to move (`move` in `worker/src/games/poker.js`). Its chair is free at once, mid-hand
+too: it folds, its stack leaves the table and its bets stay in the pot. The table keeps one NPC fewer until its host adds one in
 Table rules. Seated there yourself, you go once your own hand ends or is folded,
 sit out meanwhile, and are dealt in again when you sit back down; your seat and
 chips are kept. Nobody sits at a table of NPCs alone, so there it changes only
@@ -838,13 +838,19 @@ The chair you chose is the only one you are given. Taken first, you stay standin
 If the table still holds another chair for you, you move to the one you chose,
 unless you are in the hand being played there.
 
+The host also chooses the **Time between hands**: 10, 15 or 20 seconds from a hand's
+end to the next deal. **Deal now** (D) skips the rest of it once the result has been
+shown. With more than one player in the game, at least 51% of them have to press it.
+
 No NPC takes a chair a player has left. The host's count of computer opponents
 (Table rules as the game starts, then − and + in **Options** at any time) holds
 from the next hand: fewer leave, and more sit down only when the host adds them.
 
 Players at a table hear spectators standing within 8 m of them, unless **Hear
-spectators nearby** is off in **Options**; people walking the floor do not hear the
-tables.
+spectators nearby** is off in **Options**. Anyone who walks within 8 m of a table's
+middle hears its players, the nearest table's only, and **Watch** keeps that table's
+voices from anywhere in the room. Neither needs Join voice, and neither opens a
+microphone. The players see how many are listening beside how many are seated.
 
 A seat taken during a hand is not dealt in. When that hand ends it either
 posts a live big blind and plays the next hand, or waits for the big blind to

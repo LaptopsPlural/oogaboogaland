@@ -65,7 +65,7 @@
         const c = s.clock;
         served[i] = s.setup && s.setup.hosted || s.game.seats.some(x => x && !x.bot) ? 1 : 0; place(i);
         last = s; snapshots[i] = { ...s.game, clock: c ? { seat: c.seat, actEnd: c.actionAt / 1000, bankEnd: c.bankAt / 1000, bankLeft: (c.bankAt - c.actionAt) / 1000,
-          span: s.setup ? s.setup.act : BL.pokerRules.ACT_TIME } : null, fairPhase: fairOf(s.game.phase) }; revisions[i]++; changed();
+          span: s.setup ? s.setup.act : BL.pokerRules.ACT_TIME } : null, fairPhase: fairOf(s.game.phase), ...(s.cut ? { cut: true } : null) }; revisions[i]++; changed();
       } });
       changed();
     };
@@ -103,11 +103,14 @@
         // (`look`: the chair alone, watching; the chips, as many as `value` asks for, come with `post` or `wait`, worker/src/games/poker.js)
         const plan = value && (value.plan === "wait" || value.plan === "look") ? value.plan : "post";
         const style = value && Number.isInteger(value.style) ? { style: value.style } : null;
-        if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan, ...style });
+        // (`h`, the hand the chair was seen in: one dealt since does not keep its NPC in it)
+        if (name === "seat") send({ t: "sit", seat: value && Number.isInteger(value.seat) ? value.seat : -1, plan, ...style, h: value && Number.isInteger(value.h) ? value.h : hand() });
         else if (name === "join" || name === "quick") send({ t: "sit", plan, ...style });
         // The visitor's chip stacking style, shown on their seat at once; and their table's rules, when they host it.
         else if (name === "chips") send({ t: "style", style: value });
-        else if (name === "setup") send({ t: "setup", blinds: value.blinds, act: value.act, bots: value.bots, stack: value.stack });
+        else if (name === "setup") send({ t: "setup", blinds: value.blinds, act: value.act, bots: value.bots, stack: value.stack, pace: value.pace || 0 });
+        // The next hand wanted now: dealt once enough of the players ask.
+        else if (name === "deal-now") send({ t: "deal" });
         else if (name === "post" || name === "wait") send({ t: "plan", plan: name, ...(value > 0 ? { chips: value } : null) });
         else if (name === "depart" || name === "stand") send({ t: "stand" });
         else if (name === "refill") send({ t: "refill" });
@@ -128,6 +131,9 @@
       // clock, 0 for none), worker/src/games/poker.js.
       get sitWish() { return last && last.you ? last.you.out || 0 : 0; },
       get releaseAt() { return last && last.you && last.you.releaseAt ? last.you.releaseAt / 1000 : 0; },
+      // When the next hand is dealt (s on the server's clock, 0 unknown), and who wants it now: `{ votes, need }`, null in a hand.
+      get nextAt() { return last && last.nextHandAt ? last.nextHandAt / 1000 : 0; },
+      get hurry() { return last && last.hurry && Number.isInteger(last.hurry.need) ? last.hurry : null; }, get hurried() { return !!(last && last.you && last.you.hurried); },
       // Watching from the chair, yet to get chips; and a seat asked for that the server gives once the hand ends.
       get looking() { return !!(last && last.you && last.you.seat >= 0 && last.you.look); },
       // The chips the visitor may still bring to their seat (-1 not counted yet), how many of them free, and a draw under way.

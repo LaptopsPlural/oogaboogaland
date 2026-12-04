@@ -40,6 +40,9 @@
   // The starting stacks a hosted table's first player may choose: what a seat sits down with and refills to (10,000 is
   // 100 big blinds at the top blinds). A table playing one holds up to FELT_MAX where players bring their own chips, else nine seats of it (`setStack`).
   const STACKS = Object.freeze([1000, 2500, 5000, 10000]);
+  // The times between hands a table's host may choose, seconds from a hand's end to the next deal: about what the dealer
+  // takes to show the result, collect and shuffle, or longer.
+  const PACES = Object.freeze([10, 15, 20]);
   // The chips a player may sit down with at a table of starting stack `stack` and big blind `big`, `[least, most]`: 20 big
   // blinds (never over half the stack) to the whole stack. Someone with fewer sits with what they have.
   const buyRange = (stack, big) => [Math.min(stack / 2, 20 * big), stack];
@@ -167,13 +170,16 @@
       if (dead && (contributors.length > 1 || level === levels[levels.length - 1])) { amount += dead; dead = 0; }
       const eligible = contributors.filter(i => scores[i] >= 0);
       const best = Math.max(...eligible.map(i => scores[i]));
-      const winners = contributors.length === 1 ? contributors : eligible.filter(i => scores[i] === best);
+      // (a seat gone from the hand, `quit`, takes nothing back: what only it and folded hands put in goes with the pot below)
+      const refund = contributors.length === 1 && !seats[contributors[0]].gone;
+      const winners = refund ? contributors : eligible.filter(i => scores[i] === best);
+      if (!winners.length && pots.length) winners.push(...pots[pots.length - 1].winners);
       if (!winners.length) throw new Error("Pot has no eligible player");
       winners.sort((a, b) => (a - dealer + SEATS - 1) % SEATS - (b - dealer + SEATS - 1) % SEATS);
       const share = Math.floor(amount / winners.length / unit) * unit;
       let left = amount - share * winners.length;
       winners.forEach(i => { const odd = Math.min(unit, left); left -= odd; awards[i] += share + odd; });
-      pots.push({ amount, winners: winners.slice(), refund: contributors.length === 1 });
+      pots.push({ amount, winners: winners.slice(), refund });
       previous = level;
     }
     return { awards, pots };
@@ -185,6 +191,8 @@
     let currentBet = 0, lastRaise = BIG, hand = 0, version = 0, lastPot = 0, result = null, history = [], smallBlind = -1, bigBlind = -1;
     // The hands were turned over as soon as betting was over (an all-in runout, `advance`), so the showdown turns none.
     let turnedEarly = false;
+    // The bets of seats gone from the hand under way (`quit`): still in its pot, theirs no more.
+    let gone = [];
     let known = new Map(), before = null, beforeDealer = -1, sequence = [];
     // This hand's draw for the button: each seat's card face up, -1 for none (null when the hand had none).
     let draw = null;
@@ -207,7 +215,7 @@
     }
     const playing = () => phase !== "waiting" && phase !== "showdown";
     const log = text => { history.push(text); if (history.length > 12) history.shift(); version++; };
-    const pot = () => seats.reduce((n, s) => n + (s ? s.totalBet : 0), 0);
+    const pot = () => seats.reduce((n, s) => n + (s ? s.totalBet : 0), gone.reduce((n, s) => n + s.totalBet, 0));
     const next = (from, predicate) => {
       for (let n = 1; n <= SEATS; n++) { const i = (from + n + SEATS) % SEATS; if (seats[i] && predicate(seats[i])) return i; }
       return -1;
@@ -234,11 +242,11 @@
       if (contenders().length === 1) {
         const winner = seats.indexOf(contenders()[0]), awards = new Array(SEATS).fill(0); awards[winner] = lastPot;
         result = { awards, pots: [{ amount: lastPot, winners: [winner], refund: false }], revealed: false };
-      } else result = { ...settle(sealed ? seats.map(s => s && ({ ...s, cards: s.cards.map(c => known.get(c)) })) : seats, sealed ? board.map(c => known.get(c)) : board, dealer, chipOf(small)), revealed: true };
+      } else result = { ...settle(sealed ? seats.map(s => s && ({ ...s, cards: s.cards.map(c => known.get(c)) })) : seats.concat(gone), sealed ? board.map(c => known.get(c)) : board, dealer, chipOf(small)), revealed: true };
       result.names = seats.map(s => s?.name || null);
       result.awards.forEach((amount, i) => { if (seats[i]) seats[i].stack += amount; });
       for (const s of seats) if (s) { s.roundBet = s.totalBet = s.dead = 0; if (s.state === "waiting") s.state = planned(s); }
-      phase = "showdown"; turn = -1;
+      gone = []; phase = "showdown"; turn = -1;
       log(result.awards.map((n, i) => n ? `${seats[i].name} +${n}` : "").filter(Boolean).join(" · "));
     };
     const street = () => {
@@ -272,7 +280,7 @@
     // The chips a join or refill may add: the room left under TABLE_MAX.
     // A table made with `racks` (the practice ones, and the Worker's hosted ones) gives each player a rack: chips of their
     // own put by off the felt, outside the table's total. Any other (a sealed table) never moves a person's chips.
-    const total = () => seats.reduce((n, s) => n + (s ? s.stack + s.totalBet : 0), 0);
+    const total = () => seats.reduce((n, s) => n + (s ? s.stack : 0), pot());
     const room = () => limit - total();
     // A table short of room for `need` chips (a buy-in, or the chips a hosted player brings) makes it, between hands: its
     // richest computer opponent cashes out down to a buy-in, until none holds more; then, with racks, its richest player
@@ -427,7 +435,7 @@
       if (seats.filter(s => s && s.stack > 0 && s.state !== "sittingOut").length < 2) throw new Error("At least two funded players are needed");
       const fresh = sealed ? Array.from({ length: 52 }, (_, i) => i) : shuffledDeck(); // Fail before mutating any hand or balance.
       before = seats.map(s => s?.stack ?? null); beforeDealer = dealer; known = new Map();
-      deck = fresh; cursor = 0; board = []; sequence = []; result = null; lastPot = 0; hand++; phase = "preflop"; turnedEarly = false;
+      deck = fresh; cursor = 0; board = []; sequence = []; result = null; lastPot = 0; gone = []; hand++; phase = "preflop"; turnedEarly = false;
       currentBet = big; lastRaise = big;
       for (const s of seats) if (s) {
         s.cards = []; s.inHand = false; s.folded = false; s.shown = false; s.roundBet = s.totalBet = s.dead = 0; s.acted = false; s.lastActedBet = 0; s.lastAction = "";
@@ -522,6 +530,19 @@
       s.acted = true; s.lastActedBet = currentBet; advance(from);
     };
     const act = (id, action, amount) => play(id, action, amount, false);
+    // A seat up from the table mid-hand, its turn or not (a computer opponent picked up): its hand folds, its stack goes
+    // with it and its chair is free at once, while its bets stay in the pot. The turn under way stays where it is, unless it
+    // was that seat's or betting is now over. False between hands, when `leave` does it.
+    const quit = id => {
+      const i = seats.findIndex(s => s && s.id === id), s = seats[i];
+      if (!playing() || sealed || !s) return false;
+      const live = s.inHand && !s.folded;
+      if (s.totalBet) gone.push({ totalBet: s.totalBet, dead: s.dead || 0, inHand: false, folded: true, gone: true, cards: [] });
+      if (live) sequence.push(PLAY.FOLD, i, 0);
+      seats[i] = null; log(live ? `${s.name} folds and leaves` : `${s.name} leaves`);
+      if (live && (i === turn || contenders().filter(o => o.stack > 0).length < 2)) advance(i);
+      return true;
+    };
     // The table clock moves on to `t`; a turn past its time bank checks or folds. Returns whether the table changed.
     // The turn's clock stamped again from now: a practice table's first turn, once the dealer has the hole cards down,
     // so the first player's time starts when they can see their cards. False with no clock or no turn.
@@ -553,7 +574,7 @@
     const abort = () => {
       if (!playing() || !before) throw new Error("No hand to refund");
       seats.forEach((s, i) => { if (s) { s.stack = before[i] ?? s.stack; s.roundBet = s.totalBet = s.dead = 0; s.cards = []; s.inHand = false; s.folded = false; s.lastAction = ""; if (s.state === "waiting") s.state = planned(s); } });
-      dealer = beforeDealer; phase = "waiting"; turn = -1; deck = []; sequence.push(PLAY.CANCEL, 0, 0); board = []; known.clear(); result = null; lastPot = 0; smallBlind = bigBlind = -1; log("Hand canceled · all play chips refunded");
+      gone = []; dealer = beforeDealer; phase = "waiting"; turn = -1; deck = []; sequence.push(PLAY.CANCEL, 0, 0); board = []; known.clear(); result = null; lastPot = 0; smallBlind = bigBlind = -1; log("Hand canceled · all play chips refunded");
     };
     // Between hands, a seat's felt set to exactly `to` (a hosted table's starting stack, so everyone starts level): a
     // computer opponent's chips are simply `to`; a person's past `to` go onto their own rack (never taken), and short of
@@ -582,16 +603,17 @@
       s.rack -= add; s.stack += add; log(`${s.name} tops up to ${s.stack}`);
     };
     const newGame = () => { freshGame = true; };
-    const api = { join, leave, buyIn, topUp, choose, back, show, newGame, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, setActTime, start, act, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
+    const api = { join, leave, buyIn, topUp, choose, back, show, newGame, sitOut, refill, rebuy, abort, restyle, setBlinds, setStack, setActTime, start, act, quit, tick, restamp, snapshot, get version() { return version; }, get playing() { return playing(); } };
     // The whole table, deck and position in it included, for a hosted table's own storage (worker/src/games/poker.js), so
     // a restarted server object carries on with the same hand; `load` puts one back. Never sent to a page.
     if (!sealed) Object.assign(api, {
-      dump: () => JSON.parse(JSON.stringify({ seats, deck, cursor, board, phase, turn, dealer, currentBet, lastRaise, hand, version, lastPot, result, history, smallBlind, bigBlind, sequence, draw, small, big, limit })),
+      dump: () => JSON.parse(JSON.stringify({ seats, deck, cursor, board, phase, turn, dealer, currentBet, lastRaise, hand, version, lastPot, result, history, smallBlind, bigBlind, sequence, draw, small, big, limit, gone })),
       load: d => {
         const c = JSON.parse(JSON.stringify(d));
         for (let i = 0; i < SEATS; i++) seats[i] = c.seats[i] || null;
         ({ deck, cursor, board, phase, turn, dealer, currentBet, lastRaise, hand, version, lastPot, result, history, smallBlind, bigBlind } = c);
         sequence = Array.isArray(c.sequence) ? c.sequence : [];
+        gone = Array.isArray(c.gone) ? c.gone : [];
         draw = Array.isArray(c.draw) && c.draw.length === SEATS ? c.draw : null;
         // A record from before a table had its own blinds plays SMALL/BIG.
         const b = BLINDS.find(x => x[0] === c.small && x[1] === c.big) || BLINDS[0];
@@ -785,6 +807,6 @@
     return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
-  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, buyRange, unitOf, chipOf, snapBet, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
+  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
     create: ({ racks = false, draw = false } = {}) => create(false, null, racks, draw), createSealed: initial => create(true, initial), botDecide, botAction, botStyle: styleOf, cardName, chen, equity, strength };
 })();

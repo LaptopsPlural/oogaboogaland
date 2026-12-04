@@ -227,7 +227,8 @@ hand number, the phase and who is seated and watching (`inspect`), the lobby the
 
 **Names and ids.** The rules know a person only by their seat's label, "Player 3", and that is all a watcher and the
 public lobby see. A signed-in page gets the players' display names laid over the labels (seats, history, result), as
-the site shows names only to signed-in viewers. No page gets another person's account id: a person's own seat carries
+the site shows names only to signed-in viewers, and each one's login, so it can show their own Ooga in the chair.
+The login is held only while their page is connected, never in the table's record. No page gets another person's account id: a person's own seat carries
 `u<id>`, every other person's `seat-<n>`.
 
 **Messages.** All in one token bucket, `poker` (4 a second, a burst of 8), and only from a signed-in page:
