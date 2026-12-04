@@ -17,7 +17,7 @@
     ["Three of a kind", "", "9♠ 9♥ 9♦ K♣ 3♠"], ["Two pair", "", "J♠ J♦ 6♥ 6♣ A♠"], ["Pair", "", "10♠ 10♥ K♦ 7♣ 2♠"], ["High card", "Nothing else made", "A♠ Q♦ 9♥ 6♣ 3♠"]];
   const miniCards = text => { const row = el("span", "poker-players-five"); for (const card of text.split(" ")) { const n = el("i", "poker-seated-card"), suit = card.slice(-1); n.dataset.rank = card.slice(0, -1); n.dataset.suit = suit; n.dataset.red = String("♥♦".includes(suit)); row.append(n); } return row; };
 
-  const create = ({ action, hud, room, resize, recolor }) => {
+  const create = ({ action, hud, room, resize, view, recolor }) => {
     const panel = document.getElementById("poker-panel"), tabs = [...panel.querySelectorAll(".den-nav button")];
     const page = panel.querySelector('[data-den-page="tables"]'), play = page.querySelector('[data-den="play"]'), prefs = BL.pokerPrefs;
     const lists = [...page.querySelectorAll(".den-list")], login = page.querySelector(".den-login");
@@ -60,7 +60,7 @@
       for (let i = 0; i < rows.length; i++) if (!room(i)) return;
       best = -1; const order = [];
       for (let i = 0; i < rows.length; i++) {
-        const row = rows[i], t = read(i), big = t.blinds[1], key = JSON.stringify([t, opened === i, state.seat, state.seat < 0 || state.seat === i, prefs.state.blinds]);
+        const row = rows[i], t = read(i), big = t.blinds[1], key = JSON.stringify([t, opened === i, state.watching === i, state.seat, state.seat < 0 || state.seat === i, prefs.state.blinds]);
         row.people = t.people.length; row.open = t.chairs; row.bots = t.bots; order.push(i);
         if (key === row.key) continue;
         row.key = key;
@@ -75,7 +75,7 @@
         const acts = el("div", "den-acts");
         if (state.seat === i) acts.append(button("Go to my seat", "seat", i, "poker-primary"));
         else if (state.seat >= 0) acts.append(el("p", "", "Stand up from your table to change seats."));
-        else { const sit = button("Sit down", "sit", i, "poker-primary"); sit.disabled = !t.chairs; acts.append(sit, button("Watch", "watch", i)); }
+        else { const sit = button("Sit down", "sit", i, "poker-primary"); sit.disabled = !t.chairs; acts.append(sit, button(state.watching === i ? "Stop watching" : "Watch", "watch", i)); }
         row.more.replaceChildren(...(t.people.length ? [who] : []), el("p", "", line), acts);
       }
       // People first, the fullest table of them on top; the rest in the room's order.
@@ -89,7 +89,7 @@
       best = order.find(i => rows[i].open) ?? -1;
       const [title, sub] = play.children, at = best >= 0 && rows[best], there = best >= 0 ? BL.pokerTableHud.tables[best][0] : "";
       const words = state.seat >= 0 ? ["Back to my seat", BL.pokerTableHud.tables[state.seat][0]]
-        : !at ? ["Every table is full", "Watch one until a seat opens"]
+        : !at ? ["Every table is full", "Wait for a seat to open"]
         : at.people ? ["Play now", `${there} · ${at.people === 1 ? "1 person" : at.people + " people"} playing, ${count(at.open, "seat")} open`]
         : ["Play now", `${there} · ${state.live ? "start a table, others can join" : "a practice table against bots"}`];
       if (title.textContent !== words[0]) title.textContent = words[0];
@@ -105,7 +105,7 @@
       b.blur();
       if (act === "seat" || act === "play" && state.seat >= 0) { action("return"); go("seat"); }
       else if (act === "sit") action("den-sit", i);
-      else if (act === "watch") action("den-watch", i);
+      else if (act === "watch") action("watch", state.watching === i ? -1 : i);
       else if (act === "play") action("den-sit", best);
       else if (act === "chips") document.getElementById("chips-hud").click();
     };
@@ -115,17 +115,19 @@
       const open = tabs.filter(b => !b.hidden), next = open[(open.indexOf(e.target) + step + open.length) % open.length];
       e.preventDefault(); e.stopPropagation(); go(next.dataset.den); next.focus();
     };
-    // The settings kept here: switches (data-pref), and the player list's size.
-    const settings = document.querySelector('[data-den-page="settings"]'), switches = [...settings.querySelectorAll("[data-pref]")], sizes = [...settings.querySelectorAll("[data-den-size]")], levels = [...settings.querySelectorAll("[data-den-level]")];
+    // The settings kept here: switches (data-pref), the view to play in (3D or 2D), and the player list's size.
+    const settings = document.querySelector('[data-den-page="settings"]'), switches = [...settings.querySelectorAll("[data-pref]")], sizes = [...settings.querySelectorAll("[data-den-size]")], views = [...settings.querySelectorAll("[data-den-view]")], levels = [...settings.querySelectorAll("[data-den-level]")];
     const showSettings = () => {
       for (const s of switches) if (s.type === "checkbox") s.checked = prefs.state[s.dataset.pref]; else s.setAttribute("aria-pressed", String(prefs.state[s.dataset.pref] === (s.value === "1")));
       const k = resize(); for (const b of sizes) b.setAttribute("aria-pressed", String(Number(b.dataset.denSize) === k));
+      for (const b of views) b.setAttribute("aria-pressed", String(b.dataset.denView === view()));
       for (const r of levels) { const v = r.dataset.denLevel === "music" ? BL.sound.music : BL.sound.channels().find(c => c.id === r.dataset.denLevel)?.level ?? 1; r.value = String(Math.round(v * 100)); r.style.setProperty("--fill", r.value + "%"); }
     };
     const pick = e => {
       const b = e.target.closest("button");
       if (b && b.dataset.pref) { prefs.set(b.dataset.pref, b.value === "1"); b.blur(); }
       else if (b && b.dataset.denSize) { resize(Number(b.dataset.denSize)); b.blur(); showSettings(); }
+      else if (b && b.dataset.denView) { b.blur(); view(b.dataset.denView); showSettings(); }
     };
     const change = e => {
       const s = e.target;
@@ -141,7 +143,8 @@
     inks(); showSettings(); go("tables");
     BL.sheet.offer("poker", true, !narrow.matches);
     return {
-      // `seat`: the table the visitor sits at, -1 on the floor; `me` their seat's id and `ooga` whose they are; `live` at the live tables.
+      // `seat`: the table the visitor sits at, -1 on the floor; `me` their seat's id and `ooga` whose they are; `live` at the live tables;
+      // `watching` the table watched from the floor, -1 for none.
       update(next) { state = next; paint(); },
       // Seated in their own view, the tab turns to their seat; back on their feet, to the tables.
       seated(on) {
@@ -149,7 +152,7 @@
         seated = on; tabs.find(b => b.dataset.den === "seat").hidden = !on;
         go(on ? "seat" : "tables");
       },
-      get page() { return panel.dataset.den; }, go,
+      get page() { return panel.dataset.den; }, go, showSettings,
       dispose() {
         unsubscribe(); unwatch(); faces.clear(); for (const list of lists) list.replaceChildren();
         panel.removeEventListener("click", press); panel.removeEventListener("keydown", keys); panel.removeEventListener("sheetview", paint);

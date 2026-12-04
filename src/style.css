@@ -12615,7 +12615,7 @@ body[data-raid-mirror] #overlay {
 .poker-seated-mine > * { grid-column: 1 / -1; }
 .poker-seated-mine > .poker-seated-turn:not(:empty) { grid-column: 1; max-width: 170px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .poker-seated-mine > .poker-seated-turn:not(:empty) + .poker-seated-clock { grid-column: 2; }
-#poker .poker-seated-mine > .poker-seated-turn:empty, .poker-seated-mine > .poker-seated-clock[data-off], .poker-seated-mine > dl { display: none; }
+#poker .poker-seated-mine > .poker-seated-turn:empty, .poker-seated-mine > dl { display: none; }
 .poker-seated-mine > .poker-seated-clock { margin: 0; }
 /* The seat's note under the timer keeps its line even when empty, so the buttons under it never move. */
 .poker-seated-mine > .poker-seated-plan > p:empty::before { content: "\00a0"; }
@@ -12962,6 +12962,23 @@ body[data-poker-suits] .poker-seated-card[data-suit="♣"], body[data-poker-suit
 body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated > :is(.poker-seated-own, .poker-seated-actions) { --own-foot: calc(53px + var(--safe-bottom, 0px)); bottom: var(--own-foot); }
 /* Seated in 3D, a sheet open at the right stops 12px above the betting panel under it (`--poker-actions-h`, kept by poker-seated.js). */
 body[data-poker-seated-3d] .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - var(--poker-actions-h, 230px) - 24px - var(--safe-bottom, 0px)); }
+/* Watching a table from the floor, the left panel is the players and the board alone, under the table's name; folded, that
+   line over the street and pot. On a touch screen it hangs under the banner, clear of the sticks. */
+.poker-seated:not([data-watch]) :is(.poker-watch-head, .poker-watch-sit) { display: none; }
+#poker .poker-seated[data-watch] > :not(.poker-seated-own), .poker-seated[data-watch] > .poker-seated-own > :not(.poker-watch-head, .poker-players, .poker-players-board, .poker-watch-sit, .poker-players-grip, .poker-players-wgrip) { display: none; }
+#poker .poker-seated[data-watch] .poker-players-head, #poker .poker-seated[data-watch][data-folded] :is(.poker-players, .poker-players-five, .poker-watch-sit, .poker-players-grip, .poker-players-wgrip) { display: none; }
+.poker-watch-head { display: flex; align-items: center; gap: 6px; }
+#poker .poker-seated .poker-watch-head button { border: 0; background: none; }
+#poker .poker-seated .poker-watch-head button:first-child { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 8px; padding: 0 5px; text-align: left; }
+.poker-watch-head b { font-size: 14px; color: var(--pk-bright); }
+.poker-watch-head small { grid-row: 2; font-size: 11px; font-weight: 500; color: var(--pk-muted); }
+.poker-watch-head i { grid-area: 1 / 2 / 3 / 3; width: 7px; height: 7px; border-right: 2px solid var(--pk-muted); border-bottom: 2px solid var(--pk-muted); transform: rotate(45deg); }
+.poker-seated[data-folded] .poker-watch-head i { transform: rotate(-135deg); }
+#poker .poker-seated .poker-watch-head button:last-child { width: 40px; padding: 0; font-size: 20px; font-weight: 400; }
+@media (pointer: coarse) {
+  #poker#poker .poker-seated[data-watch] > .poker-seated-own[data-rail] { top: calc(var(--banner-foot, 63px) + 6px); bottom: auto; max-height: calc(100dvh - var(--banner-foot, 63px) - var(--stick-size) - 150px); }
+  .poker-seated[data-watch] .poker-players-grip { display: none; }
+}
 /* Wide and tall enough, the betting panel stands under the left panel as one with it, as wide as it (the width setting
    widens both): the left panel lifted by the betting panel's height (`--poker-actions-h`), their joining corners square
    and the line between them a hairline. A sheet at the right then has the full height. On a phone the two already stack

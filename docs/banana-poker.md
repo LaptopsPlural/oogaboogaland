@@ -70,7 +70,7 @@ back to ₿IFRÖST, in front of that window, as does the HUD's Leave. Escape on 
 with nothing else to close, asks first: **Stay** (the default) keeps the player in
 the room, as do Escape and a press outside the question; **Leave** goes.
 
-On the gaming floor, walk up to a chair to see its table number and name. Choose **Open table** (Y on a keyboard) to watch, then **Take a seat** when you want to play. **Keep walking** dismisses the offer until you approach again. Jump and Act let you move past tables.
+On the gaming floor, walk up to a chair to see its table number and name. Facing an empty one, **Sit down** (Y on a keyboard) takes that seat. **Watch** (V, or on the Ember Den tab) keeps that table's players, board and pot in a panel at the left while you walk the room; press its name to fold it, or the cross to stop. Jump lets you move past tables.
 
 In **Table tools → Options**, **Play a practice hand** takes a free seat at the table shown (or the first with
 one), and you can pick a chair at any table. Sitting down works as it does at a live table: the computer
@@ -906,7 +906,8 @@ the board on the felt (or, on a touch screen, pressing and holding it) shows
 the board's turned cards in 2D in the middle of the screen for as long as the
 pointer stays there, never a card the dealer has not turned yet. **Table panel**
 (T) opens the 2D panel, and **Back to 3D** returns from it. The view chosen
-last is used at the next sit (`ooga-poker-seat-view`). Anyone can watch a
+last is used at the next sit, at any table, 3D until one is chosen
+(`ooga-poker-seat-view`; **Play in** on the Ember Den tab's Settings page). Anyone can watch a
 table from the floor without sitting.
 
 ## Table emotes

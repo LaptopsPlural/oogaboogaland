@@ -8,7 +8,7 @@ banana chips.
 
 ## Player flow
 
-- Walk up to a chair, then press **Y** or tap **Open table** to watch or take a seat.
+- Walk up to an empty chair, then press **Y** or tap **Sit down**; **Watch** (V) follows the table's game in a panel as you walk.
 - For a quick practice hand or live play, open **Table tools → Options** at a table.
 - **Follow a hand:** the oval table emphasizes the board, pot, acting player,
   stacks and round bets. Private cards sit above the visitor’s own plaque, always at the bottom. Table tools

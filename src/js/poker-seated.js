@@ -247,6 +247,14 @@
     for (let k = 0; k < 5; k++) { const n = document.createElement("span"); n.className = "poker-seated-card"; boardBox.lastChild.appendChild(n); boardSlots.push(n); }
     let boardSlotKey = "-";
     if (ownPanel) ownPanel.appendChild(boardBox);
+    // Watching a table from the floor (`watch`), the same panel is the spectator's: the table's name over the players, a press
+    // on it folding the panel to that line and the street and pot, a close button, and the way to a seat there. Nothing of a player's own shows.
+    const watchHead = document.createElement("div"), watchSit = document.createElement("button");
+    watchHead.className = "poker-watch-head";
+    watchHead.innerHTML = '<button type="button" data-seated-act="watch-fold" aria-expanded="true"><b></b><small></small><i aria-hidden="true"></i></button><button type="button" data-seated-act="watch-close" aria-label="Stop watching" title="Stop watching">\u00d7</button>';
+    watchSit.type = "button"; watchSit.className = "poker-primary poker-watch-sit"; watchSit.dataset.seatedAct = "watch-sit";
+    const watchFold = watchHead.firstChild, foldWatch = on => { el.toggleAttribute("data-folded", on); watchFold.setAttribute("aria-expanded", String(!on)); };
+    if (ownPanel) { ownPanel.prepend(watchHead); ownPanel.appendChild(watchSit); }
     const railCard = (slot, c) => {
       slot.replaceChildren(); delete slot.dataset.rank; delete slot.dataset.suit; delete slot.dataset.red;
       if (c === undefined) { slot.dataset.empty = ""; slot.removeAttribute("aria-label"); return; }
@@ -396,7 +404,7 @@
       const fresh = railFresh(), next = railLanded | mask;
       if (next !== railLanded || fresh) { railLanded = next; if (snap) rail(snap, own); }
     };
-    let shown = false, view = "first", snap = null, own = -1, version = -1, peekOn = false, peekLatched = false, pointer = -1;
+    let shown = false, watched = false, view = "first", snap = null, own = -1, version = -1, peekOn = false, peekLatched = false, pointer = -1;
     // Whether the visitor holds cards to peek at, from the scene each frame: without them Peek is off and does nothing.
     let holding = false, spaceHeld = false, shiftHeld = false;
     peekB.disabled = true;
@@ -713,6 +721,7 @@
       if (b.dataset.seatedSize) { setAmount(sizeNow(b.dataset.seatedSize)); requeue(); return; }
       if (b.dataset.seatedEmote) { if (emoteScroll && emoteScroll.dragged(e)) return; if (!emoteBox) closeEmotes(); if (!emote(b.dataset.seatedEmote)) write(result, "result", "Emote not sent. Try again in a moment."); return; }
       const name = b.dataset.seatedAct;
+      if (name === "watch-fold") { foldWatch(!el.hasAttribute("data-folded")); b.blur(); return; }
       if (name === "peek") { setPeek(!peekOn, true); return; }
       if (name === "shuffle") { if (emoteScroll && emoteScroll.dragged(e)) return; if (!emoteBox) closeEmotes(); shuffle(); return; }
       if (name === "emote") { pressOnEmote = false; if (!closeEmotes()) { shut.hidden = false; emoteB.setAttribute("aria-expanded", "true"); if (planRow && emoteBox) planRow.setAttribute("data-emotes", ""); } return; }
@@ -764,7 +773,8 @@
     window.addEventListener("pointerup", up, true); window.addEventListener("pointercancel", up, true);
     const show = on => {
       if (shown === !!on) return;
-      shown = !!on; el.hidden = !shown;
+      if (on) watch(null);
+      shown = !!on; el.hidden = !shown && !watched;
       document.body.toggleAttribute("data-poker-seated-3d", shown);
       document.body.toggleAttribute("data-poker-seated-table", shown && view === "2d");
       showTools(shown && view !== "2d");
@@ -877,8 +887,27 @@
     };
     // A change at the table: `s` is its snapshot as the visitor may see it, `seat` their own seat (-1 watching),
     // `index` the table, `opts` { autoDeal, sittingOut, live, labels }.
+    // The table watched from the floor as it stands, `open` whether it has a free chair; null stops watching.
+    const watch = (s, index, open) => {
+      const on = !!s;
+      if (on !== watched) {
+        watched = on; el.hidden = !on && !shown; el.toggleAttribute("data-watch", on);
+        // (the player list, perhaps folded at the visitor's own table, is all there is here)
+        railEl.toggleAttribute("data-closed", !on && !railOpen); showRing(-1); drawBits = drawWinner = -1;
+        if (on) { actions.hidden = true; foldWatch(matchMedia("(pointer: coarse)").matches); }
+      }
+      if (!on) return;
+      if (index !== tableAt) railHand = -1;
+      snap = s; own = -1; tableAt = index;
+      const b = s.blinds || [BL.pokerRules.SMALL, BL.pokerRules.BIG];
+      write(watchFold.children[0], "watchName", BL.pokerTableHud.tables[index][0]);
+      write(watchFold.children[1], "watchNote", "Watching \u00b7 blinds " + chips(b[0]) + "/" + chips(b[1]));
+      write(watchSit, "watchSit", open ? "Sit down" : "No open seats"); watchSit.disabled = !open;
+      rail(s, -1);
+    };
     const update = (s, seat, index, opts) => {
       if (seat !== own || index !== tableAt) landedHand = -1;
+      if (index !== tableAt) railHand = -1;
       snap = s; own = seat; version = s.version; tableAt = index;
       // (while the dealer still deals, a game's draw for the button included, the turn waits for the cards: a move may be
       // chosen ahead, as while another acts, and is taken once they are down)
@@ -1076,7 +1105,7 @@
       const hint = !!snap && held && !!(landed & ~railSeen) && !peekOn && view !== "2d";
       if (hint !== hintOn) { hintOn = hint; if (!planText && !releaseAt) write(planNote, "plan", peekHint()); }
       mark.on = on; mark.x = x; mark.y = y; mark.z = z; mark.seconds = seconds; mark.bank = bank; mark.fraction = fraction;
-      showClock(on ? seconds : -1, bank, fraction);
+      if (!watched) showClock(on ? seconds : -1, bank, fraction);
       if (releaseAt > 0 && !broke) {
         const left = Math.max(0, Math.ceil(releaseAt - releaseNow()));
         if (left !== releaseShown) { releaseShown = left; write(planNote, "plan", outNote + " · seat kept " + ((left / 60) | 0) + ":" + String(left % 60).padStart(2, "0")); }
@@ -1194,7 +1223,7 @@
       if (railSize) railSize.disconnect();
       for (const off of unvoice) off();
       for (const row of railRows) if (row.popping) { row.popping.cancel(); row.popping = null; }
-      show(false);
+      watch(null); show(false);
       for (const host of tab ? [el, tab] : [el]) { host.removeEventListener("click", onClick); host.removeEventListener("input", onInput); }
       el.removeEventListener("pointerup", unfocus); el.removeEventListener("pointercancel", unfocus);
       amount.removeEventListener("focus", onAmountFocus); amount.removeEventListener("keydown", onAmountKey); amount.removeEventListener("change", typed); amount.removeEventListener("blur", typed);
@@ -1205,11 +1234,11 @@
       potEls = []; potFives = []; boardEls = [];
       emotes.replaceChildren(); hand.replaceChildren(); handKey = ""; boardEl.replaceChildren(); boardKey = 0; betweenCards.replaceChildren(); cardsKey = "";
       for (const k in lines) delete lines[k];
-      showRing(-1); snap = null; botsEl.remove(); railEl.remove(); boardBox.remove(); grip.remove(); wgrip.remove(); drawCardEl.remove();
+      showRing(-1); snap = null; botsEl.remove(); railEl.remove(); boardBox.remove(); watchHead.remove(); watchSit.remove(); grip.remove(); wgrip.remove(); drawCardEl.remove();
       if (ownPanel) ownPanel.removeAttribute("data-rail");
       widthHost.removeAttribute("data-wide"); widthHost.style.removeProperty("--poker-rail-k");
     };
-    return { show, setMode, update, frame, setBoard, setLanded, setFaced, setDraw, between, announce, dealing, draw, paintTimer, key, setPeek, setShuffle, closeEmotes, pop, dispose,
+    return { show, watch, clock: showClock, setMode, update, frame, setBoard, setLanded, setFaced, setDraw, between, announce, dealing, draw, paintTimer, key, setPeek, setShuffle, closeEmotes, pop, dispose,
       // The player list's size, set with `k` (1 to 1.5).
       size: k => { if (k) widen(k); return railK; },
       get shown() { return shown; }, get view() { return view; }, get peeking() { return peekOn; }, get shiftHeld() { return shiftHeld; } };
