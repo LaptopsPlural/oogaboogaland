@@ -140,7 +140,7 @@ const within = (range) => range[0] + Math.random() * (range[1] - range[0]);
 /** A person's name in the rules and wherever a signed-out page looks: their seat's label. */
 const label = (at) => `Player ${at + 1}`;
 const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan", "style", "since", "out", "outAt", "look",
-  "sid", "op", "done", "want", "due", "purse", "away", "rest", "full", "ends"];
+  "sid", "op", "done", "want", "due", "purse", "away", "rest", "full", "ends", "given"];
 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
@@ -380,7 +380,7 @@ const create = (now, env, name = "") => {
   };
   const releaseAt = () => { let at = Infinity; for (const q of people.values()) if (seatOf(q) >= 0 && !dealtIn(q)) at = Math.min(at, releaseOf(q)); return at; };
   // What each seat holds after the last hand, for the chip leaderboard (poker-chips.js), each change once, and each
-  // hand's end for their unlock (`ends`), or every IDLE_MS with none. Told as the next hand starts, never as one ends: its cards may still be turning over.
+  // hand's end for their unlock (`ends`), or every IDLE_MS with none. Told once the hand's result has been seen, never as it ends: its cards may still be turning over.
   const told = new WeakMap();
   const tell = (now) => {
     for (const q of people.values()) {
@@ -559,6 +559,8 @@ const create = (now, env, name = "") => {
         // All their chips but those on this seat, -1 not counted yet, and how many of those are at another table: as they last
         // drew there, since a table tells the database nothing of its hands until it pays a seat back.
         rest: q.purse >= 0 ? q.purse + q.rest + q.due : -1, afar: q.rest, pending: q.pending !== NONE, look: seat >= 0 && !!q.look, standing: q.standing, ack: q.ack,
+        // Every free chip they were ever given, which the leaderboard takes off their total (-1 not known yet).
+        given: q.purse >= 0 ? q.given ?? -1 : -1,
         // The total they are topped up to for free, 0 not known yet.
         full: q.purse >= 0 ? q.full : 0,
         // The cashier's answers to this connection, and what the last one gave.
@@ -575,7 +577,7 @@ const create = (now, env, name = "") => {
       let q = people.get(p.id);
       if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), connected: false, awayAt: 0,
         stack: 0, bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post", style: -1, since: 0, out: 0, outAt: 0, look: false,
-        sid: "", op: 0, done: 0, want: 0, due: 0, purse: -1, away: false, rest: 0, full: FREE, ends: [] });
+        sid: "", op: 0, done: 0, want: 0, due: 0, purse: -1, away: false, rest: 0, full: FREE, ends: [], given: -1 });
       q.connected = true; q.awayAt = 0; q.tops = q.topped = 0;
       owes(p.id, kept);
       // (kept while their page is here, never in the table's record)
@@ -738,7 +740,7 @@ const create = (now, env, name = "") => {
             continue;
           }
           if (!nextHandAt) nextHandAt = at + FIRST_DEAL_MS;
-          if (at < nextHandAt) break;
+          if (at < nextHandAt) { if (shown.over && at >= shown.over.seen) tell(at); break; }
           startHand(at);
           changed = true;
           afterChange(at);
@@ -760,7 +762,9 @@ const create = (now, env, name = "") => {
       const due = rules.playing ? turn.seat >= 0 ? turn.dueAt : at + TICK_MS : setup.awaiting ? at + AWAY_MS : !setup.host ? at + AWAY_MS : nextHandAt || at + FIRST_DEAL_MS;
       // (a claimed chair is given as its NPC's result has been seen)
       const claim = !rules.playing && shown.over && shown.over.seen > at && [...people.values()].some((q) => q.pending >= 0 && q.connected) ? shown.over.seen : Infinity;
-      return Math.max(1, Math.min(due, releaseAt(), claim) - at);
+      // (and so is what each seat holds told, for the leaderboard)
+      const result = !rules.playing && setup.host && shown.over && shown.over.seen > at ? shown.over.seen : Infinity;
+      return Math.max(1, Math.min(due, releaseAt(), claim, result) - at);
     },
     stateFor,
     state: () => stateFor(null),
@@ -824,7 +828,7 @@ const create = (now, env, name = "") => {
     jobs() { const out = queue; queue = []; return out; },
     ran(j, r, at) {
       // (a page walking the floor holds no sitting, nor does its balance)
-      const q = people.get(j.id), here = !!q && q.sid === j.sid, read = (r) => { q.purse = r ? r.chips : 0; q.away = !!r && r.away; q.rest = r ? r.out : 0; q.full = r ? r.full : FREE; };
+      const q = people.get(j.id), here = !!q && q.sid === j.sid, read = (r) => { q.purse = r ? r.chips : 0; q.away = !!r && r.away; q.rest = r ? r.out : 0; q.full = r ? r.full : FREE; q.given = r ? r.given : 0; };
       if (here && r && j.ends) heard(q, j.ends.at(-1)[0]);
       // (a hand's winnings may have raised what they are topped up to)
       if (j.t === "hold") { const more = here && !!r && r.full > q.full; if (more) q.full = r.full; return more; }

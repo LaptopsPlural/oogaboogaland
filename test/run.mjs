@@ -39664,8 +39664,53 @@ const pokerTopUpStep = { name: "poker live top up", why: "rule: a player at a li
   record("poker live top up: between hands the button tops the seat up, Auto top up puts the button away and does it once a hand by itself, neither during a hand, and the 10,000 unlock is announced",
     r.held && r.open && r.title === "Top up to 1,000" && r.pressed === 1 && r.byItself === 1 && r.once === 1 && r.heldToo && r.quiet && r.next === 1 && r.told && r.away && r.back, JSON.stringify(r));
 } };
+// The chip leaderboard at the same live table, its server's list answering only once the check lets it.
+const pokerBoardStep = { name: "poker live leaderboard", why: "regression: the visitor's own row waited for the next hand, the server and the next reading before it showed a hand they had just won", run: async b => {
+  const r = await b.evaluate(`(async () => {
+    const N = BL.net.state, G = BL.gameNet, was = { me: N.me, games: N.games, backend: N.backend, open: G.open, fetch: window.fetch }, B = __ooga, i = 2, t = BL.pokerRules.create({ racks: true });
+    let hooks = null, at = -1, mine = 0, reads = 0;
+    const clock = performance.now;
+    const reply = body => Promise.resolve({ ok: true, json: async () => body });
+    window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? reply({ venues: {} }) : url === "/api/poker-chips" ? reply({ leaders: [{ login: "cy", name: "Cy", balance: 50 }, { login: "portlandhodl", name: "portlandhodl", balance: mine }].sort((a, b) => b.balance - a.balance) }) : was.fetch.call(window, url, opts);
+    G.open = (kind, venue, h) => kind !== "poker" ? was.open(kind, venue, h) : (at = Number(venue.slice(6)) - 1, hooks = h, { id: 7, state: "live", serverNow: () => Date.now(), send: m => { if (m.t === "balance") reads++; return true; }, close() {} });
+    N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"]; N.backend = true;
+    const dialog = document.querySelector('[data-poker="chips-board"]');
+    try {
+      B.go("poker"); const t0 = performance.now();
+      while ((B.transitioning || B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
+      const P = BL.scenes.poker.debug.poker;
+      P.select(i); P.action("walk"); P.select(i); B.advance(1 / 30, 1 / 30);
+      t.join("u7", "portlandhodl", false, 0, undefined, 1000); t.join("u8", "Bea", false, 1, undefined, 1000);
+      const seat = () => t.snapshot("u7").seats.findIndex(p => p && p.id === "u7");
+      const state = () => { hooks.state({ s: { v: 1, table: at, game: t.snapshot("u7"), setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: seat(), standing: false, look: false, chips: 0, free: 0, full: 1000, rest: 5000, given: 6000 }, clock: null } }); B.advance(1 / 30, 1 / 30); };
+      const rows = () => [...dialog.querySelectorAll("li")].map(li => li.querySelector("b").textContent + " " + li.querySelector("strong").textContent + (li.querySelector("i") ? " saving" : "")).join(", ");
+      const open = async () => { if (dialog.open) { dialog.close(); await new Promise(r => setTimeout(r, 50)); } document.getElementById("chips-hud").click(); for (let n = 0; n < 100 && !dialog.open; n++) await new Promise(r => setTimeout(r, 20)); };
+      state(); await open();
+      const seen = [rows()], look = () => { const now = rows(); if (now !== seen.at(-1)) seen.push(now); };
+      // A pot of 200 each, won as Bea folds to a bet.
+      t.start(); state(); look();
+      for (let n = 0; n < 20 && t.playing; n++) {
+        const s = t.snapshot(t.snapshot().seats[t.snapshot().turn].id), own = s.seats[s.turn].id === "u7", id = s.seats[s.turn].id;
+        if (s.phase === "preflop") { if (own && s.seats[s.turn].roundBet < 200) t.act(id, "raise", 200); else t.act(id, s.legal.check ? "check" : "call"); }
+        else if (own) t.act(id, "raise", 100); else t.act(id, s.legal.check ? "check" : "fold");
+        state(); look();
+      }
+      for (let n = 0; n < 200 && !/saving/.test(seen.at(-1)); n++) { B.advance(0.1, 1 / 30); look(); }
+      // Never agreed to, it is let go for the server's row, and the visitor's chips asked for again.
+      const asked = reads; performance.now = () => clock.call(performance) + 31000; await open(); const late = rows(), again = reads - asked; performance.now = clock; await open();
+      // The server's list has it now.
+      mine = 200; for (let n = 0; n < 100 && /saving/.test(rows()); n++) await new Promise(r => setTimeout(r, 100));
+      look();
+      // Then won elsewhere: nothing of this page's is owed, so the server's row stands.
+      mine = 400; await open(); return { seen, late, again, elsewhere: rows() };
+    } finally { performance.now = clock; if (dialog.open) dialog.close(); N.me = was.me; N.games = was.games; N.backend = was.backend; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  record("poker live leaderboard: a hand won moves the visitor's own row as its chips are given, marked as saving until the server's list agrees, shows nothing else meanwhile, and never stands over the server's row for long",
+    r.seen.join(" | ") === "Cy +50, portlandhodl 0 | portlandhodl +200 saving, Cy +50 | portlandhodl +200, Cy +50" && r.late === "Cy +50, portlandhodl 0" && r.again === 1 && r.elsewhere === "portlandhodl +400, Cy +50", JSON.stringify(r));
+} };
 scene("poker", { label: "join live", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerJoinStep] });
 scene("poker", { label: "live top up", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerTopUpStep] });
+scene("poker", { label: "live leaderboard", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerBoardStep] });
 scene("poker", { label: "live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep] });
 scene("poker", { label: "held seat", query: "character=portlandhodl", opts: { motion: true }, steps: [coldStorageSeat] });
 scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [{ name: "Ember Den block lighting", why: "regression: one socket block travels from the hourglass to the vault and fades on wall time, also in reduced motion", run: async b => {

@@ -139,6 +139,8 @@
       get rest() { return last && last.you && Number.isSafeInteger(last.you.rest) ? last.you.rest : -1; },
       // How many of those are at another table, as last counted.
       get afar() { return last && last.you && last.you.afar > 0 ? last.you.afar : 0; },
+      // Every free chip the visitor was ever given, -1 not known yet.
+      get given() { return last && last.you && Number.isSafeInteger(last.you.given) ? last.you.given : -1; },
       // The total the visitor is topped up to for free, 0 not known yet.
       get full() { return last && last.you && last.you.full || 0; },
       // The cashier's answers so far, and what the last one gave.

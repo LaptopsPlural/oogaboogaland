@@ -16719,6 +16719,9 @@ dialog.poker-chips > ol { margin:8px 12px; padding:0; list-style:none; }
 .poker-chips canvas { width:34px; height:34px; border-radius:50%; background:#ffffff12; image-rendering:pixelated; }
 .poker-chips li b { font-size:14px; font-weight:600; line-height:1.2; overflow-wrap:anywhere; }
 .poker-chips li strong { font-size:15px; font-weight:650; color:#a9a59c; font-variant-numeric:tabular-nums; }
+.poker-chips li strong i { display:inline-block; width:6px; height:6px; margin-right:8px; vertical-align:middle; border-radius:var(--ui-r-pill); background:currentColor; animation:poker-saving 1s ease-in-out infinite alternate; }
+@keyframes poker-saving { to { opacity:.25; } }
+@media (prefers-reduced-motion:reduce) { .poker-chips li strong i { animation:none; } }
 .poker-chips li strong.up { color:var(--pick); }
 .poker-chips li strong.down { color:#ffb4a6; }
 dialog.poker-chips > p { margin-block:20px; text-align:center; }

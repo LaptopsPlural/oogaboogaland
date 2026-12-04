@@ -53,12 +53,13 @@ const judge = (w, op, was, now) => {
   }
 };
 
-/** One change to a wallet, in place: `{ got, chips, away, out, full }`: what the table is given, the chips left to draw,
- * whether the player holds any at another table, how many are in play but for this sitting, and their `full`. */
+/** One change to a wallet, in place: `{ got, chips, away, out, full, given }`: what the table is given, the chips left to draw,
+ * whether the player holds any at another table, how many are in play but for this sitting, their `full`, and every free chip
+ * they were ever given. */
 export const apply = (w, op, now = Date.now()) => {
   const was = { chips: w.chips, play: JSON.parse(JSON.stringify(w.play)) }, got = change(w, op);
   if (!w.unlocked) judge(w, op, was, now);
-  return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op), full: fullOf(w) };
+  return { got, chips: w.chips, away: others(w.play, op.venue), out: outside(w.play, op), full: fullOf(w), given: w.free };
 };
 // The change itself, answering what the table is given.
 const change = (w, op) => {

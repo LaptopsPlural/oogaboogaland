@@ -540,7 +540,7 @@
       if (railAt >= 0 && railView) models[railAt].sync(railView, true);
     };
     return { open, close, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
-      get rest() { return link ? live?.rest ?? -1 : 0; }, get afar() { return live?.afar || 0; }, get active() { return table >= 0; }, get seat() { return mine; }, get nearby() { return nearby; },
+      get rest() { return link ? live?.rest ?? -1 : 0; }, get afar() { return live?.afar || 0; }, get given() { return live?.given ?? -1; }, get active() { return table >= 0; }, get seat() { return mine; }, get nearby() { return nearby; },
       accountChanged() { if (table >= 0 && account !== presence()) close(); if (directoryAccount !== presence()) {
         stopRail(); directoryAccount = presence(); lobby.length = 0; summaries.length = 0; lastPoll = 0;
         for (let i=0;i<R.TABLES;i++) directoryAt(i);

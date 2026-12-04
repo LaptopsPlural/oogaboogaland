@@ -2106,16 +2106,19 @@
   // The visitor's chips, all of them, in the banner beside their Ooga: their seat's as the table shows it (a hand's pot only
   // once the dealer has given it) and the rest of their total, the server's for a signed-in player.
   // Chips at another table (another tab or device) are as last counted, and said to be.
-  let chipRest = -1, chipSeat = 0, chipOut = 0, chipShown = "";
+  let chipRest = -1, chipSeat = 0, chipOut = 0, chipGiven = -1, chipShown = "";
   const chipTotal = () => {
     if (blackjack?.seat >= 0) {
-      chipSeat = blackjack.inPlay(); chipRest = blackjack.rest; chipOut = blackjack.afar; return;
+      chipSeat = blackjack.inPlay(); chipRest = blackjack.rest; chipOut = blackjack.afar; chipGiven = blackjack.given; return;
     }
-    const live = session.live, i = seatTable, s = i >= 0 ? presented(i) : null, me = s && s.seats.find(p => p?.id === HERO);
+    const live = session.live, i = seatTable;
+    // (a hand over but still playing out has its bets in the pot: the total stands until the dealer gives it)
+    if (live && i >= 0 && chipSeat > 0 && chipRest >= 0 && stageOf(i)) return;
+    const s = i >= 0 ? presented(i) : null, me = s && s.seats.find(p => p?.id === HERO);
     chipSeat = me ? me.stack + me.totalBet + (me.rack || 0) : 0;
-    if (!live) { chipOut = 0; chipRest = me ? 0 : BL.pokerLive.hosted() ? -1 : savedChips(); return; }
-    if (!live.serverDeals) chipRest = -1;
-    else if (live.rest >= 0) { chipRest = live.rest; chipOut = live.afar; }
+    if (!live) { chipOut = 0; chipGiven = -1; chipRest = me ? 0 : BL.pokerLive.hosted() ? -1 : savedChips(); return; }
+    if (!live.serverDeals) chipRest = chipGiven = -1;
+    else if (live.rest >= 0) { chipRest = live.rest; chipOut = live.afar; chipGiven = live.given; }
   };
   // From 100,000 up, shortened to two decimals, cut rather than rounded so it never says more than there is.
   const shortChips = n => {
@@ -2127,8 +2130,18 @@
   // 10,000 chips, told to them the moment it rises (`fullWas`, 0 until the first reading).
   let fullWas = 0;
   const freeTotal = () => session.live?.full || BL.pokerRules.BUY_IN;
+  // The visitor's balance on the leaderboard (null unknown, or with chips at another table, whose count may be behind the
+  // server's), and when a result at their own seat last changed it: theirs to show before the server's list for SAVING_FOR ms.
+  const SAVING_FOR = 30000;
+  let netWas = null, netAt = -Infinity;
+  const countNet = () => {
+    const net = chipRest >= 0 && chipGiven > 0 && !chipOut ? chipRest + chipSeat - chipGiven : null;
+    if (net === netWas) return;
+    if (net !== null && netWas !== null && (seatTable >= 0 || blackjack?.seat >= 0)) netAt = performance.now();
+    netWas = net;
+  };
   const showChipTotal = () => {
-    chipTotal();
+    chipTotal(); countNet();
     const full = session.live?.full || 0;
     if (full) { if (fullWas && full > fullWas) hud.toast(`You've had ${full.toLocaleString("en-US")} chips! From now on you can top up to ${full.toLocaleString("en-US")} for free.`); fullWas = full; }
     const n = chipRest < 0 ? -1 : chipRest + chipSeat;
@@ -2138,10 +2151,12 @@
     const b = document.getElementById("chips-hud"), words = n.toLocaleString("en-US") + " chips" + (chipOut ? ", " + chipOut.toLocaleString("en-US") + " of them at another table as last counted" : "");
     b.hidden = n < 0; document.getElementById("chips-tip").textContent = words; b.setAttribute("aria-label", "Your chips: " + words);
     document.getElementById("chips-count").textContent = shortChips(n);
+    chipsBoard?.changed();
   };
   const ownChips = () => {
     const n = chipRest + chipSeat, full = freeTotal();
-    return [n, chipOut ? `${chipOut.toLocaleString("en-US")} at another table, as last counted` : !chipSeat && n < full ? `The cashier tops you up to ${full.toLocaleString("en-US")} for free` : ""];
+    return [n, chipOut ? `${chipOut.toLocaleString("en-US")} at another table, as last counted` : !chipSeat && n < full ? `The cashier tops you up to ${full.toLocaleString("en-US")} for free` : "",
+      netWas !== null && performance.now() - netAt < SAVING_FOR ? { balance: netWas, at: netAt } : null];
   };
   const tellChips = () => chipsBoard.open(ownChips);
   const updatePanel = () => {
@@ -3229,7 +3244,7 @@
     roomLeave = document.querySelector('[data-poker="room-leave"]'); roomCanvas = ctx.canvas;
     roomLeave.addEventListener("click", onRoomLeave); roomLeave.addEventListener("close", roomLeaveClosed);
     hud.dismissOutside(roomLeave, () => roomLeave.close());
-    chipsBoard = BL.pokerChipsBoard.create(hud);
+    chipsBoard = BL.pokerChipsBoard.create(hud, () => session.live?.refreshBank?.());
     den = BL.pokerDen.create({ action, hud, room: presented, resize: k => seatedUi.size(k), view: seatedView, recolor: geometry => renderer.releaseGeometry(geometry) });
     den.seated(seatedUi.shown);
     blackjack = BL.blackjackTable.create({ dealerStep, tableAudio:panel, models: room.blackjack, avatar, pilot, hud, camera, saved: savedChips, save: setChips,

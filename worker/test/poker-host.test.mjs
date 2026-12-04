@@ -1956,20 +1956,24 @@ test("the chip leaderboard takes off every free chip, so breaking even is 0, and
   assert.deepEqual([(await ask("POST")).status, (await (await ask("GET")).json()).leaders.length], [405, 10]);
 });
 
-test("a seat's chips follow the table after every hand, told as the next one starts, and its total is never changed by it", () => {
+test("a seat's chips follow the table after every hand, told as its result has been seen, and its total is never changed by it", () => {
   const bank = memoryBank(), g = create(1.7e12, {}, TABLE, bank), p = { id: 1, login: "a", display: "A" }, rules = g.debug.rules;
   let now = 1.7e12, hands = 0, moved = 0;
   g.join(p, now); g.message(p, { t: "sit", seat: rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now);
   chooseG(g, [p], now);
   const seat = () => rules.snapshot(null).seats[g.stateFor(p).you.seat], kept = () => bank.wallets.get(1).play[TABLE].chips;
   // (a called-down player: their stack changes most hands)
-  for (let guard = 0, hand = rules.snapshot(null).hand, before = kept(); guard < 6000 && hands < 4; guard++) {
+  for (let guard = 0, told = -1, before = kept(); guard < 6000 && hands < 4; guard++) {
     now += 250; g.step(now);
     const s = rules.snapshot(null);
-    if (s.hand === hand) { assert.equal(kept(), before, "nothing told while a hand plays or its result shows"); continue; }
-    assert.equal(kept(), seat().stack + seat().totalBet + (seat().rack || 0), "what the seat holds as the next hand starts");
+    const over = !s.hand || g.debug.rules.playing ? null : g.stateFor(p).play.find((e) => e[0] === s.hand && e[2] === PLAY.RESULT);
+    if (s.hand === told || !over || now < over[6]) { if (s.hand !== told) assert.equal(kept(), before, "nothing told while a hand plays or its result shows"); continue; }
+    told = s.hand;
+    assert.equal(kept(), seat().stack + (seat().rack || 0), "what the seat holds once the result has been seen, before the next hand");
+    const { rest, given } = g.stateFor(p).you, w = bank.wallets.get(1);
+    assert.equal(rest + kept() - given, w.chips + kept() - w.free, "the page counts the balance the leaderboard will show");
     if (kept() !== before) moved++;
-    hand = s.hand; before = kept(); hands++;
+    before = kept(); hands++;
   }
   assert.ok(hands === 4 && moved > 0, JSON.stringify({ hands, moved }));
   g.message(p, { t: "stand" }, now);

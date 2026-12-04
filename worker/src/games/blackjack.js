@@ -106,7 +106,7 @@ const create = (now, env, name) => {
         const occupant = game.state.seats[m.seat];
         if (occupant && (!occupant.bot || !game.leave(m.seat))) return true;
         if (game.join(m.seat, String(p.display || p.login).slice(0, 32), false, 0)) {
-          const seated = { id: p.id, login: p.login, seat: m.seat, token: crypto.randomUUID(), sid: crypto.randomUUID(), op: 1, done: 0, kept: 0, ends: [], rest: -1, afar: 0, job: null, away: 0, leaving: false, big: false, tell: at + IDLE_MS };
+          const seated = { id: p.id, login: p.login, seat: m.seat, token: crypto.randomUUID(), sid: crypto.randomUUID(), op: 1, done: 0, kept: 0, ends: [], rest: -1, afar: 0, given: -1, job: null, away: 0, leaving: false, big: false, tell: at + IDLE_MS };
           people.set(p.id, seated); job(seated, "buy");
         }
         return true;
@@ -141,7 +141,7 @@ const create = (now, env, name) => {
     motion: () => false,
     stateFor(p) {
       const q = people.get(p.id), state = p.watcher ? publicView() : namedView();
-      return { game: state, seat: q?.seat ?? -1, rest: q?.rest ?? -1, afar: q?.afar || 0, pending: !!q?.job, leaving: !!q?.leaving };
+      return { game: state, seat: q?.seat ?? -1, rest: q?.rest ?? -1, afar: q?.afar || 0, given: q?.given ?? -1, pending: !!q?.job, leaving: !!q?.leaving };
     },
     summary: (_at, named) => named ? namedView() : publicView(),
     save: () => people.size ? { game: game.dump(), people: [...people.values()] } : null,
@@ -160,7 +160,7 @@ const create = (now, env, name) => {
       if (j.t === "cash") { people.delete(q.id); writes.set(q.id, null); }
       else {
         q.done = j.op;
-        if (result && q.seat >= 0) { q.rest = result.chips + result.out; q.afar = result.out; game.credit(q.seat, result.got); q.kept = game.state.seats[q.seat].stack; }
+        if (result && q.seat >= 0) { q.rest = result.chips + result.out; q.afar = result.out; q.given = result.given; game.credit(q.seat, result.got); q.kept = game.state.seats[q.seat].stack; }
         keep(q); if (q.leaving) release(q, at);
       }
       return true;
