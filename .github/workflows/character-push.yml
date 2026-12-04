@@ -1,4 +1,4 @@
-name: Character submission push
+name: Signal character changes
 
 on:
   push:

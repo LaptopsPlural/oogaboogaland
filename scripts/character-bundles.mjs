@@ -13,14 +13,18 @@ const manifestText = (state) => JSON.stringify(state, null, 2) + "\n";
 const STATUS = "Character intake";
 const BUNDLE_STATUS = "Character bundle safety";
 const IDENTITY_STATUS = "Character identity ownership";
-const title = (lane) => lane === "daily" ? "[Batch] Daily character updates · automatic at midnight UTC"
-  : lane === "rename" ? "[Batch] Character display names · maintainer review required" : "[Batch] Character updates · maintainer review required";
+const title = (lane, { entries }) => {
+  const [name, merge] = lane === "daily" ? ["Daily character updates", "automatic at midnight UTC"]
+    : [lane === "rename" ? "Character display names" : "Character updates", "maintainer review required"];
+  return `[Batch] ${name} (${entries.length} waiting) · ${merge}`;
+};
 const body = (lane, state) => [
   lane === "daily" ? "Validated data-only character changes. Eligible nonempty bundles merge at the first successful run after midnight UTC."
     : `${lane === "rename" ? "Display names matching existing GitHub owners; all other character bytes are unchanged." : "Custom character code."} A maintainer must review the exact diff and merge this PR manually. The automation never merges this lane.`,
   "An empty bundle stays open for the next submission. The manifest is bookkeeping, not a character contribution.",
   ...state.entries.map((entry) => `- ${entry.path} — ${entry.pr ? `#${entry.pr}` : "standalone commit"} at ${entry.head}`)
 ].join("\n\n");
+const describe = (lane, state) => ({ title: title(lane, state), body: body(lane, state) });
 
 export const createCoordinator = (gh, bot, now = () => new Date()) => {
   if (!/^[A-Za-z0-9-]+\[bot\]$/.test(bot || "")) throw new Error("Set CHARACTER_BOT_LOGIN to the automation's bot login");
@@ -140,7 +144,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       const state = { version: 1, lane, openedOn: dayOf(now()), round: rock, entries: [] };
       await gh.commit(branch, current, [{ path: manifestPath(lane), source: manifestText(state) }], [], `Open ${lane} character bundle`);
     }
-    return gh.api("pulls", "POST", { head: branch, base: "rock", title: title(lane), body: body(lane, { entries: [] }) });
+    return gh.api("pulls", "POST", { head: branch, base: "rock", ...describe(lane, { entries: [] }) });
   };
   const load = async (lane) => {
     const pr = await ensure(lane), file = await gh.file(pr.head.sha, manifestPath(lane), 262144);
@@ -176,7 +180,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       const next = { ...state, entries: state.entries.filter((entry) => !paths.has(entry.path)) };
       additions.push({ path: manifestPath(lane), source: manifestText(next) });
       await gh.commit(bundle.head.ref, bundle.head.sha, additions, deletions, `Withdraw superseded character revisions from PR #${pr.number}`);
-      await gh.api(`pulls/${bundle.number}`, "PATCH", { body: body(lane, next) });
+      await gh.api(`pulls/${bundle.number}`, "PATCH", describe(lane, next));
     }
   };
   const checkAccountRename = async (pr, rock) => {
@@ -280,7 +284,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       // The signed commit's body is the durable record of what was withdrawn.
       await gh.commit(bundle.head.ref, bundle.head.sha, additions, deletions,
         `Withdraw character revisions superseded by maintainer override #${number}\nMerged as ${pr.merge_commit_sha} from head ${pr.head.sha}; paths restored to bundle base ${base}.\n${evidence}`);
-      await gh.api(`pulls/${bundle.number}`, "PATCH", { body: body(lane, next) });
+      await gh.api(`pulls/${bundle.number}`, "PATCH", describe(lane, next));
       await comment(bundle.number, `override-${number}-${pr.merge_commit_sha}`, `Maintainer override #${number} (merged as ${pr.merge_commit_sha}) superseded these queued revisions. This bundle no longer changes their paths, and their provenance left its manifest:\n\n${evidence}\n\nOther queued entries are unchanged.`);
       withdrawn.push(...removed);
       // Bot commits start no workflows: publish this head's checks now.
@@ -402,7 +406,7 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
           ...restored,
           { path: manifestPath(state.lane), source: manifestText(next) }
         ], [], `Bundle character changes from ${pr ? `PR #${pr.number}` : submission.head}`);
-        await gh.api(`pulls/${bundle.number}`, "PATCH", { body: body(state.lane, next) });
+        await gh.api(`pulls/${bundle.number}`, "PATCH", describe(state.lane, next));
       }
       if (additions.length) destinations.push(`#${bundle.number} (${state.lane === "daily" ? "daily automatic" : "manual review"})`);
       // Bot-authored commits do not start pull_request workflows. Publish the

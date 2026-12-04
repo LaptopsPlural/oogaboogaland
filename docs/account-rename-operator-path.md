@@ -16,7 +16,7 @@ The unit workflow prepares a fresh Oogatron activity bake for a pinned, literal 
 
 ## Keep rename checks available during the pause
 
-Save the original variable/workflow states. During the separately authorized cutover window, keep the **Character submission push** signal, **Check character identities** and **Character bundles** workflows enabled, set `CHARACTER_BUNDLES_ENABLED=false`, and set `CHARACTER_ACCOUNT_RENAMES_ENABLED=true`. The coordinator then runs only account-rename verification and its refresh. It cannot create/extract bundles, sweep submissions, auto-merge, close PRs, edit branches or dispatch page builds in this mode. Unrelated submissions receive no successful checks from this mode.
+Save the original variable/workflow states. During the separately authorized cutover window, keep the **Signal character changes** signal, **Check character identities** and **Bundle character PRs** workflows enabled, set `CHARACTER_BUNDLES_ENABLED=false`, and set `CHARACTER_ACCOUNT_RENAMES_ENABLED=true`. The coordinator then runs only account-rename verification and its refresh. It cannot create/extract bundles, sweep submissions, auto-merge, close PRs, edit branches or dispatch page builds in this mode. Unrelated submissions receive no successful checks from this mode.
 
 Pause automatic page/contributor generation separately and keep Oogatron ingestion quiescent. Do not disable branch protections or fabricate statuses. Coordinate the verified owner PR, manual merge and explicit page/Worker deployment before restoring ordinary generation. Restore both variables and workflow states to their recorded values afterward. A prior absent variable should be restored to absent, not left enabled. Keep unrelated queued work intact.
 

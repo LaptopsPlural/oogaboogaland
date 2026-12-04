@@ -1,4 +1,4 @@
-name: Equipment pieces
+name: Propose equipment pieces
 
 # After character files reach rock, authors the wardrobe pieces they make and opens (or refreshes) one PR,
 # automation/equipment-pieces, with any new ones for a maintainer to review and merge. Hats are only reported
@@ -103,7 +103,7 @@ jobs:
           hats="$RUNNER_TEMP/authored/untracked/equipment-pieces/hats.md"
           issue="$(gh issue list --state open --limit 200 --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -n1)"
           if [ -s "$hats" ]; then
-            printf '\nFrom `%s` by the Equipment pieces workflow (docs/character-equipment.md, The equipment pipeline). It closes by itself once no hat is waiting.\n' "$GITHUB_SHA" >> "$hats"
+            printf '\nFrom `%s` by the Propose equipment pieces workflow (docs/character-equipment.md, The equipment pipeline). It closes by itself once no hat is waiting.\n' "$GITHUB_SHA" >> "$hats"
             if [ -n "$issue" ]; then gh issue edit "$issue" --body-file "$hats"; else gh issue create --title "$title" --body-file "$hats"; fi
           elif [ -n "$issue" ]; then
             gh issue close "$issue" --comment "No hat is waiting at $GITHUB_SHA."
@@ -125,7 +125,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -q -m "Publish the equipment pieces the characters make at ${GITHUB_SHA::8}"
           git push -f origin "HEAD:refs/heads/$branch"
-          { cat "$report"; printf '\nAuthored from `%s` by the Equipment pieces workflow. Check each new piece in the studio (`npm run character:studio -- <handle>`), then merge. A later merge to rock refreshes this PR.\n' "$GITHUB_SHA"; } > "$RUNNER_TEMP/body.md"
+          { cat "$report"; printf '\nAuthored from `%s` by the Propose equipment pieces workflow. Check each new piece in the studio (`npm run character:studio -- <handle>`), then merge. A later merge to rock refreshes this PR.\n' "$GITHUB_SHA"; } > "$RUNNER_TEMP/body.md"
           if [ -n "$open" ]; then
             gh pr edit "$open" --body-file "$RUNNER_TEMP/body.md"
           else

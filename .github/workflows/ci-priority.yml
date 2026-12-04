@@ -1,4 +1,4 @@
-name: Resume deferred PR checks
+name: Report PR test status
 
 on:
   workflow_run:

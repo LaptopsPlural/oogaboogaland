@@ -769,6 +769,8 @@ test("rename migration preserves held custom submissions, revalidates provenance
   assert.equal(manualFiles.get(path).source, renameBase);
   assert.equal(renameFiles.get(path).source, renameSource);
   assert.equal(JSON.parse(renameFiles.get(manifestPath("rename")).source).entries[0].head, sourceHead);
+  assert.deepEqual([manual.title, rename.title], ["[Batch] Character updates (1 waiting) · maintainer review required",
+    "[Batch] Character display names (1 waiting) · maintainer review required"], "a title counts what waits after an entry arrives or leaves");
   assert.equal(sourcePr.state, "closed");
   const gate = () => statuses.get(`statuses/${rename.head.sha}:Character bundle safety`);
   assert.equal(gate(), "pending");

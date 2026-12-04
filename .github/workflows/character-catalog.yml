@@ -1,11 +1,12 @@
 name: Publish character catalog
 
 on:
-  workflow_run:
-    workflows: [Character bundles]
-    types: [completed]
-  schedule:
-    - cron: '9 * * * *'
+  # Automatic publication is off. Restore these triggers when setting CHARACTER_CATALOG_PUBLISH_ENABLED (docs/character-catalog.md).
+  # workflow_run:
+  #   workflows: [Bundle character PRs]
+  #   types: [completed]
+  # schedule:
+  #   - cron: '9 * * * *'
   workflow_dispatch:
     inputs:
       environment:

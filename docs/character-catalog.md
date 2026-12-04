@@ -252,7 +252,7 @@ keys. The renderer job does not enter either environment.
 | `CHARACTER_CATALOG_R2_WRITE_ACCESS_KEY_ID`, `CHARACTER_CATALOG_R2_WRITE_SECRET_ACCESS_KEY` | Environment secrets: conditional publication and handoff access |
 | `CHARACTER_BOT_LOGIN` | Trusted daily-bundle bot login, matching existing intake configuration |
 | `CHARACTER_CATALOG_STAGING_RUNTIME_ENABLED`, `CHARACTER_CATALOG_PRODUCTION_RUNTIME_ENABLED` | Repository variables: opt each manual deployment into catalog-aware preparation and runtime configuration |
-| `CHARACTER_CATALOG_PUBLISH_ENABLED` | Repository variable: enables automatic production publication after acceptance; initially absent or `false` |
+| `CHARACTER_CATALOG_PUBLISH_ENABLED` | Repository variable: enables automatic production publication after acceptance, with the workflow's automatic triggers restored; initially absent or `false` |
 
 The existing character App can provide read-only inspection tokens; otherwise
 the workflow uses its read-only Actions token. Existing Cloudflare deployment
@@ -274,7 +274,9 @@ credentials belong only to the manual deployment workflow.
    publication and an interrupted handoff resumed at its original target.
 5. Bootstrap production from its own approved deployed baseline, enable its
    runtime through the manual deployment, and verify the same read paths.
-   Only then set `CHARACTER_CATALOG_PUBLISH_ENABLED=true` for automatic updates.
+   Only then restore the commented-out automatic triggers in
+   `.github/workflows/character-catalog.yml` and set
+   `CHARACTER_CATALOG_PUBLISH_ENABLED=true` for automatic updates.
 
 Disabling automatic publication does not roll content back. Use the explicit
 rollback operation with an accepted revision. To disable runtime loading, use

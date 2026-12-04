@@ -1,11 +1,12 @@
-name: Character bundles
+name: Bundle character PRs
 
 on:
   pull_request_target:
     branches: [rock]
     types: [opened, synchronize, reopened, ready_for_review, edited, closed]
   workflow_run:
-    workflows: [Character submission push]
+    # The second name is the first one's old name, which branches cut before the rename still push under.
+    workflows: [Signal character changes, Character submission push]
     types: [completed]
   schedule:
     - cron: '0 0 * * *'
