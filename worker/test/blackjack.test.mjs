@@ -56,6 +56,11 @@ test("the dealer draws below 17, multiple aces soften, and bets use whole-chip p
   assert.equal(finish(game).stack, 110);
   assert.deepEqual(game.state.dealer, [ten, six, ten]);
   assert.equal(R.score([ace, ace, ace, nine]), 12);
+  assert.equal(R.totalLabel([ace,six]), "7 / 17");
+  assert.equal(R.totalLabel([ace,ace,six]), "8 / 18");
+  assert.equal(R.totalLabel([ace,six,ten]), "17");
+  assert.equal(R.totalLabel([ace,ten]), "21");
+  assert.equal(R.totalLabel([ten,ten,six]), "26");
   const table = R.create();
   table.join(0, "Ooga", false, 30);
   for (const amount of [0, -2, 3, 9.5, 32, 1002]) assert.equal(table.bet(0, amount, 1), false);

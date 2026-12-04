@@ -40469,6 +40469,67 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
       seen.queued && seen.idleOnEveryRound && seen.first===seen.last, JSON.stringify(seen));
   }
 }, {
+  name: "blackjack rail to settlement", why: "playthrough: keep keyboard focus at the rail, play a practice hand and check the payout on the next wager", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const table=BL.scenes.poker.debug.poker.blackjack, panel=document.getElementById("blackjack-panel");
+      const action=k=>panel.querySelector('[data-bj="'+k+'"]'), tick=n=>__ooga.advance(n,1/30);
+      const status=panel.querySelector("[data-bj-status]"), recap=panel.querySelector(".bj-recap");
+      try {
+        table.open(0); tick(.1);
+        const chair=panel.querySelector('[data-bj="seat"][data-index="3"]');
+        chair.focus(); tick(5);
+        const kept=document.activeElement===chair && chair.isConnected;
+        chair.click(); const ready=table.seat===3 && !action("bet").disabled && !action("bet").hidden;
+        action("options").click(); const rules=panel.querySelector(".bj-rules"); rules.open=true;
+        const terms=rules.textContent.includes("3:2") && rules.textContent.includes("all 17s");
+        action("options").click();
+        action("bet").click();
+        for (let i=0;i<400 && !(recap.hidden===false && status.textContent==="Place your wager");i++) {
+          tick(.25); if (!action("stand").hidden && !action("stand").disabled) action("stand").click();
+        }
+        const detail=recap.querySelector("li")?.textContent || "";
+        const receipt=!recap.hidden && /Round 1 ·/.test(recap.querySelector("summary").textContent) &&
+          detail.includes("vs dealer") && detail.includes("10 wagered") && detail.includes("returned");
+        const next=status.textContent==="Place your wager" && !action("bet").disabled;
+        table.close(); table.open(0,3);
+        return {kept,ready,terms,receipt,next,detail,clean:recap.hidden};
+      } finally { table.close(); }
+    })()`);
+    record("blackjack: rail seating starts at the wager and the itemized result lasts into the next hand",
+      seen.kept && seen.ready && seen.terms && seen.receipt && seen.next && seen.clean,JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack split decisions", why: "playthrough: both split hands show the active decision, added wager and final payout", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const D=BL.scenes.poker.debug, table=D.poker.blackjack, panel=document.getElementById("blackjack-panel");
+      const R=BL.blackjackRules, game=R.create(), net=BL.net.state, transport=BL.gameNet;
+      const me=net.me, games=net.games, open=transport.open, fetch0=window.fetch, messages=[];
+      let receive; const link={state:"live",serverNow:()=>10000,send:m=>{messages.push(m);return true;},close(){}};
+      const btn=k=>panel.querySelector('[data-bj="'+k+'"]'), state=()=>panel.querySelector("[data-bj-status]").textContent;
+      const push=()=>receive({s:{game:game.snapshot(),seat:3,rest:0,afar:0}});
+      const advance=()=>__ooga.advance(4,1/30);
+      const move=a=>{btn(a).click();const m=messages.pop();if(m?.a!==a || !game.act(3,a,10000))throw Error("Missing "+a);push();advance();};
+      try {
+        window.fetch=(url,...args)=>String(url).startsWith("/api/games/blackjack") ? Promise.resolve(Response.json({venues:{}})) : fetch0(url,...args);
+        net.me={id:824,login:"guest"}; net.games=["blackjack"]; transport.open=(_,__,opts)=>{receive=opts.state;return link;};
+        game.join(3,"Guest",false,100); game.bet(3,10,1);
+        const saved=game.dump(); saved.deck=[6,8,6,7,12,0,4].reverse(); game.restore(saved); game.step(4001);
+        table.open(0); push();
+        const split=btn("split").getAttribute("aria-label"); move("split");
+        const soft=panel.querySelector(".bj-playing .bj-total")?.getAttribute("aria-label"), first=state();
+        move("stand"); const second=state(), double=btn("double").getAttribute("aria-label");
+        move("double"); game.step(game.state.due); push(); advance();
+        const items=[...panel.querySelectorAll(".bj-recap li")].map(n=>n.textContent);
+        return {split,soft,first,second,double,items,summary:panel.querySelector(".bj-recap summary").textContent};
+      } finally {link.refused=true; table.close();transport.open=open;net.me=me;net.games=games;window.fetch=fetch0;}
+    })()`);
+    record("blackjack: a split soft 19 pushes and a doubled 16 loses exactly the additional wager",
+      seen.split==="Split for 10 more chips" && seen.double==="Double for 10 more chips" && seen.soft==="Total 9 or 19" &&
+      seen.first.includes("Hand 1 of 2") && seen.second.includes("Hand 2 of 2") && seen.items.length===2 &&
+      seen.items[0].includes("10 wagered, 10 returned") && seen.items[1].includes("20 wagered, 0 returned") &&
+      seen.summary.includes("−20 chips"),JSON.stringify(seen));
+  }
+}, {
   name: "blackjack friend seat preview", why: "regression: a directory refresh must invalidate a stale adjacent seat choice", run: async b => {
     const seen = await b.evaluate(`(() => {
       const list = document.querySelector("#blackjack-list").cloneNode(true);

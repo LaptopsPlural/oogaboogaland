@@ -18,6 +18,12 @@
     while (total > 21 && aces) { total -= 10; aces--; }
     return total;
   };
+  // A soft hand can count one ace as either 1 or 11 without busting.
+  const totalLabel = cards => {
+    const total = score(cards);
+    const low = cards.reduce((sum, c) => sum + (value(c) === 11 ? 1 : value(c)), 0);
+    return low < total && total < 21 ? low + " / " + total : String(total);
+  };
   const shoe = () => {
     const cards = Array.from({ length: 312 }, (_, i) => i % 52);
     for (let i = cards.length - 1; i > 0; i--) {
@@ -147,5 +153,5 @@
     return { join, leave, bet, act, step, botsBet, credit, snapshot, get state() { return s; },
       dump: () => structuredClone(s), restore: data => { s = structuredClone(data); } };
   };
-  BL.blackjackRules = Object.freeze({ TABLES, SEATS, BUY, MIN, MAX, SIGNAL_MS, fits, value, score, create });
+  BL.blackjackRules = Object.freeze({ TABLES, SEATS, BUY, MIN, MAX, SIGNAL_MS, fits, value, score, totalLabel, create });
 })();

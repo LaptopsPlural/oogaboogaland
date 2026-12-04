@@ -12873,7 +12873,7 @@ body[data-raid-mirror] #overlay {
   border: 1px solid #738477; border-radius: var(--ui-r); box-shadow: 0 8px 30px #0008;
 }
 #poker #blackjack-panel[hidden], #poker #blackjack-panel [hidden], #blackjack-panel [data-bj-hands]:empty,
-#blackjack-panel [data-bj-seats]:empty, #blackjack-panel .bj-scroll:has([data-bj-hands]:empty):has([data-bj-seats]:empty):has([data-bj-signal][hidden]) { display: none; }
+#blackjack-panel [data-bj-seats]:empty, #blackjack-panel .bj-scroll:has([data-bj-hands]:empty):has([data-bj-seats][hidden]):has([data-bj-signal][hidden]):has(.bj-recap[hidden]) { display: none; }
 #blackjack-panel .bj-bar, #blackjack-panel .bj-turn { display: flex; align-items: center; gap: 10px; padding: 8px 14px; }
 #blackjack-panel .bj-bar { border-bottom: 1px solid #44564d; }
 #blackjack-panel .bj-table-name { display: grid; gap: 2px; flex: 1; line-height: 1.15; }
@@ -12884,11 +12884,19 @@ body[data-raid-mirror] #overlay {
 #blackjack-panel [data-bj-glances] { display: contents; }
 #blackjack-panel .bj-menu button { flex: 1; min-height: 44px; padding: 4px 6px; font-size: 13px; }
 #blackjack-panel .bj-menu [aria-pressed="true"], #blackjack-panel [aria-expanded="true"] { border-color: #e3c37b; }
+#blackjack-panel .bj-recap, #blackjack-panel .bj-rules { width: 100%; color: #f4eddb; font-size: 14px; }
+#blackjack-panel .bj-recap { border-top: 1px solid #53675b; margin-top: 6px; }
+#blackjack-panel summary { padding: 8px 2px; line-height: 1.4; cursor: pointer; }
+#blackjack-panel .bj-rules p, #blackjack-panel .bj-recap ul { line-height: 1.5; margin: 0 0 6px; }
+#blackjack-panel .bj-recap ul { padding-left: 20px; }
+#blackjack-panel .bj-menu { overflow-y: auto; min-height: 0; }
 #blackjack-panel .bj-turn { justify-content: space-between; font-weight: 700; }
 #blackjack-panel.bj-your-turn .bj-turn { color: #ffe4a4; }
 #blackjack-panel [data-bj-clock] { font-variant-numeric: tabular-nums; }
 #blackjack-panel .bj-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 2px 14px 10px; }
 #blackjack-panel [data-bj-hands] { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 8px; }
+#blackjack-panel.bj-split [data-bj-hands] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#blackjack-panel.bj-split .bj-house { grid-column: 1 / -1; }
 #blackjack-panel .bj-hand { min-width: 0; padding: 9px; border-radius: 9px; background: #20372e; }
 #blackjack-panel .bj-own { order: -1; background: #2b4536; }
 #blackjack-panel .bj-playing { box-shadow: inset 0 0 0 1.5px #e9c782; }

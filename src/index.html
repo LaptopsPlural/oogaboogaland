@@ -2063,7 +2063,7 @@
       <div id="blackjack-approach" class="poker-carry" hidden>
         <p class="poker-carry-hint"></p><div class="poker-carry-actions"><button type="button" data-bj="sit" class="poker-primary">Sit down (Y)</button><button type="button" data-bj="watch">Watch (V)</button></div>
       </div>
-      <section id="blackjack-panel" class="poker-carry" aria-label="Blackjack table" hidden>
+      <section id="blackjack-panel" class="poker-carry" aria-label="Blackjack table" tabindex="-1" hidden>
         <header class="bj-bar"><div class="bj-table-name"><strong></strong><span data-bj-balance></span></div>
           <button type="button" data-bj="options" aria-expanded="false" aria-controls="bj-view-options">Table options</button><button type="button" data-bj="leave">Walk the floor</button>
         </header>
@@ -2076,9 +2076,11 @@
               <button type="button" data-bj="upcard" aria-pressed="false">Dealer upcard</button>
               <button type="button" data-bj="free-look">Free look</button>
             </div>
+            <details class="bj-rules"><summary>Table rules</summary><p>Blackjack pays 3:2. The dealer stands on all 17s. Six decks are shuffled each round.</p><p>Double your opening bet for one more card, including after a split. Split equal-value cards once. Split aces get one card each. Insurance is unavailable.</p></details>
         </div>
         <div class="bj-turn"><span data-bj-status role="status"></span><span data-bj-clock></span></div>
-        <div class="bj-scroll"><div data-bj-hands></div><p data-bj-signal role="status" hidden></p><div data-bj-seats class="poker-carry-actions"></div></div>
+        <div class="bj-scroll"><div data-bj-hands></div><p data-bj-signal role="status" hidden></p><div data-bj-seats class="poker-carry-actions"></div>
+          <details class="bj-recap" hidden><summary></summary><ul></ul></details></div>
         <div class="poker-carry-actions" data-bj-controls>
           <div class="bj-wager" hidden>
             <label class="bj-amount">Wager amount<span><input type="number" inputmode="numeric" min="2" max="1000" step="2" value="10" aria-describedby="bj-limit"><small>chips</small></span></label>
