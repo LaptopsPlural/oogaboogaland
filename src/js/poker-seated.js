@@ -354,7 +354,7 @@
         // (the visitor's own row says what they hold as it stands, the line the big cards under the rail carried)
         const holding = j === seat && !p.folded && railSeen === 3 && lines.handName || "";
         const note = drawing ? (j === drawWinner ? "High card" : "") : winner ? handName || "Winner" : p.folded ? "Folded" : s.result && handName ? handName : allIn ? holding || "All in" : holding || handName || p.lastAction || (j === s.turn ? "Thinking\u2026" : "");
-        const bet = drawing ? "" : winner ? "+" + money(s.result.awards[j]) : p.roundBet ? money(p.roundBet) : "";
+        const bet = drawing ? "" : winner ? "+" + money(BL.pokerRules.won(s.result, j)) : p.roundBet ? money(p.roundBet) : "";
         const turnNow = !drawing && j === s.turn && !s.result, stack = drawing ? p.stack + p.roundBet : p.stack;
         const key = pos + "|" + name + "|" + note + "|" + bet + "|" + money(stack) + "|" + turnNow + (p.folded || broke) + allIn + winner + (j === seat);
         if (key !== row.key) {
@@ -575,14 +575,14 @@
     const resultLines = (s, seat) => {
       const r = s.result, won = [], pots = r.pots.filter(pot => !pot.refund);
       for (let j = 0; j < r.awards.length; j++) if (r.awards[j] && pots.some(pot => pot.winners.includes(j))) won.push(j);
-      won.sort((a, b) => r.awards[b] - r.awards[a]);
+      won.sort((a, b) => BL.pokerRules.won(r, b) - BL.pokerRules.won(r, a));
       const name = j => j === seat ? "You" : r.names[j] || "Seat " + (j + 1);
       let total = 0; for (const pot of pots) total += pot.amount;
       const showsAll = won.length > 0 && (r.revealed || won.every(j => s.seats[j] && s.seats[j].shown)) && won.every(j => s.seats[j] && s.seats[j].cards.length === 2 && s.seats[j].cards.every(Number.isInteger));
       const full = showsAll && s.board.length === 5 && s.board.every(Number.isInteger);
       const handOf = j => BL.pokerRules.evaluate(s.seats[j].cards.concat(s.board)).name;
       if (won.length <= 1) {
-        titleText = !won.length ? "Hand complete" : name(won[0]) + (won[0] === seat ? " win " : " wins ") + money(r.awards[won[0]]);
+        titleText = !won.length ? "Hand complete" : name(won[0]) + (won[0] === seat ? " win " : " wins ") + money(BL.pokerRules.won(r, won[0]));
         // A lone winner who did not show: their two cards face down over the board as far as it was dealt.
         const dealt = s.board.every(Number.isInteger);
         // Shown by their player after a win by folds, the hand is named once there are five cards to make it of.

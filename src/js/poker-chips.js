@@ -332,7 +332,7 @@
   // (POTS x SEATS) and returns the number of piles.
   const settleInto = (s, cur, out, award) => {
     out.fill(0); award.fill(0);
-    const res = s.result, refund = res.pots.length === 1 && !res.revealed ? res.pots[0].winners[0] : -1, unit = R.chipOf(s.blinds ? s.blinds[0] : R.SMALL);
+    const res = s.result, refund = !res.revealed ? res.pots[0].winners[0] : -1, unit = R.chipOf(s.blinds ? s.blinds[0] : R.SMALL);
     let piles = 0, last = null;
     for (let j = 0; j < SEATS; j++) if (s.seats[j]) out[j] = s.seats[j].stack - res.awards[j];
     for (let p = 0; p < res.pots.length; p++) {
@@ -349,7 +349,7 @@
       for (let n = 0; n < winners.length; n++) { const odd = left < unit ? left : unit; left -= odd; award[k * SEATS + winners[n]] += share + odd; }
     }
     if (refund >= 0) {
-      const keep = Math.min(cur[BET + refund], res.awards[refund]);
+      const keep = Math.max(0, Math.min(cur[BET + refund], res.awards[refund]) - out[BET + refund]);
       out[BET + refund] += keep; out[POT] -= keep; award[refund] -= keep;
     }
     return piles;

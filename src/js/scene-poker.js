@@ -1887,8 +1887,7 @@
       if (!session.live && i === seatTable) keepChips(t);
       if(was && !was.result && was.hand===s.hand){
         // Awards include uncalled bets returned to their owner. Rank only play chips won.
-        const won=s.result.awards.slice();
-        for(const pot of s.result.pots)if(pot.refund)won[pot.winners[0]]-=pot.amount;
+        const won=s.result.awards.map((_,j)=>BL.pokerRules.won(s.result,j));
         won.forEach((amount,j)=>{
           const seat=was.seats[j];
           if(amount<100 || !seat || seat.bot)return;

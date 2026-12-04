@@ -41101,7 +41101,7 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       if (!P.session.paused) P.action("pause");
       const before = rows(), LONG = ${JSON.stringify(POKER_LONG_NAMES)}, names = [], seats = [], awards = [];
       for (let i = 0; i < 9; i++) { names.push((LONG[i % 3] + i).slice(-32)); seats.push({ name: names[i], cards: [] }); awards.push(1000 + i * 37); }
-      const text = BL.pokerHud.resultText({ seats, board: [], result: { revealed: false, names, awards, pots: [{ refund: false, winners: [0, 1, 2, 3, 4, 5, 6, 7, 8] }, { refund: false, winners: [3, 4, 5] }, { refund: true, winners: [8] }] } });
+      const text = BL.pokerHud.resultText({ seats, board: [], result: { revealed: false, names, awards, pots: [{ refund: false, winners: [0, 1, 2, 3, 4, 5, 6, 7, 8] }, { refund: false, winners: [3, 4, 5] }, { refund: true, winners: [8], amount: 0 }] } });
       r.hidden = false; r.textContent = text; r.style.fontSize = ${zoom ? '"200%"' : '""'}; r.scrollTop = 0;
       const b = r.getBoundingClientRect(), cb = c.getBoundingClientRect(), x = b.left + b.width / 2;
       const covered = [b.top + 3, b.top + b.height / 2, b.bottom - 3].filter(y => { const hit = document.elementFromPoint(x, y); return !hit || !r.contains(hit); }).length;
@@ -45054,7 +45054,16 @@ const pokerChecks = (BL) => {
   record("poker pots: unequal all-ins split main and side pots, folded chips remain and rake is zero", paid.awards.join() === [200, 150, 200, ...new Array(R.SEATS - 3).fill(0)].join() && paid.pots.reduce((n, p) => n + p.amount, 0) === 550, JSON.stringify(paid));
   seats[3].totalBet = 100;
   const refund = R.settle(seats, board, 0);
-  record("poker pots: uncalled excess is refunded", refund.awards[2] === 100 && refund.pots.at(-1).refund && refund.pots.at(-1).amount === 100);
+  // Regression: a bet nobody called counted as winnings, most of all when everyone folded to it.
+  const steal = R.create();
+  for (const id of ["a", "b", "c"]) steal.join(id, id);
+  steal.start();
+  const thief = steal.snapshot(null).seats[steal.snapshot(null).turn].id;
+  steal.act(thief, "raise", 500);
+  while (steal.playing) steal.act(steal.snapshot(null).seats[steal.snapshot(null).turn].id, "fold");
+  const stolen = steal.snapshot(null), at = stolen.seats.findIndex(s => s && s.id === thief);
+  record("poker pots: uncalled excess is refunded, and is no part of what was won", refund.awards[2] === 100 && refund.pots.at(-1).refund && refund.pots.at(-1).amount === 100 && R.won(refund, 2) === 0
+    && stolen.result.awards[at] === 515 && R.won(stolen.result, at) === 25 && stolen.seats[at].stack === R.BUY_IN + 15 && stolen.history.some(line => line.endsWith("+25")), JSON.stringify(stolen.result));
   const tieSeats = new Array(R.SEATS).fill(null);
   for (let i = 0; i < 3; i++) tieSeats[i] = { cards: cards(hands[i]), totalBet: 1, inHand: true, folded: i === 1 };
   const tie = R.settle(tieSeats, cards("Ts Js Qs Ks As"), 0);

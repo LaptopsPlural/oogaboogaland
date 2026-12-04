@@ -79,7 +79,7 @@
       if (!s.result.awards[i]) continue;
       const p = s.seats[i], won = s.result.pots.some(pot => !pot.refund && pot.winners.includes(i));
       const rank = won && s.result.revealed && p?.cards.length === 2 && p.cards.every(Number.isInteger) ? R.evaluate(p.cards.concat(s.board)).name : "";
-      lines.push(`${s.result.names[i] || `Seat ${i + 1}`} ${won ? "collects" : "receives back"} ${chips(s.result.awards[i])}${rank ? ` · ${rank}` : ""}`);
+      lines.push(`${s.result.names[i] || `Seat ${i + 1}`} ${won ? "collects" : "receives back"} ${chips(won ? R.won(s.result, i) : s.result.awards[i])}${rank ? ` · ${rank}` : ""}`);
     }
     return lines.join(" / ");
   };
@@ -593,8 +593,9 @@
       by("floor-turn").textContent = pendingStand ? "Leaving when the live hand settles" : blocked ? live?.connection === "failed" ? "Reconnect to recover your seat" : "Waiting for the table to confirm…" : legal ? "Your turn — return to act" : own?.folded ? "You folded · the hand continues" : own?.stack === 0 && own.inHand ? "All in · waiting for the result" : idle ? "Ready for the next hand" : "Your seat is waiting for you";
       el.dataset.yourTurn = String(!!legal && !paused && !pendingStand && !blocked);
       by("pot-label").textContent = s.result ? "LAST POT" : "TOTAL POT";
-      by("pot").textContent = money(s.result ? s.lastPot : s.pot);
-      potChips(s.result ? s.lastPot : s.pot, chipScratch);
+      const pot = s.result ? s.result.pots.reduce((n, p) => p.refund ? n : n + p.amount, 0) : s.pot;
+      by("pot").textContent = money(pot);
+      potChips(pot, chipScratch);
       for (let i = 0; i < 3; i++) {
         if (chipScratch[i] === chipHeights[i]) continue;
         chipHeights[i] = chipScratch[i];
@@ -625,7 +626,7 @@
         node.name.textContent = p ? p.name + (p.claimed ? " \u2192 " + p.claimed : "") : "Open seat";
         node.name.title = p ? p.name + (p.claimed ? " · Seat claimed by " + p.claimed : p.bot ? " · Computer opponent" : "") : "Open seat";
         node.stack.textContent = p ? money(p.stack) : idle && !viewer ? "Sit here" : "Open";
-        node.last.textContent = !p ? "" : winner ? `Won ${money(s.result.awards[i])}` : p.folded ? "Folded" : p.inHand && !p.stack ? "All in" : p.lastAction || (i === s.turn ? "Thinking" : "");
+        node.last.textContent = !p ? "" : winner ? `Won ${money(R.won(s.result, i))}` : p.folded ? "Folded" : p.inHand && !p.stack ? "All in" : p.lastAction || (i === s.turn ? "Thinking" : "");
         node.badge.textContent = p && s.hand && i === s.dealer ? "D" : "";
         node.badge.hidden = !node.badge.textContent;
         const npc = npcAt ? npcAt(index, i) : 0;
@@ -708,7 +709,7 @@
       by("turn-help").textContent = blocked ? live?.connection === "failed" ? "Reconnect to recover your seat on this device." : "Your next action unlocks when the table confirms this one." : legal ? legal.check ? "Checking keeps you in the hand for free." : "Call to match the bet, choose a raise, or fold this hand." : pendingStand ? "Your seat releases when this hand ends." : idle ? !own ? "Take any open seat. Everyone starts with " + chips(fill) + " free chips." : s.seats.filter(p => p && p.stack > 0).length < 2 ? live?.serverDeals ? "The dealer waits for another player to sit down." : live ? "One more player is needed. Anyone seated can deal." : "Add opponents, then deal when you’re ready." : live?.serverDeals ? "The next hand deals shortly." : "Deal when the table is ready. Nobody owns the table." : own?.folded ? "You can watch or walk. Live players must stay connected." : !own ? "Watch this hand. Seats open when it finishes." : "Stay connected. You’ll be told when it’s your turn.";
       by("result").hidden = !s.result; by("result").textContent = resultText(s);
       by("result-summary").hidden = !s.result;
-      by("result-summary").textContent = !s.result ? "" : s.result.pots.some(pot => !pot.refund && pot.winners.includes(ownIndex)) ? `You collect ${chips(s.result.awards[ownIndex])}` : "Hand complete";
+      by("result-summary").textContent = !s.result ? "" : s.result.pots.some(pot => !pot.refund && pot.winners.includes(ownIndex)) ? `You collect ${chips(R.won(s.result, ownIndex))}` : "Hand complete";
       const log = s.history.slice(-8).join("\n") || "The gorilla is ready. Take a seat to begin.";
       if (log !== lastLog) { by("log").textContent = log; by("log").scrollTop = by("log").scrollHeight; lastLog = log; }
       const historyKey = `${index}:${recorded[index]}`;

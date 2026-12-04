@@ -186,6 +186,12 @@
     }
     return { awards, pots };
   };
+  // What a seat won of a hand's pots: its award but for an uncalled bet returned to it.
+  const won = (result, seat) => {
+    let n = result.awards[seat];
+    for (const pot of result.pots) if (pot.refund && pot.winners[0] === seat) n -= pot.amount;
+    return n;
+  };
   const create = (sealed = false, initial = null, racks = false, drawButton = false) => {
     const seats = new Array(SEATS).fill(null);
     let deck = [], cursor = 0, board = [], phase = "waiting", turn = -1, dealer = -1;
@@ -243,13 +249,17 @@
       sequence.push(PLAY.RESULT, contenders().length > 1 ? 1 : 0, 0);
       if (contenders().length === 1) {
         const winner = seats.indexOf(contenders()[0]), awards = new Array(SEATS).fill(0); awards[winner] = lastPot;
-        result = { awards, pots: [{ amount: lastPot, winners: [winner], refund: false }], revealed: false };
+        // What nobody else put in as much as is an uncalled bet, returned as `settle` returns one.
+        const live = s => s.totalBet - (s.dead || 0), uncalled = Math.max(0, live(seats[winner]) - Math.max(0, ...seats.concat(gone).filter(s => s && s !== seats[winner]).map(live)));
+        const pots = [{ amount: lastPot - uncalled, winners: [winner], refund: false }];
+        if (uncalled) pots.push({ amount: uncalled, winners: [winner], refund: true });
+        result = { awards, pots, revealed: false };
       } else result = { ...settle(sealed ? seats.map(s => s && ({ ...s, cards: s.cards.map(c => known.get(c)) })) : seats.concat(gone), sealed ? board.map(c => known.get(c)) : board, dealer, chipOf(small)), revealed: true };
       result.names = seats.map(s => s?.name || null);
       result.awards.forEach((amount, i) => { if (seats[i]) seats[i].stack += amount; });
       for (const s of seats) if (s) { s.roundBet = s.totalBet = s.dead = 0; if (s.state === "waiting") s.state = planned(s); }
       gone = []; phase = "showdown"; turn = -1;
-      log(result.awards.map((n, i) => n ? `${seats[i].name} +${n}` : "").filter(Boolean).join(" · "));
+      log(result.awards.map((_, i) => won(result, i) ? `${seats[i].name} +${won(result, i)}` : "").filter(Boolean).join(" · "));
     };
     const street = () => {
       if (phase === "river") { finish(); return; }
@@ -809,6 +819,6 @@
     return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
-  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, STYLE_STACKS, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
+  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, STYLE_STACKS, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle, won,
     create: ({ racks = false, draw = false } = {}) => create(false, null, racks, draw), createSealed: initial => create(true, initial), botDecide, botAction, botStyle: styleOf, cardName, chen, equity, strength };
 })();
