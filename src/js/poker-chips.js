@@ -36,7 +36,7 @@
   // No stack stands more than TALL chips high, nor a bet's one pile more than HEAP.
   // Chips that would are changed into bigger ones (`shorten`). A seat's stacks are filled to about FULL chips each, and
   // hold LEAST chips between them whenever their value comes to that many of the table's smallest chip (`fill`).
-  const TALL = 16, HEAP = 20, FULL = 8, LEAST = 10;
+  const TALL = 16, HEAP = 20, FULL = 8, LEAST = 10, UNEVEN = 11;
   // The edge spots are SPOT_D deep and set into the rim, their outer corners at CHIP_R, so a chip drawn is CHIP_R round
   // and columns ZONES.styles stands 2 * CHIP_R apart touch, whichever way they are turned, and never cut into each other.
   const SPOT_D = 0.003;
@@ -159,19 +159,18 @@
   // Value `v` composed for three stacks or more, so that each can be one colour and none stands far over the rest: of
   // every run of colours and every size of its lower ones, the one whose stacks come out nearest alike and nearest FULL
   // high, no colour at or under the bet step `step` brought in for show, nor any under the table's smallest chip `least`.
-  // Past one stack of 10Ks, every 100K that leaves chips to stack is a plaque. Returns which run and size that is, or -1 for none; `last`, the one the
-  // seat had, is kept until another is KEEP better, so a bet changes few of the chips left.
-  const TRY = new Int32Array(N), SIZES = [4, 6, 8, 12, 16, 24], VARIED = 4, KEEP = 7, APART = 5;
-  const sort = (v, stacks, step, least, out, last = -1) => {
+  // Past one stack of 10Ks, every 100K that leaves chips to stack is a plaque. False when nothing fits.
+  const TRY = new Int32Array(N), SIZES = [4, 6, 8, 12, 16, 24], VARIED = 4, APART = 5;
+  const sort = (v, stacks, step, least, out) => {
     const big = DENOMS[PLAQUE], plaques = v <= TALL * TOP ? 0 : Math.floor(v / big) - (v % big < TOP ? 1 : 0), value = v - plaques * big;
-    let need = 0, best = Infinity, which = -1;
+    let need = 0, best = Infinity;
     while (need < PLAQUE - 1 && value % DENOMS[need + 1] === 0) need++;
     out.fill(0);
     for (let lo = 0; value && lo <= need; lo++) {
       if (lo < need && DENOMS[lo] < least) continue;
       for (let hi = lo; hi < PLAQUE && DENOMS[hi] <= value; hi++) for (let i = 0; i < SIZES.length; i++) {
-        const size = SIZES[i], id = (lo * N + hi) * SIZES.length + i;
-        let r = value, total = 0, cost = id === last ? -KEEP : 0;
+        const size = SIZES[i];
+        let r = value, total = 0, cost = 0;
         TRY.fill(0);
         for (let d = lo; d < hi; d++) {
           const up = DENOMS[d + 1], ratio = up / DENOMS[d], left = (r % up) / DENOMS[d], more = Math.max(0, Math.min(Math.round((size - left) / ratio), Math.floor(r / up)));
@@ -187,17 +186,53 @@
         for (let d = GROUPS.from[GROUPS.n - 1] + 1; d < PLAQUE; d++) if (TRY[d]) cost += 3;
         // (a few colours look better than one)
         cost += 25 * GROUPS.eased + 3 * Math.max(0, Math.min(VARIED, stacks) - GROUPS.n) + high - low + 3 * Math.max(0, high - low - APART) + Math.abs(total / stacks - FULL) + (sum > stacks || high > TALL ? 200 : 0) + (total < LEAST ? 100 + LEAST - total : 0);
-        if (cost < best - 1e-9) { best = cost; which = id; out.set(TRY); }
+        if (cost < best - 1e-9) { best = cost; out.set(TRY); }
       }
     }
     out[PLAQUE] = plaques;
-    return which;
+    return best < Infinity;
   };
 
   // A seat's stacks stand at its style's columns (pokerModels.ZONES.styles). COLUMNS[n] is n stacks' columns.
   const Z = P.ZONES, COLUMNS = [];
   R.STYLE_STACKS.forEach((n, style) => { COLUMNS[n] = Z.styles[style]; });
   const ROOM = 32;
+
+  // Where a seat's winnings lie until they are stacked: the open felt round its `sort` zone, HEAP_G a place, as [x, z] pairs
+  // from the middle of it out, worked out once. A chip there is clear of every other zone and of the other seats' winnings.
+  const HEAP_R = 0.36, HEAP_G = 0.02;
+  let heapSpots = null;
+  const HEAPS = () => heapSpots || (heapSpots = (() => {
+    const blocks = [Z.board, Z.pot, Z.deck, Z.burn];
+    for (const st of Z.seats) blocks.push(st.cards, st.stack, st.bet, st.button, st.allIn[1], st.plaque);
+    const side = Math.ceil(HEAP_R / HEAP_G), wide = 2 * side + 1;
+    return Z.seats.map((st, j) => {
+      const { x: ox, z: oz } = st.sort, open = new Uint8Array(wide * wide), seen = new Uint8Array(wide * wide), room = EDGE + 0.004;
+      const clear = (x, z) => {
+        if ((x / (P.FELT_A - Z.edge - CHIP_R)) ** 2 + (z / (P.FELT_B - Z.edge - CHIP_R)) ** 2 > 1) return false;
+        for (const q of blocks) {
+          const dx = x - q.x, dz = z - q.z, c = Math.cos(q.yaw), n = Math.sin(q.yaw);
+          if (Math.hypot(Math.max(0, Math.abs(dx * c - dz * n) - q.hw), Math.max(0, Math.abs(dx * n + dz * c) - q.hd)) < room) return false;
+        }
+        return Z.seats.every((o, k) => k === j || (Math.hypot(x - o.sort.x, z - o.sort.z) ** 2 - Math.hypot(x - ox, z - oz) ** 2) / (2 * Math.hypot(o.sort.x - ox, o.sort.z - oz)) >= room);
+      };
+      for (let a = -side; a <= side; a++) for (let b = -side; b <= side; b++) if (Math.hypot(a, b) <= side && clear(ox + a * HEAP_G, oz + b * HEAP_G)) open[(a + side) * wide + b + side] = 1;
+      // Only the felt that joins up with the middle of the zone.
+      const next = [side * wide + side], spots = [];
+      seen[next[0]] = 1;
+      while (next.length) {
+        const at = next.pop();
+        if (!open[at]) continue;
+        const a = Math.floor(at / wide), b = at % wide;
+        spots.push([ox + (a - side) * HEAP_G, oz + (b - side) * HEAP_G]);
+        for (const [u, v] of [[a - 1, b], [a + 1, b], [a, b - 1], [a, b + 1]]) if (u >= 0 && v >= 0 && u < wide && v < wide && !seen[u * wide + v]) { seen[u * wide + v] = 1; next.push(u * wide + v); }
+      }
+      let mx = 0, mz = 0;
+      for (const [x, z] of spots) { mx += x / spots.length; mz += z / spots.length; }
+      spots.sort((a, b) => Math.hypot(a[0] - mx, a[1] - mz) - Math.hypot(b[0] - mx, b[1] - mz));
+      return Float32Array.from(spots.flat());
+    });
+  })());
 
   // Chip geometry: one cached mesh per colour, so each colour is one draw call. Built at room size; lite (Canvas 2D)
   // drops the spots and uses fewer sides.
@@ -361,8 +396,8 @@
   // PUSH_OUT of that tell, and a sweep it sets off waits for it. Awards go one after another, AWARD_FROM after the hold,
   // each for AWARD_TIME, all within AWARD_ALL, so one dealer can push each in its turn.
   const PUSH = 0, SWEEP = 1, SPLIT = 2, AWARD = 3, BACK = 4, OTHER = 5;
-  const ROUTE = [[0, 0.03, 0.38, 0.02], [0.55, 0.012, 0.55, 0.04], [0.2, 0.004, 0.45, 0.03], [0.1, 0.008, 0.85, 0.05], [0.2, 0.03, 0.45, 0.03], [0.1, 0.01, 0.5, 0.04]];
-  const LEND = 10, SETTLE_HOLD = 1.25, SORT_LIFT = 0.08, SWEEP_SPREAD = 0.25, PUSH_IN = 0.15, PUSH_OUT = 0.85, AWARD_FROM = 0.1, AWARD_TIME = 0.85, AWARD_ALL = 3;
+  const ROUTE = [[0, 0.03, 0.38, 0.02], [0.55, 0.012, 0.55, 0.04], [0.2, 0.004, 0.45, 0.03], [0.1, 0.008, 0.85, 0.015], [0.2, 0.03, 0.45, 0.03], [0.1, 0.01, 0.5, 0.04]];
+  const LEND = 10, SETTLE_HOLD = 1.25, SORT_LIFT = 0.06, SORT_FLY = 0.42, SORT_REST = 0.25, SORT_MOST = 5, SWEEP_TIME = 0.9, SWEEP_SPREAD = 0.25, PUSH_IN = 0.15, PUSH_OUT = 0.85, AWARD_FROM = 0.1, AWARD_TIME = 0.85, AWARD_ALL = 3;
   const REST = 1, MOVE = 2, SHRINK = 3, GROW = 4, FLIP = 5;
   // The one place the dealer's own gesture starts (poker-deal.js, #955), as the chips it moves do and for as long as they
   // move: "sweep" of the bets into the pot (seat -1, the pot's middle) or "push" of an award to seat `seat` (its winnings
@@ -372,7 +407,7 @@
   // One table's chips. `root` is the table group the pool hangs from (table-local positions).
   // `deal`, the table's dealer (poker-deal.js) where it has one: a hand's awards wait until it shows the result.
   const createTable = (index, root, geos, deal) => {
-    const holder = S.createNode(); S.addChild(root, holder);
+    const holder = S.createNode(), heaps = HEAPS(); S.addChild(root, holder);
     const nodes = new Array(CAP), den = new Int8Array(CAP), bucket = new Int16Array(CAP).fill(-1), mode = new Uint8Array(CAP), sorted = new Uint8Array(CAP);
     // Chips in a sitter's hand (`lend`): seat + 1, else 0. They stay in their stack's bucket, at rest, out of its columns.
     const held = new Uint8Array(CAP);
@@ -392,10 +427,11 @@
     const cnt = new Int32Array(BUCKETS * N), want = new Int32Array(BUCKETS * N), amount = new Int32Array(BUCKETS), delta = new Int32Array(BUCKETS);
     // Chips by bucket (`list`, from `first[b]` for `size[b]`, each in arrival order), rebuilt by `gather`.
     const list = new Int16Array(CAP), first = new Int32Array(BUCKETS + 1), size = new Int32Array(BUCKETS), heap = new Int32Array(BUCKETS);
-    // The run of colours and size each seat's stacks were last sorted to (`sort`).
-    const mix = new Int16Array(SEATS).fill(-1);
-    const style = new Uint8Array(SEATS), loose = new Int32Array(SEATS), sortAt = new Float64Array(SEATS), sortGap = new Float32Array(SEATS), sortLast = new Float64Array(SEATS).fill(-1e9);
-    const flows = new Int32Array(3 * 96), comp = new Int32Array(N), gotLoose = new Uint8Array(SEATS), pile = new Int16Array(CAP);
+    // Each seat's stacks as they stand: how many (`cols`), each one's colour (`tag`, of MOST a seat) and the style they were
+    // laid out for (`laid`); `tidy` says the seat's next layout sorts them afresh.
+    const cols = new Uint8Array(SEATS), tag = new Int8Array(SEATS * MOST).fill(-1), laid = new Int8Array(SEATS).fill(-1), tidy = new Uint8Array(SEATS).fill(1), up = new Int32Array(MOST), tags = new Int8Array(MOST), stackOf = new Int32Array(MOST * N);
+    const style = new Uint8Array(SEATS), loose = new Int32Array(SEATS), sortAt = new Float64Array(SEATS), sortGap = new Float32Array(SEATS), sortFrom = new Float64Array(SEATS).fill(-1), sortEnd = new Int32Array(SEATS);
+    const flows = new Int32Array(3 * 96), comp = new Int32Array(N), change = new Int32Array(N), gotLoose = new Int32Array(SEATS), pile = new Int16Array(CAP);
     const stageAmount = new Int32Array(BUCKETS), stageAward = new Int32Array(POTS * SEATS), amounts = new Int32Array(BUCKETS);
     const colCount = new Int32Array(N), colSeen = new Int32Array(N), slotDen = new Int8Array(MOST * ROOM), slotChip = new Int16Array(MOST * ROOM);
     let nearN = 0;
@@ -462,7 +498,7 @@
       const src = bucket[c];
       cnt[src * N + den[c]]--; cnt[dst * N + den[c]]++; bucket[c] = dst;
       sorted[c] = dst < BET && r === AWARD && den[c] !== PLAQUE ? 0 : 1;
-      if (!sorted[c]) gotLoose[dst] = 1;
+      if (!sorted[c]) gotLoose[dst] += DENOMS[den[c]];
       ord[c] = ++seq; place[c] = -1;
       if (snap) return;
       const k = ROUTE[r];
@@ -506,7 +542,7 @@
       const n = DENOMS[d] / DENOMS[d - 1], c = pick(b, d, false);
       if (freeN < SPARE + n) return false;
       if (mode[c] === FLIP || mode[c] === GROW) { mode[c] = REST; busy--; arrive(c); }
-      den[c] = d - 1; nodes[c].geometry = geos[d - 1];
+      den[c] = d - 1; nodes[c].geometry = geos[d - 1]; if (b < BET && sorted[c]) place[c] = -1;
       cnt[b * N + d]--; cnt[b * N + d - 1] += n;
       for (let i = 1; i < n; i++) {
         const e = take(), y = i * STEP;
@@ -531,6 +567,8 @@
       const r = routeOf(src, dst), all = at >= 0 || r === SWEEP || r === PUSH;
       movedN = 0;
       let n = 0;
+      // A stack gives exactly the chips it means to (`stay`), whatever the bet makes of them.
+      if (src < BET) for (let d = N - 1; d >= 0; d--) while (DENOMS[d] <= v && count(src, d) > want[src * N + d]) { move(pick(src, d, true), dst, r, n++, snap); v -= DENOMS[d]; }
       for (let pass = 0; pass < (all ? 3 : 2) && v > 0; pass++) for (let d = N - 1; d >= 0 && v > 0; d--) {
         while (DENOMS[d] <= v && (pass > 1 || count(dst, d) < want[dst * N + d]) && count(src, d) > (pass ? 0 : want[src * N + d])) {
           const c = pick(src, d, src < BET);
@@ -551,20 +589,23 @@
     // A surplus chip still flying to bucket b finishes its flight, over the middle of where it was going, and shrinks there.
     const leave = (c, b) => {
       const q = b >= POT ? Z.pot : b >= BET ? Z.seats[b - BET].bet : sorted[c] ? Z.seats[b].stack : Z.seats[b].sort;
-      bucket[c] = -2; qx[c] = q.x; qy[c] = FELT + c % 8 * STEP; qz[c] = q.z; qw[c] = pw[c]; qa[c] = qk[c] = 0;
+      bucket[c] = -2; qx[c] = q.x; qy[c] = FELT + c % 8 * STEP; qz[c] = q.z;
+      // (one of a winner's lies spread out with the rest of the pile)
+      if (b < BET && !sorted[c]) { const h = heaps[b], k = Math.floor(random() * Math.min(h.length / 2, 200)) * 2; qx[c] = h[k]; qz[c] = h[k + 1]; qy[c] = FELT + c % 3 * STEP; }
+      qw[c] = pw[c]; qa[c] = qk[c] = 0;
     };
     // Change in place: in each bucket a surplus chip turns over into a colour the bucket lacks, the rest of the surplus
     // shrinks away, and only then does what is still missing grow.
     const exchange = snap => {
       for (let b = 0; b < BUCKETS; b++) for (let d = 0; d < N; d++) {
         while (count(b, d) > want[b * N + d]) {
-          let c = pick(b, d, false), e = -1;
+          let c = pick(b, d, b < BET), e = -1;
           for (let k = 0; k < N; k++) if (count(b, k) < want[b * N + k]) { e = k; break; }
           cnt[b * N + d]--;
           // A chip in the sitter's hand stays there: it takes another's colour, and that one goes.
           if (e < 0 && held[c]) for (let x = 0; x < CAP; x++) if (bucket[x] === b && !held[x] && den[x] !== PLAQUE) { den[c] = den[x]; nodes[c].geometry = geos[den[c]]; c = x; break; }
           if (e >= 0) {
-            cnt[b * N + e]++; den[c] = e;
+            cnt[b * N + e]++; den[c] = e; if (b < BET && sorted[c]) place[c] = -1;
             if (snap || mode[c] === GROW || held[c]) nodes[c].geometry = geos[e];
             else if (mode[c] === REST) { busy++; mode[c] = FLIP; t0[c] = clock; d2[c] = 0.28; }
           } else if (snap) release(c);
@@ -572,11 +613,15 @@
           else { if (mode[c] === REST) busy++; mode[c] = SHRINK; held[c] = 0; bucket[c] = -2; t0[c] = clock; d2[c] = 0.25; }
         }
       }
-      for (let b = 0; b < BUCKETS; b++) for (let d = 0; d < N; d++) {
-        while (count(b, d) < want[b * N + d]) {
+      for (let b = 0; b < BUCKETS; b++) {
+        // A winner's change lies in its winnings pile only as far as that is worth what was won; the rest stands in its stacks.
+        let short = b < BET ? gotLoose[b] : 0;
+        if (short) for (let c = 0; c < CAP; c++) if (bucket[c] === b && !sorted[c]) short -= DENOMS[den[c]];
+        for (let d = 0; d < N; d++) while (count(b, d) < want[b * N + d]) {
           const c = take();
           den[c] = d; bucket[c] = b; cnt[b * N + d]++; ord[c] = ++seq; place[c] = -1; nodes[c].geometry = geos[d]; nodes[c].visible = true;
-          sorted[c] = b < BET && gotLoose[b] && d !== PLAQUE ? 0 : 1;
+          sorted[c] = b < BET && d !== PLAQUE && short >= DENOMS[d] ? 0 : 1;
+          if (!sorted[c]) short -= DENOMS[d];
           pw[c] = qw[c] = random() * Math.PI * 2;
           if (snap) mode[c] = REST;
           else { mode[c] = GROW; busy++; t0[c] = clock + 0.15; d2[c] = 0.25; write(c, 0, 0); }
@@ -601,45 +646,82 @@
     const target = (c, x, y, z, w, a, k) => {
       const moved = Math.abs(qx[c] - x) + Math.abs(qy[c] - y) + Math.abs(qz[c] - z) > 1e-5;
       qx[c] = x; qy[c] = y; qz[c] = z; qw[c] = w; qa[c] = a; qk[c] = k;
-      if (moved && mode[c] === REST && !snapping) fly(c, 0, 0.22, 0);
+      if (!moved || snapping) return;
+      if (mode[c] === REST) fly(c, 0, 0.22, 0);
+      // One already on its way to a stack turns toward its new place from where it is.
+      else if (mode[c] === MOVE && bucket[c] < BET && bucket[c] >= 0 && sorted[c] && !via[c] && clock > t0[c]) fly(c, 0, Math.max(0.12, t0[c] + d2[c] - clock), 0);
     };
-    // Seat j's stack: its chips, low colours first, in its style's stacks (`arrange`). A chip keeps its place (`place`) while its colour is still wanted there, so few move as the stack
-    // changes. Then its winnings pile.
+    // The stack of seat j a chip of colour d goes on, by the stacks' heights `up`: the shortest of its colour, else an empty
+    // one, else the front one the highest colours share; with one or two stacks, which mix colours, the shortest.
+    const stackFor = (j, d) => {
+      const n = cols[j], t = j * MOST, mixed = R.STYLE_STACKS[style[j]] < 3;
+      let own = -1, open = -1, top = -1, short = 0, highest = true;
+      for (let s = 0; s < n; s++) if (up[s] && tag[t + s] > d) highest = false;
+      for (let s = 0; s < n; s++) {
+        if (up[s] < up[short]) short = s;
+        if (tag[t + s] === d && up[s] < TALL && (own < 0 || up[s] < up[own])) own = s;
+        if (!up[s] && (open < 0 || highest)) open = s;
+        if (up[s] && up[s] < TALL && (top < 0 || tag[t + s] >= tag[t + top])) top = s;
+      }
+      if (mixed) return short;
+      if (own >= 0) return own;
+      if (open >= 0) { tag[t + open] = d; return open; }
+      return top >= 0 ? top : short;
+    };
+    // Seat j's stack. Chips stay in the stack they stand in, in their order, and a new one goes on top of the one it belongs
+    // on, so nothing else moves as chips come and go. Only when the stacks are due a tidying (`tidy`) are they sorted afresh
+    // (`arrange`): low colours first, laid out for the winnings still to come too. Then its winnings pile.
     const stackLayout = j => {
-      const q = Z.seats[j].stack, a = first[j], n = size[j], heap = Z.seats[j].plaque;
+      const q = Z.seats[j].stack, a = first[j], n = size[j], heap = Z.seats[j].plaque, t = j * MOST;
       let plaques = 0;
-      colCount.fill(0);
-      for (let i = a; i < a + n; i++) { const c = list[i]; if (sorted[c] && den[c] !== PLAQUE) colCount[den[c]]++; }
-      const stacks = arrange(colCount, R.STYLE_STACKS[style[j]]), at = COLUMNS[Math.max(stacks, R.STYLE_STACKS[style[j]])];
-      // Each place's colour, or -1: stack s's are from s * ROOM up.
-      slotDen.fill(-1);
-      for (let g = 0, s = 0; g < GROUPS.n; g++) {
-        const tall = GROUPS.tall[g], cols = GROUPS.cols[g], even = Math.floor(tall / cols);
-        // (past two stacks, two of one colour differ by a chip or two, as a player's do)
-        const lean = R.STYLE_STACKS[style[j]] < 3 || cols < 2 || even < 4 || even + 2 > TALL ? 0 : (j + g) % 2 ? -1 : 1;
-        for (let k = 0, d = GROUPS.from[g]; k < cols; k++, s++) for (let up = 0, h = even + (k < tall % cols ? 1 : 0) + (k === 0 ? lean : k === 1 ? -lean : 0); up < h; up++) {
-          while (!colCount[d]) d++;
-          colCount[d]--; slotDen[s * ROOM + up] = d;
-        }
-      }
       slotChip.fill(-1);
-      for (let i = a; i < a + n; i++) {
-        const c = list[i], k = -2 - place[c];
-        if (!sorted[c] || den[c] === PLAQUE) continue;
-        if (k >= 0 && slotDen[k] === den[c] && slotChip[k] < 0) slotChip[k] = c; else place[c] = -1;
+      if (tidy[j]) {
+        colCount.fill(0); slotDen.fill(-1);
+        for (let i = a; i < a + n; i++) { const c = list[i]; if (den[c] !== PLAQUE) colCount[den[c]]++; }
+        const chosen = R.STYLE_STACKS[style[j]];
+        cols[j] = Math.max(arrange(colCount, chosen), chosen); laid[j] = style[j]; tidy[j] = 0;
+        for (let s = 0; s < MOST; s++) tag[t + s] = -1;
+        for (let g = 0, s = 0; g < GROUPS.n; g++) {
+          const tall = GROUPS.tall[g], wide = GROUPS.cols[g], even = Math.floor(tall / wide);
+          // (past two stacks, two of one colour differ by a chip or two, as a player's do)
+          const lean = chosen < 3 || wide < 2 || even < 4 || even + 2 > TALL ? 0 : (j + g) % 2 ? -1 : 1;
+          for (let k = 0, d = GROUPS.from[g]; k < wide; k++, s++) {
+            tag[t + s] = d;
+            for (let at = 0, h = even + (k < tall % wide ? 1 : 0) + (k === 0 ? lean : k === 1 ? -lean : 0); at < h; at++) {
+              while (!colCount[d]) d++;
+              colCount[d]--; slotDen[s * ROOM + at] = d;
+            }
+          }
+        }
+        for (let i = a; i < a + n; i++) {
+          const c = list[i], k = -2 - place[c];
+          if (!sorted[c] || den[c] === PLAQUE) continue;
+          if (k >= 0 && slotDen[k] === den[c] && slotChip[k] < 0) slotChip[k] = c; else place[c] = -1;
+        }
+        colSeen.fill(0);
+        for (let i = a; i < a + n; i++) {
+          const c = list[i], d = den[c]; if (!sorted[c] || d === PLAQUE || place[c] !== -1) continue;
+          let k = colSeen[d];
+          while (slotDen[k] !== d || slotChip[k] >= 0) k++;
+          slotChip[k] = c; colSeen[d] = k + 1;
+        }
+      } else for (let i = a; i < a + n; i++) { const c = list[i]; if (sorted[c] && den[c] !== PLAQUE && place[c] < -1) slotChip[-2 - place[c]] = c; }
+      // Each stack closed up, then the new chips on top.
+      for (let s = 0; s < MOST; s++) {
+        up[s] = 0;
+        for (let k = s * ROOM; k < (s + 1) * ROOM; k++) { const c = slotChip[k]; if (c < 0) continue; slotChip[k] = -1; const to = s * ROOM + up[s]++; slotChip[to] = c; place[c] = -2 - to; }
       }
-      colSeen.fill(0);
       for (let i = a; i < a + n; i++) {
         const c = list[i], d = den[c]; if (!sorted[c]) continue;
         if (d === PLAQUE) { target(c, heap.x, FELT + plaques++ * STEP, heap.z, heap.yaw + Math.PI + ((c * 7) % 5 - 2) * 0.015, 0, 0); continue; }
         if (place[c] !== -1) continue;
-        let k = colSeen[d];
-        while (slotDen[k] !== d || slotChip[k] >= 0) k++;
-        slotChip[k] = c; place[c] = -2 - k; colSeen[d] = k + 1;
+        const s = stackFor(j, d), to = s * ROOM + up[s]++;
+        slotChip[to] = c; place[c] = -2 - to;
       }
       // Chips in the sitter's hand keep their places, those over them standing lower meanwhile.
-      for (let s = 0; s < stacks; s++) for (let up = 0, level = 0; up < ROOM; up++) {
-        const c = slotChip[s * ROOM + up]; if (c < 0 || held[c]) continue;
+      const at = COLUMNS[cols[j]];
+      for (let s = 0; s < cols[j]; s++) for (let k = 0, level = 0; k < up[s]; k++) {
+        const c = slotChip[s * ROOM + k]; if (held[c]) continue;
         target(c, toX(q, at[s].side, at[s].fwd), FELT + level++ * STEP, toZ(q, at[s].side, at[s].fwd), pw[c], 0, 0);
       }
       messy(j, Z.seats[j].sort, 1, 0);
@@ -691,7 +773,9 @@
         for (let i = a, up = 0; i < a + n; i++) if (den[list[i]] === PLAQUE) target(list[i], x, FELT + up++ * STEP, z, q.yaw + Math.PI, 0, 0);
         cu += Math.min(aside, w / 2 - CHIP_R);
       }
-      const spread = CHIP_R * 1.2 * Math.sqrt(b < BET ? loose[b] : n), ru = Math.min(w / 2 - CHIP_R, spread * 1.25), rv = Math.min(q.hd - CHIP_R, spread * 0.85);
+      const spread = CHIP_R * 1.2 * Math.sqrt(n), ru = Math.min(w / 2 - CHIP_R, spread * 1.25), rv = Math.min(q.hd - CHIP_R, spread * 0.85);
+      // Winnings spread over the seat's open felt, wider the more there are.
+      const heapAt = b < BET ? heaps[b] : null, spots = heapAt ? Math.min(heapAt.length / 2, Math.ceil(Math.PI * (CHIP_R * 0.8 / HEAP_G) ** 2 * loose[b])) : 0;
       let m = 0;
       for (let i = a; i < a + n; i++) {
         const c = list[i]; if (b < BET ? sorted[c] : squared && den[c] === PLAQUE) continue;
@@ -699,7 +783,9 @@
           place[c] = key; qw[c] = random() * Math.PI * 2;
           let best = Infinity, bx = 0, bz = 0;
           for (let t = 0; t < SPOT_TRIES; t++) {
-            const f = Math.sqrt(random()), turn = random() * Math.PI * 2, u = cu + ru * f * Math.cos(turn), v = rv * f * Math.sin(turn), x = toX(q, u, v), z = toZ(q, u, v);
+            let f = Math.sqrt(random()), x, z;
+            if (heapAt) { const k = Math.floor(f * f * spots) * 2; x = heapAt[k] + (random() - 0.5) * 0.006; z = heapAt[k + 1] + (random() - 0.5) * 0.006; }
+            else { const turn = random() * Math.PI * 2, u = cu + ru * f * Math.cos(turn), v = rv * f * Math.sin(turn); x = toX(q, u, v); z = toZ(q, u, v); }
             let high = FELT;
             for (let e = 0; e < m; e++) { const o = pile[e], dx = qx[o] - x, dz = qz[o] - z; if (dx * dx + dz * dz < 4 * CHIP_R * CHIP_R && qy[o] + CHIP_H > high) high = qy[o] + CHIP_H; }
             const cost = (high - FELT) / CHIP_H + f * f * 0.45;
@@ -735,6 +821,84 @@
       for (let k = 0; k < POTS; k++) messy(POT + k, Z.pot, shares, k < shares ? k : shares - 1);
     };
 
+    // Whether seat j's stacks can stand as composition `c`, of value v: enough chips, none too high or far over the rest.
+    const stands = (j, c, v) => {
+      const stacks = R.STYLE_STACKS[style[j]];
+      let total = 0, high = 0, low = Infinity;
+      for (let d = 0; d < PLAQUE; d++) total += c[d];
+      if (total > FILLED || total < LEAST && v >= LEAST * least || total < 3 * stacks && v >= 3 * stacks * DENOMS[step > 1 ? 2 : 1] || arrange(c, stacks) > stacks || GROUPS.eased) return false;
+      for (let g = 0; g < GROUPS.n; g++) { const h = GROUPS.tall[g] / GROUPS.cols[g]; if (h > high) high = h; if (h < low) low = h; }
+      return high <= TALL && high - low <= UNEVEN;
+    };
+    // Whether the stacks seat j has standing can become composition `c`, the chips it lacks gone and the new ones on top: as
+    // many stacks as it chose, none past TALL, and past two each one colour, the highest sharing the front ones only where
+    // there are more colours than stacks.
+    const joins = (j, c) => {
+      const t = j * MOST, n = cols[j], chosen = R.STYLE_STACKS[style[j]], mixed = chosen < 3;
+      let colours = 0, total = 0, ok = true, stood = 0;
+      up.fill(0); colCount.fill(0); stackOf.fill(0);
+      for (let e = 0; e < CAP; e++) if (bucket[e] === j && sorted[e] && place[e] < -1 && den[e] !== PLAQUE) { const s = Math.floor((-2 - place[e]) / ROOM); up[s]++; stackOf[s * N + den[e]]++; colCount[den[e]]++; }
+      for (let s = 0; s < n; s++) tags[s] = tag[t + s];
+      for (let d = 0; d < PLAQUE; d++) {
+        if (c[d]) colours++;
+        total += c[d];
+        // A bet takes its chips off the highest of their colour.
+        for (let k = colCount[d] - c[d]; k > 0; k--) {
+          let from = -1;
+          for (let s = 0; s < n; s++) if (stackOf[s * N + d] && (from < 0 || up[s] > up[from])) from = s;
+          stackOf[from * N + d]--; up[from]--;
+        }
+      }
+      for (let d = 0; d < PLAQUE && ok; d++) for (let k = c[d] - colCount[d]; k > 0 && ok; k--) {
+        const s = stackFor(j, d);
+        ok = up[s] < TALL && (mixed || tag[t + s] === d || colours > n && d > tag[t + s]);
+        up[s]++; stackOf[s * N + d]++;
+      }
+      for (let s = 0; s < n && ok; s++) {
+        let kinds = 0;
+        for (let d = 0; d < PLAQUE; d++) if (stackOf[s * N + d]) kinds++;
+        if (kinds) stood++;
+        if (kinds > 1 && !mixed && colours <= n) ok = false;
+      }
+      for (let s = 0; s < n; s++) tag[t + s] = tags[s];
+      return ok && stood >= Math.min(total, chosen);
+    };
+    // Seat j's composition at value v that leaves the chips it has where they are: less the ones that pay a bet, biggest
+    // first, a chip broken where they can't, or with the fewest more. False when its stacks would not stand so.
+    const stay = (j, v, out) => {
+      let r = v;
+      for (let d = 0; d < N; d++) { out[d] = cnt[j * N + d]; r -= out[d] * DENOMS[d]; }
+      if (r < 0) {
+        r = -r;
+        for (let d = N - 1; d >= 0; d--) { const k = Math.min(out[d], Math.floor(r / DENOMS[d])); out[d] -= k; r -= k * DENOMS[d]; }
+        if (r) { let d = 0; while (!out[d] || DENOMS[d] < r) d++; out[d]--; r = DENOMS[d] - r; }
+      }
+      if (r) { greedy(r, change); for (let d = 0; d < N; d++) out[d] += change[d]; }
+      return stands(j, out, v) && joins(j, out);
+    };
+    // A winner keeps the pot's chips as they came, or changed into the fewest, where its stacks stand so; else its stacks
+    // are sorted afresh as the pile is pushed, before any of it is stacked.
+    const welcome = j => {
+      comp.fill(0); change.fill(0);
+      for (let d = 0; d < N; d++) comp[d] = cnt[j * N + d];
+      let ok = stands(j, comp, amount[j]) && joins(j, comp), won = 0;
+      if (!ok) {
+        for (let c = 0; c < CAP; c++) if (bucket[c] === j && !sorted[c]) { comp[den[c]]--; won += DENOMS[den[c]]; }
+        greedy(won, change);
+        for (let d = 0; d < N; d++) comp[d] += change[d];
+        ok = stands(j, comp, amount[j]) && joins(j, comp);
+      }
+      if (ok && laid[j] === style[j] && valueOf(j) === amount[j]) { for (let d = 0; d < N; d++) want[j * N + d] = comp[d]; tidy[j] = 0; }
+      else if (!tidy[j]) { fresh(j, amount[j]); for (let d = 0; d < N; d++) want[j * N + d] = comp[d]; }
+    };
+    // Seat j's stacks of value v sorted afresh, into `comp`.
+    const fresh = (j, v) => {
+      const stacks = R.STYLE_STACKS[style[j]];
+      tidy[j] = 1;
+      if (stacks > 2 && sort(v, stacks, step, least, comp)) return;
+      compose(j, v, dense, comp, step); shorten(stacks, comp); fill(stacks, comp, step, least);
+    };
+
     // Brings the table's chips to `to` (BUCKETS amounts, `piles` pot piles), flowing the flowN explicit flows first.
     const reconcile = (to, piles, snap) => {
       let total = 0;
@@ -742,7 +906,12 @@
       if (total > MAX_TOTAL) throw new Error("Poker chips: a table of " + total + " is past the most the pool shows exactly (" + MAX_TOTAL + ")");
       dense = total > TOTAL; potN = piles; gotLoose.fill(0);
       if (snap) held.fill(0);
-      for (let b = 0; b < BUCKETS; b++) { const stacks = b < BET ? R.STYLE_STACKS[style[b]] : 1; if (stacks < 3 || (mix[b] = sort(to[b], stacks, step, least, comp, snap ? -1 : mix[b])) < 0) { compose(b, to[b], dense, comp, step); if (b < POT) shorten(stacks, comp, b < BET ? TALL : HEAP); if (b < BET) fill(stacks, comp, step, least); } for (let d = 0; d < N; d++) want[b * N + d] = comp[d]; delta[b] = to[b] - valueOf(b); amount[b] = to[b]; }
+      for (let b = 0; b < BUCKETS; b++) {
+        if (b >= BET) { compose(b, to[b], dense, comp, step); if (b < POT) shorten(1, comp, HEAP); }
+        else if (snap || tidy[b] || laid[b] !== style[b] || !stay(b, to[b], comp)) fresh(b, to[b]);
+        for (let d = 0; d < N; d++) want[b * N + d] = comp[d];
+        delta[b] = to[b] - valueOf(b); amount[b] = to[b];
+      }
       for (let f = 0; f < flowN; f++) { const a = flows[f * 3], b = flows[f * 3 + 1], v = flows[f * 3 + 2]; flow(a, b, v, snap, f); delta[a] += v; delta[b] -= v; }
       flowN = 0;
       // The flows the change implies, in order: pushes from stacks to bets, uncalled bets back, the sweep, chips
@@ -750,6 +919,7 @@
       pair(0, SEATS, BET, POT, true, snap); pair(BET, POT, 0, SEATS, true, snap); pair(BET, POT, POT, BUCKETS, false, snap); pair(0, SEATS, POT, BUCKETS, false, snap);
       pair(POT, BUCKETS, 0, SEATS, false, snap); pair(POT, BUCKETS, POT, BUCKETS, false, snap); pair(BET, POT, 0, SEATS, false, snap); pair(0, SEATS, BET, POT, false, snap);
       pair(POT, BUCKETS, BET, POT, false, snap); pair(0, SEATS, 0, SEATS, false, snap);
+      if (!snap) for (let j = 0; j < SEATS; j++) if (gotLoose[j]) welcome(j);
       exchange(snap);
       snapping = snap;
       layout();
@@ -764,33 +934,29 @@
         flow(a, b, v, snap, -1); delta[a] += v; delta[b] -= v;
       }
     };
-    // Seat j sorts its winnings once they have landed, a pick every `sortGap`: a big pot takes longer.
+    // Seat j stacks its winnings once they have landed: one chip after another, every `sortGap`, each
+    // on its way before the last has landed. A big pot takes longer.
     const startSort = (j, snap) => {
       if (!loose[j]) return;
       if (snap) {
-        for (let c = 0; c < CAP; c++) if (bucket[c] === j && !sorted[c]) { sorted[c] = 1; ord[c] = ++seq; }
-        gather(); snapping = true; stackLayout(j); snapping = false;
+        for (let c = 0; c < CAP; c++) if (bucket[c] === j && !sorted[c]) { sorted[c] = 1; ord[c] = ++seq; place[c] = -1; }
+        tidy[j] = 1; gather(); snapping = true; stackLayout(j); snapping = false;
         for (let c = 0; c < CAP; c++) if (bucket[c] === j && mode[c] === REST) arrive(c);
         sortAt[j] = 0; return;
       }
-      const n = loose[j], total = Math.min(12, Math.max(2, 1.4 + 0.16 * n));
-      sortGap[j] = total / Math.ceil(n / 3);
-      if (!sortAt[j]) sortAt[j] = Math.max(clock + ROUTE[AWARD][0] + ROUTE[AWARD][2], landed[j]) + 0.5;
+      sortGap[j] = Math.min(SORT_MOST, 0.3 + 0.09 * loose[j]) / loose[j];
+      if (!sortAt[j]) sortAt[j] = Math.max(clock + ROUTE[AWARD][0] + ROUTE[AWARD][2], landed[j]) + SORT_REST;
     };
-    // One pick: up to three chips of one colour off the top of seat j's pile onto their column.
+    // One chip of seat j's pile onto its stack, its lowest colour first and the top one of that; false while the pile has
+    // none at rest.
     const sortStep = j => {
-      let firstC = -1;
-      for (let c = 0; c < CAP; c++) if (bucket[c] === j && !sorted[c] && mode[c] === REST && (firstC < 0 || qy[c] > qy[firstC])) firstC = c;
-      if (firstC < 0) { sortAt[j] = clock + 0.2; return; }
-      const d = den[firstC];
-      for (let k = 0, c = firstC; k < 3 && c >= 0; k++) {
-        sorted[c] = 1; ord[c] = ++seq; place[c] = -1;
-        fly(c, k * 0.05, 0.4, SORT_LIFT);
-        c = -1;
-        for (let e = 0; e < CAP; e++) if (bucket[e] === j && !sorted[e] && mode[e] === REST && den[e] === d && (c < 0 || qy[e] > qy[c])) c = e;
-      }
-      sortLast[j] = clock; sortAt[j] = clock + sortGap[j];
+      let c = -1;
+      for (let e = 0; e < CAP; e++) if (bucket[e] === j && !sorted[e] && mode[e] === REST && (c < 0 || den[e] < den[c] || den[e] === den[c] && qy[e] > qy[c])) c = e;
+      if (c < 0) return false;
+      sorted[c] = 1; ord[c] = ++seq; place[c] = -1;
+      fly(c, 0, SORT_FLY, SORT_LIFT);
       gather(); stackLayout(j);
+      return true;
     };
 
     // The rules' snapshot s for this table and the last one (`was`). `calm`: reduced motion, every change at once.
@@ -809,7 +975,7 @@
         for (let j = 0; j < SEATS; j++) if ((s.seats[j] ? s.seats[j].id : null) !== stageIds[j]) { changed = true; for (let k = 0; k < POTS; k++) stageAward[k * SEATS + j] = 0; }
         for (let b = 0; b < BUCKETS; b++) { was += amount[b]; now += stageAmount[b]; }
         if ((changed || was !== now) && (calm || !(deal && deal.beforeResult))) runStage(calm);
-        else if (restyled) layout();
+        else if (restyled) { for (let j = 0; j < SEATS; j++) if (laid[j] !== style[j]) tidy[j] = 1; layout(); }
         return;
       }
       const snap = calm || !was;
@@ -849,7 +1015,11 @@
       if (sweepAt[0] && clock >= sweepAt[0]) { point("sweep", -1, Z.pot, sweepAt[1] - sweepAt[0]); sweepAt[0] = 0; }
       for (; pushed < pushN && clock >= pushAt[pushed]; pushed++) point("push", pushSeat[pushed], Z.seats[pushSeat[pushed]].sort, pushTime[pushed]);
       if (pushed === pushN) pushed = pushN = 0;
-      for (let j = 0; j < SEATS; j++) if (sortAt[j] && clock >= sortAt[j]) { if (loose[j]) sortStep(j); else sortAt[j] = 0; }
+      for (let j = 0; j < SEATS; j++) if (sortAt[j] && clock >= sortAt[j]) {
+        if (!loose[j]) { sortAt[j] = 0; continue; }
+        if (sortFrom[j] < 0) sortFrom[j] = clock;
+        sortAt[j] = sortStep(j) ? Math.max(sortAt[j] + sortGap[j], clock) : clock + 0.05;
+      }
       if (!busy) return;
       for (let c = 0; c < CAP; c++) {
         const m = mode[c];
@@ -891,25 +1061,31 @@
         write(c, 1, 1);
       }
     };
-    // How far seat j's hands reach for its winnings pile while it sorts, 0 to 1, one reach a pick.
+    // How far seat j's hands reach for its winnings pile while it stacks them, 0 to 1: sweeping back and forth, and home at
+    // the end of a sweep once the pile is gone.
     const reach = j => {
-      if (!sortAt[j] || !loose[j]) return 0;
-      const t = (clock - sortLast[j]) / sortGap[j];
-      return t < 0 || t > 1 ? 0 : Math.sin(Math.PI * t);
+      if (sortFrom[j] < 0) return 0;
+      const t = (clock - sortFrom[j]) / SWEEP_TIME;
+      if (!loose[j]) {
+        if (!sortEnd[j]) sortEnd[j] = Math.ceil(t);
+        if (t >= sortEnd[j]) { sortFrom[j] = -1; sortEnd[j] = 0; return 0; }
+      } else sortEnd[j] = 0;
+      return (1 - Math.cos(2 * Math.PI * t)) / 2;
     };
     // Lends seat j's sitter LEND chips off the tops of their columns to handle, written into `out` from `at`: half of each
     // of the two colours they hold most of, or as near as those have, and the next colours where the two fall short. False,
-    // and none lent, while any of the stack is moving or with fewer to lift. The rest stay in their
+    // and none lent, while any of the stack is moving (its winnings on their way to it aside) or with fewer to lift. The rest stay in their
     // places, those over a chip lifted from under them in a mixed tower coming down.
     // (never a chip of a won pot still to be sorted, which `restOf` leaves out too)
     const restOf = new Int32Array(N);
-    const topOf = (j, d) => { let top = -1; for (let c = 0; c < CAP; c++) if (bucket[c] === j && den[c] === d && sorted[c] && !held[c] && (top < 0 || qy[c] > qy[top])) top = c; return top; };
+    const topOf = (j, d) => { let top = -1; for (let c = 0; c < CAP; c++) if (bucket[c] === j && den[c] === d && sorted[c] && !held[c] && mode[c] === REST && (top < 0 || qy[c] > qy[top])) top = c; return top; };
     const lend = (j, out, at) => {
       let total = 0, most = 0, next = 0, n = 0;
       restOf.fill(0);
       for (let c = 0; c < CAP; c++) {
         if (bucket[c] !== j || !sorted[c] || den[c] === PLAQUE) continue;
-        if (mode[c] !== REST || held[c]) return false;
+        if (held[c]) return false;
+        if (mode[c] !== REST) { if (!loose[j]) return false; continue; }
         restOf[den[c]]++; total++;
       }
       if (total < LEND) return false;
@@ -985,6 +1161,6 @@
       dispose: () => { for (const t of list) t.dispose(); list.length = 0; }
     };
   };
-  BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, CAP, MAX_TOTAL, PLAQUE, TALL, FULL, LEAST, FILLED, fill, sort, arrange, GROUPS, shorten, LEND, SPREAD_LOW, GREEDY_LOW, DENSE_MOST, FEW,
+  BL.pokerChips = Object.freeze({ DENOMS, COLORS, CHIP_H, GAP, FELT, STEP, BET, POT, POTS, BUCKETS, TOTAL, CAP, MAX_TOTAL, PLAQUE, TALL, FULL, LEAST, FILLED, HEAPS, fill, sort, arrange, GROUPS, shorten, LEND, SPREAD_LOW, GREEDY_LOW, DENSE_MOST, FEW,
     spread, greedy, stacked, compose, targets, settleInto, geometry, gloss, create });
 })();

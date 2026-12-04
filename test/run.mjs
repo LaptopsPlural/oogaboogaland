@@ -56129,7 +56129,7 @@ const pokerChipChecks = (BL) => {
   // chips that overlap from above apart in height.
   const zones = P.ZONES;
   const zoneFor = (ch, potN) => {
-    if (ch.bucket < SEATS) return ch.sorted ? zones.seats[ch.bucket].stack : zones.seats[ch.bucket].sort;
+    if (ch.bucket < SEATS) return zones.seats[ch.bucket].stack;
     if (ch.bucket < C.POT) return zones.seats[ch.bucket - SEATS].bet;
     const k = ch.bucket - C.POT, n = Math.max(1, potN), w = zones.pot.hw * 2 / n;
     return { x: zones.pot.x - zones.pot.hw + (Math.min(k, n - 1) + 0.5) * w, z: zones.pot.z, yaw: 0, hw: w / 2, hd: zones.pot.hd };
@@ -56140,7 +56140,11 @@ const pokerChipChecks = (BL) => {
       const ch = tb.chip(c); if (!ch) continue;
       list.push(ch);
       const q = zoneFor(ch, tb.potN), co = Math.cos(q.yaw), si = Math.sin(q.yaw), dx = ch.x - q.x, dz = ch.z - q.z, r = P.CHIP_R;
-      if (Math.abs(dx * co - dz * si) + r > q.hw + 1e-6 || Math.abs(dx * si + dz * co) + r > q.hd + 1e-6) bad.push("zone " + ch.bucket);
+      // Winnings lie on the open felt before their seat, over nobody's zone.
+      if (ch.bucket < SEATS && !ch.sorted) {
+        const s = zones.seats[ch.bucket].sort, over = t => { const a = Math.cos(t.yaw), b = Math.sin(t.yaw), ex = ch.x - t.x, ez = ch.z - t.z; return Math.hypot(Math.max(0, Math.abs(ex * a - ez * b) - t.hw), Math.max(0, Math.abs(ex * b + ez * a) - t.hd)) < r; };
+        if (Math.hypot(ch.x - s.x, ch.z - s.z) > 0.4 || [zones.board, zones.pot, zones.deck, zones.burn, ...zones.seats.flatMap(t => [t.cards, t.stack, t.bet, t.button, t.allIn[1], t.plaque])].some(over)) bad.push("winnings " + ch.bucket);
+      } else if (Math.abs(dx * co - dz * si) + r > q.hw + 1e-6 || Math.abs(dx * si + dz * co) + r > q.hd + 1e-6) bad.push("zone " + ch.bucket);
       for (let a = 0; a < 16; a++) { const x = ch.x + r * Math.cos(a * Math.PI / 8), z = ch.z + r * Math.sin(a * Math.PI / 8); if ((x / (P.FELT_A - zones.edge)) ** 2 + (z / (P.FELT_B - zones.edge)) ** 2 > 1 + 1e-9) { bad.push("felt " + ch.bucket); break; } }
       if (ch.y - ch.tilt < P.FELT_Y) bad.push("under " + ch.bucket);
     }
@@ -56197,6 +56201,64 @@ const pokerChipChecks = (BL) => {
       !steps.length && pilesShown.join() === "2,913,600" && piles === 2 && stageA.pending && stageA.values.join() === "913,600,0" && pushed && sorting > 0 && sorted && !bad.length && odd,
       JSON.stringify({ steps: steps.slice(0, 4), pilesShown, piles, stageA, pushed, sorting, sorted, bad: bad.slice(0, 4), pots: pots.map(p => p.amount), awards }));
     chips.dispose(); void root;
+  }
+  // Regression: winnings stood as a tower, went to the stacks three at a time and shuffled them about. They lie spread out,
+  // go one after another, and no chip already standing moves while they do.
+  {
+    const { chips } = make(), tb = chips.tables[0], nodes = tb.holder.children, bad = [];
+    for (let style = 0; style < R.STYLES; style++) for (const [left, pot] of [[600, 400], [1235, 85], [2400, 950]]) {
+      const call = table([seat("A", left, { style, totalBet: pot }), seat("B", 500, { totalBet: pot })], { phase: "river" });
+      const won = JSON.parse(JSON.stringify(call)); won.phase = "showdown"; won.seats[0].stack += 2 * pot; won.seats[0].totalBet = won.seats[1].totalBet = 0;
+      won.result = { revealed: true, names: [], awards: [2 * pot, 0, 0, 0, 0, 0, 0, 0, 0], pots: [{ amount: 2 * pot, winners: [0], refund: false }] };
+      chips.sync(0, call, null, true); tb.settle(); chips.sync(0, won, call, false);
+      const stood = new Map(); let last = 0, most = 0, wide = 0, shifted = 0;
+      for (let f = 0; f < 900; f++) {
+        chips.update(1 / 60);
+        const now = tb.loose[0];
+        if (last && now < last) {
+          most = Math.max(most, last - now);
+          if (!stood.size) for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (h && h.bucket === 0 && h.sorted && nodes[c].position.y === Math.fround(h.y) && nodes[c].position.x === Math.fround(h.x)) stood.set(c, [h.x, h.y, h.z].join()); }
+        }
+        if (now && !stood.size) { const l = []; for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (h && h.bucket === 0 && !h.sorted) l.push(h); } wide = Math.max(...l.map(h => Math.hypot(h.x - l[0].x, h.z - l[0].z))); }
+        for (const [c, at] of stood) { const h = tb.chip(c); if (!h || [h.x, h.y, h.z].join() !== at) { shifted++; stood.delete(c); } }
+        last = now;
+      }
+      // (one stack has so few chips that its winnings may be one or two)
+      if (most !== 1 || shifted || R.STYLE_STACKS[style] > 1 && wide < P.CHIP_R || last || tb.value(0) !== won.seats[0].stack) bad.push({ style, pot, most, shifted, wide: +wide.toFixed(3), last });
+    }
+    record("poker chips: winnings lie in a spread-out pile and go onto the stacks one after another, no chip already standing moving for them", !bad.length, JSON.stringify(bad.slice(0, 6)));
+    chips.dispose();
+  }
+  // Regression: stacks kept as they stood took a top-up past 16 chips while a won pot was still being stacked, and a won colour
+  // with no stack of its own went on another colour's. A bet that
+  // used up a colour left its stack empty and two others sharing one. Through wins, top-ups and bets no stack passes 16 and, from three on,
+  // each is one colour but the front one or two, shared only where there are more colours than stacks.
+  {
+    const { chips } = make(), tb = chips.tables[0], bad = [];
+    let roll = 11; const dice = k => { roll = (roll * 1103515245 + 12345) & 0x7fffffff; return (roll >> 8) % k; };
+    const look = (what, style, stack) => {
+      const piles = new Map(), all = new Set();
+      for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (!h || h.bucket !== 0 || h.den === C.PLAQUE) continue; all.add(h.den); if (!h.sorted) continue; const at = h.x.toFixed(3) + "," + h.z.toFixed(3); if (!piles.has(at)) piles.set(at, []); piles.get(at).push(h.den); }
+      const list = [...piles.values()], chosen = R.STYLE_STACKS[style], colours = all.size, mixed = list.filter(l => new Set(l).size > 1).length;
+      // (while a pot is being stacked, a stack may still be to come)
+      const short = !tb.loose[0] && !tb.stagePending && list.length < Math.min(list.flat().length, chosen);
+      if (list.some(l => l.length > 16) || short || chosen > 2 && mixed > (colours > chosen ? 2 : 0)) bad.push({ what, chosen, stack, piles: list.map(l => l.join("")) });
+    };
+    for (let style = 0; style < R.STYLES; style++) for (let game = 0; game < 25; game++) {
+      const pot = 5 * (4 + dice(120));
+      let s = table([seat("A", 5 * (40 + dice(300)), { style, totalBet: pot }), seat("B", 500, { totalBet: pot })], { phase: "river", hand: game + 1 }), was = null;
+      const go = (n, frames, what) => { chips.sync(0, n, was, false); was = s = n; for (let f = 0; f < frames; f++) { chips.update(1 / 30); if (f % 10 === 9) look(what, style, n.seats[0].stack); } look(what, style, n.seats[0].stack); };
+      const clone = () => JSON.parse(JSON.stringify(s));
+      go(s, 30, "sit");
+      let n = clone(); n.phase = "showdown"; n.seats[0].stack += 2 * pot; n.seats[0].totalBet = n.seats[1].totalBet = 0;
+      n.result = { revealed: true, names: [], awards: [2 * pot, 0, 0, 0, 0, 0, 0, 0, 0], pots: [{ amount: 2 * pot, winners: [0], refund: false }] };
+      go(n, 85 + dice(60), "win");
+      n = clone(); n.seats[0].stack += 5 * (1 + dice(150)); go(n, 200, "top up");
+      n = clone(); n.phase = "preflop"; n.hand++; n.result = null; const bet = 5 * (1 + dice(Math.floor(n.seats[0].stack / 5.5))); n.seats[0].stack -= bet; n.seats[0].roundBet = n.seats[0].totalBet = bet; go(n, 60, "bet");
+      n = clone(); const more = 5 * Math.floor(n.seats[0].stack / 10 * 0.8); n.seats[0].stack -= more; n.seats[0].roundBet = n.seats[0].totalBet = bet + more; go(n, 60, "raise");
+    }
+    record("poker chips: through wins, top-ups while a pot is still being stacked and bets, no stack passes 16 chips and each keeps to its colour", !bad.length, JSON.stringify({ count: bad.length, bad: bad.slice(0, 5) }));
+    chips.dispose();
   }
   // Rule: an uncalled bet stays its owner's and goes straight back; a fold win is pushed to the last player in.
   {
