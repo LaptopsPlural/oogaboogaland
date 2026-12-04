@@ -98,14 +98,14 @@
   // seat's (`ZONES.seats[j]`), laid from its seated Ooga's posed hands (the unit tier measures every roster Ooga's at
   // every seat): `cards` (its two hole cards between the arms, at `hole[0]` and `hole[1]`, the first lifted over the
   // second, as near the felt's edge as the pair's footprint allows), `stack` (its chips, in front of its left hand, in
-  // any of the three stacking styles of `ZONES.styles`), `bet` (its bet, just beyond its cards on its facing line),
+  // any of the stacking styles of `ZONES.styles`), `bet` (its bet, just beyond its cards on its facing line),
   // `button` (the dealer button when the seat deals, beside its bet), `allIn` (where an ALL IN marker lies: the
   // button's place, or beside it on the button's seat) and `sort` (a pot pushed to it, beyond its
   // chips, while it sorts it onto them). The middle's: `board` (its five `slots`, BOARD_GAP apart), `pot` (the pot and
   // every side pot), `deck` (the dealer's deck in hand, over the felt at its rail) and `burn` (every burn and every
   // folded hand in one pile).
   // Their footprints, half-widths along the side axis and half-depths along the forward one. The hole pair: two cards
-  // HOLE_OFF either side of its middle. The chips: the widest stacking style, five denomination stacks in two rows.
+  // HOLE_OFF either side of its middle. The chips: the widest stacking style, six stacks in two rows.
   // A seat's own zones stand ZONE_OWN apart. The chips' back edge stands at least HAND_IN in from the felt's edge on the
   // facing line, past the farthest any roster Ooga's posed fingers reach in over the felt (about 12.4 cm, the tallest's; the unit
   // tier measures every one at every seat) with a few centimetres more, so the chips stand plainly in front of the hand.
@@ -115,24 +115,18 @@
   const HOLE_OFF = 0.26 * CARD_K, PAIR_HW = HOLE_OFF + CARD_W / 2, PAIR_HD = CARD_L / 2, CHIP_D = 2 * CHIP_R;
   // A 100K plaque, half its width and depth.
   const PLAQUE_HW = 0.105, PLAQUE_HD = 0.065;
-  const STACK_HW = 1.5 * CHIP_D, STACK_HD = CHIP_D * (1 + Math.sqrt(3) / 2) / 2;
+  const STACK_HW = 1.5 * CHIP_D, STACK_HD = CHIP_D;
   const HAND_IN = 0.15, BET_HW = 0.09, BET_HD = 0.1, BUTTON_H = 0.08, SORT_HW = 0.14, SORT_HD = 0.12, ZONE_OWN = 0.02, LINE_CLEAR = 0.035, LINE_INNER = 0.952, PIVOT_U = 0.6, PIVOT_V = 0.1, MAX_TURN = 0.3;
-  // The three stacking styles (#957), each `{ hw, hd, columns }`: its footprint, standing in the `stack` zone at its
-  // middle against its back edge (nearest the player), and its columns of touching chips, each `{ side, fwd, values }`:
-  // its middle from the `stack` zone's, along the side axis (to the Ooga's left) and toward the middle, and its
-  // denominations bottom to top. `rows`: 1, 5 and 25 in the row nearest the player, 100 and 500 (with 1K, 5K and 10K
-  // over it) in the row toward the middle, set in the first row's hollows, every neighbour touching. `towers`: 1 and 5
-  // in one mixed tower, 25 and up in the other, touching, the first at the zone's side nearest the hole cards. `tower`: all in one, at that
-  // same side, so a lone stack stands beside the cards. Higher values above lower in a mixed tower.
+  // The stacking styles, by `pokerRules.STYLE_STACKS`: one to six stacks, each style its columns' middles `{ side, fwd }`
+  // from the `stack` zone's, along the side axis (to the Ooga's left) and toward the middle, in the order the chips fill
+  // them, low values first: the row nearest the player from the hole cards out, then the row toward the middle.
+  // Neighbours touch. Up to three stand in one row, four and six in a square of two rows, and five with the far two set
+  // in the near three's hollows.
   const STYLES = (() => {
-    const R = CHIP_R, D = CHIP_D, back = -STACK_HD + R, front = back + D * Math.sqrt(3) / 2;
-    const col = (side, fwd, values) => Object.freeze({ side, fwd, values: Object.freeze(values) });
-    const style = (hw, hd, columns) => Object.freeze({ hw, hd, columns: Object.freeze(columns) });
-    return Object.freeze({
-      rows: style(STACK_HW, STACK_HD, [col(-D, back, [1]), col(0, back, [5]), col(D, back, [25]), col(-D / 2, front, [100]), col(D / 2, front, [500, 1000, 5000, 10000])]),
-      towers: style(D, R, [col(-STACK_HW + R, back, [1, 5]), col(-STACK_HW + 3 * R, back, [25, 100, 500, 1000, 5000, 10000])]),
-      tower: style(R, R, [col(-STACK_HW + R, back, [1, 5, 25, 100, 500, 1000, 5000, 10000])])
-    });
+    const D = CHIP_D, near = -CHIP_D / 2, far = CHIP_D / 2, nested = near + D * Math.sqrt(3) / 2;
+    const row = (n, fwd, from = -D) => Array.from({ length: n }, (_, i) => Object.freeze({ side: from + i * D, fwd }));
+    const stacks = [row(1, near), row(2, near), row(3, near), [...row(2, near), ...row(2, far)], [...row(3, near), ...row(2, nested, -D / 2)], [...row(3, near), ...row(3, far)]];
+    return Object.freeze(BL.pokerRules.STYLE_STACKS.map(n => Object.freeze(stacks[n - 1])));
   })();
   const ZONE_EDGE = 0.03, ZONE_GAP = 0.03, BOARD_Z = -0.1;
   const ZONES = (() => {

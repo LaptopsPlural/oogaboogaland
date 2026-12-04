@@ -96,10 +96,12 @@
     GATHER: 0.35, SPLIT: 0.22, RIFFLE: 0.45, BRIDGE: 0.32, SQUARE: 0.2, CUT: 0.6, HOME: 0.3 });
   const LABELS = ["High card", "Pair", "Two pair", "3 of a kind", "Straight", "Flush", "Full house", "Four of a kind", "Straight flush"];
   const word = new Uint32Array(1);
-  // A seat's chip stacking style (poker-chips.js lays the stacks out by it): STYLES of them, 0 to STYLES - 1. A seat
+  // A seat's chip stacking style (poker-chips.js lays the stacks out by it), an index into STYLE_STACKS: how many stacks
+  // the seat keeps its chips in. Five, two and one come first, as they were numbered before the rest, so a saved choice,
+  // a checkpoint and an older page still mean the same. A seat
   // keeps the style it joined with; one given none, or one that is not a style, takes the style hashed from its id and
   // name, so a computer opponent's never changes. `chipStyle` is the check every boundary a seat crosses uses.
-  const STYLES = 3;
+  const STYLE_STACKS = Object.freeze([5, 2, 1, 3, 4, 6]), STYLES = STYLE_STACKS.length;
   const chipStyle = (value, id, name) => {
     if (Number.isInteger(value) && value >= 0 && value < STYLES) return value;
     let h = 0x811c9dc5;
@@ -807,6 +809,6 @@
     return passive;
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
-  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
+  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, drawValue, BUY_IN, TABLE_MAX, FELT_MAX, SMALL, BIG, BLINDS, STACKS, PACES, buyRange, unitOf, chipOf, snapBet, STYLES, STYLE_STACKS, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
     create: ({ racks = false, draw = false } = {}) => create(false, null, racks, draw), createSealed: initial => create(true, initial), botDecide, botAction, botStyle: styleOf, cardName, chen, equity, strength };
 })();

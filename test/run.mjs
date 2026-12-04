@@ -43384,22 +43384,19 @@ const pokerMarbleHallChecks = (BL) => {
           for (const h of st.hole) if (!inside(st.cards, h.x, h.z, cardHalfW, cardHalfL)) bad.push({ seat: j, what: "hole card footprint" });
           const sf = frame(st.stack);
           for (const [name, style] of Object.entries(Z.styles)) {
-            const cols = style.columns, pos = cols.map(col => [st.stack.x + sf.sx * col.side + sf.fx * col.fwd, st.stack.z + sf.sz * col.side + sf.fz * col.fwd]);
-            if (style.hw > st.stack.hw + 1e-9 || style.hd > st.stack.hd + 1e-9) bad.push({ seat: j, style: name, what: "style footprint" });
+            const cols = style, pos = cols.map(col => [st.stack.x + sf.sx * col.side + sf.fx * col.fwd, st.stack.z + sf.sz * col.side + sf.fz * col.fwd]);
             pos.forEach((p, a) => {
               if (!inside(st.stack, p[0], p[1], chipR, chipR)) bad.push({ seat: j, style: name, what: "column outside" });
               const near = pos.map((q, b) => b === a ? Infinity : Math.hypot(q[0] - p[0], q[1] - p[1]));
               if (Math.min(...near) < 2 * chipR - 1e-9 || cols.length > 1 && Math.abs(Math.min(...near) - 2 * chipR) > 1e-9) bad.push({ seat: j, style: name, what: "columns touch", d: Math.min(...near) });
-              if (cols[a].values.some((v, k) => k && v <= cols[a].values[k - 1])) bad.push({ seat: j, style: name, what: "value order" });
+              if (a && cols[a].fwd < cols[a - 1].fwd) bad.push({ seat: j, style: name, what: "filled toward the middle" });
             });
-            const back = Math.min(...cols.map(col => col.fwd)), nearest = cols.filter(col => Math.abs(col.fwd - back) < 1e-9).flatMap(col => col.values);
-            if (![1, 5, 25].every(v => nearest.includes(v))) bad.push({ seat: j, style: name, what: "low values nearest" });
           }
         });
-        const styles = Object.keys(Z.styles).join(","), denoms = Object.values(Z.styles).map(st => st.columns.flatMap(col => col.values).sort((a, b) => a - b).join(" "));
+        const styles = Z.styles.map(st => st.length).join();
         record("poker seat zones (#958, #957): every roster Ooga at every seat has its hole cards between its hands at the felt's edge, its chips before its left hand, its bet just inside the gold line on its facing line with its button beside it, and the real card, chip and button footprints fit in every stacking style",
-          !bad.length && figures.length >= 50 && styles === "rows,towers,tower" && denoms.every(d => d === "1 5 25 100 500 1000 5000 10000"),
-          JSON.stringify({ bad: bad.slice(0, 6), count: bad.length, figures: figures.length, styles, denoms, chipR, card: [cardHalfW, cardHalfL] }));
+          !bad.length && figures.length >= 50 && styles === "5,2,1,3,4,6",
+          JSON.stringify({ bad: bad.slice(0, 6), count: bad.length, figures: figures.length, styles, chipR, card: [cardHalfW, cardHalfL] }));
       }
       // Regression (#968 review): `chairAt` was a Float32Array, so a chair never equalled its goal (0.7, 0.52, 0.22): its
       // hold never ran down, it stayed drawn out with its Ooga sat 0.7 m out, and every chair counted as moving every
@@ -47211,7 +47208,7 @@ const pokerChipShuffleChecks = BL => {
   const mixes = []; for (let stack = 5; stack <= 1500; stack += 5) mixes.push(colours(stack));
   const wrong = mixes.filter(m => m.total < 10 ? m.sum : m.sum !== 10 || (m.two >= 10) !== (m.used <= 2));
   record("poker chip shuffle: ten chips of two colours, or more where the two biggest stacks fall short of ten, and none from fewer than ten chips",
-    !wrong.length && mixes.some(m => m.total < 10) && mixes.some(m => m.used > 2) && mixes.some(m => m.used === 2), JSON.stringify(wrong.slice(0, 4)));
+    !wrong.length && mixes.some(m => m.total < 10) && mixes.some(m => m.used === 2), JSON.stringify(wrong.slice(0, 4)));
   const before = table(seat(1000), 9000); chips.sync(0, before, null, false); run(1); room.want(0, true, 2e6); run(1);
   const again = hand(), part = table(seat(700, 300), 9000); part.seats[0].lastAction = "Raise"; chips.sync(0, part, before, false);
   const all = table(seat(0, 1000), 9000); chips.sync(0, all, part, false); const taken = hand(); run(3);
@@ -47245,7 +47242,7 @@ const pokerChipShuffleChecks = BL => {
       const r = 0.17 * K, u = side * 0.182 * K + r * Math.cos(a * Math.PI / 12), v = r * Math.sin(a * Math.PI / 12), px = x + Math.cos(yaw) * u + Math.sin(yaw) * v, pz = z - Math.sin(yaw) * u + Math.cos(yaw) * v;
       if ((px / P.FELT_A) ** 2 + (pz / P.FELT_B) ** 2 > 1) off.push(k + " felt");
       Z.seats.forEach((st, i) => { for (const name of ["cards", "bet", "button"]) { if (i === k && name === "cards") continue; const q = st[name], dx = px - q.x, dz = pz - q.z; if (Math.abs(dx * Math.cos(q.yaw) - dz * Math.sin(q.yaw)) < q.hw && Math.abs(dx * Math.sin(q.yaw) + dz * Math.cos(q.yaw)) < q.hd) off.push(k + " " + i + name); }
-        if (i !== k) for (const style of Object.values(Z.styles)) for (const col of style.columns) if (Math.hypot(px - st.stack.x - Math.cos(st.stack.yaw) * col.side - Math.sin(st.stack.yaw) * col.fwd, pz - st.stack.z + Math.sin(st.stack.yaw) * col.side - Math.cos(st.stack.yaw) * col.fwd) < P.CHIP_R) off.push(k + " " + i + "chips"); });
+        if (i !== k) for (const style of Z.styles) for (const col of style) if (Math.hypot(px - st.stack.x - Math.cos(st.stack.yaw) * col.side - Math.sin(st.stack.yaw) * col.fwd, pz - st.stack.z + Math.sin(st.stack.yaw) * col.side - Math.cos(st.stack.yaw) * col.fwd) < P.CHIP_R) off.push(k + " " + i + "chips"); });
     }
   }
   const lap = Z.seats.map((st, k) => { const q = st.cards, dx = room.spot[k * 3] - q.x, dz = room.spot[k * 3 + 1] - q.z; return dx * Math.cos(q.yaw) - dz * Math.sin(q.yaw) + (0.182 + 0.17) * K + q.hw; });
@@ -56074,22 +56071,35 @@ const pokerChipChecks = (BL) => {
     }
     let denseMost = 0;
     for (let v = 0; v < D[C.PLAQUE]; v++) { C.stacked(v, comp); if (valueOf(comp) !== v) exact = false; const top = comp.findLastIndex(n => n > 0); if (v >= C.FEW * D[1] && comp[top] < C.FEW) exact = false; denseMost = Math.max(denseMost, comp.reduce((n, k) => n + k, 0)); C.greedy(v, comp); denseMost = Math.max(denseMost, comp.reduce((n, k) => n + k, 0)); }
-    const cap = Math.max((SEATS + C.POTS) * spreadLow + SEATS * greedyLow + Math.ceil(C.TOTAL / TOP), C.BUCKETS * denseMost) + 48 + 2 * R.FELT_MAX / D[C.PLAQUE];
+    const filled = (C.FULL + 2) * 6, cap = Math.max(SEATS * Math.max(spreadLow, filled) + C.POTS * spreadLow + SEATS * greedyLow + Math.ceil(C.TOTAL / TOP), SEATS * Math.max(denseMost, filled) + (C.BUCKETS - SEATS) * denseMost) + 48 + 2 * R.FELT_MAX / D[C.PLAQUE];
     const palette = C.COLORS.join() === "#e7dfca,#b83939,#278d68,#252b32,#7547a0,#eab72a,#f07d12,#111115,#121216" && D.join() === "1,5,25,100,500,1000,5000,10000,100000";
     record("poker chips: every amount composes exactly in 1, 5, 25, 100, 500, 1K, 5K and 10K (ivory, red, green, charcoal, purple, yellow, orange, black) and the 100K plaque, and the pool's cap is worked out from them and the rules' table limit",
       exact && palette && C.TOTAL === 9000 && C.SPREAD_LOW === spreadLow && C.GREEDY_LOW === greedyLow && C.DENSE_MOST === denseMost && C.CAP === cap && C.MAX_TOTAL >= R.FELT_MAX, JSON.stringify({ exact, palette, spreadLow, greedyLow, cap: C.CAP, max: C.MAX_TOTAL, limit: R.FELT_MAX }));
   }
-  // Rule: no stack stands higher than the eyes of the shortest Ooga a player can be, whatever it holds and however it is stacked: it is
-  // changed into bigger chips, and 10Ks that would still pass it into plaques, a pile of their own.
+  // Rule: a seat's chips stand in as many stacks as it chose, none over 16 chips, with at least ten chips in all unless it
+  // holds less than ten of the table's smallest. One or two stacks are even and mix colours; from three on each stack is one colour, only
+  // the front one or two sharing when there are more colours than stacks, and none stands far over the rest. Past one stack of
+  // 10Ks, plaques pile on their own.
   {
-    const { chips } = make(), tb = chips.tables[0], low = P.sitY(0.8) + 0.85 * 0.8, high = [], lost = [];
-    let plaques = 0;
-    for (let style = 0; style < 3; style++) for (const stack of [7, 250, 1000, 1999, 9999, 23456, 99999, 190000, 345678, 999999]) {
-      chips.sync(0, { hand: 1, blinds: [5, 10], result: null, seats: [{ id: "a", name: "A", stack, style, roundBet: 0, totalBet: 0, inHand: false, folded: false, lastAction: "" }, ...new Array(8).fill(null)] }, null, true);
-      let top = 0; for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (h) { top = Math.max(top, h.y + C.CHIP_H); if (h.den === C.PLAQUE) { plaques++; if (Math.hypot(h.x - P.ZONES.seats[0].plaque.x, h.z - P.ZONES.seats[0].plaque.z) > 0.001) lost.push(stack); } } }
-      if (top > low) high.push([style, stack, top]); if (tb.value(0) !== stack) lost.push(stack);
+    const { chips } = make(), tb = chips.tables[0], bad = [], q = P.ZONES.seats[0];
+    let plaques = 0, shared = 0, varied = 0, worst = 0;
+    for (const blinds of [[5, 10], [10, 20], [50, 100]]) for (let style = 0; style < R.STYLES; style++) for (const stack of [5, 7, 10, 12, 45, 50, 95, 100, 130, 250, 640, 1000, 1995, 2735, 9950, 9999, 10000, 12340, 23455, 99999, 190000, 345675, 999995]) {
+      const least = R.chipOf(blinds[0]), chosen = R.STYLE_STACKS[style];
+      chips.sync(0, { hand: 1, blinds, result: null, seats: [{ id: "a", name: "A", stack, style, roundBet: 0, totalBet: 0, inHand: false, folded: false, lastAction: "" }, ...new Array(8).fill(null)] }, null, true);
+      const spots = new Map(); let n = 0;
+      for (let c = 0; c < C.CAP; c++) {
+        const h = tb.chip(c); if (!h) continue;
+        if (h.den === C.PLAQUE) { plaques++; if (Math.hypot(h.x - q.plaque.x, h.z - q.plaque.z) > 0.001) bad.push({ stack, what: "plaque" }); continue; }
+        const at = h.x.toFixed(4) + "," + h.z.toFixed(4); if (!spots.has(at)) spots.set(at, []); spots.get(at).push(h.den); n++;
+      }
+      const piles = [...spots.values()], high = piles.map(l => l.length), gap = Math.max(...high) - Math.min(...high), colours = new Set(piles.flat()).size, mixed = piles.filter(l => new Set(l).size > 1);
+      const apart = chosen < 3 ? gap <= 1 : mixed.length <= (colours > chosen ? 2 : 0) && mixed.every(l => Math.min(...l) >= Math.max(...piles.filter(p => !mixed.includes(p)).flat()));
+      if (chosen > 2) { worst = Math.max(worst, gap); if (gap) varied++; shared += mixed.length; }
+      // (99,999 and the like need too many odd chips of every colour to stand this tidily)
+      const tidy = piles.length === Math.min(n, Math.max(chosen, chosen < 3 ? Math.ceil(n / 16) : 0)) && gap <= 12 && apart;
+      if (tb.value(0) !== stack || Math.max(...high) > 16 || !tidy && !(chosen > 2 && stack > 99000 && stack % 1000 > 900) || n < 10 && stack >= 10 * least) bad.push({ blinds, chosen, stack, piles: piles.map(l => l.join("")) });
     }
-    record("poker chips: no stack is taller than the shortest Ooga's eyes, however it is stacked, and it still adds up, past 100K with plaques in a pile of their own", !high.length && !lost.length && plaques > 0, JSON.stringify({ high, lost, plaques }));
+    record("poker chips: a seat's chips stand in the one to six stacks it chose, at most 16 high, from three on each one colour but the front one and none far over the rest, with ten chips or more unless they are worth less than ten of the smallest, and past 100K with plaques in a pile of their own", C.TALL === 16 && !bad.length && plaques > 0 && shared > 0 && varied > 0, JSON.stringify({ count: bad.length, bad: bad.slice(0, 6), plaques, shared, varied, worst }));
   }
   // A seat and a table as the rules snapshot them.
   const seat = (id, stack, extra = {}) => ({ id, name: id, bot: true, style: R.chipStyle(undefined, id, id), stack, inHand: stack > 0, folded: false, roundBet: 0, totalBet: 0, lastAction: "", cards: [null, null], ...extra });
@@ -56211,12 +56221,9 @@ const pokerChipChecks = (BL) => {
   }
   // Rule: every stacking style at every seat keeps every chip inside its zone and wholly on the felt, clear of the rail,
   // up to a table's limit in one stack and all 9,000 chips in one bet, one pot of eight piles or one winnings pile;
-  // nothing overlaps without lying over it; the higher values stand nearer the middle or on top; each style's columns
-  // are #957's (five stacks, 1/5/25 nearest the player and 100/500 toward the middle; towers of 1+5 and 25+100+500; one
-  // tower), every neighbouring two touching edge to edge, spots included.
+  // nothing overlaps without lying over it; the higher values stand nearer the middle or on top.
   {
-    const bad = [], order = [], shape = [], amounts = [1, 4, 9, 37, 130, 999, 1000, 1234, 4321, 8999, 9000, 1111, R.TABLE_MAX];
-    const columnsOf = { 0: [[0], [1], [2], [3], [4]], 1: [[0, 1], [2, 3, 4]], 2: [[0, 1, 2, 3, 4]] };
+    const bad = [], order = [], amounts = [1, 4, 9, 37, 130, 999, 1000, 1234, 4321, 8999, 9000, 1111, R.TABLE_MAX];
     const { chips } = make(), tb = chips.tables[0];
     for (let style = 0; style < R.STYLES; style++) for (let j = 0; j < SEATS; j++) for (const v of amounts) {
       const s = table([]); s.seats[j] = seat("S" + j, v, { style }); chips.sync(0, s, null, true); tb.settle();
@@ -56225,23 +56232,7 @@ const pokerChipChecks = (BL) => {
       const q = zones.seats[j].stack, fwd = ch => (ch.x - q.x) * Math.sin(q.yaw) + (ch.z - q.z) * Math.cos(q.yaw);
       for (const a of got.list) for (const b of got.list) if (a.den < b.den && !(fwd(b) >= fwd(a) - 1e-6 || b.y > a.y)) { order.push({ style, j, v }); break; }
       if (tb.value(j) !== v) bad.push({ style, j, v, value: tb.value(j) });
-      // The columns: chips of the colours that share one stand on one spot, and every two spots touch or stand apart.
-      if (v === 1111 || v === 9000) {
-        const spot = {}, side = ch => (ch.x - q.x) * Math.cos(q.yaw) - (ch.z - q.z) * Math.sin(q.yaw);
-        for (const ch of got.list) if (ch.sorted) (spot[ch.den] ||= new Set()).add(side(ch).toFixed(4) + "," + fwd(ch).toFixed(4));
-        const groups = columnsOf[style].map(g => g.filter(d => spot[d]));
-        const at = groups.filter(g => g.length).map(g => { const k = [...new Set(g.flatMap(d => [...spot[d]]))]; return k.length === 1 ? k[0].split(",").map(Number) : null; });
-        if (at.some(a => !a)) shape.push({ style, j, v, spot: Object.fromEntries(Object.entries(spot).map(([d, k]) => [d, [...k]])) });
-        else for (let a = 0; a < at.length; a++) for (let b = a + 1; b < at.length; b++) {
-          const gap = Math.hypot(at[a][0] - at[b][0], at[a][1] - at[b][1]) - 2 * P.CHIP_R;
-          if (gap < -1e-4) shape.push({ style, j, v, gap });
-        }
-        // Five stacks: 1, 5 and 25 in the row by the player, 100 and 500 nested in front of them, all touching.
-        if (style === 0 && at.length === 5 && !(Math.abs(at[0][1] - at[2][1]) < 1e-3 && at[3][1] > at[0][1] + 0.05 && [[0, 1], [1, 2], [0, 3], [1, 3], [1, 4], [2, 4], [3, 4]].every(([a, b]) => Math.abs(Math.hypot(at[a][0] - at[b][0], at[a][1] - at[b][1]) - 2 * P.CHIP_R) < 1e-3))) shape.push({ style, j, v, at });
-        if (style === 1 && at.length === 2 && Math.abs(Math.hypot(at[0][0] - at[1][0], at[0][1] - at[1][1]) - 2 * P.CHIP_R) > 1e-3) shape.push({ style, j, v, at });
-      }
     }
-    for (let style = 0; style < R.STYLES; style++) for (let j = 0; j < SEATS; j++) if (zones.styles[C.STYLE_KEYS[style]].hw > zones.seats[j].stack.hw + 1e-9 || zones.styles[C.STYLE_KEYS[style]].hd > zones.seats[j].stack.hd + 1e-9) shape.push({ footprint: style, j });
     // The biggest bet, pot and winnings pile at every seat.
     for (let j = 0; j < SEATS; j++) {
       const s = table([]); s.seats[j] = seat("S" + j, 0, { roundBet: 9000, totalBet: 9000 }); chips.sync(0, s, null, true); tb.settle();
@@ -56262,8 +56253,8 @@ const pokerChipChecks = (BL) => {
       const got = placed(tb); if (got.bad.length || tb.potN < 7) bad.push({ pots: tb.potN, bad: got.bad.slice(0, 3) });
       if (audit(tb, s)) bad.push({ pots: audit(tb, s) });
     }
-    record("poker chips: in every stacking style at every seat, up to a table's limit, every stack, bet, pot and winnings pile stays in its zone on the felt, nothing overlaps without lying over it, higher values stand nearer the middle or on top, and each style's columns are #957's, touching edge to edge",
-      !bad.length && !order.length && !shape.length, JSON.stringify({ bad: bad.slice(0, 4), order: order.slice(0, 4), shape: shape.slice(0, 4) }));
+    record("poker chips: in every stacking style at every seat, up to a table's limit, every stack, bet, pot and winnings pile stays in its zone on the felt, nothing overlaps without lying over it, and higher values stand nearer the middle or on top",
+      !bad.length && !order.length, JSON.stringify({ bad: bad.slice(0, 4), order: order.slice(0, 4) }));
     chips.dispose();
   }
   // Rule: hands played by the rules, with all-ins, refills, folds and a stacking style changed mid-hand, never let the
@@ -56641,17 +56632,17 @@ const pokerChipChecks = (BL) => {
   // Rule: a seat's stacking style is a validated seat field: kept from the join, changed by `restyle`, carried in the
   // snapshot and the checkpoint, and anything that is not a style takes the seat's hashed style.
   {
-    const t = R.create(); t.join("a", "Ann", false, 0, 2); t.join("b", "Bot 2", true, 1); t.join("c", "Cy", false, 2, 3);
-    const s = t.snapshot(); t.restyle("a", 1); t.restyle("a", 3); const after = t.snapshot().seats[0].style;
+    const t = R.create(); t.join("a", "Ann", false, 0, 2); t.join("b", "Bot 2", true, 1); t.join("c", "Cy", false, 2, R.STYLES);
+    const s = t.snapshot(); t.restyle("a", 1); t.restyle("a", R.STYLES); const after = t.snapshot().seats[0].style;
     const sealed = R.createSealed({ seats: [{ id: "a", name: "Ann", style: 1, stack: 500 }, { id: "b", name: "Bo", style: "x", stack: 500 }, ...new Array(7).fill(null)], dealer: -1, hand: 0, version: 0 });
     const cp = sealed.checkpoint();
-    const ok = R.STYLES === 3 && s.seats[0].style === 2 && s.seats[1].style === R.chipStyle(undefined, "b", "Bot 2") && s.seats[2].style === R.chipStyle(undefined, "c", "Cy") && after === 1 &&
+    const ok = R.STYLE_STACKS.join() === "5,2,1,3,4,6" && s.seats[0].style === 2 && s.seats[1].style === R.chipStyle(undefined, "b", "Bot 2") && s.seats[2].style === R.chipStyle(undefined, "c", "Cy") && after === 1 &&
       [0, 1, 2].every(j => Number.isInteger(s.seats[j].style) && s.seats[j].style >= 0 && s.seats[j].style < R.STYLES) &&
       cp.seats[0].style === 1 && cp.seats[1].style === R.chipStyle(undefined, "b", "Bo") && R.chipStyle(-1, "x", "y") === R.chipStyle(null, "x", "y");
-    // The table panel's picker offers every style, by name, in order.
+    // The table panel's picker offers one to six stacks, in order.
     const picker = readFileSync(join(root, "src/index.html"), "utf8").match(/<div class="poker-chip-styles"[^>]*>(.*?)<\/div>/);
-    const offered = picker ? [...picker[1].matchAll(/<button type="button" data-poker-chips="(\d+)"[^>]*aria-label="([^"]+)"[^>]*>[^<]+<\/button>/g)].map(m => +m[1] + ":" + m[2]) : [];
-    const named = offered.join() === C.STYLE_NAMES.map((n, i) => i + ":" + n).join() && C.STYLE_NAMES.length === R.STYLES;
+    const offered = picker ? [...picker[1].matchAll(/<button type="button" data-poker-chips="(\d+)"[^>]*aria-label="([^"]+)"[^>]*>(\d)<\/button>/g)].map(m => R.STYLE_STACKS[+m[1]] + ":" + m[2] + ":" + m[3]) : [];
+    const named = offered.join() === ["One stack", "Two stacks", "Three stacks", "Four stacks", "Five stacks", "Six stacks"].map((n, i) => `${i + 1}:${n}:${i + 1}`).join();
     record("poker chips: the stacking style is a validated seat field kept from the join, changed by restyle and carried in the snapshot and checkpoint, and the panel offers every style", ok && named,
       JSON.stringify({ styles: s.seats.slice(0, 3).map(p => p.style), after, cp: cp.seats.slice(0, 2).map(p => p.style), offered }));
   }

@@ -12991,6 +12991,8 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
 .den-set + .den-set { border-top: 1px solid #ffffff12; }
 .den-page :is(.den-pick, .poker-chip-styles) { display: flex; gap: 6px; margin: 0; }
 .den-page :is(.den-pick, .poker-chip-styles) button { min-width: 38px; min-height: 32px; padding: 3px 10px; }
+.den-page .poker-chip-styles { gap: 4px; }
+.den-page .poker-chip-styles button { min-width: 30px; padding: 3px 4px; }
 .den-set input[type="checkbox"] { -webkit-appearance: none; appearance: none; flex: none; position: relative; width: 38px; height: 22px; margin: 0; border-radius: var(--ui-r-pill); background: #ffffff2b; cursor: pointer; transition: background 0.12s; }
 .den-set input[type="checkbox"]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.12s; }
 .den-set input[type="checkbox"]:checked { background: var(--ui-on); }

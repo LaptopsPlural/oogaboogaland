@@ -121,7 +121,7 @@
         for (let n = 0; n < 24; n++) if ((X(a + RK * Math.cos(n * Math.PI / 12), v + RK * Math.sin(n * Math.PI / 12)) / P.FELT_A) ** 2 + (Z(a + RK * Math.cos(n * Math.PI / 12), v + RK * Math.sin(n * Math.PI / 12)) / P.FELT_B) ** 2 > 1) return false;
         return true;
       };
-      const near = a => P.ZONES.seats.some((seat, i) => i !== k % 9 && Object.values(P.ZONES.styles).some(style => style.columns.some(col => {
+      const near = a => P.ZONES.seats.some((seat, i) => i !== k % 9 && P.ZONES.styles.some(style => style.some(col => {
         const st = seat.stack, cs = Math.cos(st.yaw), ss = Math.sin(st.yaw);
         return Math.hypot(X(a, v) - st.x - cs * col.side - ss * col.fwd, Z(a, v) - st.z + ss * col.side - cs * col.fwd) < 2 * RK + CLEAR;
       })));
