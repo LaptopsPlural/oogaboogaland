@@ -126,10 +126,12 @@ jobs:
           git commit -q -m "Publish the equipment pieces the characters make at ${GITHUB_SHA::8}"
           git push -f origin "HEAD:refs/heads/$branch"
           { cat "$report"; printf '\nAuthored from `%s` by the Propose equipment pieces workflow. Check each new piece in the studio (`npm run character:studio -- <handle>`), then merge. A later merge to rock refreshes this PR.\n' "$GITHUB_SHA"; } > "$RUNNER_TEMP/body.md"
+          waiting="$(jq '[.added, .retired, .renamed | length] | add' "${report%.md}.json")"
+          title="[Batch] Equipment ($waiting waiting): publish new wardrobe pieces"
           if [ -n "$open" ]; then
-            gh pr edit "$open" --body-file "$RUNNER_TEMP/body.md"
+            gh pr edit "$open" --title "$title" --body-file "$RUNNER_TEMP/body.md"
           else
-            gh pr create --base rock --head "$branch" --title "[Batch] Equipment: publish new wardrobe pieces" --body-file "$RUNNER_TEMP/body.md"
+            gh pr create --base rock --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md"
           fi
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
