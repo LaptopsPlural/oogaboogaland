@@ -271,6 +271,10 @@
   const sitLift = who => BL.pokerModels.SIT_HIP * who.traits.height;
   // Reactions and speech: tables read twice a second, a pot of 400 or more is big, two crowd bubbles at most.
   const POLL = 0.5, BIG_POT = 400, LEAN_IN = 0.2, CHEER = 1.2, GASP = 2, SAY = 2.4, TALK = 2.5, BUBBLES = 2;
+  // A guest making room for a player vanishes only outside this cone round the view (the cosine of 75 degrees). Anyone in
+  // it walks out through the arrival mirror, `DOOR_X` to one side (coming back in, to the other), from `DOOR_IN` before
+  // the glass to `DOOR_OUT` behind it.
+  const VIEW_COS = 0.26, DOOR_X = 0.7, DOOR_IN = 2.2, DOOR_OUT = 0.7;
   const RETURN_LINE = "Who threw me out?";
   // At the gaming tables (poker-games.js): a guest stands leaning on the rail by `GAME_LEAN` and further in by
   // `GAME_IN` while the wheel slows or the dice fly; reaching in to bet brings the right arm to `BET_ARM`; a shrug lifts
@@ -297,7 +301,7 @@
 
   // `create` keeps a fixed pool of everyone the day could put on the floor (`castFor(day, Infinity)`), built as the
   // cap needs them and shown up to it: `castFor(day, n)` is a subset of that pool, so a cap change only parks or
-  // brings back members. A member walks a route from the router (a few `find`s a frame across the whole pool, inside
+  // brings back members, and `makeRoom` sends a guest away for each other player here. A member walks a route from the router (a few `find`s a frame across the whole pool, inside
   // a time budget), gives way to `others()` and to members ahead of it in `TYPES`, and arrives `reached` or short of
   // its target. Seats are reached by `approach(spot)` and a straight scripted move (`slideIn`, then `slideOut` the
   // same way). What a member does there is its state: `watch` a table, the cage, a rope or the view through the
@@ -308,14 +312,14 @@
   // among the members (`traits.outfit.cigar`) each carry a `smoke` batch.
   const create = ({ root, fx, walkable, spots, publicState, others, day, cap, onStep = null, visitor = null, arrival = false, lite = false }) => {
     const C = BL.pokerCrowdModels, M = BL.models, Cr = BL.crew, GAIT = Cr.GAIT, TYPES = C.TYPES, LINES = C.LINES, Mth = BL.math;
-    const TABLE_N = BL.pokerModels.TABLES.length;
+    const TABLE_N = BL.pokerModels.TABLES.length, doorZ = BL.pokerModels.EXIT_Z;
     const paths = router(walkable), cast = C.castFor(day, Infinity);
     const members = cast.map((c, index) => {
       const wp = { x: 0, z: 0 }, rand = Mth.mulberry32(Mth.fnv1a(c.id) + day);
       return {
         id: c.id, type: c.type, rig: c.rig, traits: c.traits, index, rank: TYPES.indexOf(c.type), rand,
         root: null, parts: null, agent: null, x: 0, z: 0, yaw: 0, want: 0, speed: SPEED[c.type] || BL.agent.GAITS.upright.speed,
-        state: "parked", on: false, clock: 0, phase: 0, step: 0, cycle: 0, route: new Float32Array(48), n: 0, i: 0,
+        state: "parked", on: false, away: false, clock: 0, phase: 0, step: 0, cycle: 0, route: new Float32Array(48), n: 0, i: 0,
         spot: null, tx: 0, tz: 0, pending: false, reached: false, stuck: 0, armRZ: 0, armLZ: 0, baseY: 0, bodyRadius: 0.4,
         rest: new Float32Array(8), sway: 0, backX: 0, backZ: 0, trailing: false, smoke: null, gesture: rand() * TAU,
         slide: { fromX: 0, fromZ: 0, toX: 0, toZ: 0, fromYaw: 0, toYaw: 0, t: 0, time: 0, next: "", seat: 0 },
@@ -332,7 +336,7 @@
     });
     // The residents: one record a lounge seat the floor offers (filled by `setSpots`), each a lounge cast member in turn.
     const residents = [];
-    let strolls = null, capNow = -1, buildPending = true, cursor = 0, routes = 0, bubbles = 0, pollClock = 0, railsBy = null, loungeSeats = null, barWait = null;
+    let strolls = null, capNow = -1, gone = 0, buildPending = true, cursor = 0, routes = 0, bubbles = 0, pollClock = 0, railsBy = null, loungeSeats = null, barWait = null;
     const approaches = new Map(), byKind = {};
     let listener=null;
     // Table talk carries to the next rail. A distant guest still reacts in the room.
@@ -472,7 +476,7 @@
     const quietRail = m => {
       gameRails.fill(0);
       for (const other of members) if(other!==m && other.on && other.spot?.kind==="game") gameRails[other.spot.game]++;
-      const target=Math.min(4,Math.floor(capNow/8));
+      const target=Math.min(4,Math.floor((capNow-gone)/8));
       let best=null, count=target;
       const spots=byKind.game, start=Math.floor(m.rand()*spots.length);
       for(let i=0;i<spots.length;i++){
@@ -558,13 +562,57 @@
       capNow = n; buildPending = true;
       const on = C.castFor(day, n);
       for (let k = 0; k < members.length; k++) {
-        const m = members[k], want = on.includes(cast[k]);
-        if (want === m.on) continue;
-        m.on = want;
-        if (!want) park(m);
+        const m = members[k], dealt = on.includes(cast[k]);
+        // A guest away for a player stays so, or goes on walking out.
+        if (m.away) { if (dealt) continue; m.away = false; gone--; }
+        if (dealt === m.on) continue;
+        m.on = dealt;
+        if (!dealt) park(m);
         else if (m.root) { m.root.visible = true; enterFloor(m, freeStroll(m)); }
       }
     };
+    // Whether the view may show m: within a wide cone, so it holds for any lens and screen shape.
+    const inView = (m, eye) => {
+      const p = eye.position, t = eye.target, fx = t.x - p.x, fy = t.y - p.y, fz = t.z - p.z, dx = m.x - p.x, dy = 1 - p.y, dz = m.z - p.z;
+      return fx * dx + fy * dy + fz * dz > VIEW_COS * Math.hypot(fx, fy, fz) * Math.hypot(dx, dy, dz);
+    };
+    // One guest fewer on the floor for each of the `players` here, never the staff. Out of view of `eye` (the camera) a
+    // guest goes at once; with nobody left there, the one in view nearest the arrival mirror walks out through it (`away`
+    // and still `on`). As players leave, whoever is still walking out turns back, then one a call comes back in.
+    const makeRoom = (players, eye) => {
+      for (let k = 0; k < members.length; k++) {
+        const m = members[k];
+        if (m.away && m.on && !inView(m, eye)) { m.on = false; park(m); }
+      }
+      while (gone < players) {
+        let best = null, bestD = Infinity;
+        for (let k = members.length - 1; k >= 0; k--) {
+          const m = members[k];
+          if (!m.on || m.away || m.rig !== "caveman" || m.partner) continue;
+          const d = !m.root || !inView(m, eye) ? -1 : m.x * m.x + (m.z - doorZ) ** 2;
+          if (d < bestD) { best = m; bestD = d; }
+        }
+        if (!best) return;
+        best.away = true; gone++;
+        if (bestD < 0) { best.on = false; park(best); } else recall(best);
+      }
+      for (let k = 0; k < members.length && gone > players; k++) {
+        const m = members[k];
+        if (!m.away || !m.on) continue;
+        m.away = false; gone--;
+        if (m.state === "out") m.state = "in"; else recall(m);
+      }
+      for (let k = 0; k < members.length && gone > players; k++) {
+        const m = members[k];
+        if (!m.away) continue;
+        m.away = false; gone--; m.on = true;
+        if (m.root) { m.root.visible = true; enterFloor(m, freeStroll(m)); } else build(m);
+        if (inView(m, eye)) { park(m); m.root.visible = true; place(m, DOOR_X, doorZ + DOOR_OUT, Math.PI); m.state = "in"; }
+        return;
+      }
+    };
+    // Its mind changed: it sets off again now, or as soon as it is up from its seat.
+    const recall = m => { if (m.state === "walk" || m.state === "idle") next(m); else m.clock = 0; };
     // Who is still to be built: the members on the floor first, then the residents.
     const buildNext = () => {
       for (let k = 0; k < members.length; k++) if (members[k].on && !members[k].root) { build(members[k]); return true; }
@@ -647,6 +695,7 @@
       m.stuck = 0; m.game = -1;
       if (m.partner) cancelEscort(m);
       if (m.job !== "boss") m.table = -1;
+      if (m.away) { m.job = "leave"; send(m, -DOOR_X, doorZ - DOOR_IN, null); return; }
       let s;
       // With no bar place free it waits a step from the bar, not where its last stop left it.
       if (m.type === "waiter") { m.job = "serve"; s = serveStop(m) || (m.loop === 0 && barWait && !near(m.x, m.z, barWait.x, barWait.z, REACH) ? barWait : null); }
@@ -662,6 +711,7 @@
       const last = (m.n - 1) * 2, s = m.spot;
       m.reached = near(m.route[last], m.route[last + 1], m.tx, m.tz, REACH);
       if (m.job === "fetch") { escortGo(m); return; }
+      if (m.away) { if (m.reached && m.job === "leave") m.state = "out"; else idle(m, 0.5); return; }
       if (m.job === "escort") { if (m.partner) m.partner.partner = null; m.partner = null; m.job = ""; next(m); return; }
       if (!m.reached || !s) {
         if (m.job === "escorted") { if (m.partner) cancelEscort(m); m.job = ""; }
@@ -763,7 +813,11 @@
     const hold = (m, dt) => {
       const was = m.stuck;
       m.stuck += dt;
-      if (m.stuck >= 2 * WAIT) next(m);
+      if (m.stuck >= 2 * WAIT) {
+        // On its way out it tries another place first, then the mirror again from there.
+        if (m.job === "leave") { m.stuck = 0; m.job = ""; go(m, guestSpot(m)); }
+        else next(m);
+      }
       else if (was < WAIT && m.stuck >= WAIT) send(m, m.tx, m.tz, m.spot);
     };
 
@@ -999,6 +1053,17 @@
       }
       walkCaveman(m, dt);
     };
+    // Straight through the arrival mirror's glass, out or in, waiting for anyone in the way.
+    const cross = (m, dt) => {
+      const way = m.state === "out" ? 1 : -1;
+      if (blocked(m, 0, way)) { stand(m); return; }
+      m.z += way * m.speed * dt; m.want = way > 0 ? 0 : Math.PI;
+      m.phase = (m.phase + dt * m.speed * STRIDE) % TAU; m.step = 0;
+      faceTo(m, dt); m.root.position.x = m.x; m.root.position.z = m.z;
+      Cr.poseGait(m, GAIT.walk, m.phase); style(m, true);
+      if (way > 0 && m.z >= doorZ + DOOR_OUT) { m.on = false; park(m); }
+      else if (way < 0 && m.z <= doorZ - DOOR_IN) { m.job = ""; next(m); }
+    };
     const slideStep = (m, dt) => {
       const s = m.slide;
       s.t = Math.min(s.time, s.t + dt);
@@ -1091,6 +1156,7 @@
           Math.floor(phase) !== Math.floor(phase - dt*10);
         const st = m.state;
         if (st === "walk") { walking++; walk(m, dt); }
+        else if (st === "out" || st === "in") { walking++; cross(m, dt); }
         else if (st === "idle") {
           m.clock -= dt;
           if (m.clock <= 0 && !m.pending) next(m);
@@ -1163,7 +1229,7 @@
       let best = null, bestD = -1;
       for (let k = 0; k < members.length; k++) {
         const m = members[k];
-        if (!m.on || !m.root || m.agent || m.partner || m.job || m.pending || m.type === "drunk" || (m.state !== "walk" && m.state !== "idle" && m.state !== "watch" && m.state !== "chat")) continue;
+        if (!m.on || m.away || !m.root || m.agent || m.partner || m.job || m.pending || m.type === "drunk" || (m.state !== "walk" && m.state !== "idle" && m.state !== "watch" && m.state !== "chat")) continue;
         const d = eye ? (m.x - eye.x) ** 2 + (m.z - eye.z) ** 2 : k;
         if (d > bestD) { bestD = d; best = m; }
       }
@@ -1176,7 +1242,7 @@
     };
     setSpots(spots);
     setCap(cap);
-    return { update, setCap, liveGeometry, stats: () => stat, dispose, members, residents, send, approach, returnGuest, find: paths.find, gameCue, gameSay, gameShooter, gameAt, gameCount };
+    return { update, setCap, makeRoom, liveGeometry, stats: () => stat, dispose, members, residents, send, approach, returnGuest, find: paths.find, gameCue, gameSay, gameShooter, gameAt, gameCount };
   };
 
   BL.pokerCrowd = { GAME, router, create, smoke, smokeTargets, SMOKE: Object.freeze({ WISP: SMOKE_WISP, get B() { return smokeTargets().length / 2; }, GRID: SMOKE_GRID, CYCLE: SMOKE_CYCLE, FORM: SMOKE_FORM, HOLD: SMOKE_HOLD, GONE: SMOKE_GONE, SCALE: SMOKE_SCALE, LIFT: SMOKE_LIFT }) };

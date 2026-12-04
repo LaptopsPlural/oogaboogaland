@@ -567,7 +567,10 @@ the lowest and 12 on Canvas 2D. The day picks who walks, the same on every page:
 the staff for that size, then guests in the day's order, with at most one
 drunk; a smaller floor is always part of a larger one. Members are built at
 least one a frame within a few milliseconds, so the room fills in about a
-second.
+second. Each other player in the Den takes one guest's place, so a busy night
+draws no bigger a crowd; the staff stay. Out of the visitor's view a guest goes
+and comes back at once; in view they walk out, and back in, through the arrival
+mirror.
 
 Guests walk to the table rails, the bar stools, places standing at the bar,
 conversation groups in the arrival band, by the fountain and down the

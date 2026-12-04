@@ -237,6 +237,8 @@
   let crowd = null, renderer = null, crowdTimer = 0;
   const CROWD_CAP = { high: 64, medium: 40, low: 24 }, CANVAS_CAP = 12, crowdBodies = [], ownBody = { x: 0, z: 0, radius: 0 };
   const crowdCap = () => renderer.kind === "canvas2d" ? CANVAS_CAP : CROWD_CAP[renderer.quality];
+  // The other players in the Den, each of whom takes a guest's place in the crowd.
+  const playersHere = () => { let n = 0; for (const rec of BL.net.remotes.values()) if (rec.body && BL.remotePlayers.sameZone(rec)) n++; return n; };
   // The seated opponents who smoke (`pokerCrowdModels.SMOKERS`): `SEAT_SMOKES` cigar smoke batches a visit, shared out
   // each frame to the smokers seated nearest the view.
   const SEAT_SMOKES = 3, seatSmoked = [null, null, null], seatSmokedD = new Float64Array(SEAT_SMOKES), seatSmokedT = new Int32Array(SEAT_SMOKES);
@@ -2549,7 +2551,8 @@
   const scheduleReturn = () => { for (let k = 0; k < RETURN_SLOTS; k++) if (returns[k] === Infinity) { returns[k] = carry.elapsed + RETURN_AFTER; return; } };
   const dropNode = n => { if (n.root.parent) S.removeChild(n.root.parent, n.root); };
   const finishFlyer = () => { if (!flyer.npc) return; dropNode(flyer.npc); flyer.npc = null; scheduleReturn(); };
-  const finishWalker = () => { if (!walker.npc) return; dropNode(walker.npc); walker.npc = null; scheduleReturn(); };
+  // (one who gave up its chair to a player has left for good; one put down or thrown comes back)
+  const finishWalker = () => { if (!walker.npc) return; dropNode(walker.npc); walker.npc = null; if (walker.back) scheduleReturn(); };
   const hideReticle = () => { for (const n of reticle) n.visible = false; };
   const standUp = cave => { BL.pokerCarry.settle(cave); BL.pokerModels.standPose(cave); cave.root.rotation.x = 0; };
   const ask = seat => {
@@ -2643,11 +2646,13 @@
     finishWalker();
     standUp(npc); npc.root.quaternion = null;
     walker.fromX = r.x; walker.fromY = r.y; walker.fromZ = r.z; walker.toX = x; walker.toY = BL.pokerCarry.LEG_SHARE * npc.traits.height; walker.toZ = z;
-    walker.rise = rise;
+    walker.rise = rise; walker.back = !rise;
     if (!rise) { r.x = x; r.y = walker.toY; r.z = z; }
     walker.npc = npc; walker.phase = 0;
     walker.n = crowd.find(x, z, 0, BL.pokerModels.EXIT_Z - 2.2, walker.route); walker.i = 0;
     if (!walker.n) finishWalker();
+    // And on through the glass.
+    else if (walker.n * 2 + 1 < walker.route.length) { walker.route[walker.n * 2] = 0; walker.route[walker.n * 2 + 1] = BL.pokerModels.EXIT_Z + 0.7; walker.n++; }
   };
   // The NPC in a chair somebody sits down in gets up and leaves.
   const getUp = (t, j) => {
@@ -2921,7 +2926,7 @@
       pose: C.createPose(), spot: C.createCarried(), aim: C.createAim(), rel: C.createAim(), point: { x: 0, y: 0, z: 0 }, pane: null, paneId: -1,
       ready: false, hint: "", keys: matchMedia("(pointer: coarse)").matches ? "Aim with the right stick. Throw, or Put down to let go." : "Aim with the camera · Space or Throw throws · Esc puts down" };
     flyer = { npc: null, flight: C.createFlight(), id: -1, seed: 0, shattered: false };
-    walker = { npc: null, route: new Float32Array(48), n: 0, i: 0, phase: 0, rise: 0, fromX: 0, fromY: 0, fromZ: 0, toX: 0, toY: 0, toZ: 0 };
+    walker = { npc: null, route: new Float32Array(48), n: 0, i: 0, phase: 0, rise: 0, back: false, fromX: 0, fromY: 0, fromZ: 0, toX: 0, toY: 0, toZ: 0 };
     returns = new Float64Array(RETURN_SLOTS).fill(Infinity); cleared = new Uint8Array(CHAIRS); gone = new Float64Array(CHAIRS); shownTrack = null; nowTime = 0;
     selected = session.selected; pendingStand = session.pendingStand;
     seatTable = session.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
@@ -3246,6 +3251,7 @@
     crowd = BL.pokerCrowd.create({ root: room.root, fx, walkable: BL.pokerModels.walkable, spots: BL.pokerModels.spots(), publicState,
       others: () => crowdBodies, visitor: () => crowdBodies[0] === ownBody ? ownBody : null,
       day: Math.floor(Date.now() / 86400000), arrival: entranceView && seatTable<0, cap: crowdCap(), onStep, lite: renderer.kind === "canvas2d" });
+    crowd.makeRoom(playersHere(), camera);
     gameCtx.crowd = crowd;
     seatSmokes = Array.from({ length: SEAT_SMOKES }, (_, i) => BL.pokerCrowd.smoke({ root: room.root, lite: renderer.kind === "canvas2d", seed: 7919 * (i + 1) }));
     scene.root = root; scene.camera = camera; scene.input = input;
@@ -3460,7 +3466,7 @@
     if (cashAsked) stepCashier();
     if (room.root.visible) smokeSeats(elapsed);
     crowdTimer += dt;
-    if (crowdTimer >= 1) { crowdTimer = 0; crowd.setCap(crowdCap()); }
+    if (crowdTimer >= 1) { crowdTimer = 0; crowd.setCap(crowdCap()); crowd.makeRoom(playersHere(), camera); }
     mirror.phase.update(dt, elapsed); mirror.body.update(dt); mirror.body.time = mirror.phase.ripples.time;
     const inExit = !promenade && !liftRide && salon<0 && avatar.root.position.y-avatar.baseY<1 && pilot.player && (seatTable < 0 || pendingStand) && Math.abs(avatar.root.position.x) < BL.bifrostModels.WINDOW.halfW
       && avatar.root.position.z + avatar.bodyRadius > BL.pokerModels.EXIT_Z;

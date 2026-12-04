@@ -38754,6 +38754,23 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
   const heapAfter = await usedHeap();
   record("rule: the crowd holds its tier's cap and grows no heap in a minute", capped.crowd === { high: 64, medium: 40, low: 24 }[capped.quality] && capped.lounge === 14 && heapAfter - heapBefore <= heapBefore * 0.1,
     JSON.stringify({ ...capped, heapMB: [heapBefore, heapAfter].map(n => +(n / 1e6).toFixed(2)) }));
+  // Six other players come into the Den and leave again, on the lowest tier, so no step down changes the cap meanwhile.
+  const room = await b.evaluate(`(() => {
+    const C = BL.scenes.poker.debug.poker.crowd, cam = BL.scenes.poker.camera, R = BL.net.remotes;
+    const count = () => C.members.filter(m => m.on).length, staff = () => C.members.filter(m => m.on && m.agent).length;
+    const ahead = m => { const p = cam.position, t = cam.target, f = [t.x - p.x, t.y - p.y, t.z - p.z], d = [m.x - p.x, 1 - p.y, m.z - p.z]; return (f[0] * d[0] + f[1] * d[1] + f[2] * d[2]) / Math.hypot(...f) / Math.hypot(...d) > 0.7; };
+    let seen = 0;
+    const run = done => { for (let i = 0; i < 4500 && !done(); i++) { const was = C.members.map(m => m.on); __ooga.advance(1 / 30, 1 / 30); C.members.forEach((m, k) => { if (m.on !== was[k] && ahead(m) && m.z < BL.pokerModels.EXIT_Z) seen++; }); } };
+    const tier = __ooga.renderer.quality; __ooga.renderer.setQuality("low"); __ooga.advance(3, 1 / 30);
+    const full = count(), hands = staff();
+    for (let i = 1; i <= 6; i++) R.set(900000 + i, { id: 900000 + i, login: "den-" + i, display: "den-" + i, body: "den-" + i, zone: BL.net.state.zone });
+    run(() => count() === full - 6); const busy = count(), busyStaff = staff();
+    for (let i = 1; i <= 6; i++) R.delete(900000 + i);
+    run(() => count() === full); const after = count(); __ooga.renderer.setQuality(tier);
+    return { full, busy, after, hands, busyStaff, seen };
+  })()`);
+  record("rule: each other player in the Den takes one guest's place, never the staff's, and no guest in view goes or comes back but through the mirror",
+    room.busy === room.full - 6 && room.after === room.full && room.busyStaff === room.hands && room.seen === 0, JSON.stringify(room));
   const walking = await walkKeys(b, "portlandhodl", 0, 18, [0, 1.5], 0.45);
   record("poker walking: spectators move with WASD from two camera angles", allWalk(walking), JSON.stringify(walking));
   const heard = await b.evaluate(`(() => { const A = BL.scenes.poker.debug.poker.audio; window.__pokerFirstAudio = A; return { open: A.stats.open, contexts: A.stats.contexts, made: window.__pokerContexts.length }; })()`);
@@ -39545,7 +39562,9 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       const seenHand = t.snapshot().hand; link.state = "connecting";
       { const now = performance.now; performance.now = () => now.call(performance) + 700; try { BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); } finally { performance.now = now; } B.advance(1 / 30, 1 / 30); }
       // In the same frame: the visitor is in the chair, and the NPC is out of it, on its feet in the room.
-      const sat = seated() && P.seated.heroChair === i * 9 + j, up = !!actor && !P.room.tables[i].actors[j] && !!actor.root.parent && actor.root.parent !== P.room.tables[i].root;
+      const sat = seated() && P.seated.heroChair === i * 9 + j, up = !!actor && !P.room.tables[i].actors[j] && !!actor.root.parent && actor.root.parent !== P.room.tables[i].root
+        // (off for good: only a guest thrown out or put down comes back in)
+        && P.walker.npc === actor && !P.walker.back;
       const held = !sent.some(m => m.t === "sit"); later = 1; link.state = "live"; state(); B.advance(1 / 30, 1 / 30);
       const ask = sent.find(m => m.t === "sit"), sawHand = held && !!ask && ask.h === seenHand;
       pending = true; state(); B.advance(1 / 30, 1 / 30);
