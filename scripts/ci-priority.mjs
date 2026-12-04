@@ -149,18 +149,34 @@ export const createPriority = (api, now = () => Date.now()) => {
   return { releases, resume, report, reportCurrent, pendingUnit };
 };
 
+const RETRY_MS = [2000, 5000, 15000, 30000];
+// GitHub's own errors and dropped connections are tried again. A job rerun is not:
+// the first request may have started it.
+export const createApi = (repo, token, fetcher = fetch, wait = ms => new Promise(resolve => setTimeout(resolve, ms))) => async (path, method = "GET", data) => {
+  const tries = method === "GET" || path.startsWith("statuses/") ? RETRY_MS.length : 0;
+  for (let i = 0; ; i++) {
+    let failure;
+    try {
+      const response = await fetcher(`https://api.github.com/repos/${repo}/${path}`, { method,
+        headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "x-github-api-version": "2022-11-28", "content-type": "application/json" },
+        body: data === undefined ? undefined : JSON.stringify(data),
+        signal: AbortSignal.timeout(20000) });
+      const body = await response.text();
+      if (response.ok) return body ? JSON.parse(body) : null;
+      failure = new Error(`Priority API returned ${response.status}`);
+      if (response.status < 500) i = tries;
+    } catch (error) {
+      failure = error;
+    }
+    if (i >= tries) throw failure;
+    await wait(RETRY_MS[i]);
+  }
+};
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const repo = process.env.GITHUB_REPOSITORY, token = process.env.GH_TOKEN;
   if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo || "") || !token) throw new Error("Missing priority repository or token");
-  const api = async (path, method = "GET", data) => {
-    const response = await fetch(`https://api.github.com/repos/${repo}/${path}`, { method,
-      headers: { accept: "application/vnd.github+json", authorization: `Bearer ${token}`, "x-github-api-version": "2022-11-28", "content-type": "application/json" },
-      body: data === undefined ? undefined : JSON.stringify(data),
-      signal: AbortSignal.timeout(20000) });
-    if (!response.ok) throw new Error(`Priority API returned ${response.status}`);
-    const body = await response.text();
-    return body ? JSON.parse(body) : null;
-  };
+  const api = createApi(repo, token);
   const priority = createPriority(api);
   if (process.argv[2] === "--gate") {
     const deferred = (await priority.releases()).length > 0;

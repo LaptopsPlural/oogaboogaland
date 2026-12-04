@@ -15,7 +15,7 @@ import { inspectAccountRename, onlyAccountLoginChanged } from "../../scripts/cha
 import { createGitHub } from "../../scripts/character-github.mjs";
 import { snapshotRename, refreshRenameSnapshot } from "../../scripts/account-rename-snapshot.mjs";
 import { OVERRIDE_VERIFIED, overridePaths } from "../../scripts/character-override.mjs";
-import { createPriority, isRelease, DEFER_STEP, UNIT_STATUS } from "../../scripts/ci-priority.mjs";
+import { createApi, createPriority, isRelease, DEFER_STEP, UNIT_STATUS } from "../../scripts/ci-priority.mjs";
 
 const NOW = Date.parse("2026-10-04T12:00:00Z");
 const person = (login, extra = {}) => ({ login, counts: { commits: 1 }, first_seen_at: "2026-09-01T00:00:00Z", last_seen_at: "2026-10-04T11:00:00Z", ...extra });
@@ -222,6 +222,30 @@ test("release priority yields before work and resumes only deferred checks for c
       await assert.rejects(priority.releases());
       await assert.rejects(priority.resume());
     }
+  });
+  await t.test("a passing GitHub error is tried again, but never a refusal or a job rerun", async () => {
+    const replies = [], waits = [];
+    let calls = 0;
+    const api = createApi("example/land", "token", async () => {
+      calls++;
+      const status = replies.shift() ?? 502;
+      if (!status) throw new TypeError("fetch failed");
+      return { ok: status === 200, status, text: async () => '{"id":1}' };
+    }, async ms => { waits.push(ms); });
+    const tried = async (path, method, ...statuses) => {
+      replies.splice(0, replies.length, ...statuses); calls = 0; waits.length = 0;
+      return api(path, method).then(() => "ok", error => error.message);
+    };
+    assert.equal(await tried("pulls/7", "GET", 502, 0, 200), "ok");
+    assert.equal(calls, 3);
+    assert.equal(await tried("statuses/abc", "POST", 502, 200), "ok");
+    assert.equal(await tried("pulls/7", "GET"), "Priority API returned 502");
+    assert.equal(calls, 5);
+    assert.equal(waits.length, 4);
+    assert.equal(await tried("pulls/7", "GET", 403), "Priority API returned 403");
+    assert.equal(calls, 1);
+    assert.equal(await tried("actions/jobs/1/rerun", "POST", 502, 200), "Priority API returned 502");
+    assert.equal(calls, 1);
   });
 });
 

@@ -36,8 +36,8 @@ jobs:
           package-manager-cache: false
       - name: Read trusted status reporter
         run: |
-          set -o pipefail
-          gh api "repos/$GITHUB_REPOSITORY/contents/scripts/ci-priority.mjs?ref=rock" --jq .content | base64 --decode > "$RUNNER_TEMP/ci-priority.mjs"
+          curl -fsS --retry 4 --max-time 20 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw+json" \
+            -o "$RUNNER_TEMP/ci-priority.mjs" "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/scripts/ci-priority.mjs?ref=rock"
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Publish the required unit validation status
@@ -62,8 +62,8 @@ jobs:
       - name: Read trusted priority coordinator
         # Fetch one file from rock; no PR checkout, artifacts or cache inputs.
         run: |
-          set -o pipefail
-          gh api "repos/$GITHUB_REPOSITORY/contents/scripts/ci-priority.mjs?ref=rock" --jq .content | base64 --decode > "$RUNNER_TEMP/ci-priority.mjs"
+          curl -fsS --retry 4 --max-time 20 -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github.raw+json" \
+            -o "$RUNNER_TEMP/ci-priority.mjs" "https://api.github.com/repos/$GITHUB_REPOSITORY/contents/scripts/ci-priority.mjs?ref=rock"
         env:
           GH_TOKEN: ${{ github.token }}
       - name: Resume only jobs that yielded to a release
