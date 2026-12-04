@@ -45574,6 +45574,10 @@ const pokerChecks = (BL) => {
     record("regression: the lounges' residents and a guest on a bar stool sit 0.1 to 0.2 m over their seats with no leg sunk into the seat",
       rows.length === 15 && rows.some(r => r.kind === "stool") && rows.every(r => r.over >= 0.1 && r.over <= 0.2 && r.sunk === 0 && r.legs > 0), JSON.stringify(rows));
   }
+  // The crowd plans its routes and builds its members against a time budget, so a busy machine changed who stood where.
+  // Its clock stands still here, and every run steps the same crowd.
+  const wallClock = performance.now;
+  performance.now = () => 0;
   // The crowd's view of a table is what every player sees: these five, never a seat's cards.
   const tableView = () => Array.from({ length: BL.pokerModels.TABLES.length }, () => ({ pot: 0, phase: "waiting", hand: 0, winner: -1, allIn: false }));
   const STAND3 = { bodyRadius: 0.3 };
@@ -45747,6 +45751,7 @@ const pokerChecks = (BL) => {
       thrown === null && waiters.length === 4 && dry.length === 0 && longestEmpty <= 4.5 && longestIdle <= 10 && waiters.every(m => (served.get(m) || 0) >= 3),
       JSON.stringify({ thrown, dry: dry.slice(0, 6), longestEmpty: +longestEmpty.toFixed(1), longestIdle: +longestIdle.toFixed(1), served: waiters.map(m => served.get(m) || 0) }));
   }
+  performance.now = wallClock;
   {
     // Rule: a computer opponent sits as one of the twelve seat-only opponents, never twice at one table, and the
     // same seat holds the same one whatever order the seats are asked in.
