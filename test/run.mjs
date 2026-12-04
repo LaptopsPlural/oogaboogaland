@@ -53888,9 +53888,9 @@ const repoIslandChecks = (BL, island) => {
 };
 // A part missing from CI's matrix would drop its checks without a failure anywhere.
 const unitWorkflowChecks = () => {
-  const matrix = readFileSync(join(root, ".github/workflows/tests.yml"), "utf8").match(/^ +part: \[([^\]]+)\]$/m)?.[1] || "";
-  const run = matrix.split(/[,+]/).map((name) => name.trim()).sort().join(), all = [...UNIT_PART_NAMES].sort().join();
-  record("unit tier: CI's matrix runs every part once", run === all, JSON.stringify({ run, all }));
+  const parts = (file, list) => (readFileSync(join(root, ".github/workflows", file), "utf8").match(list)?.[1] || "").split(/[, +]+/).sort().join();
+  const run = parts("tests.yml", /^ +part: \[([^\]]+)\]$/m), commit = parts("pages.yml", /^ +unit_parts=\(([^)]+)\)$/m), all = [...UNIT_PART_NAMES].sort().join();
+  record("unit tier: CI's matrix and the built page's commit each run every part once", run === all && commit === all, JSON.stringify({ run, commit, all }));
 };
 const artifactUnitProof = () => {
   const workflow = readFileSync(join(root, ".github/workflows/pages.yml"), "utf8");
@@ -53924,9 +53924,9 @@ const artifactUnitProof = () => {
       ["diverged", 1, 0, "none", 1, "diverged 2"], ["superseded", 1, 0, "none", 1, "ahead 1"]]) {
       const result = spawnSync("bash", ["-e", "-c", doubles + script], { cwd: dir, encoding: "utf8", timeout: 5000,
         env: { ...process.env, GH_TOKEN: "character-app", UNIT_STATUS_TOKEN: "actions-job", GITHUB_REPOSITORY: "fixture/repo",
-          GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: "merged-sha", COMPARE: compare,
+          GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: "merged-sha", RUNNER_TEMP: dir, COMPARE: compare,
           CHANGED: String(changed), UNIT_EXIT: String(unit), STATUS_FAIL: status, PUSH_EXIT: String(push) } });
-      const lines = result.stdout.split("\n"), ran = lines.indexOf("npm|run test:unit"), pushed = lines.indexOf("git|push origin HEAD:rock");
+      const lines = result.stdout.split("\n"), ran = lines.findIndex(l => l.startsWith("npm|") && l.endsWith(" run test:unit")), pushed = lines.indexOf("git|push origin HEAD:rock");
       const pending = lines.findIndex(l => l.includes("state=pending")), success = lines.findIndex(l => l.includes("state=success") && l.includes("context=Unit ·"));
       const failure = lines.findIndex(l => l.includes("state=failure")), cleaned = lines.at(-2) === "git|push origin --delete automation/site-artifact-123-1";
       const superseded = lines.some(l => l.startsWith("::notice::rock moved past merged-sha"));

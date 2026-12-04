@@ -120,11 +120,19 @@ jobs:
           unit_context='Unit · the browser-free lane'
           unit_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           GH_TOKEN="$UNIT_STATUS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/statuses/$artifact_sha" -f state=pending -f context="$unit_context" -f description='Testing the generated site commit' -f target_url="$unit_url"
-          if npm run test:unit; then
-            unit_state=success
-          else
-            unit_state=failure
-          fi
+          # Every part of the unit tier at once (the matrix in tests.yml), each in its own checkout of the commit, since
+          # the tier writes generated files where it runs.
+          unit_parts=(games+hopper room table+source raid+sky rest)
+          unit_pids=()
+          for part in "${unit_parts[@]}"; do
+            git worktree add --quiet --detach "$RUNNER_TEMP/unit-$part" "$artifact_sha"
+            UNIT_PART="$part" npm --prefix "$RUNNER_TEMP/unit-$part" run test:unit &
+            unit_pids+=("$!")
+          done
+          unit_state=success
+          for pid in "${unit_pids[@]}"; do
+            wait "$pid" || unit_state=failure
+          done
           GH_TOKEN="$UNIT_STATUS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/statuses/$artifact_sha" -f state="$unit_state" -f context="$unit_context" -f description='Unit suite on the generated site commit' -f target_url="$unit_url"
           if [ "$unit_state" != success ]; then exit 1; fi
           for context in 'Character identity ownership' 'Character intake' 'Character bundle safety'; do

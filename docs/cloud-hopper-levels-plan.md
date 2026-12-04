@@ -765,7 +765,7 @@ Checked in Node, in the global tier:
   - L4 can be navigated with and without X-ray;
   - the portable `oogaboogaland.html` still works.
 - **No deploy.** Nothing in this plan merges or deploys. Staging verification of migration
-  0004 goes through the existing **Deploy Cloudflare staging** workflow when you choose.
+  0004 goes through the existing **Deploy OBL staging** workflow when you choose.
 
 ## 10. Level 5: Flipside (added later)
 

@@ -1,4 +1,4 @@
-name: Deploy Ooga Chat production
+name: Deploy OC production
 
 # Ooga Chat's production edge (docs/ooga-chat-backend.md), by hand. It never redeploys the island's Worker: deploy
 # oogaboogaland-production (its ChatBridge entrypoint) first with cloudflare-production.yml when the bridge changed.
@@ -29,10 +29,10 @@ jobs:
       # a placeholder page, so the edge still deploys and answers its API (worker/chat/stage.mjs).
       - name: Build and stage the app
         run: node worker/chat/stage.mjs
-      # The Worker checks import the island's generated cast and Tess's fact sheet (gitignored), which build:site
-      # writes, as the island's workflows and the unit lane do.
-      - name: Build the island's generated files
-        run: npm run build:site
+      # The Worker checks import the island's generated cast and Tess's fact sheet (gitignored), as the pull
+      # request checks do.
+      - name: Write the Worker's data
+        run: npm run build:worker-data
       - name: Install Worker dependencies
         run: npm ci --prefix worker --omit=dev
       - name: Worker checks

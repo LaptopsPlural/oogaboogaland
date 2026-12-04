@@ -1,4 +1,4 @@
-name: Deploy Cloudflare production
+name: Deploy OBL production
 
 on:
   workflow_dispatch:
