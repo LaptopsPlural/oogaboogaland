@@ -711,6 +711,10 @@ leaving the room stops it.
   additional amount. A short raise is allowed only when all in. A short all-in
   does not reopen a player's raise rights unless cumulative action faced reaches
   a full raise. No betting into an uncontested dry side pot.
+- At a live table, **Top up** brings your seat back to the table's starting stack between hands, while the dealer shows the
+  hand, collects and shuffles. **Auto top up between hands** in Settings does it after every hand.
+- Free chips bring a signed-in player's total up to 1,000. Once they have had 10,000 in all, they bring it up to 10,000 from
+  then on.
 - Refills are free between hands when below 1,000. A table holds at most 20,000
   chips (`TABLE_MAX`): a join or refill adds only the room left under it, and
   winnings are never cut. A practice table (and a hosted one, with an account's kept chips) makes the room first, so a refill or a

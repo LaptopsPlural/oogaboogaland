@@ -379,6 +379,7 @@ export class GameHost extends DurableObject {
     }
     this.schedule();
     this.work();
+    this.wake();
     this.inspect.tick();
   }
 

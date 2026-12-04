@@ -40,7 +40,7 @@ const chooseG = (g, people, now) => { for (const p of people) { const s = g.stat
 const rich = (...ids) => memoryBank(new Map(ids.map((id) => [id, { chips: 100000, play: {} }])));
 const create = (now, env, name, bank = memoryBank()) => {
   const g = poker.create(now, env, name);
-  const settle = (at) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j), at); };
+  const settle = (at) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j, at), at); };
   for (const [k, at] of [["join", 1], ["message", 2], ["step", 0], ["forget", 1], ["restore", 1]]) {
     const real = g[k];
     g[k] = (...a) => { const r = real(...a); settle(a[at]); return r; };
@@ -66,7 +66,7 @@ const harness = ({ stored = new Map(), puts = [], failing = { put: false }, now 
   class Clock extends Date { constructor(...a) { super(...(a.length ? a : [clock.now])); } static now() { return clock.now; } }
   const kindOf = (name) => {
     const [kind, venue, version] = String(name).split(":"), k = KINDS.get(kind);
-    return k && k.venues.includes(venue) && version === `v${k.version}` ? { ...k, ...(k.run && { run: async (env, job) => { if (bank.down) throw new Error("no database"); return bank.run(job); } }) } : null;
+    return k && k.venues.includes(venue) && version === `v${k.version}` ? { ...k, ...(k.run && { run: async (env, job) => { if (bank.down) throw new Error("no database"); return bank.run(job, clock.now); } }) } : null;
   };
   const source = readFileSync(new URL("../src/game-host.js", import.meta.url), "utf8")
     .replace(/import\s+[\s\S]*?from\s+"[^"]+";/g, "").replace(/import\s+"[^"]+";/g, "")
@@ -396,7 +396,7 @@ test("chips left at a table whose player never comes back are paid into their to
   assert.equal(stored.get("account:1").owed[0].stack, RULES.BUY_IN, "owed while the database is away");
   h.bank.down = false;
   await h.alarms(10000);
-  assert.deepEqual([h.bank.wallets.get(1), stored.has("account:1")], [{ chips: RULES.BUY_IN, play: {}, free: 1000 }, false], "paid once it answers");
+  assert.deepEqual([h.bank.wallets.get(1), stored.has("account:1")], [{ chips: RULES.BUY_IN, play: {}, free: 1000, unlocked: 0 }, false], "paid once it answers");
   // The object started again with only the account's record left: its alarm pays it, once.
   const gone = new Map([["account:2", { sid: "old", op: 1, stack: 640, name: TABLE, at: h.clock.now }]]);
   h.bank.wallets.set(2, { chips: 5, play: { [TABLE]: { sid: "old", chips: 1000, op: 1, got: 1000 } } });
@@ -1613,7 +1613,7 @@ test("sitting down at a game under way: at once, watching, with the turn under w
 test("a table restarted before the database answered pays the last sitting whole, then the new one draws, and a balance not read yet is read", async () => {
   const bank = memoryBank(), p = { id: 1, login: "p1", display: "One" }, q = { id: 2, login: "p2", display: "Two" }, w = { id: 3, login: "p3", display: "Three" }, now = 1.7e12;
   // The database answers only as `settle` runs, as the host's queue would; `down` leaves the work undone.
-  const settle = (g) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j), now); };
+  const settle = (g) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j, now), now); };
   const g = poker.create(now, {}, TABLE), free = () => g.debug.rules.snapshot(null).seats.indexOf(null);
   const sit = (who) => g.message(who, poker.parse({ t: "sit", seat: free(), plan: "look" }), now), take = (who, chips) => g.message(who, poker.parse({ t: "plan", plan: "post", chips }), now);
   for (const who of [p, q, w]) g.join(who, now);
@@ -1646,10 +1646,10 @@ test("a player sitting down while the database is too far behind for another dra
   for (let i = 0; i < 6; i++) { sit(); g.message(p, { t: "stand" }, now); }
   sit();
   assert.deepEqual([g.stateFor(p).you.chips, g.stateFor(p).you.buying], [-1, false], "no draw made");
-  for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j), now);
+  for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j, now), now);
   assert.equal(g.stateFor(p).you.chips, 1000);
   g.message(p, poker.parse({ t: "plan", plan: "post", chips: 500 }), now);
-  for (const j of g.jobs()) g.ran(j, bank.run(j), now);
+  for (const j of g.jobs()) g.ran(j, bank.run(j, now), now);
   assert.equal(g.stateFor(p).you.stack, 500, "and they can sit with them");
 });
 
@@ -1664,7 +1664,7 @@ test("a newcomer sits with no chips and draws as many as they ask for from their
   g.message(a, poker.parse({ t: "sit", seat: free()[0], plan: "look" }), now);
   assert.deepEqual([g.stateFor(a).you.host, g.stateFor(a).you.stack, g.stateFor(a).you.chips], [true, 0, 1000]);
   g.message(a, { t: "stand" }, now);
-  assert.deepEqual([g.stateFor(a).setup.hosted, bank.wallets.get(1)], [false, { chips: 0, play: {}, free: 0 }]);
+  assert.deepEqual([g.stateFor(a).setup.hosted, bank.wallets.get(1)], [false, { chips: 0, play: {}, free: 0, unlocked: 0 }]);
   g.message(a, poker.parse({ t: "sit", seat: free()[0], plan: "look" }), now);
   chooseG(g, [a], now);
   assert.equal(rules.playing, true);
@@ -1725,7 +1725,7 @@ test("the cashier tops a player on their feet up to 1,000, and gives nobody else
 
 test("the database keeps one row a player: changes made at once both land, and an account that is gone gets nothing", async () => {
   const db = equipmentDatabase();
-  for (const file of ["0016_poker_chips", "0017_poker_free_chips"]) db.sql.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
+  for (const file of ["0016_poker_chips", "0017_poker_free_chips", "0018_poker_top_up"]) db.sql.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
   await equipmentAccount(db, 1);
   const op = (venue, more) => ({ id: 1, venue, sid: venue, op: 1, hold: 0, ...more });
   assert.equal((await run(db, op("a", { t: "read" }))).chips, 0);
@@ -1735,9 +1735,199 @@ test("the database keeps one row a player: changes made at once both land, and a
   const at = both[0].got ? "a" : "b";
   await run(db, op(at, { t: "cash", stack: 2600 }));
   assert.equal(db.sql.prepare("SELECT chips FROM poker_chips WHERE player_id = 1").get().chips, 2600);
+  // What the seats held over time is kept with the row until it is judged.
+  const t0 = Date.now() + 1000;
+  for (const [v, more] of [["a", { t: "buy", want: 500 }], ["b", { t: "buy", want: 500 }]]) await run(db, op(v, { sid: v + 2, ...more }), t0);
+  assert.equal((await run(db, op("a", { sid: "a2", t: "read", ends: [[t0 + 5, 7900], [t0 + 9, 20]] }), t0 + 20)).full, 1000, "b has not been heard past it yet");
+  assert.equal((await run(db, op("b", { sid: "b2", t: "hold", hold: 500, ends: [[t0 + 7, 500]] }), t0 + 30)).full, 10000, "7,900 with 1,600 and 500 elsewhere");
+  assert.equal(db.sql.prepare("SELECT line FROM poker_chips WHERE player_id = 1").get().line, null);
   db.sql.exec("DELETE FROM players WHERE id = 1");
   assert.equal(db.sql.prepare("SELECT count(*) n FROM poker_chips").get().n, 0, "deleted with the account");
   assert.equal(await run(db, op("a", { t: "buy", want: 1000 })), null);
+});
+
+test("chips won at one live session are there at the next, and a player who has had 10,000 tops up to 10,000 from then on, between hands", async () => {
+  const db = equipmentDatabase(), p = { id: 1, login: "owner1", display: "P" };
+  for (const file of ["0016_poker_chips", "0017_poker_free_chips"]) db.sql.exec(readFileSync(new URL(`../migrations/${file}.sql`, import.meta.url), "utf8"));
+  for (const id of [1, 2, 3, 4]) await equipmentAccount(db, id);
+  db.sql.exec("UPDATE players SET login = 'mrhodlx' WHERE id = 4");
+  // Chips at a table count toward the 10,000 a player holds as the rule arrives; one known to have had them needs none.
+  db.sql.exec(`INSERT INTO poker_chips VALUES (2, 9500, '{"t":{"sid":"x","chips":500,"op":1,"got":500}}', 1, 1, 0), (3, 9999, '{}', 1, 1, 0), (4, 20, '{}', 1, 1, 0)`);
+  db.sql.exec(readFileSync(new URL("../migrations/0018_poker_top_up.sql", import.meta.url), "utf8"));
+  assert.deepEqual(db.sql.prepare("SELECT unlocked FROM poker_chips ORDER BY player_id").all().map((r) => r.unlocked), [1, 0, 1]);
+  let now = 1.7e12;
+  const settle = async (g) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, await run(db, j, now), now); };
+  // Each session is a table of its own, made anew: only the database carries anything over.
+  const session = async (table) => {
+    const g = poker.create(now, {}, `poker:table-${table}:v1`);
+    g.join(p, now); await settle(g);
+    return g;
+  };
+  const sit = async (g, stack) => { g.message(p, poker.parse({ t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "look" }), now); await settle(g); g.message(p, poker.parse({ t: "setup", blinds: 0, act: 15, bots: 2, stack }), now); await settle(g); };
+  const own = (g, stack) => { const d = g.debug.rules.dump(); d.seats.find((s) => s && s.id === "u1").stack = stack; g.debug.rules.load(d); };
+  // On to the next hand's end, the time the dealer shows it, collects and shuffles.
+  const between = async (g) => { for (let n = 0, hand = g.debug.rules.snapshot(null).hand; n < 4000 && (g.debug.rules.playing || g.debug.rules.snapshot(null).hand === hand); n++) { now += 250; g.step(now); await settle(g); } assert.equal(g.debug.rules.playing, false); };
+  const stand = async (g) => { g.message(p, { t: "stand" }, now); for (let n = 0; n < 900 && g.stateFor(p).you.seat >= 0; n++) g.step(now += 250); await settle(g); };
+  let g = await session(1);
+  assert.equal(g.stateFor(p).you.full, 1000);
+  await sit(g, 1000); await between(g); own(g, 4300); await stand(g);
+  g = await session(2);
+  assert.deepEqual([g.stateFor(p).you.rest, g.stateFor(p).you.full], [4300, 1000], "the last session's winnings, and no unlock yet");
+  // Past 10,000 at the table, it is theirs as the next hand starts, and the page is told.
+  await sit(g, 1000); own(g, 6800); await between(g);
+  for (let n = 0; n < 200 && !g.debug.rules.playing; n++) { now += 250; g.step(now); await settle(g); }
+  assert.equal(g.stateFor(p).you.full, 10000);
+  await stand(g);
+  db.sql.exec("UPDATE poker_chips SET chips = 300");
+  // All but 300 lost since: the next session still tops them up to 10,000, between hands and never during one.
+  g = await session(3);
+  assert.deepEqual([g.stateFor(p).you.rest, g.stateFor(p).you.full], [300, 10000]);
+  await sit(g, 10000);
+  const stack = () => g.stateFor(p).you.stack;
+  assert.equal(g.debug.rules.playing, true);
+  await between(g); own(g, 120);
+  g.message(p, poker.parse({ t: "refill" }), now); await settle(g);
+  assert.deepEqual([g.debug.rules.playing, stack()], [false, 10000]);
+  for (let n = 0; n < 200 && !g.debug.rules.playing; n++) { now += 250; g.step(now); await settle(g); }
+  assert.equal(g.message(p, poker.parse({ t: "refill" }), now), false);
+  // At the cashier too.
+  await stand(g); db.sql.exec("UPDATE poker_chips SET chips = 0 WHERE player_id = 1");
+  g = await session(4); g.message(p, poker.parse({ t: "refill" }), now); await settle(g);
+  assert.deepEqual([g.stateFor(p).you.rest, g.stateFor(p).you.topped], [10000, 10000]);
+});
+
+test("a hand that brings a player to 10,000 unlocks it though the database is away, they lose chips after and the table restarts or is lost", async () => {
+  for (const end of ["play on", "stand", "table lost"]) {
+    const bank = memoryBank(new Map([[1, { chips: 5000, play: {}, free: 1000, unlocked: 0 }]])), p = { id: 1, login: "a", display: "A" };
+    let now = 1.7e12, g = poker.create(now, {}, TABLE);
+    const settle = () => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j, now), now); };
+    g.join(p, now); g.message(p, { t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now); settle(); chooseG(g, [p], now); settle();
+    const own = (stack) => { const d = g.debug.rules.dump(); d.seats.find((s) => s && s.id === "u1").stack = stack; g.debug.rules.load(d); };
+    // A hand ended with about `stack` in front of them, its changes lost with the database away.
+    const hand = (stack) => { own(stack); for (let n = 0; n < 4000 && g.debug.rules.playing; n++) g.step(now += 250); for (let n = 0; n < 4000 && !g.debug.rules.playing; n++) g.step(now += 250); g.jobs(); };
+    hand(7500); hand(300);
+    assert.equal(bank.wallets.get(1).unlocked, 0, end);
+    if (end === "stand") { g.message(p, { t: "stand" }, now); for (let n = 0; n < 900 && g.stateFor(p).you.seat >= 0; n++) g.step(now += 250); g.jobs(); }
+    const kept = JSON.parse(JSON.stringify(new Map(g.accountWrites()).get(1))), saved = JSON.parse(JSON.stringify(g.save()));
+    g = poker.create(now, {}, TABLE);
+    if (end === "table lost") g.owes(1, kept);
+    else { if (saved) g.restore(saved, now); g.join(p, now, kept); }
+    settle();
+    if (end === "play on") { for (let n = 0, at = g.debug.rules.snapshot(null).hand; n < 4000 && g.debug.rules.snapshot(null).hand === at; n++) g.step(now += 250); settle(); }
+    const w = bank.wallets.get(1);
+    assert.equal(w.unlocked, 1, end);
+    assert.ok(w.chips + Object.values(w.play).reduce((n, x) => n + x.chips, 0) < 10000, end);
+    if (end === "play on") assert.deepEqual([g.stateFor(p).you.full, g.debug.people.get(1).ends], [10000, []]);
+  }
+});
+
+test("a player at two tables unlocks 10,000 by what they had in all at once, however late and in whatever order each table is heard", () => {
+  // `start`: their chips, 1,000 of them then at each table. `hands`: each a table's hand ending, what it leaves them with
+  // there, and whether the database hears of it then; the last of each table's are heard.
+  const play = (start, hands) => {
+    const bank = memoryBank(new Map([[1, { chips: start, play: {}, free: 0, unlocked: 0 }]])), p = { id: 1, login: "a", display: "A" };
+    let now = 1.7e12;
+    const tables = Object.fromEntries(["A", "B"].map((k, i) => [k, poker.create(now, {}, `poker:table-${i + 1}:v1`)]));
+    const settle = (g, jobs = g.jobs()) => { for (; jobs.length; jobs = g.jobs()) for (const j of jobs) g.ran(j, bank.run(j, now), now); };
+    for (const g of Object.values(tables)) { g.join(p, now); g.message(p, { t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now); settle(g); chooseG(g, [p], now); settle(g); }
+    for (const [k, stack, heard = true] of [...hands, ["A", 300], ["B", 290], ["A", 280]]) {
+      const g = tables[k], d = g.debug.rules.dump(); d.seats.find((s) => s && s.id === "u1").stack = stack; g.debug.rules.load(d);
+      for (let n = 0; n < 4000 && g.debug.rules.playing; n++) g.step(now += 250);
+      for (let n = 0; n < 4000 && !g.debug.rules.playing; n++) g.step(now += 250);
+      if (heard) settle(g); else for (const j of g.jobs()) g.ran(j, null, now);
+    }
+    return bank.wallets.get(1).unlocked;
+  };
+  const many = (n, stack) => Array.from({ length: n }, (_, i) => ["B", stack - i]);
+  assert.equal(play(9500, [["A", 1800, false], ["B", 100]]), 1, "10,300 in all, though the other table has lost since");
+  assert.equal(play(3000, [["A", 6000, false], ["B", 5000]]), 1, "11,000 at the two tables, as the second hand ended");
+  assert.equal(play(3000, [["A", 6000, false], ["A", 300, false], ["B", 5000]]), 0, "the other table won only once these were lost");
+  assert.equal(play(9500, [["B", 100], ["A", 1800, false], ["B", 90]]), 0, "the other table had lost already");
+  assert.equal(play(9500, [["A", 1800, false], ["B", 100], ...many(12, 99)]), 1, "a dozen hands at the other table meanwhile");
+  assert.equal(play(3000, [["A", 6000, false], ["A", 300, false], ["B", 5000], ...many(12, 4999)]), 0, "and a dozen after it won");
+  assert.equal(play(9500, [["A", 1400, false], ["B", 1400], ["A", 1300, false]]), 1, "a smaller stack later, but more in all");
+});
+
+test("a table's silence is never taken for its chips, and a long one never loses the unlock", () => {
+  const at = (hands, last) => {
+    const bank = memoryBank(new Map([[1, { chips: 9500, play: {}, free: 0, unlocked: 0 }]])), w = bank.wallets.get(1);
+    let now = 1.7e12;
+    const op = (venue, more) => bank.run({ id: 1, venue, sid: venue, op: 1, hold: 0, ...more }, now);
+    for (const venue of ["A", "B"]) op(venue, { t: "buy", want: 1000 });
+    // A's hand, which the database does not hear of.
+    const ends = [[now += 1000, last]];
+    for (let i = 0; i < hands; i++) { now += 20000; op("B", { t: "hold", hold: 1000, ends: [[now, i ? 100 + i % 7 : 1800]] }); assert.equal(w.unlocked, 0, "A is yet to be heard"); }
+    now += 1000; op("A", { t: "hold", hold: last, ends: [...ends, [now, last]] });
+    return w.unlocked;
+  };
+  assert.equal(at(40, 200), 0, "a loss unheard for longer than IDLE_MS: 9,500 in all, never 10,300");
+  assert.equal(at(700, 1000), 1, "10,300 in all, hundreds of hands before the table is heard");
+  // Peaks at the two tables that never overlapped, 9,500 in all at most, with well over a thousand hands before A is heard.
+  const bank = memoryBank(new Map([[1, { chips: 9500, play: {}, free: 0, unlocked: 0 }]])), w = bank.wallets.get(1);
+  let now = 1.7e12;
+  const op = (venue, more) => bank.run({ id: 1, venue, sid: venue, op: 1, hold: 0, ...more }, now);
+  for (const venue of ["A", "B"]) op(venue, { t: "buy", want: 1000 });
+  const b = (n) => { now += 1000; op("B", { t: "hold", hold: n, ends: [[now, n]] }); };
+  b(100); const ends = [[now += 1000, 1600], [now += 1000, 200]]; b(1800);
+  for (let i = 0; i < 1500; i++) b(100);
+  now += 1000; op("A", { t: "hold", hold: 200, ends: [...ends, [now, 200]] });
+  assert.equal(w.unlocked, 0, "1,600 at one and 1,800 at the other, never at once");
+  assert.ok(JSON.stringify(w.line).length < 200, "and what is judged is let go");
+});
+
+test("an idle seat at blackjack or poker is told of, so the unlock at another table waits minutes at most", () => {
+  const bank = memoryBank(), p = { id: 1, login: "a", display: "A" };
+  let now = 1.7e12;
+  const bj = blackjack.create(now, {}, "blackjack:blackjack-1:v1");
+  const settle = (g, seen = []) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) { seen.push(j); g.ran(j, bank.run(j, now), now); } return seen; };
+  bj.join(p, now); bj.message(p, { t: "sit", seat: 0 }, now); settle(bj);
+  assert.equal(bj.running(), false, "nothing ticks at an idle table");
+  assert.ok(bj.wakeAt() - now <= 300000);
+  now = bj.wakeAt(); assert.equal(bj.step(now), true);
+  assert.deepEqual(settle(bj).map((j) => [j.t, j.ends]), [["hold", [[now, 1000]]]]);
+  assert.equal(bj.wakeAt(), now + 300000);
+  bank.wallets.get(1).unlocked = 1; now = bj.wakeAt(); bj.step(now); settle(bj);
+  assert.equal(bj.wakeAt(), 0, "nothing more to tell of once unlocked");
+  // A seat sitting out at a poker table, its chips unchanged and one change lost.
+  const q = { id: 2, login: "b", display: "B" }, g = poker.create(now, {}, TABLE), heard = [];
+  g.join(q, now); g.message(q, { t: "sit", seat: g.debug.rules.snapshot(null).seats.indexOf(null), plan: "post", style: -1 }, now); settle(g); chooseG(g, [q], now); settle(g);
+  for (let n = 0; n < 4000 && g.debug.rules.playing; n++) g.step(now += 250);
+  g.message(q, { t: "sitout" }, now); settle(g);
+  let last = now, gap = 0, lost = false;
+  for (const end = now + 560000; now < end;) {
+    g.step(now += 250);
+    for (const j of g.jobs()) {
+      if (j.t === "hold" && j.ends && !lost) { lost = true; g.ran(j, null, now); continue; }
+      g.ran(j, bank.run(j, now), now);
+      if (j.t === "hold" && j.ends) { heard.push(j); gap = Math.max(gap, now - last); last = now; }
+    }
+  }
+  assert.ok(g.stateFor(q).you.seat >= 0 && lost && heard.length >= 1 && gap <= 320000, `${heard.length} heard, at most ${gap} ms apart`);
+});
+
+test("whatever order three tables' changes are heard in, the unlock is exactly whether the player ever had 10,000 in all", () => {
+  let unlocked = 0;
+  for (let seed = 1; seed <= 3000; seed++) {
+    let x = seed * 2654435761 >>> 0, t = 1000, sat = 0;
+    const rnd = (n) => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x % n; };
+    const bank = memoryBank(new Map([[1, { chips: 3000 + rnd(6500), play: {}, free: 0, unlocked: 0 }]])), w = bank.wallets.get(1), seats = {};
+    let most = w.chips;
+    const send = (venue, s, more) => bank.run({ id: 1, venue, sid: s.sid, op: s.op, hold: s.stack, ends: s.ends.splice(0), ...more }, t);
+    for (let i = 0; i < 60; i++) {
+      t += 1 + rnd(50);
+      const venue = "ABC"[rnd(3)], s = seats[venue];
+      if (!s) { const q = { sid: `s${++sat}`, op: 1, stack: 0, ends: [] }; if ((q.stack = send(venue, q, { t: "buy", want: 1000 }).got)) seats[venue] = q; }
+      else if (!rnd(12)) { send(venue, s, { t: "cash", stack: s.stack }); delete seats[venue]; }
+      else if (!rnd(10)) { s.op++; s.stack += send(venue, s, { t: "buy", want: 500 }).got; }
+      else { s.stack = Math.max(0, s.stack + rnd(1600) - 800); s.ends.push([t, s.stack]); if (rnd(3)) send(venue, s, { t: "hold" }); }
+      most = Math.max(most, w.chips + Object.values(seats).reduce((n, q) => n + q.stack, 0));
+    }
+    t += 10;
+    for (const [venue, s] of Object.entries(seats)) send(venue, s, { t: "cash", stack: s.stack });
+    assert.equal(w.unlocked, most >= 10000 ? 1 : 0, `seed ${seed}, at most ${most}`);
+    unlocked += w.unlocked;
+  }
+  assert.ok(unlocked > 300 && unlocked < 2700, String(unlocked));
 });
 
 test("the chip leaderboard takes off every free chip, so breaking even is 0, and shows the ten highest", async () => {
@@ -1747,6 +1937,7 @@ test("the chip leaderboard takes off every free chip, so breaking even is 0, and
   // Someone who played before the count began keeps their chips, at a table too, and starts level.
   db.sql.exec(`INSERT INTO poker_chips VALUES (3, 1500, '{"t":{"sid":"x","chips":300,"op":1,"got":300}}', 1, 1)`);
   db.sql.exec(readFileSync(new URL("../migrations/0017_poker_free_chips.sql", import.meta.url), "utf8"));
+  db.sql.exec(readFileSync(new URL("../migrations/0018_poker_top_up.sql", import.meta.url), "utf8"));
   const op = (id, n, more) => run(db, { id, venue: "a", sid: "s" + n, op: 1, hold: 0, ...more });
   // One draws 200 of their first 1,000 and wins; two loses 1,000 and is topped up twice, at the cashier and at a table.
   await op(1, 1, { t: "buy", want: 200 }); await op(1, 1, { t: "cash", stack: 900 });

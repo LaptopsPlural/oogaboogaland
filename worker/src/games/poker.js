@@ -54,7 +54,8 @@
 // server alone counts them: a page only says how many it would like to sit with. A seat starts empty and draws from the
 // total (`draw`); standing pays the seat's chips back (`pay`). Both are jobs the host runs in order (`jobs`, `ran`), so a
 // draw is seated only once the database has made it. A sitting (`sid`) numbers its draws (`op`), so one asked for twice, by
-// a table that restarted, gives its chips once. Free chips only ever bring a total up to poker-bank.js FREE.
+// a table that restarted, gives its chips once. Free chips only ever bring a total up to poker-bank.js FREE,
+// or, for a player who has had BIG of them, to BIG (`full`).
 // While a person is seated the account's record here (`account:<id>`, `{ sid, op, stack, owed }`) says what the seat owes,
 // written at every draw and every hand's end, and which earlier sittings are not paid in yet, until the database has them
 // (`owes` settles any left behind), and the
@@ -89,7 +90,7 @@ import "../../../src/js/math.js";
 import "../../../src/js/poker-rules.js";
 import "../../../src/js/poker-carry.js";
 import { createPlay } from "./poker-play.js";
-import { FREE, run } from "./poker-bank.js";
+import { BIG, FREE, run, IDLE_MS, LINE } from "./poker-bank.js";
 
 const RULES = globalThis.BL.pokerRules, CARRY = globalThis.BL.pokerCarry;
 /** The floor's tables: the rules' one count of them (poker-rules.js `TABLES`). */
@@ -140,7 +141,7 @@ const within = (range) => range[0] + Math.random() * (range[1] - range[0]);
 /** A person's name in the rules and wherever a signed-out page looks: their seat's label. */
 const label = (at) => `Player ${at + 1}`;
 const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", "hands", "standing", "forgotten", "pending", "ack", "plan", "style", "since", "out", "outAt", "look",
-  "sid", "op", "done", "want", "due", "purse", "away", "rest"];
+  "sid", "op", "done", "want", "due", "purse", "away", "rest", "full", "ends"];
 
 const create = (now, env, name = "") => {
   const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
@@ -201,16 +202,26 @@ const create = (now, env, name = "") => {
   // clock and a move already chosen in it all stand.
   const still = (change) => { const v = rules.version, r = change(); if (turn.version === v) turn.version = rules.version; return r; };
   const dealtIn = (q) => { const s = seatFor(q); return rules.playing && !!s && s.inHand; };
-  // What the seat owes the player's total, kept until it is paid.
-  const keep = (q) => { if (!q.forgotten && q.done) { held.set(q.id, { sid: q.sid, op: q.done, stack: stackOf(q) }); record(q.id); } };
+  // What the seat owes the player's total, kept until it is paid, with what the seat held as each hand ended that the database
+  // has not heard of (`ends`, `[time, chips]`, poker-bank.js): every change sent carries it, so a write that fails, or a restart, never loses what it unlocks (BIG).
+  const keep = (q, now = 0) => {
+    if (q.forgotten || !q.done) return;
+    if (now && q.full < BIG) q.ends = [...q.ends, [now, stackOf(q)]].slice(-LINE);
+    held.set(q.id, { sid: q.sid, op: q.done, stack: stackOf(q), ...(q.ends.length ? { ends: q.ends } : null) }); record(q.id);
+  };
+  const heard = (q, last) => {
+    const seat = held.get(q.id);
+    q.ends = q.ends.filter(([at]) => at > last);
+    if (seat && seat.ends) { seat.ends = q.ends; record(q.id); }
+  };
   // A sitting that is over, to be paid in: the host runs it, again until the database has answered.
-  const owe = (id, sid, op, stack) => {
+  const owe = (id, sid, op, stack, ends = []) => {
     const owed = debts.get(id) || [];
     if (owed.some((d) => d.sid === sid)) return;
-    debts.set(id, [...owed, { sid, op, stack }]);
-    queue.push({ t: "cash", id, venue: name, sid, op, hold: 0, stack });
+    debts.set(id, [...owed, { sid, op, stack, ...(ends.length ? { ends } : null) }]);
+    queue.push({ t: "cash", id, venue: name, sid, op, hold: 0, stack, ...(ends.length ? { ends } : null) });
   };
-  const job = (t, q, more) => queue.push({ t, id: q.id, venue: name, sid: q.sid, op: q.op, hold: stackOf(q) + (seatFor(q)?.totalBet || 0), ...more });
+  const job = (t, q, more) => queue.push({ t, id: q.id, venue: name, sid: q.sid, op: q.op, hold: stackOf(q) + (seatFor(q)?.totalBet || 0), ...(q.ends.length ? { ends: q.ends } : null), ...more });
   // Chips from the player's total for their seat: as many as they ask for, between the table's least and its starting
   // stack. One draw at a time.
   const draw = (q, chips) => {
@@ -226,8 +237,8 @@ const create = (now, env, name = "") => {
   // The seat's chips, gone back to the player's total: the host pays them in, and the record of them goes once it has.
   const pay = (q, stack) => {
     held.delete(q.id);
-    if (!q.forgotten && (q.done || q.want)) { owe(q.id, q.sid, q.done, stack); record(q.id); }
-    q.sid = ""; q.op = q.done = q.want = q.due = 0; q.away = false; q.purse = -1;
+    if (!q.forgotten && (q.done || q.want)) { owe(q.id, q.sid, q.done, stack, q.ends); record(q.id); }
+    q.sid = ""; q.op = q.done = q.want = q.due = 0; q.ends = []; q.away = false; q.purse = -1;
   };
 
   // An NPC out of the hand under way (or with none under way) gives its chair to whoever sits down in it.
@@ -352,21 +363,23 @@ const create = (now, env, name = "") => {
     return any;
   };
   const releaseAt = () => { let at = Infinity; for (const q of people.values()) if (seatOf(q) >= 0 && !dealtIn(q)) at = Math.min(at, releaseOf(q)); return at; };
-  // What each seat holds after the last hand, for the chip leaderboard (poker-chips.js), each change once. Told as the next
-  // hand starts, never as one ends: its cards may still be turning over.
+  // What each seat holds after the last hand, for the chip leaderboard (poker-chips.js), each change once, and each
+  // hand's end for their unlock (`ends`), or every IDLE_MS with none. Told as the next hand starts, never as one ends: its cards may still be turning over.
   const told = new WeakMap();
-  const tell = () => {
+  const tell = (now) => {
     for (const q of people.values()) {
       if (q.forgotten || !q.done || seatOf(q) < 0) continue;
-      const hold = stackOf(q), key = `${q.sid}:${q.done}:${hold}`;
-      if (told.get(q) === key) continue;
-      told.set(q, key);
+      const was = told.get(q), hold = stackOf(q), key = `${q.sid}:${q.done}:${hold}`;
+      if (was && now - was.at >= IDLE_MS) keep(q, now);
+      const last = Math.max(was ? was.last : 0, q.ends.length ? q.ends.at(-1)[0] : 0);
+      if (was && was.key === key && was.last === last) continue;
+      told.set(q, { key, last, at: now });
       job("hold", q, { op: q.done, hold });
     }
   };
   const startHand = (now) => {
     nextHandAt = 0;
-    tell();
+    tell(now);
     // A reset owed since the last host left mid-hand, before anyone waiting sits down and hosts.
     if (setup.reset) applySetup();
     // The wishes made during the last hand, then anyone sitting out SIT_OUT_MS stands (`release`), their chair let go.
@@ -420,7 +433,7 @@ const create = (now, env, name = "") => {
     for (const q of people.values()) {
       if (seatOf(q) < 0 || q.look) continue;
       if (++q.hands % BANK_EVERY === 0) q.bank = Math.min(BANK_MS, q.bank + BANK_REFILL_MS);
-      keep(q);
+      keep(q, now);
     }
   };
 
@@ -496,11 +509,11 @@ const create = (now, env, name = "") => {
   // answered): what they owe is paid in. True while there is something to pay.
   const owes = (id, kept) => {
     const q = people.get(id);
-    for (const d of kept ? [...(Array.isArray(kept.owed) ? kept.owed : []), kept] : []) if (isSitting(d) && !(q && q.sid === d.sid)) owe(id, d.sid, d.op, d.stack);
+    for (const d of kept ? [...(Array.isArray(kept.owed) ? kept.owed : []), kept] : []) if (isSitting(d) && !(q && q.sid === d.sid)) owe(id, d.sid, d.op, d.stack, d.ends);
     return debts.has(id);
   };
   // The free chips the database would give them now (poker-bank.js says the same as it gives them).
-  const freeOf = (q) => { const s = seatFor(q); return q.away ? 0 : Math.max(0, FREE - q.purse - stackOf(q) - s.totalBet); };
+  const freeOf = (q) => { const s = seatFor(q); return q.away ? 0 : Math.max(0, q.full - q.purse - stackOf(q) - s.totalBet); };
   const stateFor = (p) => {
     const q = p && !p.watcher ? people.get(p.id) || null : null;
     const game = rules.snapshot(q ? q.seatId : null), seat = q ? game.seats.findIndex((s) => s && s.id === q.seatId) : -1;
@@ -528,6 +541,8 @@ const create = (now, env, name = "") => {
         // All their chips but those on this seat, -1 not counted yet, and how many of those are at another table: as they last
         // drew there, since a table tells the database nothing of its hands until it pays a seat back.
         rest: q.purse >= 0 ? q.purse + q.rest + q.due : -1, afar: q.rest, pending: q.pending !== NONE, look: seat >= 0 && !!q.look, standing: q.standing, ack: q.ack,
+        // The total they are topped up to for free, 0 not known yet.
+        full: q.purse >= 0 ? q.full : 0,
         // The cashier's answers to this connection, and what the last one gave.
         tops: q.tops || 0, topped: q.topped || 0,
         out: q.out || 0, releaseAt: q.outAt ? q.outAt + SIT_OUT_MS : 0 } : null
@@ -542,7 +557,7 @@ const create = (now, env, name = "") => {
       let q = people.get(p.id);
       if (!q) people.set(p.id, q = { id: p.id, seatId: `u${p.id}`, name: String(p.display || p.login).slice(0, 32), connected: false, awayAt: 0,
         stack: 0, bank: BANK_MS, hands: 0, standing: false, forgotten: false, pending: NONE, ack: -1, plan: "post", style: -1, since: 0, out: 0, outAt: 0, look: false,
-        sid: "", op: 0, done: 0, want: 0, due: 0, purse: -1, away: false, rest: 0 });
+        sid: "", op: 0, done: 0, want: 0, due: 0, purse: -1, away: false, rest: 0, full: FREE, ends: [] });
       q.connected = true; q.awayAt = 0; q.tops = q.topped = 0;
       owes(p.id, kept);
       // (kept while their page is here, never in the table's record)
@@ -670,8 +685,8 @@ const create = (now, env, name = "") => {
         return true;
       }
       if (m.t === "refill") {
-        // On their feet, at the Ember Den's cashier: their total, up to poker-bank.js FREE.
-        if (!seated) { if (q.pending === NONE && !(q.purse >= FREE)) job("top", q); return false; }
+        // On their feet, at the Ember Den's cashier: their total, up to what they are topped up to for free.
+        if (!seated) { if (q.pending === NONE && !(q.purse >= q.full)) job("top", q); return false; }
         if (rules.playing || feltOf(q) >= setup.stack) return false;
         // Their own chips beside the felt first, then from their total.
         rules.topUp(q.seatId, 0, setup.stack);
@@ -776,9 +791,11 @@ const create = (now, env, name = "") => {
       // What the host had still to run is asked for again in its order: every sitting paid in before anyone draws anew.
       held.clear(); debts.clear(); queue = [];
       for (const [id, seat] of data.held || []) held.set(id, seat);
-      for (const [id, owed] of data.debts || []) for (const d of owed) owe(id, d.sid, d.op, d.stack);
+      for (const [id, owed] of data.debts || []) for (const d of owed) owe(id, d.sid, d.op, d.stack, d.ends);
       for (const q of people.values()) {
         if (!Number.isInteger(q.style)) q.style = -1; if (!Number.isSafeInteger(q.since)) q.since = 0;
+        if (!q.full) q.full = FREE;
+        if (!Array.isArray(q.ends)) q.ends = [];
         if (q.out !== 1 && q.out !== 2) q.out = 0; if (!Number.isSafeInteger(q.outAt)) q.outAt = 0;
         // Seated since before players had a total (their chips there go with the seat), or a draw under way: asked for again.
         if (typeof q.sid !== "string" || !q.sid) { q.sid = crypto.randomUUID(); q.op = q.done = q.want = q.due = 0; q.away = false; q.purse = -1; }
@@ -795,9 +812,11 @@ const create = (now, env, name = "") => {
     /** The changes to players' chips since the last call, for the host to run in order (`run`), and each one's answer. */
     jobs() { const out = queue; queue = []; return out; },
     ran(j, r, at) {
-      if (j.t === "hold") return false;
       // (a page walking the floor holds no sitting, nor does its balance)
-      const q = people.get(j.id), here = !!q && q.sid === j.sid, read = (r) => { q.purse = r ? r.chips : 0; q.away = !!r && r.away; q.rest = r ? r.out : 0; };
+      const q = people.get(j.id), here = !!q && q.sid === j.sid, read = (r) => { q.purse = r ? r.chips : 0; q.away = !!r && r.away; q.rest = r ? r.out : 0; q.full = r ? r.full : FREE; };
+      if (here && r && j.ends) heard(q, j.ends.at(-1)[0]);
+      // (a hand's winnings may have raised what they are topped up to)
+      if (j.t === "hold") { const more = here && !!r && r.full > q.full; if (more) q.full = r.full; return more; }
       if (j.t === "cash") {
         const owed = (debts.get(j.id) || []).filter((d) => d.sid !== j.sid);
         if (owed.length) debts.set(j.id, owed); else debts.delete(j.id);

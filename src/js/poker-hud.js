@@ -42,6 +42,8 @@
   const CHIP_KEY = "ooga-poker-chip-style", OLD_CHIP_KEY = "ooga-poker-chips";
   // Auto refill (the Options pane): out of chips once a hand ends, the seat refills by itself. This browser's choice.
   const REFILL_KEY = "ooga-poker-auto-refill";
+  // Auto top up (the same pane): brought back up to the table's starting stack after every hand. This browser's choice.
+  const TOPUP_KEY = "ooga-poker-auto-top-up";
   // A chip shuffle's clicks and taps (poker-chip-shuffle.js), from every seat heard, none closer than SHUFFLE_GAP, and
   // never taking the last SHUFFLE_SPARE of the table's voices, which the dealer's and the players' own sounds keep.
   const SHUFFLE_GAP = 0.012, SHUFFLE_SPARE = 3;
@@ -111,6 +113,8 @@
     // Hear spectators (the Options pane): voice.js keeps the choice.
     const hearRail = settings.querySelector('[data-poker-option="rail"]');
     hearRail.checked = BL.voice.stats.rail;
+    const autoTopUp = settings.querySelector('[data-poker-option="topup"]');
+    try { autoTopUp.checked = localStorage.getItem(TOPUP_KEY) === "1"; } catch {}
     try { autoRefill.checked = localStorage.getItem(REFILL_KEY) === "1"; } catch {}
     // The visitor's chip stacking style (poker-chips.js), kept in this browser; the scene seats the visitor with it.
     const chipPicks = Array.from(settings.querySelectorAll("[data-poker-chips]"));
@@ -513,6 +517,7 @@
       } else if (e.target === amount) setAmount(amount.value);
       else if (e.target === auto) { try { localStorage.setItem(AUTO_KEY, auto.checked ? "1" : "0"); } catch {} action("auto", auto.checked); }
       else if (e.target === autoRefill) { try { localStorage.setItem(REFILL_KEY, autoRefill.checked ? "1" : "0"); } catch {} }
+      else if (e.target === autoTopUp) { try { localStorage.setItem(TOPUP_KEY, autoTopUp.checked ? "1" : "0"); } catch {} if (viewerId) action("redraw"); }
       else if (e.target === hearRail) BL.voice.setRail(hearRail.checked);
       else if (e.target === sound) { try { localStorage.setItem(SOUND_KEY, sound.checked ? "1" : "0"); } catch {} startSound(true); }
     };
@@ -551,6 +556,8 @@
       if (focused) { document.body.dataset.pokerTableView = "true"; by("title").focus({ preventScroll: true }); }
       else { document.body.removeAttribute("data-poker-table-view"); if (leaving) document.getElementById("scene").focus({ preventScroll: true }); }
     };
+    // What the visitor's seat can be topped up to now, 0 while it can't (a hand under way, or nothing to bring).
+    let topTo = 0;
     const update = (index, snapshots, viewer, pendingStand, isPaused, autoDeal) => {
       const previous = snapshot, switched = index !== lastIndex;
       const s = snapshot = snapshots[index], ownIndex = s.seats.findIndex(p => p?.id === viewer), own = s.seats[ownIndex], legal = s.legal;
@@ -658,7 +665,8 @@
       if (by("stack-fact").textContent !== chips(fill)) by("stack-fact").textContent = chips(fill);
       // Up to the starting stack, from the visitor's own chips, and free ones only while they hold under a buy-in in all.
       const bring = !own ? 0 : live ? Math.max(0, live.chips || 0) : Math.max(0, R.BUY_IN - own.stack - (own.rack || 0)), most = own ? Math.min(fill, own.stack + (own.rack || 0) + bring) : fill;
-      by("refill").hidden = !own || !idle || own.stack >= most; by("refill").disabled = paused || blocked;
+      topTo = own && idle && own.stack < most ? most : 0;
+      by("refill").hidden = !topTo || autoTopUp.checked && own.stack > 0; by("refill").disabled = paused || blocked;
       by("refill").textContent = `Top up to ${chips(most)}`;
       by("stand").hidden = !viewer; by("stand").disabled = pendingStand || blocked || !!live && !idle;
       by("stand").textContent = pendingStand ? "Leaving after hand" : idle ? "Leave seat" : live ? "Leave between hands" : "Leave after this hand";
@@ -824,7 +832,7 @@
       toggleTableSounds() { sound.click(); },
       dealerTurnSound() {
         if (sound.checked && !BL.sound.muted && audio?.state === "running") foley?.play("turn", true, 0, 0, .6);
-      }, actions, get autoRefill() { return autoRefill.checked; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+      }, actions, get autoRefill() { return autoRefill.checked; }, get autoTopUp() { return autoTopUp.checked; }, get topTo() { return topTo; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet); rulesDialog.removeEventListener("cancel", cancelRules);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);

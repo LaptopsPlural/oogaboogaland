@@ -12698,9 +12698,9 @@ body[data-raid-mirror] #overlay {
 /* Every button at the panel's foot (the refill) spans its whole width but those sharing a row: Post and Wait, and Sit out
    or I'm back with Stand up. */
 .poker-seated-plan > div > button { flex: 1 1 100%; }
-/* Sit out next hand (or, sitting out, I'm back in its place) and Stand up share the row, half each. */
+/* Sit out next hand (or, sitting out, I'm back in its place), Top up and Stand up share the row, as wide as each other. */
 /* (side padding kept small so Deal me in fits one line, as Sit out does, and the row never changes height) */
-.poker-seated-plan :is([data-seated-act="sitout"], [data-seated-act="back"], [data-seated-act="stand"]) { flex: 1 1 0; min-width: 0; padding-inline: 4px; }
+.poker-seated-plan :is([data-seated-act="sitout"], [data-seated-act="topup"], [data-seated-act="back"], [data-seated-act="stand"]) { flex: 1 1 0; min-width: 0; padding-inline: 4px; }
 #poker .poker-seated-plan [data-seated-act="stand"] { color: #ffb4a6; background: transparent; border-color: #e5533d99; }
 #poker .poker-seated-plan [data-seated-act="stand"]:not(:disabled):hover { background: #e5533d1f; border-color: #e5533d; }
 .poker-seated-plan :is([data-seated-act="post"], [data-seated-act="wait"]) { flex: 1 1 0; min-width: 0; }
@@ -13043,7 +13043,7 @@ body[data-poker-suits] .poker-seated-card[data-suit="♣"], body[data-poker-suit
 .poker-seated-emote-row { margin: 0 0 2px; }
 #poker .poker-seated-emote-row[hidden] { display: none; }
 /* Open, the emotes take the seat's row beside the emote button, in place of its other buttons, growing out from it. */
-.poker-seated-plan > div[data-emotes] > :is([data-seated-act="sitout"], [data-seated-act="back"], [data-seated-act="stand"]) { display: none; }
+.poker-seated-plan > div[data-emotes] > :is([data-seated-act="sitout"], [data-seated-act="topup"], [data-seated-act="back"], [data-seated-act="stand"]) { display: none; }
 #poker .poker-seated-plan .poker-seated-emote-row { flex: 1 1 0; min-width: 0; margin: 0; align-self: stretch; display: flex; animation: poker-emote-open 0.22s ease-out; }
 #poker .poker-seated-plan .poker-seated-emote-row[hidden] { display: none; }
 #poker .poker-seated-plan .poker-seated-emote-row .reaction-bar { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; align-self: center; }

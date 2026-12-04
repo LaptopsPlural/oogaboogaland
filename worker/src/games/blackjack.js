@@ -2,7 +2,7 @@
 // before sending it. A recovered buy or cash uses the same sitting id and draw number.
 import "../../../src/js/poker-rules.js";
 import "../../../src/js/blackjack-rules.js";
-import { run } from "./poker-bank.js";
+import { BIG, IDLE_MS, LINE, run } from "./poker-bank.js";
 
 const R = globalThis.BL.blackjackRules;
 const venues = Array.from({ length: R.TABLES }, (_, i) => `blackjack-${i + 1}`);
@@ -31,12 +31,18 @@ const create = (now, env, name) => {
   const seedBots = () => { for (const i of [1, 5]) game.join(i, "Ooga " + (i + 1), true, R.BUY); };
   seedBots();
   // Last settled stack also survives expiry of the hand. A stale hand is void and pays that stack back.
-  const keep = q => writes.set(q.id, { sid: q.sid, op: q.op, done: q.done, stack: q.kept, job: q.job });
+  const keep = q => writes.set(q.id, { sid: q.sid, op: q.op, done: q.done, stack: q.kept, ends: q.ends, job: q.job });
+  // (`ends`: what the seat held as each round ended that the database has not heard of, poker-bank.js)
   const job = (q, t) => {
-    const data = { t, id: q.id, venue, sid: q.sid, op: q.op };
+    const data = { t, id: q.id, venue, sid: q.sid, op: q.op, ...(q.ends.length ? { ends: q.ends } : null) };
     if (t === "buy") Object.assign(data, { hold: q.kept, want: R.BUY - q.kept });
     if (t === "cash") Object.assign(data, { stack: q.kept, op: q.done });
     q.job = data; keep(q); queued.push(data);
+  };
+  // What a seat holds between rounds: told as each ends, and every IDLE_MS with none, until the player has unlocked BIG.
+  const tell = (q, at) => {
+    q.kept = game.state.seats[q.seat].stack; q.ends = [...q.ends, [at, q.kept]].slice(-LINE); q.tell = q.big ? 0 : at + IDLE_MS; keep(q);
+    queued.push({ t: "hold", venue, id: q.id, sid: q.sid, op: q.done, hold: q.kept, ends: q.ends });
   };
   const cash = q => {
     if (q.job) return;
@@ -54,7 +60,7 @@ const create = (now, env, name) => {
   };
   const recover = (id, kept) => {
     if (!kept?.sid || people.has(id)) return false;
-    const q = { id, sid: kept.sid, op: kept.op, done: kept.done, kept: kept.stack, seat: -1, away: 0, leaving: true, job: null };
+    const q = { id, sid: kept.sid, op: kept.op, done: kept.done, kept: kept.stack, ends: kept.ends || [], seat: -1, away: 0, leaving: true, job: null };
     people.set(id, q);
     // cash() includes an unacknowledged buy if D1 applied it before the object stopped.
     job(q, "cash"); return true;
@@ -68,10 +74,7 @@ const create = (now, env, name) => {
     const settled = before !== "result" && game.state.phase === "result";
     for (const q of people.values()) {
       if (q.seat < 0 || q.job) continue;
-      if (settled) {
-        q.kept = game.state.seats[q.seat].stack; keep(q);
-        queued.push({ t: "hold", venue, id: q.id, sid: q.sid, op: q.done, hold: q.kept });
-      }
+      if (settled) tell(q, at);
       if (q.leaving) {
         if (game.state.turn === q.seat) game.state.due = Math.min(game.state.due, at + 300);
         cash(q);
@@ -103,7 +106,7 @@ const create = (now, env, name) => {
         const occupant = game.state.seats[m.seat];
         if (occupant && (!occupant.bot || !game.leave(m.seat))) return true;
         if (game.join(m.seat, String(p.display || p.login).slice(0, 32), false, 0)) {
-          const seated = { id: p.id, login: p.login, seat: m.seat, token: crypto.randomUUID(), sid: crypto.randomUUID(), op: 1, done: 0, kept: 0, rest: -1, afar: 0, job: null, away: 0, leaving: false };
+          const seated = { id: p.id, login: p.login, seat: m.seat, token: crypto.randomUUID(), sid: crypto.randomUUID(), op: 1, done: 0, kept: 0, ends: [], rest: -1, afar: 0, job: null, away: 0, leaving: false, big: false, tell: at + IDLE_MS };
           people.set(p.id, seated); job(seated, "buy");
         }
         return true;
@@ -124,10 +127,18 @@ const create = (now, env, name) => {
       const before = game.state.phase;
       let moved = game.step(at);
       for (const q of people.values()) if (q.away && at >= q.away && !q.leaving) { release(q, at); moved = true; }
+      for (const q of people.values()) if (q.tell && at >= q.tell) {
+        const idle = q.seat >= 0 && !q.job && !q.leaving && game.state.phase === "bets" && !game.state.seats[q.seat].wager;
+        if (idle) tell(q, at); else q.tell = q.seat >= 0 ? at + IDLE_MS : 0;
+        moved = true;
+      }
       if (moved) changed(before, at);
       return moved;
     },
-    running: () => online.size > 0 && !!due(), wakeAt: due, motion: () => false,
+    running: () => online.size > 0 && !!due(), 
+    // (an idle seat is told of by the alarm, never a running table)
+    wakeAt() { let next = due() || Infinity; for (const q of people.values()) if (q.tell) next = Math.min(next, q.tell); return next < Infinity ? next : 0; },
+    motion: () => false,
     stateFor(p) {
       const q = people.get(p.id), state = p.watcher ? publicView() : namedView();
       return { game: state, seat: q?.seat ?? -1, rest: q?.rest ?? -1, afar: q?.afar || 0, pending: !!q?.job, leaving: !!q?.leaving };
@@ -136,12 +147,14 @@ const create = (now, env, name) => {
     save: () => people.size ? { game: game.dump(), people: [...people.values()] } : null,
     restore(data, at) {
       game.restore(data.game);
-      for (const q of data.people) { q.token ||= crypto.randomUUID(); q.away ||= at + 30000; people.set(q.id, q); if (q.job) queued.push(q.job); }
+      for (const q of data.people) { q.token ||= crypto.randomUUID(); q.ends ||= []; q.away ||= at + 30000; q.tell ??= at + IDLE_MS; people.set(q.id, q); if (q.job) queued.push(q.job); }
     },
     accountWrites() { const out = [...writes]; writes.clear(); return out; },
     jobs: () => queued.splice(0),
     ran(j, result, at) {
       const q = people.get(j.id);
+      if (q && q.sid === j.sid && result && j.ends) { q.ends = q.ends.filter(([time]) => time > j.ends.at(-1)[0]); keep(q); }
+      if (q && q.sid === j.sid && result && result.full >= BIG) { q.big = true; q.tell = 0; }
       if (j.t === "hold" || !q || q.sid !== j.sid || q.job?.t !== j.t || q.op !== j.op && j.t !== "cash") return false;
       q.job = null;
       if (j.t === "cash") { people.delete(q.id); writes.set(q.id, null); }

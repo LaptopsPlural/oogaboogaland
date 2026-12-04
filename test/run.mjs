@@ -39588,7 +39588,40 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
     r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && /^Pick up\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
       && r.joining.join("|") === "tiffanyvarty|Bea is joining\u2026" && r.leaving.join("|") === "tiffanyvarty|Bea is leaving\u2026" && r.dropped.join("|") === "tiffanyvarty|Bea is reconnecting\u2026", JSON.stringify(r));
 } };
+// A signed-in player at a live table (its link faked, as above): topping up while the dealer shows the hand, collects and shuffles.
+const pokerTopUpStep = { name: "poker live top up", why: "rule: a player at a live table tops up between hands, by the button or by itself, never during a hand, and is told when they unlock 10,000", run: async b => {
+  const r = await b.evaluate(`(async () => {
+    const N = BL.net.state, G = BL.gameNet, was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch }, sent = [], B = __ooga, i = 2, t = BL.pokerRules.create({ racks: true });
+    let hooks = null, at = -1, chips = 5000, full = 1000;
+    window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : was.fetch.call(window, url, opts);
+    G.open = (kind, venue, h) => kind !== "poker" ? was.open(kind, venue, h) : (at = Number(venue.slice(6)) - 1, hooks = h, { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} });
+    N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"];
+    const auto = document.querySelector('[data-poker-option="topup"]'), top = document.querySelector('[data-seated-act="topup"]');
+    const tick = on => { auto.checked = on; auto.dispatchEvent(new Event("change", { bubbles: true })); };
+    try {
+      B.go("poker"); const t0 = performance.now();
+      while ((B.transitioning || B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
+      const P = BL.scenes.poker.debug.poker;
+      P.select(i); P.action("walk"); P.select(i); B.advance(1 / 30, 1 / 30);
+      t.join("u7", "portlandhodl", false, 0, undefined, 400); t.join("u8", "Bea", false, 1, undefined, 1000);
+      const seat = () => t.snapshot("u7").seats.findIndex(p => p && p.id === "u7");
+      const state = () => { hooks.state({ s: { v: 1, table: at, game: t.snapshot("u7"), setup: { hosted: true, act: 15, stack: 1000 }, you: { seat: seat(), standing: false, look: false, chips, free: 0, full, rest: chips }, clock: null } }); B.advance(1 / 30, 1 / 30); };
+      const refills = () => sent.filter(m => m.t === "refill").length;
+      // A hand dealt and folded out, then shown until the button may be pressed (the dealer's time, not the next deal's).
+      const hand = () => { t.start(); state(); B.advance(3, 1 / 30); const held = top.disabled; while (t.playing) { const s = t.snapshot(); t.act(s.seats[s.turn].id, "fold"); } state(); return held; };
+      const shown = () => { let n = 0; while (top.disabled && n < 300) { B.advance(0.1, 1 / 30); n++; } return !top.disabled; };
+      const held = hand(), open = shown() && !top.hidden, title = top.title; top.click(); const pressed = refills();
+      tick(true); const away = top.hidden; B.advance(0.2, 1 / 30); const byItself = refills() - pressed; B.advance(2, 1 / 30); const once = refills() - pressed;
+      const during = refills(); const heldToo = hand(); const none = refills(); shown(); B.advance(0.3, 1 / 30); const next = refills() - none;
+      full = 10000; state(); const told = document.body.textContent.includes("top up to 10,000 for free"); tick(false); const back = !top.hidden;
+      return { away, back, held, open, title, pressed, byItself, once, heldToo, quiet: none === during, next, told, row: [...top.parentNode.children].filter(b => !b.hidden).map(b => b.dataset.seatedAct) };
+    } finally { tick(false); N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  record("poker live top up: between hands the button tops the seat up, Auto top up puts the button away and does it once a hand by itself, neither during a hand, and the 10,000 unlock is announced",
+    r.held && r.open && r.title === "Top up to 1,000" && r.pressed === 1 && r.byItself === 1 && r.once === 1 && r.heldToo && r.quiet && r.next === 1 && r.told && r.away && r.back, JSON.stringify(r));
+} };
 scene("poker", { label: "join live", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerJoinStep] });
+scene("poker", { label: "live top up", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerTopUpStep] });
 scene("poker", { label: "held seat", query: "character=portlandhodl", opts: { motion: true }, steps: [coldStorageSeat] });
 scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [{ name: "Ember Den block lighting", why: "regression: one socket block travels from the hourglass to the vault and fades on wall time, also in reduced motion", run: async b => {
   const show = await b.evaluate(`(() => {

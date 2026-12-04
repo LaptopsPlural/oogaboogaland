@@ -109,10 +109,11 @@
     // Auto deal is in Options (poker-hud.js), A its shortcut here at a practice table (`autoDeal`, `practice`).
     let autoDeal = false, practice = true;
     const peekB = find('[data-seated-act="peek"]'), sitB = find('[data-seated-act="sitout"]');
-    const plan = by("plan"), planNote = by("plan-note"), postB = find('[data-seated-act="post"]'), waitB = find('[data-seated-act="wait"]'), backB = find('[data-seated-act="back"]'), refillB = find('[data-seated-act="refill"]');
+    const plan = by("plan"), planNote = by("plan-note"), postB = find('[data-seated-act="post"]'), waitB = find('[data-seated-act="wait"]'), backB = find('[data-seated-act="back"]'), refillB = find('[data-seated-act="refill"]'), topB = find('[data-seated-act="topup"]');
     // Sit out lives in the seat's row at the panel's foot (moved there once for the page life, out of the side tab's options).
     // and Stand up to its right, sharing the row (alone, it takes the row).
     { const row = plan.querySelector("div"), standB = find('[data-seated-act="stand"]'); if (sitB && row && sitB.parentNode !== row) row.prepend(sitB); if (sitB && standB && sitB.nextElementSibling !== standB) sitB.after(standB);
+      if (topB && standB) standB.before(topB);
       // Deal me in (back from sitting out) stands where Sit out does (one or the other shows), not on a line of its own under the row.
       if (sitB && backB && backB.previousElementSibling !== sitB) sitB.after(backB); }
     // Watching from a chair at a live table: how to get chips and join, in the moves' place (made once for the page life).
@@ -735,6 +736,7 @@
       if (name === "emote") { pressOnEmote = false; if (!closeEmotes()) { shut.hidden = false; emoteB.setAttribute("aria-expanded", "true"); if (planRow && emoteBox) planRow.setAttribute("data-emotes", ""); } return; }
       if (name === "stand") { b.blur(); stand(); return; }
       if (name === "start") { b.blur(); act("start"); return; }
+      if (name === "topup") { b.blur(); act("refill"); return; }
       if (name === "enter-post" || name === "enter-wait") { b.blur(); act(name.slice(6), hi > 0 ? raiseTo() : 0); return; }
       if (waiting && (name === "fold" || name === "call" || name === "raise")) { queue(name); b.blur(); return; }
       if (name) act(name, name === "raise" ? raiseTo() : 0, version);
@@ -999,6 +1001,9 @@
         planText = (broke ? me.rack ? "Out of chips: refill from your rack" : opts.live ? "Out of chips" : "Out of chips: refill free" : looking ? outNote : state === "sittingOut" ? outNote : state === "waiting" ? "Joining after this hand" : state === "postBB" ? owe ? "Posting missed " + owed + " next hand" : "Posting BB next hand" : planning ? "Waiting for the BB" : "");
         write(planNote, "plan", planText || peekHint());
         postB.hidden = waitB.hidden = !planning || broke || !!owe; backB.hidden = state !== "sittingOut" || broke || looking; refillB.hidden = !broke;
+        // Top up (not shown while Auto top up does it) keeps its place through the hand, pressed between hands with fewer chips than the table's starting stack.
+        topB.hidden = broke || looking || !!opts.autoTopUp; topB.disabled = !opts.topTo || !!opts.buying || !!opts.held;
+        topB.title = opts.topTo ? "Top up to " + chips(opts.topTo) : "Between hands, when you're below the table's starting stack";
         // Pressed mid-hand at a live table, Sit is a wish for the next deal; pressed again it is taken back, so it says so.
         backB.setAttribute("aria-pressed", "false");
         // (one line, as Sit out's, so the row keeps its height: what is owed is said in the note over it)

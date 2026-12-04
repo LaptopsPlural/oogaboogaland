@@ -642,7 +642,7 @@
   let actPrompt=false,actShown="",actTitle="";
   const ACT_WORDS={"LIFT":"use the elevator","SIT":"sit","LIE DOWN":"lie down","STAND UP!":"stand up","TAKE PASS":"take the founder’s pass","LOOK":"look",
     "BUILD":"build","TAKE APART":"take apart","WET THE STONES":"wet the stones","CHOOSE ART":"choose the art","OPEN DOORS":"open the doors","TO THE BAR":"back to the bar",
-    "TOP UP":"top up to 1,000 chips for free","CHIPS":"ask about your chips","UNLOCK":"try the padlock","PAY":"pay the pretend sat"};
+    "TOP UP":"top up your chips for free","CHIPS":"ask about your chips","UNLOCK":"try the padlock","PAY":"pay the pretend sat"};
   const showLoungeAct=act=>{
     const key=act?act+actTitle:"";
     if(key===actShown)return;
@@ -727,7 +727,7 @@
       if (seat) { actTitle = seat.label; return "SIT"; }
       // The chair faced is sat in from its prompt's Sit down (Y from a keyboard), never the act button.
       if(nearbyBoothSeat()){actTitle="Terrace booth";return "SIT";}
-      if(nearCashier()){actTitle="Cashier";return chipRest>=0 && chipRest<BL.pokerRules.BUY_IN?"TOP UP":"CHIPS";}
+      if(nearCashier()){actTitle="Cashier";return chipRest>=0 && chipRest<freeTotal()?"TOP UP":"CHIPS";}
       if(bolt<0 && nearCoin()){actTitle="Frozen coin";return world.htlc.solved?"PAY":"UNLOCK";}
       const i=roofLevel()?5:2;
       if(!seated && !panel.focused && seatTable<0 && doorAvailable(i) && doorDistance(i,avatar.root.position)<=2.9){
@@ -1276,7 +1276,7 @@
       claim: claim < 0 || own >= 0 ? "" : session.live?.connected ? "seat" : "connect", looking: !!session.live?.looking && own >= 0,
       // The chips they may bring here, how many of those free, and the most this table seats with.
       purse: session.live?.serverDeals ? session.live.purse : -1, free: session.live?.free || 0, buying: !!session.live?.buying, stack: session.live?.setup?.stack || BL.pokerRules.BUY_IN,
-      hostChooses: !!session.live?.host && !!session.live.setup?.awaiting,
+      topTo: panel.topTo, autoTopUp: panel.autoTopUp, hostChooses: !!session.live?.host && !!session.live.setup?.awaiting,
       setup: session.live?.serverDeals && session.live.host ? session.live.setup : null,
       refillNext: !session.live && seatTable >= 0 && !!session.refillNext[seatTable],
       sitWish: session.live?.serverDeals ? session.live.sitWish : 0, releaseAt: session.live?.serverDeals ? session.live.releaseAt : 0, now: session.live?.serverDeals ? session.live.now : null });
@@ -2116,8 +2116,14 @@
     const [unit, size] = n < 1e6 ? ["K", 1e3] : n < 1e9 ? ["M", 1e6] : ["B", 1e9];
     return (Math.floor(n * 100 / size) / 100).toFixed(2) + unit;
   };
+  // The total the visitor is topped up to for free: a buy-in, or what a signed-in player's server says once they have had
+  // 10,000 chips, told to them the moment it rises (`fullWas`, 0 until the first reading).
+  let fullWas = 0;
+  const freeTotal = () => session.live?.full || BL.pokerRules.BUY_IN;
   const showChipTotal = () => {
     chipTotal();
+    const full = session.live?.full || 0;
+    if (full) { if (fullWas && full > fullWas) hud.toast(`You've had ${full.toLocaleString("en-US")} chips! From now on you can top up to ${full.toLocaleString("en-US")} for free.`); fullWas = full; }
     const n = chipRest < 0 ? -1 : chipRest + chipSeat;
     const key = n + ":" + chipOut;
     if (key === chipShown) return;
@@ -2127,7 +2133,7 @@
     document.getElementById("chips-count").textContent = shortChips(n);
   };
   const ownChips = () => {
-    const n = chipRest + chipSeat, full = BL.pokerRules.BUY_IN;
+    const n = chipRest + chipSeat, full = freeTotal();
     return [n, chipOut ? `${chipOut.toLocaleString("en-US")} at another table, as last counted` : !chipSeat && n < full ? `The cashier tops you up to ${full.toLocaleString("en-US")} for free` : ""];
   };
   const tellChips = () => chipsBoard.open(ownChips);
@@ -2279,7 +2285,7 @@
       // (the tables nobody sits at play on with the practice tables' clock, dealing and bust state)
       const P = world.poker;
       session = { tables: live.tables, live, selected, paused: false, pendingStand: false, clock: P.clock, clocks: P.clocks, rules: P.rules, autoDeal: P.autoDeal, bustStop: P.bustStop, refillNext: P.refillNext };
-      HERO = live.identity || "connecting"; seatTable = refilledFor = -1; pendingStand = false; snapshots.fill(null); refresh(true);
+      HERO = live.identity || "connecting"; seatTable = refilledFor = -1; fullWas = 0; pendingStand = false; snapshots.fill(null); refresh(true);
       if (scene.debug) scene.debug.poker.session = session;
     } catch (error) { live.dispose(); if (visitId === visit) throw error; }
     finally { if (visitId === visit) { pendingLive = null; connecting = false; if (panel) { panel.setConnecting(false); updatePanel(); } } }
@@ -2812,17 +2818,17 @@
   };
   // Whether the visitor's Ooga stands within 1.2 m of a gaming table's edge (they are for watching; the act button there
   // only says so).
-  // The cashier (poker-cashier.js): whoever comes to the window with under a buy-in in all is topped up to it, free. A
+  // The cashier (poker-cashier.js): whoever comes to the window with under their free total (`freeTotal`) is topped up to it. A
   // signed-in player's total is the server's to change (`refill`, on their feet); what its answer gave is paid out.
   const CASH_WAIT = 6;
   // (`cashTops`: the server's answers as they asked, so the next is theirs)
   let cashAsked = 0, cashTops = 0;
   const nearCashier = () => !seated && !!avatar && pilot.player === avatar && salon < 0 && !exterior && !roofLevel() && room.cashier.near(avatar.root.position.x, avatar.root.position.z);
   const cashierSays = line => { const m = room.cashier.mouth; fx.sayAt(m.x, m.y, m.z, line, 5); };
-  const payOut = got => { room.cashier.pay(got); cashierSays(`Here's ${got.toLocaleString("en-US")}: you're ${got < BL.pokerRules.BUY_IN ? "back " : ""}up to 1,000 chips. Good luck!`); };
+  const payOut = got => { const full = freeTotal(); room.cashier.pay(got); cashierSays(`Here's ${got.toLocaleString("en-US")}: you're ${got < full ? "back " : ""}up to ${full.toLocaleString("en-US")} chips. Good luck!`); };
   // Why the cashier gives them nothing, said; false when nothing stands in the way.
   const cashierRefuses = () => {
-    const say = n => n.toLocaleString("en-US"), full = BL.pokerRules.BUY_IN;
+    const say = n => n.toLocaleString("en-US"), full = freeTotal();
     showChipTotal();
     if (seatTable >= 0 || chipOut) cashierSays("You still have chips at a table. Come back when you've left it.");
     else if (chipRest < 0) cashierSays("One moment, I'm counting your chips.");
@@ -2831,7 +2837,7 @@
     return true;
   };
   const useCashier = () => {
-    const full = BL.pokerRules.BUY_IN, live = session.live;
+    const full = freeTotal(), live = session.live;
     if (cashAsked || room.cashier.paying || !nearCashier()) return;
     if (live ? !live.serverDeals : BL.pokerLive.hosted()) { cashierSays("One moment, I'm still opening the vault."); return; }
     if (cashierRefuses()) return;
@@ -3716,10 +3722,10 @@
       if (dl.cards !== soundCards) { panel.tableSound("card", dl.cards - soundCards); soundCards = dl.cards; }
       if (landed !== soundChips) { panel.tableSound("chip", landed - soundChips); soundChips = landed; }
     } else soundTable = -1;
-    // Auto refill: out of chips once the hand's result shows (or between hands), the seat refills, once a hand.
-    if (panel.autoRefill && !session.live?.looking && seatTable >= 0 && seatTable === selected && !pendingStand && !session.paused && !(session.live && (session.live.busy || session.live.connection !== "live"))) {
+    // Auto top up, and Auto refill once out of chips: as the hand's result shows (or between hands), once a hand.
+    if ((panel.autoRefill || panel.autoTopUp && panel.topTo) && !session.live?.looking && seatTable >= 0 && seatTable === selected && !pendingStand && !session.paused && !(session.live && (session.live.busy || session.live.connection !== "live"))) {
       const s = presented(seatTable), me = s && s.seats.find(p => p?.id === HERO);
-      if (me && me.stack === 0 && (s.result || s.phase === "waiting") && refilledFor !== s.hand) {
+      if (me && (me.stack === 0 || panel.autoTopUp && panel.topTo) && (s.result || s.phase === "waiting") && refilledFor !== s.hand) {
         refilledFor = s.hand;
         action("refill");
       }

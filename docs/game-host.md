@@ -238,7 +238,7 @@ The login is held only while their page is connected, never in the table's recor
 | `sit { seat, plan }` | takes the seat with no chips (`look`), or draws them at once (`post`, `wait`, an older page) (an NPC's chair is given up when asked for or when none is free); during a hand it is taken at the next hand's start; seated, it takes back a stand asked for in this hand |
 | `stand` | stands at once between hands; during one, its remaining turns are checked or folded at once and it stands at the next hand's start |
 | `plan { plan, chips }` | watching from the chair, draws that many chips and joins, posting the big blind or waiting for it |
-| `refill` | up to the starting stack between hands, from the player's total; standing (the cashier), their total up to 1,000 if they have no chips at a table |
+| `refill` | up to the starting stack between hands, from the player's total; standing (the cashier), their total up to 1,000 (10,000 once they have had that many) if they have no chips at a table |
 | `act { a, n, h, v }` | `fold`, `check`, `call`, or `raise` to `n`, for hand `h`, chosen at the table's version `v` (the snapshot's `version`); refused unless it is that seat's turn in that hand at that version, so a repeated tap or a late message never plays a later turn. Either way the page gets the state back with `you.ack` set to `v`; `createHosted` holds the buttons (`busy`) until the version moves or that ack comes |
 
 **Presentation** (`worker/src/games/poker-play.js`, #955). `play` is the hand's public timeline: the rules' own
@@ -278,6 +278,7 @@ plays on, NPC hands included. The tick is the host's own, asked for as each cloc
 starts empty. The player asks for an amount (`plan { plan, chips }`), between the table's least (20 big blinds, at most
 half the starting stack) and its starting stack, and the table draws it; standing pays back what the seat holds. A page
 never names a total, and an amount it asks for is only ever a wish. Free chips bring a total up to 1,000 and no further,
+or to 10,000 for a player who has ever held 10,000 in all (`unlocked`, migration `0018_poker_top_up.sql`; `you.full` tells the page; each change brings the hand ends the database has not heard of, `ends`),
 counting what the player has at this table, and none are given to a player holding chips at another. Each change is a
 compare-and-swap on the player's row, so two tables asking at once cannot spend the same chips, and each can be repeated
 safely: a sitting (`sid`) numbers its draws (`op`), and is paid back once. The table keeps `account:<id>` (`{ sid, op,
