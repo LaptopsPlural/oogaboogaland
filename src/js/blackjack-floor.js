@@ -1,0 +1,144 @@
+// The straight edge faces the dealer. Chairs, betting circles, cards and approach tests share the same arc.
+(() => {
+  "use strict";
+  const BL = window.BL, M = BL.models, S = BL.scene, R = BL.blackjackRules;
+  const A = 3.05, B = 2.2, BACK = -.70, DEALER = -1.38, FELT_Y = .79;
+  const seats = Array.from({ length: R.SEATS }, (_, i) => {
+    const a = (i - 3) * Math.PI / 7, sx = Math.sin(a), sz = Math.cos(a);
+    return { x: sx * (A + .53), z: BACK + sz * (B + .53), yaw: Math.atan2(-sx, -sz),
+      nx: sx, nz: sz, betX: sx * (A - .41), betZ: BACK + sz * (B - .38),
+      cardX: sx * (A - .96), cardZ: BACK + sz * (B - .89) };
+  });
+  const layout = () => Array.from({ length: R.TABLES }, (_, i) => ({
+    x: BL.pokerGlazing.WEST_X + 9.6, z: ((R.TABLES - 1) / 2 - i) * 9
+  }));
+  const blocks = tables => tables.flatMap(t => [
+    { x: t.x, z: t.z + BACK + B * .34, hx: A, hz: B * .34 },
+    { x: t.x, z: t.z + BACK + B * .8, hx: A * .72, hz: B * .2 },
+    { x: t.x, z: t.z + DEALER, hx: .5, hz: .43 },
+    ...seats.map(p => ({ x: t.x + p.x, z: t.z + p.z, hx: .38, hz: .36 }))
+  ]);
+  const top = lite => {
+    const parts = [], shape = M.geometry(), segments = lite ? 18 : 36;
+    const wood = BL.math.hexToRgb("#583b30"), green = BL.math.hexToRgb("#215b52"), leather = BL.math.hexToRgb("#402429");
+    const bands = [[0, .53], [0, .75], [0, .85], [.085, .89], [.16, FELT_Y]];
+    const centre = M.pushVert(shape, 0, FELT_Y, BACK), rows = [];
+    for (let i = 0; i <= segments; i++) {
+      const a = Math.PI * (i / segments - .5);
+      rows.push(bands.map(([inset, y]) => M.pushVert(shape, (A - inset) * Math.sin(a), y, BACK + (B - inset) * Math.cos(a))));
+    }
+    for (let i = 1; i <= segments; i++) {
+      const l = rows[i-1], r = rows[i];
+      for (let j = 0; j < bands.length - 1; j++) M.face(shape, [l[j], r[j], r[j+1], l[j+1]], j < 2 ? wood : leather);
+      M.face(shape, [centre, l[4], r[4]], green);
+    }
+    parts.push(shape, M.box({ w: 2*A, h: .26, d: .09, color: "#684738", offset: { x: 0, y: .66, z: BACK } }));
+    for (const p of seats) parts.push(M.moved(M.ring({ r: .18, thickness: .009, y: .795, color: "#dcc98a", segments: lite ? 12 : 24 }), p.betX, 0, p.betZ));
+    const letters = BL.poolModels.carve("BLACKJACK", { joined: true, cell: .035, color: "#f7e8ad", emissive: .36 });
+    const vertices = letters.geometry.verts;
+    for (let k = 2; k < vertices.length; k += 3) vertices[k] = (vertices[k] - .16) * .025;
+    parts.push(M.moved(M.turnedX(M.moved(letters.geometry, -letters.width / 2, 0, 0), -Math.PI / 2), 0, .796, -.04));
+    return M.merge(...parts);
+  };
+  const build = (places, kit, lite) => {
+    const PM = BL.pokerModels, felt = top(lite), chips = BL.pokerChips;
+    const chipsByDetail = chips.geometry();
+    const racks = new Map();
+    const rackMesh = colours => {
+      if (racks.has(colours)) return racks.get(colours);
+      const parts = [];
+      for (let d = 0; d < 5; d++) for (let k = 0; k < 4; k++) {
+        parts.push(M.moved(M.merge(colours[d]), -d * (2 * PM.CHIP_R + .012), k * chips.STEP, 0));
+      }
+      const geometry = M.merge(...parts); geometry.castShadow = false;
+      const mesh = BL.pokerMarble.staticMesh(geometry);
+      racks.set(colours, mesh); return mesh;
+    };
+    const cable = M.beam(0, 3.8, 0, 0, BL.pokerVault.FOOT, 0, .035, "#b49252");
+    const node = (root, geometry, x=0, y=0, z=0) => {
+      const n = S.createNode({ geometry, position: { x, y, z } }); S.addChild(root, n); return n;
+    };
+    return places.map(p => {
+      const root = S.createNode({ position: { x: p.x, y: 0, z: p.z } });
+      const body = node(root, felt), chairs = [], wagers = [], actors = [];
+      const composition = new Uint16Array(chips.DENOMS.length);
+      node(root, kit.base);
+      // The bank behind the betting arc uses the same denominations as the wagers on the felt.
+      let colours = lite ? chipsByDetail.lite : chipsByDetail.full;
+      const rack = node(root, rackMesh(colours), -.86, .798, -.47);
+      const chipDetail = distant => {
+        const next = lite || distant ? chipsByDetail.lite : chipsByDetail.full;
+        if (next === colours) return;
+        colours = next; rack.geometry = rackMesh(next);
+        for (const pile of wagers) for (const chip of pile) chip.geometry = next[chip.denom];
+      };
+      const shade = node(root, kit.shade);
+      node(root, cable);
+      for (const s of seats) {
+        const chair = node(root, kit.chair, s.x, 0, s.z); chair.rotation.y = s.yaw; chairs.push(chair);
+        wagers.push([]);
+      }
+      const agent = BL.agent.create({ groundAt: () => 0, x: 0, z: DEALER, managed: true, scale: PM.DEALER_SCALE });
+      agent.poseManaged(1, 0, 0, DEALER, 0, 0, false, true);
+      if (agent.wear.fitted) agent.wear.outfit("poker");
+      else {
+        node(agent.parts.torso, kit.jacket);
+        for (const arm of [agent.parts.armR, agent.parts.armL]) { node(arm, kit.sleeve); node(arm, kit.cuff); }
+      }
+      S.addChild(root, agent.root);
+      const dealer = BL.blackjackDealer.create(root, agent, DEALER, seats);
+      let lastResult = -1, occupied = [];
+      const figures = (mine, remoteMask) => {
+        for (let j = 0; j < occupied.length; j++) {
+          const p = occupied[j], visible = p && j !== mine && !(remoteMask & (1 << j));
+          let cave = actors[j];
+          if (visible && (!cave || cave.blackjackName !== p.name)) {
+            if (cave) S.removeChild(root, cave.root);
+            const traits = BL.contributors.traitsFor(p.name), a = seats[j];
+            cave = actors[j] = M.caveman(traits); cave.blackjackName = p.name;
+            for (const key of ["club","gun","snack","jetpack","jetFlame"]) if (cave.parts[key]) cave.parts[key].visible = false;
+            cave.root.position.x = a.x; cave.root.position.z = a.z; cave.root.position.y = PM.sitY(traits.height);
+            cave.root.rotation.y = a.yaw; PM.sitPose(cave); S.addChild(root, cave.root);
+          }
+          if (cave) {
+            cave.root.visible = !!visible;
+            if (visible || cave.blackjackSign) dealer.poseSignal(cave, visible ? j : -1);
+          }
+        }
+      };
+      const sync = (s, snap) => {
+        const settled = s.phase === "result", paying = settled && !snap && lastResult !== s.round;
+        if (snap || s.phase === "bets") dealer.resetChips();
+        dealer.sync(s, snap);
+        s.seats.forEach((p, j) => {
+          const a = seats[j], pile = wagers[j];
+          const stake = p ? p.wager || p.hands.reduce((sum,h) => sum + h.bet, 0) : 0;
+          const paid = settled && p ? p.hands.reduce((sum,h) => sum + h.paid, 0) : 0;
+          // Keep the returned wager in place. Only the lost chips or the house's profit payment travel.
+          if (!settled || paying || snap) {
+            let count = 0;
+            const pileAt = (amount, x, z, toX, toZ, collect, base) => {
+              chips.greedy(amount, composition);
+              let level = base;
+              for (let d = composition.length - 1; d >= 0; d--) for (let k = 0; k < composition[d]; k++) {
+                const chip = pile[count] || (pile[count] = node(root, null));
+                chip.denom = d; chip.geometry = colours[d]; chip.visible = true; chip.position.y = .798 + level++ * chips.STEP;
+                chip.position.x = x; chip.position.z = z; count++;
+                if (x !== toX || z !== toZ) dealer.slideChips(chip, x, z, toX, toZ, collect, j);
+              }
+            };
+            pileAt(paying ? Math.min(stake, paid) : settled ? paid : stake, a.betX, a.betZ, a.betX, a.betZ, false, 0);
+            const rackX = -.85, rackZ = -.4;
+            if (paying && paid < stake) pileAt(stake-paid, a.betX, a.betZ, rackX, rackZ, true, count);
+            if (paying && paid > stake) pileAt(paid-stake, rackX, rackZ, a.betX+.23, a.betZ, false, 0);
+            for (let k = count; k < pile.length; k++) pile[k].visible = false;
+          }
+        });
+        occupied = s.seats;
+        lastResult = settled ? s.round : -1;
+      };
+      return { root, body, chairs, shade, agent, dealer, figures, chipDetail, sync };
+    });
+  };
+  BL.blackjackFloor = { FELT_Y, seats, layout, blocks, build };
+})();

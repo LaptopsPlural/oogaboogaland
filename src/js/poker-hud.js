@@ -818,7 +818,12 @@
     // Seated in the Table view, the seated HUD (poker-seated.js) carries the table's buttons, timer, hand and betting,
     // so the panel keeps only its table: its own header buttons and dock stand aside.
     const setSeatedHud = on => { el.toggleAttribute("data-seated-hud", !!on); };
-    return { setSeatedHud, openRules, tableSound, actions, get autoRefill() { return autoRefill.checked; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
+    return { setSeatedHud, openRules, tableSound,
+      get tableSounds() { return sound.checked; },
+      toggleTableSounds() { sound.click(); },
+      dealerTurnSound() {
+        if (sound.checked && !BL.sound.muted && audio?.state === "running") foley?.play("turn", true, 0, 0, .6);
+      }, actions, get autoRefill() { return autoRefill.checked; }, get rulesOpen() { return rulesDialog.open; }, openTools: () => openSheet("history", -1, true), dockTools, undockTools, get chipStyle() { return chipStyle; }, showChairPlayer, get chairView(){return chairView;}, get chairYaw(){return chairYaw;}, get chairPitch(){return chairPitch;}, update, countdown, clock, setPre, requestWalk, setFocused, setLive, setPracticeRules, closeRules() { if (rulesDialog.open) rulesDialog.close(); }, setDealer, setEmoteAvailable, closeEmoteMenu, showEmote, carry, nowPlaying, setConnecting(value) { viewBusy = !!value; setLive(live); }, notice: noticeText, get focused() { return focused; }, dispose() {
       if (leaveDialog.open) leaveDialog.close(); if (rulesDialog.open) rulesDialog.close(); closeSheet(); phone.removeEventListener("change",seatButtons); sheet.removeEventListener("cancel",cancelSheet); rulesDialog.removeEventListener("cancel", cancelRules);
       look.removeEventListener("pointerdown",lookStart);look.removeEventListener("pointermove",lookMove);
       look.removeEventListener("lostpointercapture",lookEnd);look.removeEventListener("keydown",lookKey);

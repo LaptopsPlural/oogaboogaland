@@ -108,7 +108,7 @@
     const g = gallery(lite), root = S.createNode(), packets = [], count = lite ? 24 : 72;
     child(root, g.base);
     child(root, g.channel);
-    const bandstand = BL.pokerBandstand.build(root,lite);
+    const halving = BL.pokerHalving.build(root,lite);
     const clock = BL.pokerHourglass.build(lite);
     S.addChild(root, clock.root);
     // Fixed lengths of amber inlay run from the hourglass, past the bull's west flank, to the vault.
@@ -185,7 +185,7 @@
     };
     update(0, 0);
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
-    return { root, clock, vaultDoor, bandstand, aquarium, observe, blockRibbon, update, dispose };
+    return { root, clock, vaultDoor, halving, aquarium, observe, blockRibbon, update, dispose };
   };
   BL.pokerHall = Object.freeze({ build, hangMoon, lunarSurface });
 })();

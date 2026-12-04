@@ -38,7 +38,7 @@
     return d.getTime();
   };
   const validWin = (w,morning,now) => w && Number.isSafeInteger(w.at) && w.at>=morning && w.at<=now &&
-    Number.isSafeInteger(w.amount) && w.amount>=100 && Number.isInteger(w.table) && w.table>=0 && w.table<10 &&
+    Number.isSafeInteger(w.amount) && w.amount>=100 && Number.isInteger(w.table) && w.table>=0 && (w.game==="blackjack" ? w.table<7 : w.table<10) &&
     typeof w.name==="string" && w.name.length>0 && w.name.length<=32;
   const defaults = () => ({ emberDen: { visits: 0, lounge: false, pass: false, bigWin: false, wins: [] }, handle: "", message: "", recentHandles: [], recentDonations: [], handFed: 0, totalSats: 0, donations: 0, bananas: 0, lastTip: 0, tipDays: [], donors: [], race: { best: {}, cup: null }, drop: { best: null, jumps: 0 }, orbit: { best: null, build: null }, mine: { best: null }, raid: { best: null, cheats: [], start: 0 }, cloudHopper: { unlocked: 1, last: 0, players: [] }, block: { wins: 0, games: 0, best: 0, mined: 0, home: 0, splats: 0, splatted: 0, mvps: 0 }, arcade: { skee: 0, hoops: 0, shy: 0, claw: 0, hockey: 0, billiards: 0, darts: 0, pinball: 0, ride: 0, invaders: 0, snake: 0, pong: 0, stampede: 0, flap: 0, breaker: 0, dash: 0, stacker: 0, machines: {}, tickets: 0, prizes: [] } });
   // Ooga Arcade's carnival bests, each capped past the most its game can score (nine doubled 100s; the round games
@@ -470,8 +470,9 @@
       if(!wins.some(w=>w.at<morning))return false;
       state.emberDen.wins=wins.filter(w=>w.at>=morning);save(state);return true;
     };
-    const recordDenWin = (name,amount,table) => {
+    const recordDenWin = (name,amount,table,game) => {
       const at=Date.now(), win={name:String(name||"").trim().slice(0,32),amount,table,at};
+      if(game==="blackjack")win.game=game;
       if(!validWin(win,denMorning(at),at))return false;
       expireDenWins(at);
       const wins=state.emberDen.wins;

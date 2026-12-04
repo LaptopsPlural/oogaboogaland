@@ -5369,7 +5369,13 @@ uniform float uDiffuseFloor;`)
       }
       shadowPrev.set(lightViewProj);
       infoPass = 0; shadowDraws = 0;
-      if (!scopedView || shadowStrength > 0 && directStrength > 0) {
+      // An opt-in scene can hold the completed depth texture between shadow samples. A different
+      // light projection, scene or newly allocated shadow target always gets its own first draw.
+      const shadowsOn = !scopedView || shadowStrength > 0 && directStrength > 0;
+      const sample = opts.shadowSample;
+      const reuseShadow = !scopedView && sample !== undefined && steady && sh.sample === sample &&
+        sh.sampleRoot === root && sh.sampleRig === rigMode;
+      if (shadowsOn && !reuseShadow) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, sh.fb);
       gl.viewport(0, 0, sh.size, sh.size);
       gl.useProgram(pg.shadow.prog);
@@ -5412,7 +5418,8 @@ uniform float uDiffuseFloor;`)
       }
       gl.cullFace(gl.BACK);
       shadowPassCount++;
-      } else shadowStaticValid = false;
+      sh.sample = sample; sh.sampleRoot = sample === undefined ? null : root; sh.sampleRig = rigMode;
+      } else if (!shadowsOn) { shadowStaticValid = false; sh.sampleRoot = null; }
       infoPass = 1;
       if (mirror.node) {
         updateMirrorSide(camera);

@@ -55,6 +55,10 @@
           }
         }
     };
+    const limb = (x0, y0, x1, y1, z, width, depth, blend) => {
+      const dx = x1 - x0, dy = y1 - y0;
+      clay((x0 + x1) / 2, (y0 + y1) / 2, z, Math.hypot(dx, dy) / 2 + width * 0.55, width, depth, Math.atan2(dy, dx), blend);
+    };
     clay(-0.25, 1.5, -0.04, 1.32, 0.61, 0.5, -0.04);
     clay(-1.04, 1.53, -0.13, 0.74, 0.71, 0.56, 0.14);
     clay(0.49, 1.62, 0.065, 0.78, 0.91, 0.65, -0.2);
@@ -64,7 +68,10 @@
     clay(1.93, 0.76, 0.145, 0.26, 0.2, 0.315, -0.32, 0.065);
     clay(1.77, 0.69, 0.14, 0.3, 0.14, 0.25, -0.38, 0.06);
     clay(0.92, 1.04, 0.07, 0.49, 0.18, 0.16, -0.8);
+    // The scrotal neck gathers into two offset lobes beneath the rump.
+    clay(-1.36, 1.04, -0.1, 0.27, 0.38, 0.22, -0.24, 0.08);
     for (const side of [-1, 1]) {
+      clay(-1.44 + side * 0.025, 0.70 + side * 0.034, -0.10 + side * 0.14, 0.285, 0.365, 0.19, -0.22, 0.034);
       const f = side > 0 ? 0.2 : -0.37,
         h = side > 0 ? -0.2 : 0.18;
       clay(0.82, 1.68, 0.07 + side * 0.46, 0.52, 0.15, 0.18, -0.63, 0.055);
@@ -74,15 +81,17 @@
       // Scapula, triceps, and the taut extensor above the split hoof.
       clay(0.48, 1.7, 0.075 + side * 0.4, 0.74, 0.31, 0.29, -0.91);
       clay(0.48, 1.14, side * 0.44, 0.52, 0.235, 0.215, 1.23);
-      clay(0.54 + f * 0.43, 0.74, side * 0.48, 0.44, 0.148, 0.142, 1.36 - f * 1.4);
-      clay(0.6 + f * 0.7, 0.5, side * 0.5, 0.165, 0.16, 0.15);
-      clay(0.64 + f, 0.3, side * 0.52, 0.28, 0.092, 0.105, 1.69 + f);
-      // The thigh sweeps forward to the stifle, back to the hock, then down onto the pastern.
+      const kneeX = 0.64 + f * 0.72, kneeY = side > 0 ? 0.53 : 0.59;
+      limb(0.42 + f * 0.18, 1.08, kneeX, kneeY, side * 0.48, 0.15, 0.143, 0.065);
+      clay(kneeX + 0.025, kneeY, side * 0.495, 0.153, 0.108, 0.136, 1.25, 0.045);
+      limb(kneeX, kneeY, 0.61 + f, 0.145, side * 0.515, 0.095, 0.103, 0.052);
+      // The stifle points forward, the hock back, and the cannon drops onto the planted hoof.
+      const stifleX = -0.85 + h * 0.55, hockX = -1.45 + h, rearZ = -0.1 + side * 0.44;
       clay(-1.03, 1.52, -0.1 + side * 0.36, 0.69, 0.37, 0.3, 1.28);
-      clay(-1.0 + h * 0.4, 1.08, -0.1 + side * 0.39, 0.55, 0.255, 0.21, 1.93);
-      clay(-1.14 + h, 0.74, -0.1 + side * 0.43, 0.45, 0.145, 0.15, 0.87);
-      clay(-1.41 + h, 0.49, -0.1 + side * 0.45, 0.17, 0.115, 0.13, 1.18);
-      clay(-1.4 + h, 0.29, -0.1 + side * 0.46, 0.26, 0.086, 0.1, 1.49);
+      limb(-1.12, 1.55, stifleX, 1.02, -0.1 + side * 0.39, 0.245, 0.215, 0.085);
+      limb(stifleX, 1.03, hockX, 0.52, rearZ, 0.152, 0.141, 0.064);
+      clay(hockX - 0.026, 0.54, rearZ, 0.146, 0.093, 0.118, -1.24, 0.046);
+      limb(hockX, 0.52, -1.42 + h, 0.14, -0.1 + side * 0.46, 0.091, 0.103, 0.047);
       clay(1.51, 1.17, 0.13 + side * 0.3, 0.245, 0.116, 0.135, -0.44, 0.055);
       clay(2.12, 0.82, 0.145 + side * 0.17, 0.11, 0.069, 0.073, -0.43, 0.024, true);
     }

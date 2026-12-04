@@ -28,6 +28,7 @@
   // either side of x = 0 and its frame reaches RUNNER_HALF. The bronze-edged aisles lie between the tables' chairs and the
   // statues' plinths, the orange panels under the far corners' lounges; each frames one rosette tile across its stone
   // (`AISLE_FRAME`), the panel two by two (`PANEL_FRAME`), whole tiles only.
+  const WEST_EXTENSION = 12;
   const CELL = 4, RUNNER_HALF = 3.65, END = 0.08, RUNS = [[6, 26], [-26, -6]];
   const AISLE = { x0: 18.4, x1: 21.0, z0: -26, z1: 26 }, RUG_AT = { x0: 19.4, x1: 23.2, z0: -33.4, z1: -28.6 }, AISLE_FRAME = 0.55, PANEL_FRAME = 0.3;
   const loungeZ = side => side * (RUG_AT.z0 + RUG_AT.z1) / 2;
@@ -339,7 +340,7 @@
       const ids = ordered.map(p => { geo.verts.push(p[0], -p[1], 0); return geo.verts.length / 3 - 1; });
       geo.faces.push({ i: ids, color: [0, 0, 0], emissive: 0 });
     };
-    const xs = new Set([-24.25, 24.25, -6, 6]), zs = new Set([-36.4, 36.4, -6, 6]);
+    const xs = new Set([-24.25 - WEST_EXTENSION, 24.25, -6, 6]), zs = new Set([-36.4, 36.4, -6, 6]);
     const X = [...xs].sort((a, b) => a - b), Z = [...zs].sort((a, b) => a - b);
     const bare = (x, z) => Math.abs(x) < 6 && Math.abs(z) < 6;
     for (let k = 0; k + 1 < Z.length; k++) {
@@ -395,6 +396,11 @@
         put(p.wide[row & 1], s * (22 + AISLE.x1) / 2, TILE_Y, z, (row >> 1 & 1) * Math.PI);
       }
     }
+    for (let col = 1; col <= WEST_EXTENSION / CELL; col++) for (let row = 0; row < 19; row++) {
+      const border = row === 0 || row === 18 || col === WEST_EXTENSION / CELL;
+      const tiles = border ? p.border : p.field;
+      put(tiles[(col + row) % tiles.length], -24 - col * CELL, TILE_Y, (row - 9) * CELL, ((row + col) & 3) * Math.PI / 2);
+    }
     put(p.lounge, 0, 0, 0);
     put(p.runner, 0, 0, 0); put(p.runner, 0, 0, 0, Math.PI);
     if (p.rosette) for (const [a, b] of RUNS) for (const [x, z] of tilesAlong(a, b)) put(p.rosette, x, 0, z);
@@ -412,5 +418,5 @@
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, gloss, medallions, dispose };
   };
-  BL.pokerFloor = Object.freeze({ GLOSS, Y, TOP, CLOTH, MEDALLIONS, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, loungeZ, build, tiles, mark, rosette });
+  BL.pokerFloor = Object.freeze({ WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, MEDALLIONS, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, loungeZ, build, tiles, mark, rosette });
 })();

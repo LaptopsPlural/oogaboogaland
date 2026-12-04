@@ -1361,7 +1361,7 @@
   };
   // Voice changes without moving or hiding anybody on the shared floor.
   const setPokerVoice = table => {
-    if (zone !== "emberden" || table !== null && (!Number.isInteger(table) || table < 0 || table >= 10) || pokerVoice === table) return;
+    if (zone !== "emberden" || table !== null && (!Number.isInteger(table) || table < 0 || table >= 15) || pokerVoice === table) return;
     pokerVoice = state.pokerVoice = table;
     keepLinkedVoices();
     sendPokerVoice();

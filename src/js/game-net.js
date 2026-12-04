@@ -14,7 +14,7 @@
   const BACKOFF_MS = 500, BACKOFF_MAX_MS = 15000, PING_MS = 10000, HIDDEN_PAUSE_MS = 5 * 60000;
   /** Whether this page may follow a game of `kind` on the server: signed in, and the Worker offers it. */
   const offers = (kind) => !!BL.net && !!BL.net.state.me && BL.net.state.games.includes(kind);
-  const open = (kind, venue, { state: onState = null, motion: onMotion = null, keep = null } = {}) => {
+  const open = (kind, venue, { state: onState = null, motion: onMotion = null, keep = null, rail = false } = {}) => {
     const W = BL.gameWire, frame = W.frame();
     let ws = null, retry = 0, retryTimer = 0, pingTimer = 0, hiddenTimer = 0, stopped = false, offset = 0, synced = false;
     const link = {
@@ -83,7 +83,7 @@
       if (stopped || ws) return;
       synced = false;
       link.state = "connecting";
-      ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/game/${kind}/${venue}`);
+      ws = new WebSocket(`${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/game/${kind}/${venue}${rail ? "?rail=1" : ""}`);
       ws.binaryType = "arraybuffer";
       ws.onopen = () => { pingTimer = setInterval(() => { if (ws && ws.readyState === WebSocket.OPEN) ws.send("ping"); }, PING_MS); };
       ws.onmessage = onMessage;

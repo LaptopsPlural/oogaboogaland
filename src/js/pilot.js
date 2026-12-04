@@ -4118,7 +4118,7 @@
       return viewPitch;
     } };
   };
-  BL.pilot = { get carried() { return carried; }, create, WALK, combatEntryView, BIRDS_EYE_FIXTURE,
+  BL.pilot = { get carried() { return carried; }, create, WALK, YAW_RATE, PITCH_RATE, combatEntryView, BIRDS_EYE_FIXTURE,
     turnToward: (x, y, z) => turnActive ? turnActive(x, y, z) : false,
     // The director's last word before each draw: every live pilot judges the heads its camera shows (`settle`).
     settle: (camera) => { for (let i = 0; i < livePilots.length; i++) livePilots[i](camera); } };

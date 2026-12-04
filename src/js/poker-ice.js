@@ -187,6 +187,109 @@
     const prism=shard(0,0,0,radius,length,length*(random()-.5)*.36,random);
     parts.push(M.moved(M.turnedZ(prism,angle),x,y,z));
   };
+  // Half-widths along the freeze front, in hall metres. The west sheet climbs over the lounge arch
+  // before breaking into the waterfront bays. The east sheet drops toward the bottle rail.
+  const wallRime = (west, lite) => {
+    const G = BL.pokerGlazing, glass = G.barGlass, clamp = BL.math.clamp;
+    const random = BL.math.mulberry32(west ? 27791 : 80347), g = M.geometry(), parts = [g];
+    const paths = west ? [
+      [[-1.8,3.2,.95],[-4.2,4.5,1.35],[-7.5,5.25,1.1],[-11,5.0,.93],[-14.4,5.85,1.12],
+       [-17.5,7.25,.70],[-21.2,7.7,.52],[-25.8,7.05,.69],[-30.3,7.7,.35],[G.WEST_X+.35,8.8,.02]],
+      [[-2.7,1.0,.66],[-5.4,1.5,.75],[-8.2,2.9,.57],[-10.1,3.2,.38],[-13.2,4.5,.03]],
+      [[-4.3,6.9,1.12],[-7.1,7.45,.99],[-10.5,7.24,.54],[-13.4,8.3,.36],[-17.3,8.92,.02]],
+      [[-24.9,7.22,.50],[-26.5,6.25,.48],[-27.7,4.2,.28],[-31.4,3.35,.21],[-34.7,2.17,.02]]
+    ] : [
+      [[1.65,2.1,1.0],[3.7,3.72,1.38],[6.6,4.6,.95],[9.5,4.3,.73],[12.7,3.12,.91],
+       [16.2,3.65,.64],[19.1,3.04,.40],[21.7,3.48,.26],[G.SIDE_X-.32,4.8,.02]],
+      [[4.2,6.17,1.2],[7.6,6.45,1.15],[10.5,7.35,.87],[14.0,7.65,.7],[17.3,7.14,.52],[21.0,8.42,.29],[23.84,8.78,.02]],
+      [[2.3,.9,.65],[5.5,1.55,.61],[7.8,1.22,.34],[10.3,2.14,.02]],
+      [[12.3,3.36,.56],[14.1,2.14,.43],[16.8,1.37,.36],[20.9,.81,.02]]
+    ];
+    // Depth is relative to the end glass. Near the vault it meets the surround and over the bar
+    // it follows the second, inset facade; the branches stay behind the bar fittings.
+    const front = (x,y) => {
+      const facade = clamp(1-Math.max(glass.left-x,x-glass.right,0)/.85,0,1);
+      const surround = clamp(1-Math.max(Math.abs(x)-2.6,0)/1.1,0,1);
+      const board = clamp(1-Math.max(Math.abs(x)-6.3,Math.abs(y-6.4)-1.55,0)/1.05,0,1);
+      return .045 + Math.max(facade*(G.END_Z+glass.z), surround*.83, board*.63);
+    };
+    const height = (x,y) => {
+      const u = Math.abs(x+G.BOOK_X), door = BL.pokerLoungeDoor;
+      const sill = u < door.half+.25 ? door.crown(Math.max(0,u-.25))+.20 : .10;
+      return clamp(y,sill,G.HEAD-.08);
+    };
+    // Frost collects under the cornice and fans down the cold panes. Deep pockets meet the main
+    // seams at different bays; the thin, ragged sill under each pocket catches the light.
+    const extent = west ? -G.WEST_X : G.SIDE_X, outward = west ? -1 : 1;
+    const pockets = west ? [[1,5,1.2],[8.2,5.3,1.75],[16.4,3.7,1.28],[24.9,4.8,2.0],[32,2.8,.77]]
+      : [[2.9,5.2,1.38],[8.7,4.2,1.85],[14.4,5.1,1.37],[20.8,2.8,1.02]];
+    const steps = Math.ceil(extent/(lite?.64:.34));
+    let previous;
+    for (let i=0;i<=steps;i++) {
+      const u=extent*i/steps, x=u*outward, top=G.HEAD-.025;
+      let depth=.11+.07*Math.sin(u*1.6);
+      for (const [centre,span,drop] of pockets) {
+        const t=Math.max(0,1-Math.abs(u-centre)/span);
+        depth+=drop*t*t*(3-2*t);
+      }
+      const y=top-depth*(.88+.21*random());
+      const toe=x+outward*Math.min(.43,depth*.22)*Math.sin(u*.83);
+      const row=[[x,top,.035],[x,top-depth*.36,.084],[toe,y+.055,.064],[toe,y,.023]]
+        .map(([xx,yy,z])=>M.pushVert(g,xx,yy,front(xx,yy)+z));
+      if (previous) for (let k=0;k<3;k++) {
+        const indices=[previous[k],row[k],row[k+1],previous[k+1]];
+        M.face(g,west?indices:indices.reverse(),rgb(palette[k===0?3:k===1?4:6]),{emissive:k===2?.52:.38});
+      }
+      previous=row;
+    }
+    const sheet = (path, forks) => {
+      const rows = [];
+      for (let j=1;j<path.length;j++) {
+        const [x,y,w] = path[j-1], [bx,by,bw] = path[j];
+        const dx=bx-x, dy=by-y, len=Math.hypot(dx,dy), nx=-dy/len, ny=dx/len;
+        const count=Math.ceil(len/(lite?.86:.49));
+        for (let i=j===1?0:1;i<=count;i++) {
+          const t=i/count, width=w+(bw-w)*t;
+          const shift=Math.sin(Math.PI*t)*(random()-.5)*Math.min(.48,width*.48);
+          rows.push([x+dx*t+nx*shift,y+dy*t+ny*shift,width]);
+        }
+      }
+      let last;
+      for (let i=0;i<rows.length;i++) {
+        const [x,y,w]=rows[i], a=rows[Math.max(0,i-1)], b=rows[Math.min(rows.length-1,i+1)];
+        const dx=b[0]-a[0], dy=b[1]-a[1], len=Math.hypot(dx,dy), nx=-dy/len, ny=dx/len;
+        const lower=w*(.65+.45*random()), upper=w*(.67+.49*random()), ridge=w*(random()-.5)*.38;
+        const row = [-lower,ridge,upper].map((offset,k) => {
+          const xx=x+nx*offset, yy=height(xx,y+ny*offset);
+          return M.pushVert(g,xx,yy,front(xx,yy)+(k===1 ? .038+.095*w : .012+.016*random()));
+        });
+        if (last) for (let k=0;k<2;k++) {
+          const shade=(ny>0 ? k : 1-k)===1 ? 4 : 3;
+          M.face(g,[last[k],row[k],row[k+1]],rgb(palette[shade]),{emissive:.32});
+          M.face(g,[last[k],row[k+1],last[k+1]],rgb(palette[shade+(random()<.35?1:0)]),{emissive:.34});
+        }
+        last=row;
+        if (!forks || i===0 || i===rows.length-1) continue;
+        const distance=Math.hypot(x-a[0],y-a[1]);
+        if (w>.2 && random()<distance*.63) {
+          const sign=random()<.5?-1:1, reach=(.36+.93*random())*Math.sqrt(w), along=(1.1+1.05*random())*reach;
+          const tx=x+along*dx/len, ty=y+along*dy/len;
+          sheet([[x,y,w*.36],[tx+nx*sign*reach*.66,ty+ny*sign*reach*.66,w*.20],
+            [tx+along*.48*dx/len+nx*sign*reach,ty+along*.48*dy/len+ny*sign*reach,.013]],false);
+        }
+        if (w>.42 && random()<distance*(lite?.19:.36)) {
+          const down=ny>0?-lower:upper, xx=x+nx*down*.86, yy=height(xx,y+ny*down*.86);
+          if (xx < -G.BOOK_X-G.BOOK_HALF-.5 || xx > -G.BOOK_X+G.BOOK_HALF+.5 || yy>7.5)
+            spray(parts,xx,yy,front(xx,yy)+.025,Math.PI+(random()-.5)*.36,.19+w*.58*random(),.045+w*.065,random);
+        }
+      }
+    };
+    for (const path of paths) sheet(path,true);
+    const frozen=ice(M.merge(...parts),lite);
+    // Frost scatters light while the basin remains visible through the thin sheets.
+    frozen.glassOpacity=.79; frozen.glassGrazing=.12; frozen.castShadow=false;
+    return frozen;
+  };
   const shelfIce=(cx,bays,rad,z,lite)=>{
     const parts=[],random=BL.math.mulberry32(cx<0?21903:51732);
     for(const offset of bays){
@@ -643,5 +746,5 @@
     for (const f of bolts.faces) f.emissive = 1;
     return { shell, front: lite ? M.merge(...front) : null, coin, coinIce: block, padlock, bolts };
   };
-  BL.pokerIce = Object.freeze({ door, sign, line, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
+  BL.pokerIce = Object.freeze({ door, sign, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
 })();

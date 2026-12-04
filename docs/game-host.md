@@ -368,3 +368,20 @@ table's own alarm deletes any record 30 days past its stamp, so one a deletion n
 person is seated the table also keeps its game record: its seats and hand (cards included) and, for each signed-in
 person there, their numeric account id and display name. It is deleted once nobody is seated, or by the alarm 10 minutes
 after its last save. Watchers and the public lobby get seat labels, never a name or an account id.
+
+## Waterfront blackjack
+
+The seven `blackjack-1` through `blackjack-7` venues each run a server-owned game in
+`worker/src/games/blackjack.js`. The host checks bets and moves against the shared blackjack rules.
+Players buy in and cash out through poker’s D1 play-chip balance. Signed-out players can practice locally.
+
+A player socket at `/game/blackjack/<venue>` receives the public cards, its own seat and balance,
+and the other players’ display names and logins. A separate random token identifies each sitting.
+An adjacent-seat request carries the neighbour’s token so the host can recheck the choice before buying in.
+A restored sitting keeps its token. A new sitting gets a new token.
+
+A rail preview connects with `?rail=1`. It uses a watcher slot even for a signed-in visitor and
+receives anonymous seat labels. The public lobby at `/api/games/blackjack` uses those labels too.
+The named directory at `/api/games/blackjack?seating=1` authenticates and rate-limits each account
+before reading a separate 15-second edge entry. Named responses sent to the browser are private
+and carry `no-store`. The host rechecks the seat against the current game even on a fresh directory read.

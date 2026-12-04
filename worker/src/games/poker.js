@@ -121,7 +121,7 @@ const parse = (m) => {
   }
   if (m.t === "move") return Number.isInteger(m.seat) && m.seat >= 0 && m.seat < SEATS ? { t: "move", seat: m.seat } : null;
   if (m.t === "plan") return m.plan === "post" || m.plan === "wait" ? { t: "plan", plan: m.plan, chips: Number.isSafeInteger(m.chips) && m.chips > 0 && m.chips <= MAX_STACK ? m.chips : 0 } : null;
-  if (m.t === "stand" || m.t === "refill" || m.t === "sitout" || m.t === "back" || m.t === "show") return { t: m.t };
+  if (m.t === "balance" || m.t === "stand" || m.t === "refill" || m.t === "sitout" || m.t === "back" || m.t === "show") return { t: m.t };
   if (m.t === "act") {
     if (!ACTIONS.has(m.a) || !Number.isSafeInteger(m.h) || m.h < 1 || !Number.isSafeInteger(m.v) || m.v < 0) return null;
     if (m.a === "raise" && !(Number.isSafeInteger(m.n) && m.n > 0 && m.n <= MAX_STACK)) return null;
@@ -536,6 +536,7 @@ const create = (now, env, name = "") => {
       const q = p.watcher ? null : people.get(p.id);
       if (!q) return false;
       const seated = seatOf(q) >= 0;
+      if (m.t === "balance") { job("read", q); return false; }
       if (m.t === "style") { const changed = q.style !== m.style; q.style = m.style; return changed && seated; }
       if (m.t === "setup") {
         if (q.id !== setup.host || !seated) return false;

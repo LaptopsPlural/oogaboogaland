@@ -805,7 +805,7 @@
 
     const fanfare=()=>{
       if(!ready)return;
-      const now=ctx.currentTime, stage=BL.pokerBandstand.floor;place(stage.x,stage.z);AT.level=.48+.52*AT.level;
+      const now=ctx.currentTime, dial=BL.pokerHalving;place(dial.x,dial.z);AT.level=.48+.52*AT.level;
       for(let i=0;i<roomSines.length;i++){
         const v=roomSines[i], mult=i?2:1;
         v.osc.frequency.cancelScheduledValues(now);

@@ -6726,6 +6726,18 @@ const cloudHopperFailureChecks = async engine => {
           flown &&= p.x === at.x && p.y === at.y && p.z === at.z && flipper.climbing && !flipper.rescued && flipper.phase === "running"; }
         row.flown = flown && far > 35; }
       callbacks.onExit();
+      // A boost or bounce cloud landed on from the flip's lift (regression: the climb ran on past it, so a fall long
+      // after the flip was lifted back up to a cloud): it ends the climb, and a fall after it is never put back.
+      { const { order, i } = flipped(); let k = i; while (k < order.length - 1 && !(order[k].active && (order[k].kind === "boost" || order[k].kind === "bounce"))) k++;
+        const springy = order[k], inLift = flipper.climbing;
+        if (springy && (springy.kind === "boost" || springy.kind === "bounce")) {
+          Object.assign(p, { x: springy.x, y: springy.top + actor.baseY - 0.05, z: springy.z }); actor.hop = 0.05; actor.hopV = -1; actor.leap.vx = actor.leap.vz = 0; step(1 / 60);
+          const ended = !flipper.climbing, lifts = flipper.lifts;
+          bare(); const late = fall(springy, 45);
+          row.springy = inLift && ended && flipper.lifts === lifts && !late.up && late.lost;
+          if (!row.springy) all[`${seed} springy cloud ends the lift: ${JSON.stringify({ kind: springy.kind, inLift, ended, lifts, after: flipper.lifts, late })}`] = false;
+        } else row.springy = true;
+        callbacks.onExit(); }
       // A portal met on the flip's lift (regression: the lift's steering took the warp's jump for the rider's own move
       // and threw it on at hundreds of metres a second): the warp ends the climb and sets the rider down on its own
       // landing no faster than the lift ever throws (14 m/s), and it stays so on the frames after.
@@ -6747,7 +6759,7 @@ const cloudHopperFailureChecks = async engine => {
       const frame = 1 / 60 + 1e-9;
       all[`${seed} lost`] = row.upright.lost && !row.upright.up && row.landed && row.over.lost && !row.over.up && Math.abs(row.over.t - row.upright.t) <= frame && row.upright.t >= 0.75 && row.upright.t <= 0.75 + 2 * frame
         && row.sea && row.letGo && row.once && row.twice && row.after.lost && !row.after.up && Math.abs(row.after.t - row.upright.t) <= frame
-        && row.packOff && row.packAway && row.packWorn && row.flown;
+        && row.packOff && row.packAway && row.packWorn && row.flown && row.springy;
       if (!all[`${seed} lost`]) all[`${seed} lost: ${JSON.stringify(row)}`] = false;
     }
     // The wind lift puts a rider with its hands off within landing reach of a cloud, and no further. Under four
@@ -7112,7 +7124,7 @@ const cloudHopperFailureChecks = async engine => {
     }
     all.disposed = rootNode.children.length === 1;
     cloudSave.unlocked = 1;
-    record("Cloud Hopper Flipside runs: under three seeds and with neither portal, either or both, a rider goes down the whole course to the pile; the world turns over once by itself wherever its place falls round the halfway mark and stays so to the pile (the scene's root drawn turned back with the run, so the island is the right way up to the rider and the run is won on it with the world still over), never during a warp nor on a rider fallen far under the course, letting the rider fall by itself for 0.45 s (the clouds round it no longer holding it, nothing of it the run's) and then catching it in a burst of updraft wind that lifts it, with no jetpack lent and fuel it holds untouched (under four seeds, flown on by the crew's own rules with hands off, it comes down inside the footprint of the nearest landing ahead within the lift's reach, where its swing has it then, its arc peaking no more than 1.6 m over that top, or 1.2 m over where the gust caught it if that is higher: never further on), and the lift comes back onto the same course; through the roll the rider goes on over the course as it was going, its place, its flight's own speed and the controls held never touched, and comes out as fast as it went in; nothing of it is the roll's, the gust coming 0.45 s in and at most a frame more (no pack lent, before or after), while the world is still turning; a fall from the climb before its first landing, however wide that speed threw it, goes back under where the roll began and is lifted again from rest, the once: a second fall from it, and any fall after that landing, is lost upside down by the rules it is upright (after the same grace with no way back, and at the sea), under four seeds, and never put back up; every showing landing holds the rider upright or turned over; no two attempts turn at the same place (24 running give 24 different places, and a draw repeating the last attempt's seed is not taken), and the seed in a won run's recording lays that run's flip and portals again exactly; every mesh a warp or a flip shows is readied as the course is laid, a rider flying at a portal has its landing found before the touch (dropped if it turns away, the course and the run's nodes untouched) and one coming to a flip's place has the roll's meshes readied; a portal throws it on in a glide with its speed and controls kept, safe on a landing; every cloud rolls over with the world where it is, keeping the world's way up, so that turned over its underside is up at the height its top had and is what the rider stands on, with a boost cloud's arrows on whichever side is up and on neither as it rolls; gravity and landing, jetpack thrust, the controls, gusts, tornadoes, fading, the grappling hook (aimed through the crosshair, its rope running from the rider's chest to its head where it bites, both drawn where they are, and its pull toward the bite) and a bounce or boost cloud's launch all show and work turned over as they do upright; with the game's own tornadoes and wind, under five seeds, each of the three tornadoes shows whenever there is any of it and is drawn (its batches' matrices read as the renderer reads them, as the world's own) where its axis and side stand in the run all the way down its funnel, upright, upside down, on every frame of the roll and in the moments after it, its lightning by it and the wind's streaks along its push; through a tornado's outer band, upright and upside down, a rider at 4 to 16 m off its side is only pushed (never moved by the run), harder the nearer and the same size both ways up, and past its reach not at all; a rider flying on under the falling course after a roll is never put back for being far under where it was let go; a pack the rider holds, worn or put away, is left as it was with its fuel through the lift and at the first landing, and a rider with none has none; Flipside's wind pushes six tenths as hard as Aurora Heights' and each of its two gusts blows two seconds for three; its last jump is one plain jump (from the final landing's edge a rider at a walk, jumping once with no air jump, pack or hook, comes in 5 m and more over the island's rim, and over it with no jump at all); its hook is for clouds alone (thrown at the island from past the final landing it bites nothing and the rider goes into the sea, as on Thunderhead, and the run never asks its host about the land); a portal holds no rider and throws whoever touches it at once, to its own landing; no tornado ever stands by a portal's throw (under 200 seeds with the game's own tornadoes and riders at three paces none's hold reaches a portal, its landing or the way between at any second, nor in the runs upright or upside down, nor a grappling hook the rider has yet to reach, and every tornado still comes); the rider and its pet stay in the crew's own node throughout; the ghost is recorded and kept on every frame of the flip's fall and of each warp, the Ooga recorded unseen through the warp; until the view is turned the pilot is handed the root's turn back, which takes its view to the one drawn, so a first-person rider's head is judged where it is drawn; the island's batches (its road, the pile's shell) are turned with the root for each frame drawn turned, only once however often the view is settled while a panel holds the update, and are the world's own again the next, and handed back upright; Level 5's finish lights and the pile's glow go out as its run is cleared away and stay out through another level's run; and leaving part way puts the scene's root, the clouds and the view back as they were",
+    record("Cloud Hopper Flipside runs: under three seeds and with neither portal, either or both, a rider goes down the whole course to the pile; the world turns over once by itself wherever its place falls round the halfway mark and stays so to the pile (the scene's root drawn turned back with the run, so the island is the right way up to the rider and the run is won on it with the world still over), never during a warp nor on a rider fallen far under the course, letting the rider fall by itself for 0.45 s (the clouds round it no longer holding it, nothing of it the run's) and then catching it in a burst of updraft wind that lifts it, with no jetpack lent and fuel it holds untouched (under four seeds, flown on by the crew's own rules with hands off, it comes down inside the footprint of the nearest landing ahead within the lift's reach, where its swing has it then, its arc peaking no more than 1.6 m over that top, or 1.2 m over where the gust caught it if that is higher: never further on), and the lift comes back onto the same course; through the roll the rider goes on over the course as it was going, its place, its flight's own speed and the controls held never touched, and comes out as fast as it went in; nothing of it is the roll's, the gust coming 0.45 s in and at most a frame more (no pack lent, before or after), while the world is still turning; a fall from the climb before its first landing, however wide that speed threw it, goes back under where the roll began and is lifted again from rest, the once: a boost or bounce cloud counts as that landing, a second fall from it, and any fall after that landing, is lost upside down by the rules it is upright (after the same grace with no way back, and at the sea), under four seeds, and never put back up; every showing landing holds the rider upright or turned over; no two attempts turn at the same place (24 running give 24 different places, and a draw repeating the last attempt's seed is not taken), and the seed in a won run's recording lays that run's flip and portals again exactly; every mesh a warp or a flip shows is readied as the course is laid, a rider flying at a portal has its landing found before the touch (dropped if it turns away, the course and the run's nodes untouched) and one coming to a flip's place has the roll's meshes readied; a portal throws it on in a glide with its speed and controls kept, safe on a landing; every cloud rolls over with the world where it is, keeping the world's way up, so that turned over its underside is up at the height its top had and is what the rider stands on, with a boost cloud's arrows on whichever side is up and on neither as it rolls; gravity and landing, jetpack thrust, the controls, gusts, tornadoes, fading, the grappling hook (aimed through the crosshair, its rope running from the rider's chest to its head where it bites, both drawn where they are, and its pull toward the bite) and a bounce or boost cloud's launch all show and work turned over as they do upright; with the game's own tornadoes and wind, under five seeds, each of the three tornadoes shows whenever there is any of it and is drawn (its batches' matrices read as the renderer reads them, as the world's own) where its axis and side stand in the run all the way down its funnel, upright, upside down, on every frame of the roll and in the moments after it, its lightning by it and the wind's streaks along its push; through a tornado's outer band, upright and upside down, a rider at 4 to 16 m off its side is only pushed (never moved by the run), harder the nearer and the same size both ways up, and past its reach not at all; a rider flying on under the falling course after a roll is never put back for being far under where it was let go; a pack the rider holds, worn or put away, is left as it was with its fuel through the lift and at the first landing, and a rider with none has none; Flipside's wind pushes six tenths as hard as Aurora Heights' and each of its two gusts blows two seconds for three; its last jump is one plain jump (from the final landing's edge a rider at a walk, jumping once with no air jump, pack or hook, comes in 5 m and more over the island's rim, and over it with no jump at all); its hook is for clouds alone (thrown at the island from past the final landing it bites nothing and the rider goes into the sea, as on Thunderhead, and the run never asks its host about the land); a portal holds no rider and throws whoever touches it at once, to its own landing; no tornado ever stands by a portal's throw (under 200 seeds with the game's own tornadoes and riders at three paces none's hold reaches a portal, its landing or the way between at any second, nor in the runs upright or upside down, nor a grappling hook the rider has yet to reach, and every tornado still comes); the rider and its pet stay in the crew's own node throughout; the ghost is recorded and kept on every frame of the flip's fall and of each warp, the Ooga recorded unseen through the warp; until the view is turned the pilot is handed the root's turn back, which takes its view to the one drawn, so a first-person rider's head is judged where it is drawn; the island's batches (its road, the pile's shell) are turned with the root for each frame drawn turned, only once however often the view is settled while a panel holds the update, and are the world's own again the next, and handed back upright; Level 5's finish lights and the pile's glow go out as its run is cleared away and stay out through another level's run; and leaving part way puts the scene's root, the clouds and the view back as they were",
       Object.values(all).every(Boolean) && lostFor.length === 12, JSON.stringify(all) + " falling s before the gust " + JSON.stringify([Math.min(...lostFor), Math.max(...lostFor)]) + " lost after s (upright, over, second fall) " + JSON.stringify(lostAfter) + " lift (m from the middle, radius, peak over the top m, s) " + JSON.stringify(granted) + " tornado checks a seed by state (" + STATES.join(", ") + ") " + JSON.stringify(shownAt) + " each tornado by state " + JSON.stringify(covered) + " band push by distance (size, lift) upright " + JSON.stringify(bands.upright) + " over " + JSON.stringify(bands.over) + " wind streaks (upright, over) " + JSON.stringify(windAt) + " bolts " + JSON.stringify(boltsAt) + " worst gap m " + worstGap.toFixed(2) + " nearest a tornado's reach came to a portal's throw m (200 seeds, the runs upright, over) and tornadoes that came of 600, and the nearest to a hook not yet reached m " + JSON.stringify(calmLeast));
   }
   // Reload within the same session, then start a fresh session while the old
@@ -39972,9 +39984,9 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
     const atVault=step("a","x",0) && grounded() && D.poker.salon===-1 && D.poker.room.hall.aquarium.root.visible;
     __ooga.advance(.4,.04);
     const viewAtVault=D.camera.target.z < -36;
-    const west=step("a","x",-26.45),alongWater=step("s","z",0) && grounded();
+    const west=step("a","x",-26.45-BL.pokerFloor.WEST_EXTENSION),alongWater=step("s","z",0) && grounded();
     __ooga.advance(.4,.04);
-    const viewAtWater=D.camera.target.x < -24;
+    const viewAtWater=D.camera.target.x < -24-BL.pokerFloor.WEST_EXTENSION;
     const front=step("s","z",38.8),pastMirror=step("d","x",26.4) && grounded() && D.poker.salon===-1;
     // Regression (#961): stepping from the walkway onto the terrace pulled the trailing camera, still over the walkway,
     // inside the terrace's end in one frame. Within 2 m of the seam the camera moves only as the Ooga does.
@@ -39989,7 +40001,7 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
     const fame=wall.z===-booth.z && Math.abs(wall.x-booth.x)<=1 && Math.cos(wall.yaw)<-.99 &&
       T.clear(wall.x,wall.z-2,wall.x,wall.z-1,r) && !T.clear(wall.x,wall.z-1,wall.x,wall.z,r);
     return {fame,east,north,atVault,viewAtVault,west,alongWater,viewAtWater,front,pastMirror,back,steady,seamJump:jump.toFixed(2),hall,
-      rail:!T.promenadeClear(-26,0,-29,0,r),glass:!T.promenadeClear(0,-39,0,-36,r),
+      rail:!T.promenadeClear(-26-BL.pokerFloor.WEST_EXTENSION,0,-29-BL.pokerFloor.WEST_EXTENSION,0,r),glass:!T.promenadeClear(0,-39,0,-36,r),
       widths:Math.abs(G.TERRACE.out-G.SILL.outer-3.5)<1e-6 && Math.abs(G.TERRACE.endOut-G.SILL.endOuter-3.4)<1e-6};
   })()`);
   record("poker waterfront: walk a full lap past the vault, bars and mirror, look out over the basin and return through the terrace, the camera steady across the seam onto the terrace",
@@ -40349,6 +40361,108 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   record("poker seated: a table carried from a live one that had finished hand 1 handles its own hand 1's result",
     again.live.result && again.live.hand === 1 && again.live.completed === 1 && again.carried === 0 && again.done === 1, JSON.stringify(again));
 } };
+scene("poker", { label: "blackjack controller", query: "character=portlandhodl", steps: [{
+  name: "blackjack first-person look", why: "regression: the seated camera ignored the configured look stick", run: async b => {
+    await b.evaluate(RAID_PAD_ON());
+    try {
+      const seen = await b.evaluate(`(() => {
+        const G = BL.gamepad, D = BL.scenes.poker.debug, table = D.poker.blackjack, c = D.camera;
+        const settings = G.snapshot(), saved = BL.pokerSeated.savedView(), hardware = window.__pad.axes;
+        const advance = seconds => __ooga.advance(seconds, 1/30);
+        const tilt = () => Math.atan2(c.target.y-c.position.y, Math.hypot(c.target.x-c.position.x, c.target.z-c.position.z));
+        const push = (axis,value) => {
+          hardware.fill(0); advance(1/30);
+          const before=tilt(); hardware[axis]=value; advance(.10); hardware.fill(0);
+          return tilt()-before;
+        };
+        try {
+          BL.pokerSeated.saveView("first"); table.open(0,3); advance(.1);
+          G.setFeel("look",1); G.setFeel("invertY",false); G.setFeel("swap",false); G.setFeel("dead",.18);
+          const chair=BL.blackjackFloor.seats[3], tablePos=D.poker.room.blackjack[0].root.position;
+          const eyeOffset=Math.hypot(c.position.x-(tablePos.x+chair.x-.30*chair.nx),c.position.z-(tablePos.z+chair.z-.30*chair.nz));
+          const normal=push(3,-1);
+          G.setFeel("invertY",true); const inverted=push(3,-1);
+          G.setFeel("look",2); const fast=push(3,-1);
+          G.setFeel("swap",true); const idle=push(3,-1), swapped=push(1,-1), drift=push(1,.08);
+          const baseline=tilt(), button=k=>document.querySelector('[data-bj="'+k+'"]');
+          button("own-cards").click(); advance(1); const hand=tilt();
+          button("upcard").click(); advance(1); const dealer=tilt();
+          button("free-look").click(); advance(1);
+          return { seat:table.seat,eyeOffset,normal,inverted,fast,idle,swapped,drift,glanced:Math.abs(hand-dealer),returned:Math.abs(tilt()-baseline) };
+        } finally { hardware.fill(0); table.close(); BL.pokerSeated.saveView(saved); G.restore(settings); }
+      })()`);
+      record("blackjack: the seated look stick honors inversion, speed, swap and dead zone, and free look restores its angle",
+        seen.seat===3 && seen.eyeOffset<.001 && seen.normal>.05 && Math.abs(seen.inverted+seen.normal)<.001 &&
+        Math.abs(seen.fast-2*seen.inverted)<.001 && Math.abs(seen.idle)<.001 && Math.abs(seen.swapped-seen.fast)<.001 &&
+        Math.abs(seen.drift)<.001 && seen.glanced>.05 && seen.returned<.001, JSON.stringify(seen));
+    } finally { await b.evaluate(RAID_PAD_OFF); }
+  }
+}, {
+  name: "blackjack felt shuffle", why: "regression: the riffle packets floated above the blackjack felt", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const floor = BL.scenes.poker.debug.poker.room.blackjack[5];
+      const [deck,left,right] = floor.root.children.filter(n=>n.body && n.top);
+      const half = BL.pokerModels.CARD_L / 2;
+      const gap = n => n.position.y - half * Math.abs(Math.sin(n.rotation.x)) - BL.blackjackFloor.FELT_Y;
+      const state = BL.blackjackRules.create().snapshot();
+      floor.sync(state, true); floor.sync(state, false);
+      let error = 0, split = 0, cut = 0, tilt = 0;
+      for (let i=0;i<Math.ceil(BL.pokerDeal.SH_TIME*120);i++) {
+        floor.dealer.update(1/120,false);
+        if (left.visible && right.visible) {
+          split++; tilt = Math.max(tilt,Math.abs(left.rotation.x));
+          error = Math.max(error,Math.abs(gap(left)),Math.abs(gap(right)));
+        } else if (deck.visible && right.visible) {
+          cut++; error = Math.max(error,Math.abs(Math.min(gap(deck),gap(right))));
+        }
+      }
+      return { error,split,cut,tilt };
+    })()`);
+    record("blackjack: the outer ends of both riffle packets and the lower packet of the cut stay on the felt",
+      seen.split>60 && seen.cut>20 && seen.tilt>.1 && seen.error<.004,JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack suspended dealer", why: "regression: receiving hands while the animation clock is stopped must release old cards", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const floor = BL.scenes.poker.debug.poker.room.blackjack[5], game = BL.blackjackRules.create();
+      const idle = game.snapshot(), state = game.snapshot();
+      state.phase = "players"; state.turn = 3; state.dealer = [9,null];
+      state.seats[3] = {name:"Guest",stack:90,wager:0,hands:[{cards:[5,7],bet:10,paid:0}]};
+      floor.sync(idle,true); floor.sync(state,false);
+      const queued = floor.dealer.busy;
+      let first = 0, idleOnEveryRound = true;
+      for (let i=1;i<=60;i++) {
+        state.round = i; floor.sync(state,true);
+        if (i===1) first = floor.root.children.length;
+        idleOnEveryRound &&= !floor.dealer.busy;
+      }
+      const last = floor.root.children.length; floor.sync(idle,true);
+      return {queued,first,last,idleOnEveryRound};
+    })()`);
+    record("blackjack: sixty checkpointed rounds release queued hands and reuse their cards with the clock stopped",
+      seen.queued && seen.idleOnEveryRound && seen.first===seen.last, JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack friend seat preview", why: "regression: a directory refresh must invalidate a stale adjacent seat choice", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const list = document.querySelector("#blackjack-list").cloneNode(true);
+      list.querySelector("[data-bj-rows]").replaceChildren();
+      const visits = [], directory = BL.blackjackDirectory.create(list,(...args)=>visits.push(args));
+      const seats = Array(7).fill(null); seats[2] = { name:"Cedar", login:"cedar", person:"28f11595-dbfe-4400-b0ba-b6c288445aa6" };
+      const update = () => directory.update(0,{ phase:"bets",seats },"live");
+      update(); const input = list.querySelector("input[type=search]"); input.value="@cedar"; input.dispatchEvent(new Event("input"));
+      const row=list.querySelector("details"), map=row.querySelectorAll("li button"), sit=row.querySelector(".bj-map-actions button");
+      map[3].click();
+      const preview = row.querySelector(".bj-seat-preview").textContent, confirmed = visits.length;
+      sit.click(); seats[2] = null; seats[4] = { name:"Other",person:"94367e5d-ac82-45cc-8bba-a040ea10efca" }; update(); sit.click();
+      const stale=sit.disabled && visits.length===1;
+      directory.dispose(); return { preview,confirmed,visit:visits[0],stale };
+    })()`);
+    record("blackjack: previews the open chair, friend and minimum, then confirms that exact seat",
+      seen.confirmed===0 && seen.preview.includes("Seat 4 beside Cedar (seat 3)") && seen.preview.includes("2-chip minimum") &&
+      seen.visit?.[0]===0 && seen.visit[1]===3 && seen.visit[2].friend==="28f11595-dbfe-4400-b0ba-b6c288445aa6" && seen.stale,JSON.stringify(seen));
+  }
+}] });
 scene("poker", { label: "seated", query: "character=portlandhodl", steps: [pokerSeatedStep] });
 const pokerEraHudStep = { name: "poker seated era HUDs", why: "playthrough: inspect every table's theme and use the mobile seat and bet sheets", run: async b => {
   const looks = await b.evaluate(`(async () => {
@@ -43496,7 +43610,7 @@ const pokerMarbleHallChecks = (BL) => {
     const ctx2d = { fillStyle: "", strokeStyle: "", lineWidth: 1, fillRect() {}, strokeRect() {} };
     const context = { window: { location: { search: "" } }, URLSearchParams, location: { search: "" }, console, performance,
       document: { createElement: () => ({ width: 0, height: 0, getContext: () => ctx2d }) } };
-    const sources = ["math", "scene", "compact-geometry", "models", "hero-body", "sign-glyphs", "hub-models", "jumbotron-font", "poker-marble", "poker-statues"];
+    const sources = ["math", "scene", "compact-geometry", "models", "hero-body", "sign-glyphs", "hub-models", "jumbotron-font", "poker-marble", "poker-floor", "poker-statues"];
     const statueSource = readFileSync(join(root, "src/js/poker-statues.js"), "utf8");
     for (const name of sources) runInNewContext(name === "poker-statues" ? statueSource : readFileSync(join(root, `src/js/${name}.js`), "utf8"), context);
     const BL = context.window.BL, P = BL.pokerStatues, font = BL.jumbotronFont;
@@ -43523,13 +43637,13 @@ const pokerMarbleHallChecks = (BL) => {
     record("poker statues: the placards are the plan's eight figures word for word, and the module writes about no one else", tableExact && linesOnce);
     // Rule: eight plinths, four a side in mirror pairs, each facing the centre line, clear of the columns and inside the walkable band.
     const columns = [];
-    for (const side of [-1, 1]) for (let k = 0; k <= 8; k++) columns.push([side * 23.8, -34 + k * 8.5]);
+    for (const side of [-1, 1]) for (let k = 0; k <= 8; k++) columns.push([side < 0 ? -23.8 - BL.pokerFloor.WEST_EXTENSION : 23.8, -34 + k * 8.5]);
     const slotsOk = P.SLOTS.length === 8 && Object.isFrozen(P.SLOTS) && P.SLOTS.every((s, i) => {
       const twin = P.SLOTS[i ^ 1];
-      return twin.x === -s.x && twin.z === s.z && Math.abs(Math.sin(s.yaw) + Math.sign(s.x)) < 1e-9 && Math.abs(Math.cos(s.yaw)) < 1e-9
-        && columns.every(([x, z]) => Math.hypot(s.x - x, s.z - z) >= 1.2) && Math.abs(s.x) + P.PLINTH.w / 2 <= 23;
+      return Math.abs(twin.x + s.x + BL.pokerFloor.WEST_EXTENSION) < 1e-9 && twin.z === s.z && Math.abs(Math.sin(s.yaw) + Math.sign(s.x)) < 1e-9 && Math.abs(Math.cos(s.yaw)) < 1e-9
+        && columns.every(([x, z]) => Math.hypot(s.x - x, s.z - z) >= 1.2) && Math.abs(s.x) + P.PLINTH.w / 2 <= 23 + (s.x < 0 ? BL.pokerFloor.WEST_EXTENSION : 0);
     });
-    record("poker statues: eight mirrored slots face the centre line, clear of every column and inside the walkable band", slotsOk);
+    record("poker statues: eight slots with equal wall setbacks face the centre line, clear of every column and inside the walkable band", slotsOk);
     // Seven carved figures and a full-length looking glass share the gallery footprint.
     const names = new Set(), caveman = BL.models.caveman;
     BL.models.caveman = traits => { names.add(traits.name); return caveman(traits); };
@@ -43745,7 +43859,7 @@ const pokerFloorChecks = (BL) => {
       for (let z = -25.9; z <= 25.9; z += 0.5) for (const x of [18.45, 19.7, 20.95]) clothAt.push([s * x, z]);
       for (let z = -33.35; z <= -28.65; z += 0.4) for (const x of [19.45, 21.3, 23.15]) clothAt.push([s * x, s * z]);
     }
-    const stoneAt = [[4.8, 10], [-4.8, -20], [3.5, 15], [10, 6], [-14, 18], [23.5, 0], [-23.5, 30], [0, 33], [0, -33], [0, 3.5], [4, 4], [17, -26.5], [12, 35], [21.6, 10], [18.2, -12],
+    const stoneAt = [[-35, 33], [-29, -24], [4.8, 10], [-4.8, -20], [3.5, 15], [10, 6], [-14, 18], [23.5, 0], [-23.5, 30], [0, 33], [0, -33], [0, 3.5], [4, 4], [17, -26.5], [12, 35], [21.6, 10], [18.2, -12],
       [0, 16], [-2.9, 8], [2.9, -20], [1.5, -12]];
     const wet = clothAt.filter(([x, z]) => !shiny(x, z)), dry = stoneAt.filter(([x, z]) => !shiny(x, z));
     record("poker floor: the gloss sheet covers both orange aisles, both lounge panels and the polished stone round them, the runner included, and leaves the fountain's basin bare",
@@ -43800,10 +43914,55 @@ const pokerFloorChecks = (BL) => {
     const room = P.build();
     try {
       const hall = room.root.children[0].children.includes(room.floor.root) && room.root.children.length === 2 + room.tables.length;
+      const blackjack = room.blackjack, actor = { bodyRadius: .4 };
+      const aisleX = BL.pokerGlazing.WEST_X + 4.33;
+      const row = P.walkable(aisleX, -30, aisleX, 30, 0, 2, {bodyRadius:1.15}) && blackjack.length === 7 && room.tables.length === 8 && blackjack.every((t, i) => {
+        const p = t.root.position, edge = BL.blackjackFloor.seats[3];
+        return p.x === P.BLACKJACK[0].x && p.x < P.TABLES[0].x && p.x > BL.pokerGlazing.WEST_X &&
+          p.z === (3 - i) * 9 && t.chairs.length === 7 && !!t.agent &&
+          !P.walkable(p.x, p.z, p.x, p.z, 0, 2, actor) &&
+          P.walkable(p.x, p.z + edge.z + 1.1, p.x, p.z + edge.z + 1, 0, 2, actor);
+      });
+      record("blackjack: seven tables stand nine metres apart with seven chairs each and a clear waterfront approach", row);
+      const dealer = blackjack[0].dealer, seats = Array(7).fill(null);
+      seats[0] = { hands: [{cards:[2,3]}] }; seats[4] = { hands: [{cards:[7,8]}] };
+      const round = { round:1, phase:"players", dealer:[10,null], turn:0, seats };
+      const tick = seconds => { for (let k=0;k<Math.ceil(seconds*120);k++) dealer.update(1/120,false); };
+      dealer.sync({round:0,phase:"bets",dealer:[],turn:-1,seats:[]}, true);
+      dealer.sync({round:0,phase:"bets",dealer:[],turn:-1,seats:[],due:4000}, false);
+      tick(4);
+      dealer.sync(round, false);
+      const held = dealer.busy && !dealer.shown(0).length;
+      tick(.72);
+      const firstPass = dealer.shown(1).length === 1 && !dealer.shown(0).length;
+      tick(2);
+      const dealt = !dealer.busy && dealer.shown(1).join() === "2,3" && dealer.shown(9).join() === "7,8" &&
+        dealer.shown(0)[0] === 10 && dealer.shown(0)[1] === null;
+      dealer.sync({...round,phase:"dealer",turn:-1,dealer:[10,4]},false);
+      const hidden = dealer.shown(0)[1] === null;
+      tick(.6);
+      record("blackjack: two riffles and a cut precede alternating pitches, and the hole card turns over on the felt",
+        dealer.riffles === 2 && held && firstPass && dealt && hidden && dealer.shown(0)[1] === 4 && dealer.cards === 7);
+      dealer.sync(round,true);
+      const head = blackjack[0].agent.parts.head, neutral = head.rotation.x;
+      const hit = {...round, signal:{seq:9,seat:0,action:"hit"},
+        seats:round.seats.map((p,j)=>j===0 ? {hands:[{cards:[2,3,5]}]} : p)};
+      dealer.sync(hit,false); tick(.50); dealer.sync(hit,false);
+      const listened = head.rotation.x > neutral + .1 && dealer.shown(1).length === 2;
+      tick(.55);
+      const oneSignal = head.rotation.x === neutral;
+      tick(.6);
+      const signalCard = dealer.shown(1).join() === "2,3,5" && !dealer.busy;
+      const stand = {...hit,turn:4,signal:{seq:10,seat:0,action:"stand"}};
+      dealer.sync(stand,false); tick(.5);
+      const nodded = head.rotation.x > neutral + .1;
+      tick(.4);
+      record("blackjack: the dealer acknowledges hit and stand once before continuing the hand",
+        listened && oneSignal && signalCard && nodded && !dealer.busy && head.rotation.x === neutral);
       const rec = P.geometry().tiles, used = new Set(nodesOf(room.floor.root).map(n => n.geometry));
       record("poker floor: Banana Club stands the floor under its environment with three top-level parts, and its record names the tiles laid",
         hall && room.floor.gloss && room.floor.gloss.parent === null && [...rec.field, ...rec.border].every(t => used.has(t)), JSON.stringify({ hall }));
-    } finally { for (const t of room.tables) t.agent.dispose(); }
+    } finally { for (const t of [...room.tables, ...room.blackjack]) t.agent.dispose(); }
     // Rule: the lite set's floor drops the checker's decals and the runner's marks (its tiles carry the checker) and
     // coarsens the medallions, never the stone, cloth or lines.
     record("poker floor: the lite floor keeps every part but the checker's decals and the runner's marks, each lighter or the same", lite.medallions.length === 3 &&
@@ -44016,13 +44175,13 @@ const pokerGlazingChecks = (BL) => {
       S.updateWorld(b.root, null);
       const k = G.parts(l), panes = nodesOf(b.root).filter(n => n.geometry && clear(n.geometry)), kinds = l ? [k.pane] : [k.pane, k.paneLow];
       const facing = panes.every(n => tris(n).every(t => { const nn = normalOf(t), c = t[0]; return nn[0] * -c[0] + nn[2] * -c[2] > 0; }));
-      const frames = new Set([k.side, k.eastSide, k.end, k.bookEnd, k.bookTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd]);
+      const frames = new Set([k.side, k.eastSide, k.end, k.bookEnd, k.westFrame, k.westApron, k.bookTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd]);
       const quiet = nodesOf(b.root).filter(n => n.geometry && !clear(n.geometry) && n.geometry.castShadow === false && !frames.has(n.geometry))
         .every(n => { const g = n.geometry; for (let i = 0; i < faces(g); i++) if (!(faceAt(g, i).emissive >= 0.5)) return false; return true; });
       const low = k.paneLow, lowOk = low.glassOpacity > V.GLAZE.opacity && low.glassOpacity <= 0.2 && low.castShadow === false && [...Array(faces(low)).keys()].every(i => faceAt(low, i).emissive === 1);
       return panes.length >= 40 && panes.every(n => kinds.includes(n.geometry)) && kinds.every(g => panes.some(n => n.geometry === g)) && b.glass.length === kinds.length && kinds.every(g => b.glass.includes(g)) &&
         !k.pane.glass && k.pane.glassOpacity === V.GLAZE.opacity && k.pane.glassGrazing === V.GLAZE.wall && k.pane.castShadow === false && lowOk &&
-        faceAt(k.pane, 0).color.join() === V.parts(l).panes[0].faces[0].color.join() && facing && quiet && [k.side, k.eastSide, k.end, k.bookEnd, k.bookTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd].every(g => g.castShadow === false);
+        faceAt(k.pane, 0).color.join() === V.parts(l).panes[0].faces[0].color.join() && facing && quiet && [k.side, k.eastSide, k.end, k.bookEnd, k.westFrame, k.westApron, k.bookTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd].every(g => g.castShadow === false);
     }) && nodesOf(full.root).every((n, i) => n.geometry === nodesOf(again.root)[i].geometry) && G.parts(false).side === G.parts(false).side;
     record("poker glazing: every pane is one of two shared geometries (one on the lite set) of the vault's glass, casting no shadow and facing into the hall, and a rebuild shares all", glassOk);
     // Rule: the lite set (Canvas 2D) is lighter: fewer faces and nodes, fewer mullions, no sconces.
@@ -44043,7 +44202,7 @@ const pokerGlazingChecks = (BL) => {
       // standing height, level and upward in every direction (0, 15, 40, 65 and 90 degrees), all first meet glass, the
       // sill, the glazing's frame, a column, the cornice, the vault or a lunette, inside the glass line and under 17 m.
       // (What stands outside the glass, the terrace and balustrade, is left out: a ray must stop at the glass line.)
-      const walls = [], outside = new Set([G.parts(set).terraceSide, G.parts(set).eastTerrace, G.parts(set).terraceEnd, G.parts(set).bookTerrace]);
+      const walls = [], outside = new Set([G.parts(set).terraceSide, G.parts(set).eastTerrace, G.parts(set).terraceEnd, G.parts(set).bookTerrace, G.parts(set).westApron]);
       trisUnder(vaultRoot, () => true, walls); trisUnder(glazing, n => !outside.has(n.geometry), walls); for (const c of columns) tris(c, walls);
       const facade=BL.pokerTimelineGlass.facade(S.createNode(),-G.BOOK_X,set);
       S.updateWorld(facade,null);
@@ -44051,17 +44210,17 @@ const pokerGlazingChecks = (BL) => {
       // Bucketed for speed: a ray from inside leaves the glass line's box through one wall or the top, so it is tested
       // against what stands within 1.5 m of that wall plus everything over 8.5 m (cornice, vault, lunettes, heads), which
       // holds every face it can meet first.
-      const LX = G.SILL.outer + 0.06, LZ = G.SILL.endOuter + 0.1, high = walls.filter(t => t.some(q => q[1] > 8.5));
-      const near = [t => t.some(q => q[0] > G.SIDE_X - 1.5), t => t.some(q => q[0] < -G.SIDE_X + 1.5), t => t.some(q => q[2] > G.END_Z - 1.5), t => t.some(q => q[2] < -G.END_Z + 1.5)]
+      const LX = G.SILL.outer + 0.06, west = -LX - BL.pokerFloor.WEST_EXTENSION, LZ = G.SILL.endOuter + 0.1, high = walls.filter(t => t.some(q => q[1] > 8.5));
+      const near = [t => t.some(q => q[0] > G.SIDE_X - 1.5), t => t.some(q => q[0] < G.WEST_X + 1.5), t => t.some(q => q[2] > G.END_Z - 1.5), t => t.some(q => q[2] < -G.END_Z + 1.5)]
         .map(f => [...new Set(walls.filter(f).concat(high))]);
       const bucket = (o, d) => {
-        const ts = [d[0] > 1e-9 ? (LX - o[0]) / d[0] : Infinity, d[0] < -1e-9 ? (-LX - o[0]) / d[0] : Infinity, d[2] > 1e-9 ? (LZ - o[2]) / d[2] : Infinity, d[2] < -1e-9 ? (-LZ - o[2]) / d[2] : Infinity];
+        const ts = [d[0] > 1e-9 ? (LX - o[0]) / d[0] : Infinity, d[0] < -1e-9 ? (west - o[0]) / d[0] : Infinity, d[2] > 1e-9 ? (LZ - o[2]) / d[2] : Infinity, d[2] < -1e-9 ? (-LZ - o[2]) / d[2] : Infinity];
         const top = d[1] > 1e-9 ? (17 - o[1]) / d[1] : Infinity, side = ts.indexOf(Math.min(...ts));
         return top < ts[side] ? high : near[side];
       };
       const escaped = [];
       let rays = 0;
-      for (let x = -22; x <= 22; x += 5.5) for (let z = -34; z <= 34; z += 8.5) for (const e of [0, 15, 40, 65, 90]) for (let k = 0; k < (e === 90 ? 1 : 8); k++) {
+      for (let x = -33; x <= 22; x += 5.5) for (let z = -34; z <= 34; z += 8.5) for (const e of [0, 15, 40, 65, 90]) for (let k = 0; k < (e === 90 ? 1 : 8); k++) {
         const el = e * Math.PI / 180, az = k * Math.PI / 4, d = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)], o = [x, 1.7, z];
         const { s } = first(o, d, bucket(o, d)); rays++;
         const p = [o[0] + d[0] * s, o[1] + d[1] * s, o[2] + d[2] * s];
@@ -44073,7 +44232,7 @@ const pokerGlazingChecks = (BL) => {
         const V=BL.pokerVault, lift=V.LIFT, slope=V.surfaceAt(lift.x+1,set)-V.surfaceAt(lift.x,set);
         const liftT=(V.surfaceAt(lift.x,set)+slope*(x-lift.x)-o[1])/(d[1]-slope*d[0]);
         if(liftT>0 && Math.abs(x+d[0]*liftT-lift.x)<lift.half && Math.abs(z+d[2]*liftT-lift.z)<lift.half)continue;
-        if (!(s < Infinity) || p[1] >= 17 || Math.abs(p[0]) > G.SILL.outer + 0.06 || Math.abs(p[2]) > G.SILL.endOuter + 0.1) escaped.push([x, z, e, k]);
+        if (!(s < Infinity) || p[1] >= 17 || (p[0] > LX || p[0] < west) || Math.abs(p[2]) > G.SILL.endOuter + 0.1) escaped.push([x, z, e, k]);
       }
       const lift=BL.pokerVault.LIFT, roofRay=(x,z)=>first([x,8,z],[0,1,0],high).s;
       record(`poker lift: the shaft clears the glass and has glazing on four sides (${tag})`,
@@ -44095,7 +44254,7 @@ const pokerGlazingChecks = (BL) => {
         // The recessed stage pier's horizontal capital sits within the glass wall's footprint.
         if (t.node.geometry === g.column && t.node.position.z === 0 && t.node.position.x < 0 &&
             ys.every(y => Math.abs(y - 8.8) < 1e-5)) continue;
-        const zone = t.every(q => Math.abs(q[0]) > 24.3) || t.every(q => Math.abs(q[2]) > 36.4);
+        const zone = t.every(q => q[0] > 24.3 || q[0] < -24.3 - BL.pokerFloor.WEST_EXTENSION) || t.every(q => Math.abs(q[2]) > 36.4);
         if (!zone || Math.max(...ys) < 0.75 || Math.min(...ys) > 9.05 || t.every(sign) || t.every(gate)) continue;
         const ext = [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), Math.max(...zs) - Math.min(...zs)].sort((a, b) => b - a);
         if (ext[1] > 0.4) solid.push(t.map(q => q.map(v => +v.toFixed(2))));
@@ -44115,7 +44274,7 @@ const pokerGlazingChecks = (BL) => {
       const SLAB = 2, REACH = 8;
       const by = [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([sx, sz]) => {
         const slabs = new Map();
-        for (const t of low.filter(t => t.some(q => sx ? q[0] * sx > G.SIDE_X - 4 : q[2] * sz > G.END_Z - 4))) {
+        for (const t of low.filter(t => t.some(q => sx ? q[0] * sx > (sx < 0 ? -G.WEST_X : G.SIDE_X) - 4 : q[2] * sz > G.END_Z - 4))) {
           const us = t.map(q => sx ? q[2] : q[0]);
           for (let k = Math.floor(Math.min(...us) / SLAB); k <= Math.floor(Math.max(...us) / SLAB); k++) { if (!slabs.has(k)) slabs.set(k, []); slabs.get(k).push(t); }
         }
@@ -44130,12 +44289,12 @@ const pokerGlazingChecks = (BL) => {
           const d = [h * (ox * Math.cos(a) - oz * Math.sin(a)), Math.sin(e), h * (ox * Math.sin(a) + oz * Math.cos(a))];
           const { t } = first(o, d, near); looks++;
           if (!t || !floorSet.has(t)) continue;
-          const nn = normalOf(t), up = nn[1] / Math.hypot(...nn), beyond = t.every(q => Math.abs(q[0]) > G.SILL.inner - 0.01 || Math.abs(q[2]) > G.SILL.endInner - 0.01);
+          const nn = normalOf(t), up = nn[1] / Math.hypot(...nn), beyond = t.every(q => q[0] > G.SILL.inner - 0.01 || q[0] < -G.SILL.inner - BL.pokerFloor.WEST_EXTENSION + 0.01 || Math.abs(q[2]) > G.SILL.endInner - 0.01);
           if (up < -0.1 || beyond) bare.push([o, el, yaw, t.map(q => q.map(v => +v.toFixed(2)))]);
         }
       };
-      for (const s of [-1, 1]) for (let z = -33; z <= 33; z += 6) for (const y of [1.1, 1.7, 4, 8.4]) look([s * 23, y, z], [s, 0]);
-      for (const s of [-1, 1]) for (let x = -21; x <= 21; x += 6) for (const y of [1.1, 1.7, 4, 8.4]) look([x, y, s * 35.7], [0, s]);
+      for (const s of [-1, 1]) for (let z = -33; z <= 33; z += 6) for (const y of [1.1, 1.7, 4, 8.4]) look([s < 0 ? -23 - BL.pokerFloor.WEST_EXTENSION : 23, y, z], [s, 0]);
+      for (const s of [-1, 1]) for (let x = -33; x <= 21; x += 6) for (const y of [1.1, 1.7, 4, 8.4]) look([x, y, s * 35.7], [0, s]);
       record(`poker glazing: from the inside of the glass, seated, standing or at the camera's height, looking out and down, no ray first meets the floor slab's edge or underside (${tag})`,
         bare.length === 0 && looks > 500, JSON.stringify({ looks, bare: bare.slice(0, 3) }));
     }
@@ -44163,11 +44322,11 @@ const pokerGlazingChecks = (BL) => {
         G.PORTAL_Z === P.PORTAL_Z && Math.abs(G.BOARD_Y - boardY) < 1e-12 && inMirror.length === 0 && inBoard.length === 0;
       record("poker glazing: the frosted lettering is centred in its frame and the glazing clears the mirror and its board",
         placed, JSON.stringify({ field, inMirror: inMirror.length, inBoard: inBoard.length }));
-      // Nine bays per side, with an open east terrace and the central west pier behind the band.
+      // Nine bays per side, with an open east terrace and the central west pier carrying the halving dial.
       const cols = env.children.filter(n => n.geometry === g.column && g.column === K.column({ h: 8.8 }));
       const colsOk = cols.length === 17 && [-1, 1].every(s => G.COLUMN_Z.filter(z => s < 0 || z !== 0).every(z => cols.some(n => n.position.x === G.columnX(s,z) && n.position.y === 0 && n.position.z === z))) &&
         G.COLUMN_Z.every((z, k) => z === -34 + k * 8.5) && G.COLUMN_X === 23.8;
-      const slots = BL.pokerStatues.SLOTS.map(s => [s.x, s.z]).join(";") === "-22.3,18;22.3,18;-22.3,7;22.3,7;-22.3,-7;22.3,-7;-22.3,-18;22.3,-18";
+      const slots = BL.pokerStatues.SLOTS.map(s => [s.x, s.z]).join(";") === "-34.3,18;22.3,18;-34.3,7;22.3,7;-34.3,-7;22.3,-7;-34.3,-18;22.3,-18";
       const boxes = P.FURNITURE.filter(f => f.kind === "cage" || f.kind === "bar").map(f => [f.kind, f.x, f.z, f.hx, f.hz].join()).join(";") === "bar,-10,-34.55,8,1.65;bar,10,-34.55,8,1.65;cage,22.4,31,1,2.5";
       record("poker glazing: the columns, statues and cage clear the deeper bar footprints", colsOk && slots && boxes, JSON.stringify({ cols: cols.length, slots, boxes }));
       // Rule: the glazing adds no walk block, no pick target, no point light and nothing in the vault's root: the room
@@ -44177,19 +44336,15 @@ const pokerGlazingChecks = (BL) => {
       // Re-pinned (wave 3, Task A): the lounges' eight armchairs are furniture of their own, not the glazing's; the rest stay 24.
       // Re-pinned (the gaming floor): the four roulette and craps tables are the gaming floor's walk blocks, not the
       // glazing's; the rest stay 24.
-      const stage=BL.pokerBandstand.floor;
-      const hasStage=stage.x < -22 && stage.z===0 && stage.hz>stage.hx && P.FURNITURE.filter(f=>f===stage).length===1 && !P.walkable(stage.x,stage.z,stage.x,stage.z,0,2,{bodyRadius:.4});
-      const quiet = hasStage && P.FURNITURE.filter(f => f!==stage && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 32 &&
+      const westAisle = !P.FURNITURE.some(f => f.kind === "bandstand") && P.walkable(G.WEST_X + 2.39,-2.4,G.WEST_X + 2.39,2.4,0,2,{bodyRadius:.4});
+      const quiet = westAisle && P.FURNITURE.filter(f => f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 32 &&
         P.walkable(22.5, 0, 23.5, 0, 0, 2, { bodyRadius: 0.4 }) && !P.walkable(0, 35, 0, 37, 0, 2, { bodyRadius: 0.4 }) && room.glazing.root.parent === env;
       const sconces = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).flame), cups = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).cup);
       const pier = cols.find(n=>n.position.x<0 && n.position.z===0);
       const wallLamp = nodesOf(room.glazing.root).find(n=>n.geometry===G.parts(false).sconce && n.position.x<0 && n.position.z===0);
-      const stageNode=nodesOf(room.root).find(n=>n.geometry && n.position.x===stage.x && n.position.z===0);
-      const backdrop=tris(stageNode).flat().filter(v=>v[1]>3 && Math.abs(v[2])<2.4);
-      const pierFaces=[...tris(pier),...tris(wallLamp)].flat().filter(v=>v[1]<=4);
-      const behind=backdrop.length>0 && pierFaces.length>0 && Math.max(...pierFaces.map(v=>v[0]))+.05<Math.min(...backdrop.map(v=>v[0]));
-      const placedLights = behind && sconces.length === 17 && sconces.every(n => Math.abs(n.position.y - G.SCONCE_Y) < 1e-9 && Math.abs(n.position.x-(G.columnX(Math.sign(n.position.x),n.position.z)-Math.sign(n.position.x)*.41)) < 1e-9) &&
-        cups.length === 50 && cups.every(n => n.position.y === 0 && Math.abs(n.position.x) < 24.38);
+      const dial = tris(room.hall.halving.mount).flat();
+      const placedLights = pier && wallLamp && dial.length && dial.every(v => v[1] > G.SCONCE_Y + .5 && v[0] > pier.position.x) && sconces.length === 17 && sconces.every(n => Math.abs(n.position.y - G.SCONCE_Y) < 1e-9 && Math.abs(n.position.x-(G.columnX(Math.sign(n.position.x),n.position.z)-Math.sign(n.position.x)*.41)) < 1e-9) &&
+        cups.length === 50 && cups.every(n => n.position.y === 0 && n.position.x < G.SIDE_X && n.position.x > G.WEST_X);
       record("poker glazing: no walk block, pick target, point light or vault part is added, and the room keeps its three top-level parts",
         quiet && !vaultKit && placedLights && room.root.children.length === 2 + room.tables.length, JSON.stringify({ quiet, vaultKit, sconces: sconces.length, cups: cups.length }));
     }
@@ -44199,15 +44354,15 @@ const pokerGlazingChecks = (BL) => {
       // table's felt, so each table's lamp still leads over it.
       const C = P.COLONNADE, slots = BL.pokerStatues.SLOTS, felts = P.TABLES.map(t => [t.x, P.FELT_Y, t.z]);
       const each = Array.from({ length: C.length / 8 }, (_, i) => Array.from(C.subarray(i * 8, i * 8 + 8)));
-      const colonnade = C.length === 64 && each.every((l, i) => Math.abs(Math.abs(l[0]) - (Math.abs(slots[i].x) - 0.9)) < 1e-6 && Math.sign(l[0]) === Math.sign(slots[i].x) && l[2] === slots[i].z &&
+      const colonnade = C.length === 64 && each.every((l, i) => l[0] === Math.fround(slots[i].x - Math.sign(slots[i].x) * .9) && l[2] === slots[i].z &&
         l[1] < 0.5 && l[3] > 0 && l[3] <= 6 && l[4] > l[5] && l[5] > l[6] && l[7] === 0 && felts.every(f => Math.hypot(f[0] - l[0], f[1] - l[1], f[2] - l[2]) > l[3])) &&
         P.CLUB_LIGHTS.length === 32;
       record("poker glazing: eight warm colonnade lights stand low before the statues, short, reaching no felt, after the club's four", colonnade, JSON.stringify(each.map(l => l.map(v => +v.toFixed(2)))));
       const room = rooms[0];
       // Rule: the terrace and balustrade outside catch the moon (every face glowing a share of its colour, the nodes lit
       // to show it), and the colonnade's eighteen candle flames are the ones the scene flickers.
-      const k = G.parts(false), terraces = nodesOf(room.glazing.root).filter(n => n.geometry === k.eastTerrace || n.geometry === k.terraceSide || n.geometry === k.bookTerrace || n.geometry === k.terraceEnd);
-      const moonlit = terraces.length === 4 && terraces.every(n => n.glow === 1) && [k.eastTerrace, k.terraceSide, k.terraceEnd].every(t => { for (let i = 0; i < faces(t); i++) if (!(faceAt(t, i).emissive >= 0.15)) return false; return true; });
+      const k = G.parts(false), terraces = nodesOf(room.glazing.root).filter(n => n.geometry === k.eastTerrace || n.geometry === k.terraceSide || n.geometry === k.bookTerrace || n.geometry === k.westApron || n.geometry === k.terraceEnd);
+      const moonlit = terraces.length === 5 && terraces.every(n => n.glow === 1) && [k.eastTerrace, k.terraceSide, k.terraceEnd, k.westApron].every(t => { for (let i = 0; i < faces(t); i++) if (!(faceAt(t, i).emissive >= 0.15)) return false; return true; });
       const flames = room.glazing.flames.length === 17 && room.glazing.flames.every(n => n.geometry === k.flame);
       record("poker glazing: the terrace and balustrade catch the moon, and the colonnade's seventeen flames are the scene's to flicker", moonlit && flames, JSON.stringify({ terraces: terraces.length, flames: room.glazing.flames.length }));
     }
@@ -47060,7 +47215,7 @@ const pokerCarryChecks = (BL) => {
   const landings = [];
   for (const sign of [1, -1]) {
     const p = panes.find(q => q.wall === (sign > 0 ? "+x" : "-x") && q.tier === 0 && near(q.cz, 12.75));
-    C.throwInit(flight, { x: sign * 20, y: 2.4, z: 11.7 }, { x: sign, y: .21, z: 0 }, .45, p, 5, G.supportAt, 1.1);
+    C.throwInit(flight, { x: p.cx - sign * (BL.pokerGlazing.SIDE_X - 20), y: 2.4, z: 11.7 }, { x: sign, y: .21, z: 0 }, .45, p, 5, G.supportAt, 1.1);
     for (let step = 0; !flight.done && step < 2000; step++) C.throwStep(flight, C.FIXED);
     landings.push({ done: flight.done, crossed: flight.crossed, touched: flight.touched, rest: flight.groundTime, y: flight.y });
   }
@@ -47085,7 +47240,7 @@ const pokerCarryChecks = (BL) => {
   full.shatter(id2, { x: 0, y: 5, z: -G.END_Z }, { x: 0, y: 0.2, z: -1 });
   const two = { broken: full.broken(), shards: full.shards(), hidden: hidden(full) };
   full.update(0.5);
-  full.shatter(id3, { x: -G.SIDE_X, y: 2, z: -10 }, { x: -1, y: 0, z: 0 });
+  full.shatter(id3, { x: G.WEST_X, y: 2, z: -10 }, { x: -1, y: 0, z: 0 });
   const three = { broken: full.broken(), shards: full.shards(), hidden: hidden(full), first: full.intact(id1), firstSize: paneNodes(full)[id1].scale.y === scales[id1][0] };
   let openUntil = true, growing = false, maxShards = 0;
   for (let t = 0; t < G.HEAL_AFTER + G.HEAL_TIME + 0.2; t += 1 / 60) {
@@ -55510,7 +55665,7 @@ const islandWorldProof = async () => {
 // A full circuit must actually take a whale into the water behind the Genesis Vault.
 const pokerAquariumChecks = BL => {
   const vault = BL.pokerSalons.ROOMS[1], west = vault.x - vault.w / 2, east = vault.x + vault.w / 2;
-  const top=BL.pokerFloor.TOP, westWall=-BL.pokerGlazing.SIDE_X, rear=-BL.pokerGlazing.END_Z;
+  const top=BL.pokerFloor.TOP, westWall=BL.pokerGlazing.WEST_X, rear=-BL.pokerGlazing.END_Z;
   for (const lite of [false, true]) {
     const tank = BL.pokerAquarium.build(lite);
     const residents = tank.residents.map(w => w.body), {cloud, arcs, bolt, ring, school, crown, crest, spill} = tank.breach;
@@ -55522,12 +55677,12 @@ const pokerAquariumChecks = BL => {
     }) : [];
     const wet=(x,z)=>cells.some(c=>x>=c[0] && x<=c[1] && z>=c[2] && z<=c[3]);
     const lounge=BL.pokerSalons.ROOMS[0];
-    record("Whale Watch: pool meets the marble, wraps the bookshelf, extends 1800 m from the band wall and 90 m behind the bar, and clears the rooms",
+    record("Whale Watch: pool meets the marble, wraps the bookshelf, extends 1800 m from the waterfront wall and 90 m behind the bar, and clears the rooms",
       wet(westWall-1,rear+1) && [-35,0,35].every(z=>wet(westWall-1799.99,z) && !wet(westWall-1800.01,z)) &&
       wet(1,rear-89.99) && !wet(1,rear-90.01) && wet(197,rear-1) && !wet(198,rear-1) && !wet(westWall+1,0) &&
       !wet(lounge.x,lounge.z) && !wet(vault.x,vault.z));
     let sequence = true, previous = 0, liveFish = 0, fed = 0;
-    let pastWest = false, clear = true, cloudX=cloud.position.x, cloudZ=cloud.position.z;
+    let pastWest = false, clear = true, firstContact = null, cloudX=cloud.position.x, cloudZ=cloud.position.z;
     const strikes=new Set();
     const point = [0, 0, 0];
     for (let time = 0; time <= 60*(residents.length+1)+30; time += .25) {
@@ -55576,12 +55731,13 @@ const pokerAquariumChecks = BL => {
                 point[2]>lounge.z-lounge.d/2-.65 && point[2]<rear)) clear=false;
             if (point[0] >= west - 1 && point[0] <= east + 1 &&
                 point[2] >= vault.z - vault.d / 2 - 1 && point[2] <= vault.z + vault.d / 2 + 1) clear = false;
+            if (!clear && !firstContact) firstContact = { resident: residents.indexOf(n), time, point: Array.from(point) };
           }
         }
       }
     }
     record("Whale Watch: residents swim past the far side of the vault and clear its dry chamber (" +
-      (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear);
+      (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear, JSON.stringify({ pastWest, firstContact }));
     record("Whale Watch: one continuous storm track brings each resident a feeding, breach and spill on its minute (" +
       (lite ? "lite" : "full") + ")", residents.length === 12 && sequence && Math.min(...strikes)<westWall-500 && strikes.size>=9 && fed === (residents.length+1)*school.children.length);
   }

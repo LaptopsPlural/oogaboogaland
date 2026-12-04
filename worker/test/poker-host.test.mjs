@@ -10,6 +10,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import * as protocol from "../src/protocol.js";
 import { poker, VENUES, TABLE_COUNT, ACTION_MS, BANK_MS, HAND_GAP_MS, FIRST_DEAL_MS, AWAY_MS, EMPTY_MS } from "../src/games/poker.js";
+import { blackjack } from "../src/games/blackjack.js";
 import { ghostHunt } from "../src/games/ghost-hunt.js";
 import { gameName } from "../src/games.js";
 import { createGameSummaries, forgetGameAccounts } from "../src/game-summaries.js";
@@ -412,7 +413,7 @@ test("a table that fails to let go of an account on deletion is asked again", as
     if (id.name === TABLE && n === 1) throw new Error("overloaded");
     return true;
   } }) };
-  assert.equal(await forgetGameAccounts({ GAMES }, 123, [0]), TABLE_COUNT, "every table confirmed in the end");
+  assert.equal(await forgetGameAccounts({ GAMES }, 123, [0]), TABLE_COUNT + blackjack.venues.length, "every table confirmed in the end");
   assert.equal(tries.get(TABLE), 2);
   assert.equal(tries.get("poker:table-2:v1"), 1);
 });
@@ -546,14 +547,14 @@ test("the lobby reads every table's public summary once, then serves it from the
 test("deleting an account reaches every table that keeps chips", async () => {
   const forgotten = [];
   const GAMES = { idFromName: (name) => ({ name }), get: (id) => ({ forgetAccount: async (name, who) => { assert.equal(name, id.name); forgotten.push([name, who]); return true; } }) };
-  assert.equal(await forgetGameAccounts({ GAMES }, 123), TABLE_COUNT);
-  assert.deepEqual(forgotten.map(([name]) => name), VENUES.map((v) => gameName("poker", v)));
+  assert.equal(await forgetGameAccounts({ GAMES }, 123), TABLE_COUNT + blackjack.venues.length);
+  assert.deepEqual(forgotten.map(([name]) => name), [...VENUES.map(v => gameName("poker", v)), ...blackjack.venues.map(v => gameName("blackjack", v))]);
   assert.ok(forgotten.every(([, who]) => who === 123));
   const { worker } = routeFixture({ cast: CAST });
   forgotten.length = 0;
   const response = await worker.fetch(new Request(`${SITE}/api/me`, { method: "DELETE", headers: { origin: SITE, cookie: "__Host-obl_session=held" } }), { SITE_ORIGIN: SITE, DB: database("new-ooga"), GAMES });
   assert.equal(response.status, 204);
-  assert.equal(forgotten.length, TABLE_COUNT, "DELETE /api/me asked every table");
+  assert.equal(forgotten.length, TABLE_COUNT + blackjack.venues.length, "DELETE /api/me asked every table");
 });
 
 // ---------- review findings (#967) ----------

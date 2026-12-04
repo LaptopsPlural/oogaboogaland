@@ -41,7 +41,7 @@ import "../../src/js/reaction-policy.js";
 // Client → room:  { t: "pose", x, y, z, yaw }   the driven body's feet and heading, at most MOVE_HZ
 //                 { t: "body", name }            Ooga handle, `gorilla:<handle>` for its companion, or null
 //                 { t: "zone", name }            where that body is (see Zones below)
-//                 { t: "poker-voice", table }   0-9 while watching a table, null for the Ember Den floor
+//                 { t: "poker-voice", table }   0-14 while watching a casino table, null for the Ember Den floor
 //                 { t: "blend", to, k }          crossing toward voice group `to`, k of BLEND.STEPS along (null, 0: none)
 //                 { t: "hub", on, props? }       this page shows the island and is visible (host candidates); `props`: it reads prop frames
 //                 { t: "prop", k, a }            a follower's round, blow or poke at a loose prop, for the host
@@ -548,7 +548,7 @@ export const parseClientMessage = (text) => {
   // browser saw (0 when there was none) and how long it was out of the room.
   if (msg.t === "back") return BACK_WHY.includes(msg.why) && Number.isInteger(msg.code) && msg.code >= 0 && msg.code <= 4999 && typeof msg.clean === "boolean"
     && Number.isInteger(msg.down) && msg.down >= 0 && msg.down <= 86400000 ? { t: "back", why: msg.why, code: msg.code, clean: msg.clean, down: msg.down } : null;
-  if (msg.t === "poker-voice") return msg.table === null || Number.isInteger(msg.table) && msg.table >= 0 && msg.table < 10 ? { t: "poker-voice", table: msg.table } : null;
+  if (msg.t === "poker-voice") return msg.table === null || Number.isInteger(msg.table) && msg.table >= 0 && msg.table < 15 ? { t: "poker-voice", table: msg.table } : null;
   return null;
 };
 

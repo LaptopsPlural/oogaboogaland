@@ -9,8 +9,9 @@ import { ghostHunt } from "./games/ghost-hunt.js"; // HALLOWEEN
 import { island } from "./games/island.js";
 import { keep } from "./games/keep.js";
 import { poker } from "./games/poker.js";
+import { blackjack } from "./games/blackjack.js";
 
-export const GAME_KINDS = new Map([[island.id, island], [keep.id, keep], [poker.id, poker]]);
+export const GAME_KINDS = new Map([[island.id, island], [keep.id, keep], [poker.id, poker], [blackjack.id, blackjack]]);
 GAME_KINDS.set(ghostHunt.id, ghostHunt); // HALLOWEEN
 
 /** The object name for `kind` at `venue`, or "" when the Worker hosts no such game. */

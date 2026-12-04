@@ -518,10 +518,19 @@
           <button type="button" class="den-login" data-action="account-login" hidden>Sign in to play with people</button>
           <h3 hidden>People playing</h3><ul class="den-list"></ul>
           <h3 hidden>Open tables</h3><ul class="den-list"></ul>
+          <h3>Waterfront blackjack</h3>
+          <div id="blackjack-list">
+            <label>Find a player <input type="search" maxlength="64" placeholder="Player name" autocomplete="off"></label>
+            <label><input type="checkbox"> Two open seats together</label>
+            <div data-bj-rows></div><p data-bj-empty hidden>No tables match these filters.</p>
+          </div>
           <button type="button" data-den="chips">Chips and leaderboard</button>
         </div>
         <div class="slab poker-tab-body" data-den-page="seat" data-poker-tab="body" role="tabpanel" aria-label="My seat"></div>
         <div class="slab den-page" data-den-page="help" role="tabpanel" aria-label="How to play">
+          <h3>Blackjack</h3>
+          <p>Beat the dealer without going over 21. Aces count as 1 or 11. A two-card blackjack pays 3:2. The dealer stands on every 17. Double on your first two cards, or split equal-value cards once. Split aces receive one card each.</p>
+          <h3>Poker</h3>
           <p>You get two cards only you can see. Five more are shared on the table. The best five-card hand wins the pot, or the last player left if everyone else folds.</p>
           <h3>Your turn</h3>
           <dl class="den-moves"><div><dt>Check</dt><dd>Pass for free, when nobody has bet</dd></div><div><dt>Call</dt><dd>Match the bet to stay in</dd></div><div><dt>Raise</dt><dd>Bet more, so others must match it</dd></div><div><dt>Fold</dt><dd>Give up this hand</dd></div></dl>
@@ -2051,6 +2060,39 @@
     </dialog>
     <div id="poker" data-scene="poker" hidden>
       <button type="button" class="poker-return" data-poker="return" data-poker-action="return" hidden><span data-poker="return-label">Back to your table</span><small data-poker="floor-turn"></small></button>
+      <div id="blackjack-approach" class="poker-carry" hidden>
+        <p class="poker-carry-hint"></p><div class="poker-carry-actions"><button type="button" data-bj="sit" class="poker-primary">Sit down (Y)</button><button type="button" data-bj="watch">Watch (V)</button></div>
+      </div>
+      <section id="blackjack-panel" class="poker-carry" aria-label="Blackjack table" hidden>
+        <header class="bj-bar"><div class="bj-table-name"><strong></strong><span data-bj-balance></span></div>
+          <button type="button" data-bj="options" aria-expanded="false" aria-controls="bj-view-options">Table options</button><button type="button" data-bj="leave">Walk the floor</button>
+        </header>
+        <div id="bj-view-options" class="bj-menu" hidden>
+            <button type="button" data-bj="view">Change view</button>
+            <button type="button" data-bj="sound" aria-pressed="false">Table sounds</button>
+            <button type="button" data-bj="pulse" aria-pressed="false">Turn vibration</button>
+            <div data-bj-glances hidden role="group" aria-label="First-person glance">
+              <button type="button" data-bj="own-cards" aria-pressed="false">My cards</button>
+              <button type="button" data-bj="upcard" aria-pressed="false">Dealer upcard</button>
+              <button type="button" data-bj="free-look">Free look</button>
+            </div>
+        </div>
+        <div class="bj-turn"><span data-bj-status role="status"></span><span data-bj-clock></span></div>
+        <div class="bj-scroll"><div data-bj-hands></div><p data-bj-signal role="status" hidden></p><div data-bj-seats class="poker-carry-actions"></div></div>
+        <div class="poker-carry-actions" data-bj-controls>
+          <div class="bj-wager" hidden>
+            <label class="bj-amount">Wager amount<span><input type="number" inputmode="numeric" min="2" max="1000" step="2" value="10" aria-describedby="bj-limit"><small>chips</small></span></label>
+            <div class="bj-presets" role="group" aria-label="Choose a wager">
+              <button type="button" data-chips="10" aria-label="Wager 10 chips" aria-pressed="true">10</button>
+              <button type="button" data-chips="50" aria-label="Wager 50 chips" aria-pressed="false">50</button>
+              <button type="button" data-chips="100" aria-label="Wager 100 chips" aria-pressed="false">100</button>
+            </div>
+            <small id="bj-limit"></small>
+          </div><button type="button" data-bj="bet" class="poker-primary">Place bet</button>
+          <button type="button" data-bj="hit" aria-keyshortcuts="H">Hit <kbd>H</kbd></button><button type="button" data-bj="stand" aria-keyshortcuts="S">Stand <kbd>S</kbd></button>
+          <button type="button" data-bj="double" aria-keyshortcuts="D">Double <kbd>D</kbd></button><button type="button" data-bj="split" aria-keyshortcuts="P">Split <kbd>P</kbd></button><button type="button" data-bj="refill">Refill chips</button>
+        </div>
+      </section>
       <div class="poker-carry" data-poker="approach" role="group" aria-labelledby="poker-approach-title" hidden>
         <p class="poker-carry-hint" id="poker-approach-title"></p>
         <div class="poker-carry-actions"><button type="button" class="poker-primary" data-poker-action="sit-chair" aria-keyshortcuts="Y">Sit down<span class="poker-open-key"> (Y)</span></button><button type="button" data-poker-action="watch-near" aria-keyshortcuts="V">Watch<span class="poker-open-key"> (V)</span></button></div>
@@ -3112,13 +3154,14 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/routes.js"></script>
   <script src="js/router.js"></script>
   <script src="js/poker-rules.js" data-defer="poker"></script>
+  <script src="js/blackjack-rules.js" data-defer="poker"></script>
   <script src="js/poker-live.js" data-defer="poker"></script>
   <script src="js/poker-cards.js" data-defer="poker"></script>
   <script src="js/poker-themes.js"></script>
   <script src="js/poker-marble.js" data-defer="poker"></script>
   <script src="js/poker-fountain.js" data-defer="poker"></script>
-  <script src="js/poker-statues.js" data-defer="poker"></script>
   <script src="js/poker-floor.js" data-defer="poker"></script>
+  <script src="js/poker-statues.js" data-defer="poker"></script>
   <script src="js/cosmos.js" data-defer="poker"></script>
   <script src="js/poker-vault.js" data-defer="poker"></script>
   <script src="js/poker-lounge-door.js" data-defer="poker"></script>
@@ -3163,7 +3206,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-hourglass.js" data-defer="poker"></script>
   <script src="js/poker-black-hole.js" data-defer="poker"></script>
   <script src="js/poker-market.js" data-defer="poker"></script>
-  <script src="js/poker-bandstand.js" data-defer="poker"></script>
+  <script src="js/poker-halving.js" data-defer="poker"></script>
   <script src="js/poker-blue-whale.js" data-defer="poker"></script>
   <script src="js/poker-onyx-map.js" data-defer="poker"></script>
   <script src="js/poker-whale-breach.js" data-defer="poker"></script>
@@ -3171,8 +3214,12 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-hall.js" data-defer="poker"></script>
   <script src="js/poker-satoshi.js" data-defer="poker"></script>
   <script src="js/poker-era-tables.js" data-defer="poker"></script>
+  <script src="js/blackjack-floor.js" data-defer="poker"></script>
+  <script src="js/blackjack-directory.js" data-defer="poker"></script>
+  <script src="js/blackjack-table.js" data-defer="poker"></script>
   <script src="js/poker-models.js" data-defer="poker"></script>
   <script src="js/poker-deal.js" data-defer="poker"></script>
+  <script src="js/blackjack-dealer.js" data-defer="poker"></script>
   <script src="js/poker-block-light.js" data-defer="poker"></script>
   <script src="js/poker-chips.js" data-defer="poker"></script>
   <script src="js/poker-presence.js" data-defer="poker"></script>

@@ -14,11 +14,9 @@
     { id: "satoshi", name: "Satoshi Nakamoto", attribute: "a looking glass", lines: ["Signed the whitepaper under a pen name.", "Mined the genesis block on 3 January 2009.", "To this day, nobody knows who that is."] },
     { id: "hanyecz", name: "Laszlo Hanyecz", attribute: "two pizza boxes", lines: ["Paid 10,000 bitcoin for two pizzas in 2010.", "22 May is Bitcoin Pizza Day."] }
   ].map(f => Object.freeze({ ...f, lines: Object.freeze(f.lines.slice()) })));
-  // Four a side, walking from the mirror toward the bar, each facing the room's centre line (a node's yaw turns +z to
-  // (sin yaw, cos yaw), as the seats' `atan2(-x, -z)` does). The middle pair stand at z +-7 so a 2.3 m walkway passes
-  // between the west pair's plinths and the bandstand.
-  const SLOTS = Object.freeze([[-22.3, 18], [22.3, 18], [-22.3, 7], [22.3, 7], [-22.3, -7], [22.3, -7], [-22.3, -18], [22.3, -18]]
-    .map(([x, z]) => Object.freeze({ x, z, yaw: Math.atan2(-x, 0) })));
+  // Keep each plinth the same distance from its wall, facing into the room.
+  const SLOTS = Object.freeze([18, 7, -7, -18].flatMap(z =>
+    [-22.3 - BL.pokerFloor.WEST_EXTENSION, 22.3].map(x => Object.freeze({ x, z, yaw: Math.atan2(-x, 0) }))));
   // The plinth, and the footprint a walk block must cover: `reach` is how far any statue's baked geometry stands in
   // front of its slot's centre toward the room, `side` how far to either side, measured across the figures and frame
   // (1.032 and 0.774 m, on both sets) and rounded up to 0.05 m. The suite checks them against the bakes.

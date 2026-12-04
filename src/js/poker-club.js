@@ -135,7 +135,7 @@
       rows.push([line(n,x,1.77,1.32,16),line(n,x,1.26,1.30,16),line(n,x,.71,1.30,12)]);
     }
     return wins=>rows.forEach(([name,amount,table],i)=>{
-      const row=wins[i]; name(row?row.name:"OPEN");amount(row?row.amount+" CHIPS":"");table(row?"TABLE "+(row.table+1):"");
+      const row=wins[i]; name(row?row.name:"OPEN");amount(row?row.amount+" CHIPS":"");table(row?(row.game==="blackjack"?"BLACKJACK ":"TABLE ")+(row.table+1):"");
     });
   };
   // A single silhouette makes the nightly rail walk. The local clock determines its position even

@@ -280,8 +280,8 @@ test("Ember Den voice separates ten tables and the walking floor without changin
   players[2].pokerVoice = 0;
   assert.deepEqual(voicePeers(players).get(3), [1, 2, 4, 5]);
   assert.ok(players.every(p => p.zone === "emberden"));
-  for (const table of [null, 0, 9]) assert.deepEqual(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), { t: "poker-voice", table });
-  for (const table of [-1, 10, 0.5, "0", undefined]) assert.equal(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), null);
+  for (const table of [null, 0, 7, 8, 9, 10, 11, 12, 13, 14]) assert.deepEqual(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), { t: "poker-voice", table });
+  for (const table of [-1, 15, 0.5, "0", undefined]) assert.equal(parseClientMessage(JSON.stringify({ t: "poker-voice", table })), null);
 });
 
 test("NPC host: the sitting host while it shows the island, else the page longest in the room among those that do; nobody when none does", async () => {

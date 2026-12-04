@@ -5,7 +5,7 @@
 (() => {
   "use strict";
   const BL = window.BL, S = BL.scene;
-  const CELL = 0.5, X0 = -23, Z0 = -35.5, GW = 92, GH = 142, GN = GW * GH, NEAR = 3, WAYPOINTS = 24;
+  const CELL = 0.5, X0 = -23 - BL.pokerFloor.WEST_EXTENSION, Z0 = -35.5, GW = 92 + BL.pokerFloor.WEST_EXTENSION / CELL, GH = 142, GN = GW * GH, NEAR = 3, WAYPOINTS = 24;
   const PROBE = { bodyRadius: 0.7 }, LEG = { bodyRadius: 0.4 };
   // The staff are full-sized gorillas (clankers.js's scale, 1), which step and give way at GORILLA's radius: the 0.4 they
   // kept at nine tenths of that size, grown with them.
@@ -261,7 +261,7 @@
   // once `ROUTE_BUDGET` ms have gone; members are built at least one a frame while `BUILD_BUDGET` ms allow.
   const ROUTES_MAX = 6, ROUTE_BUDGET = 1.5, BUILD_BUDGET = 3;
   // Giving way looks at the members in the 3 by 3 cells of `GRID` m round each walker, bucketed once a frame.
-  const GRID = 2, GX0 = -24, GZ0 = -36, GCOLS = 24, GROWS = 36;
+  const GRID = 2, GX0 = -24 - BL.pokerFloor.WEST_EXTENSION, GZ0 = -36, GCOLS = 24 + BL.pokerFloor.WEST_EXTENSION / GRID, GROWS = 36;
   const STEP = { bodyRadius: 0.3 };
   const ground = () => 0, turnTo = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
   // Seats: the height sat on, each seat's top (the floor where a spot has no seat), the 0.4 s blend in and out, the
@@ -411,7 +411,7 @@
       while (residents.length < loungeSeats.length) {
         const c = C.LOUNGE[residents.length % C.LOUNGE.length], rand = Mth.mulberry32(Mth.fnv1a(c.id) + residents.length);
         residents.push({ id: c.id, traits: c.traits, index: residents.length, root: null, parts: null, baseY: 0, armRZ: 0, armLZ: 0, spot: null,
-          sip: SIP_GAP * (0.3 + 1.7 * rand()), sipping: -1, heed: rand() * HEED_EVERY, look: 0, lookX: 0, lookZ: 0, looking: false, rand });
+          poseTime: 0, sip: SIP_GAP * (0.3 + 1.7 * rand()), sipping: -1, heed: rand() * HEED_EVERY, look: 0, lookX: 0, lookZ: 0, looking: false, rand });
       }
       for (let k = 0; k < residents.length; k++) {
         const r = residents[k];
@@ -1009,7 +1009,7 @@
       if (k >= 1) { s.seat = 0; m.state = s.next; if (s.next === "idle") idle(m, 1 + m.rand() * 2); }
     };
     // Standing at its place: a caveman turns to face it and holds the pose, a gorilla stands as its agent does.
-    const standing = (m, dt) => { if (m.agent) m.agent.update(dt); else { faceTo(m, dt); stand(m); } };
+    const standing = (m, dt, poseDue) => { if (m.agent) m.agent.update(dt); else { faceTo(m, dt); if (poseDue) stand(m); } };
 
     // ---- the lounges ----
     // Who a resident heeds: the nearest member talking within `HEED_TALK`, else the nearest walking within `HEED_PASS`,
@@ -1049,7 +1049,7 @@
       p.head.rotation.x = -0.18 * up;
     };
 
-    const update = (dt, elapsed = 0, eye = null) => {
+    const update = (dt, elapsed = 0, eye = null, compact = false) => {
       listener=eye?.position || eye;
       if (buildPending) {
         const t0 = performance.now();
@@ -1085,23 +1085,27 @@
         if (m.greet > 0) m.greet -= dt;
         else if (vis && near(m.x, m.z, vis.x, vis.z, GREET_R) && speak(m)) m.greet = GREET_EVERY;
         if (m.type === "drunk" && (m.mutter -= dt) <= 0) { m.mutter = 12 + 13 * m.rand(); speak(m); }
+        // Navigation, speech and the action clocks continue every frame. Only resting poses are sampled.
+        const phase = elapsed * 10 + k * .382;
+        const poseDue = !compact || !listener || (m.x-listener.x)**2 + (m.z-listener.z)**2 <= 16*16 ||
+          Math.floor(phase) !== Math.floor(phase - dt*10);
         const st = m.state;
         if (st === "walk") { walking++; walk(m, dt); }
         else if (st === "idle") {
           m.clock -= dt;
           if (m.clock <= 0 && !m.pending) next(m);
-          if (m.agent) m.agent.update(dt); else stand(m);
+          if (m.agent) m.agent.update(dt); else if (poseDue) stand(m);
         } else if (st === "slide") slideStep(m, dt);
         else if (st === "sit") {
           sitting++; m.clock -= dt;
-          stand(m); sitPose(m, 1);
+          if (poseDue) { stand(m); sitPose(m, 1); }
           if (m.clock <= 0) standUp(m);
         } else if (st === "watch") {
           // Leaning in over a big pot, a guest stays till the hand is won; the pit boss goes back when it is over.
           if (!bigLive(m.table)) m.clock -= dt;
           if (m.job === "boss" && (!live[m.table] || hands[m.table] !== m.hand || winners[m.table] >= 0)) { m.job = ""; next(m); }
           else if (m.clock <= 0 && !m.pending) next(m);
-          standing(m, dt);
+          standing(m, dt, poseDue);
         } else if (st === "post" || st === "serve" || st === "chat") {
           const handoff=st==="serve" && m.clock>SERVE-1;
           m.clock -= dt;
@@ -1112,7 +1116,7 @@
             else if(m.spot===m.stops[2]) m.drinks[1].visible=false;
           }
           if (m.clock <= 0 && !m.pending) next(m);
-          standing(m, dt);
+          standing(m, dt, poseDue);
         } else if (st === "escort") {
           if (m.job === "await") follow(m);
           if (m.agent) m.agent.update(dt); else stand(m);
@@ -1126,7 +1130,12 @@
         const r = residents[k];
         if (!r.root || !r.spot) continue;
         lounge++;
-        resident(r, dt, vis, lookMix);
+        r.poseTime += dt;
+        const phase = elapsed * 10 + k * .382;
+        if (compact && listener && (r.spot.x-listener.x)**2 + (r.spot.z-listener.z)**2 > 16*16 &&
+            Math.floor(phase) === Math.floor(phase - dt*10)) continue;
+        resident(r, r.poseTime, vis, r.poseTime === dt ? lookMix : Mth.damp(0, 1, 3, r.poseTime));
+        r.poseTime = 0;
       }
       stat.crowd = crowd; stat.walking = walking; stat.sitting = sitting; stat.routes = routes; stat.crowdBubbles = bubbles;
       stat.lounge = lounge; stat.smokers = smokers; stat.built = built;

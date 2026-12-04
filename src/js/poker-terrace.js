@@ -495,11 +495,12 @@
     return fixturesClear(ax,az,bx,bz,r);
   };
   const {SILL,RAIL}=BL.pokerGlazing;
-  const hall={x:0,z:0,hx:SILL.outer,hz:SILL.endOuter};
+  const wing=BL.pokerFloor.WEST_EXTENSION;
+  const hall={x:-wing/2,z:0,hx:SILL.outer+wing/2,hz:SILL.endOuter};
   // The promenade joins the loggia inside both end posts. Keep a swept body between the sill and rail.
   const promenadeClear=(ax,az,bx,bz,r)=>{
     const limit=RAIL.x-.10-r;
-    if(Math.abs(ax)>limit || Math.abs(bx)>limit || Math.max(Math.abs(az),Math.abs(bz))>RAIL.z-.10-r)return false;
+    if(Math.min(ax,bx)<-limit-wing || Math.max(ax,bx)>limit || Math.max(Math.abs(az),Math.abs(bz))>RAIL.z-.10-r)return false;
     if(BL.pokerModels.crosses(ax,az,bx,bz,r,hall))return false;
     // Only the loggia has furniture. All other stretches are clear between the sill and the rail.
     return Math.max(ax,bx)<inner || Math.min(az,bz)>halfSpan || Math.max(az,bz)<-halfSpan || fixturesClear(ax,az,bx,bz,r);

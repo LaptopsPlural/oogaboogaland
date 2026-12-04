@@ -90,6 +90,7 @@
       pending = v; changed();
     };
     return { tables,
+      refreshBank: () => link?.send({ t: "balance" }),
       local: i => tables[i] !== remote[i],
       async connect(table) {
         account = BL.net.state.me ? String(BL.net.state.me.id) : null;

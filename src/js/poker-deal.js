@@ -230,17 +230,18 @@
   // the two halves' (bottom middle x y z, yaw, roll, cards), then the left fist's and the right's targets (x y z). A table
   // reads them back with straight-line steps between samples, so a frame of the shuffle calls nothing.
   const SH_RATE = 120, SH_S = 24, SH_N = Math.ceil(SH_TIME * SH_RATE) + 2;
-  const shuffleTable = M.cached(() => {
+  const buildShuffleTable = surfaceY => {
+    const supported = surfaceY !== undefined, baseY = supported ? surfaceY : SHUF.y;
     const T = new Float32Array(SH_N * SH_S), POSE = new Float64Array(5), want = new Float64Array(6);
     const mock = () => ({ visible: false, n: 0, position: { x: 0, y: 0, z: 0 }, rotation: { y: 0, z: 0 } });
     const deck = mock(), halfA = mock(), halfB = mock();
     const place = (node, n) => { node.visible = n > 0; node.n = n > 0 ? n : 0; node.position.x = POSE[0]; node.position.y = POSE[1]; node.position.z = POSE[2]; node.rotation.y = POSE[3]; node.rotation.z = POSE[4]; };
     const pose = t => {
-      const L = 0, R = 3; let a = 26, bN = 26, mid = 0, ax = SHUF.x + HALF_X, bx = SHUF.x - HALF_X, y = SHUF.y, ra = 0, rb = 0, lift = 0;
+      const L = 0, R = 3; let a = 26, bN = 26, mid = 0, ax = SHUF.x + HALF_X, bx = SHUF.x - HALF_X, y = baseY, ra = 0, rb = 0, lift = 0;
       if (t < SH_GATHER) {
         // The deck from the hand to the middle, turning its long side toward the table's middle.
         const u = smooth(t / SH_GATHER);
-        POSE[0] = DECK.x + (SHUF.x - DECK.x) * u; POSE[1] = DECK.y + (SHUF.y - DECK.y) * u + 0.04 * bump(u); POSE[2] = DECK.z + (SHUF.z - DECK.z) * u; POSE[3] = DECK_YAW + (SHUF_YAW - DECK_YAW) * u; POSE[4] = 0; place(deck, 52);
+        POSE[0] = DECK.x + (SHUF.x - DECK.x) * u; POSE[1] = DECK.y + (baseY - DECK.y) * u + 0.04 * bump(u); POSE[2] = DECK.z + (SHUF.z - DECK.z) * u; POSE[3] = DECK_YAW + (SHUF_YAW - DECK_YAW) * u; POSE[4] = 0; place(deck, 52);
         halfA.visible = halfB.visible = false;
         want[L] = deck.position.x + SHUF_HW + 0.05; want[L + 1] = deck.position.y + 0.02; want[L + 2] = deck.position.z - 0.02;
         want[R] = deck.position.x - SHUF_HW - 0.05; want[R + 1] = deck.position.y + 0.02; want[R + 2] = deck.position.z - 0.02;
@@ -249,32 +250,35 @@
       let s = t - SH_GATHER;
       if (s < 2 * SH_ROUND) {
         s %= SH_ROUND;
-        if (s < SH_SPLIT) { const u = smooth(s / SH_SPLIT); ax = SHUF.x + HALF_X * u; bx = SHUF.x - HALF_X * u; mid = 0; lift = 0.03 * bump(u); a = bN = 26; }
+        if (s < SH_SPLIT) { const u = smooth(s / SH_SPLIT); ax = SHUF.x + HALF_X * u; bx = SHUF.x - HALF_X * u; mid = 0; lift = supported ? 0 : 0.03 * bump(u); a = bN = 26; }
         else if (s < SH_SPLIT + SH_RIFFLE) {
           // The halves tip in and their cards fall together, interleaved, into one stack between them.
           const u = (s - SH_SPLIT) / SH_RIFFLE, k = smooth(u);
           mid = Math.round(52 * k); a = Math.ceil((52 - mid) / 2); bN = 52 - mid - a;
-          ax = SHUF.x + HALF_X * (1 - 0.35 * k); bx = SHUF.x - HALF_X * (1 - 0.35 * k); lift = 0.05 * bump(u);
+          ax = SHUF.x + HALF_X * (1 - 0.35 * k); bx = SHUF.x - HALF_X * (1 - 0.35 * k); if (supported) {
+            // Raise the inner ends to release the cards. Both outer ends stay planted on the cloth.
+            ra = .19 * bump(u); rb = -ra; lift = SHUF_HW * Math.sin(ra);
+          } else lift = 0.05 * bump(u);
         } else if (s < SH_SPLIT + SH_RIFFLE + SH_BRIDGE) {
           // The bridge: the stack arched up between the hands and let fall.
-          const u = (s - SH_SPLIT - SH_RIFFLE) / SH_BRIDGE; mid = 52; a = bN = 0; y = SHUF.y + 0.07 * bump(u); ra = 0.12 * bump(u);
-        } else { const u = (s - SH_SPLIT - SH_RIFFLE - SH_BRIDGE) / SH_SQUARE; mid = 52; a = bN = 0; ra = 0.03 * Math.sin(u * TAU * 2) * (1 - u); }
+          const u = (s - SH_SPLIT - SH_RIFFLE) / SH_BRIDGE; mid = 52; a = bN = 0; ra = 0.12 * bump(u); y = baseY + (supported ? SHUF_HW * Math.sin(ra) : 0.07 * bump(u));
+        } else { const u = (s - SH_SPLIT - SH_RIFFLE - SH_BRIDGE) / SH_SQUARE; mid = 52; a = bN = 0; ra = supported ? 0 : 0.03 * Math.sin(u * TAU * 2) * (1 - u); }
       } else if (s < 2 * SH_ROUND + SH_CUT) {
         // The cut: the top half lifted aside to the right, the rest set on it, and back to the middle.
         const u = (s - 2 * SH_ROUND) / SH_CUT;
-        if (u < 0.4) { const k = smooth(u / 0.4); POSE[0] = SHUF.x - CUT_X * k; POSE[1] = SHUF.y + 26 * PER * (1 - k) + 0.06 * bump(k); POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(halfB, 26); POSE[0] = SHUF.x; POSE[1] = SHUF.y; POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(deck, 26); halfA.visible = false; }
-        else if (u < 0.75) { const k = smooth((u - 0.4) / 0.35); POSE[0] = SHUF.x - CUT_X; POSE[1] = SHUF.y; POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(halfB, 26); POSE[0] = SHUF.x - CUT_X * k; POSE[1] = SHUF.y + 26 * PER * k + 0.06 * bump(k); POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(deck, 26); halfA.visible = false; }
-        else { const k = smooth((u - 0.75) / 0.25); halfB.visible = halfA.visible = false; POSE[0] = SHUF.x - CUT_X * (1 - k); POSE[1] = SHUF.y; POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(deck, 52); }
+        if (u < 0.4) { const k = smooth(u / 0.4); POSE[0] = SHUF.x - CUT_X * k; POSE[1] = baseY + 26 * PER * (1 - k) + 0.06 * bump(k); POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(halfB, 26); POSE[0] = SHUF.x; POSE[1] = baseY; POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(deck, 26); halfA.visible = false; }
+        else if (u < 0.75) { const k = smooth((u - 0.4) / 0.35); POSE[0] = SHUF.x - CUT_X; POSE[1] = baseY; POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(halfB, 26); POSE[0] = SHUF.x - CUT_X * k; POSE[1] = baseY + 26 * PER * k + 0.06 * bump(k); POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(deck, 26); halfA.visible = false; }
+        else { const k = smooth((u - 0.75) / 0.25); halfB.visible = halfA.visible = false; POSE[0] = SHUF.x - CUT_X * (1 - k); POSE[1] = baseY; POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = 0; place(deck, 52); }
         want[L] = deck.position.x + SHUF_HW + 0.05; want[L + 1] = deck.position.y + 0.02; want[L + 2] = SHUF.z - 0.02;
-        want[R] = halfB.visible ? halfB.position.x - SHUF_HW - 0.05 : deck.position.x - SHUF_HW - 0.05; want[R + 1] = SHUF.y + 0.04; want[R + 2] = SHUF.z - 0.02;
+        want[R] = halfB.visible ? halfB.position.x - SHUF_HW - 0.05 : deck.position.x - SHUF_HW - 0.05; want[R + 1] = baseY + 0.04; want[R + 2] = SHUF.z - 0.02;
         return;
       } else {
         // Home: back into the left hand's grip, its long side across the table again.
         const u = smooth((s - 2 * SH_ROUND - SH_CUT) / SH_HOME);
-        POSE[0] = SHUF.x + (DECK.x - SHUF.x) * u; POSE[1] = SHUF.y + (DECK.y - SHUF.y) * u; POSE[2] = SHUF.z + (DECK.z - SHUF.z) * u; POSE[3] = SHUF_YAW + (DECK_YAW - SHUF_YAW) * u; POSE[4] = 0; place(deck, 52);
+        POSE[0] = SHUF.x + (DECK.x - SHUF.x) * u; POSE[1] = baseY + (DECK.y - baseY) * u; POSE[2] = SHUF.z + (DECK.z - SHUF.z) * u; POSE[3] = SHUF_YAW + (DECK_YAW - SHUF_YAW) * u; POSE[4] = 0; place(deck, 52);
         halfA.visible = halfB.visible = false;
-        want[L] = SHUF.x + HALF_X + SHUF_HW + 0.05 + (GRIP.x - SHUF.x - HALF_X - SHUF_HW - 0.05) * u; want[L + 1] = SHUF.y + 0.02 + (GRIP.y - SHUF.y - 0.02) * u; want[L + 2] = SHUF.z + (GRIP.z - SHUF.z) * u;
-        want[R] = deck.position.x - SHUF_HW - 0.05 + (REST_R.x - deck.position.x + SHUF_HW + 0.05) * u; want[R + 1] = SHUF.y + 0.04 + (REST_R.y - SHUF.y - 0.04) * u; want[R + 2] = SHUF.z + (REST_R.z - SHUF.z) * u;
+        want[L] = SHUF.x + HALF_X + SHUF_HW + 0.05 + (GRIP.x - SHUF.x - HALF_X - SHUF_HW - 0.05) * u; want[L + 1] = baseY + 0.02 + (GRIP.y - baseY - 0.02) * u; want[L + 2] = SHUF.z + (GRIP.z - SHUF.z) * u;
+        want[R] = deck.position.x - SHUF_HW - 0.05 + (REST_R.x - deck.position.x + SHUF_HW + 0.05) * u; want[R + 1] = baseY + 0.04 + (REST_R.y - baseY - 0.04) * u; want[R + 2] = SHUF.z + (REST_R.z - SHUF.z) * u;
         return;
       }
       POSE[0] = ax; POSE[1] = y + lift; POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = ra; place(halfA, a); POSE[0] = bx; POSE[1] = y + lift; POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = rb; place(halfB, bN); POSE[0] = SHUF.x; POSE[1] = y; POSE[2] = SHUF.z; POSE[3] = SHUF_YAW; POSE[4] = mid === 52 ? ra : 0; place(deck, mid);
@@ -288,10 +292,47 @@
       pose(Math.min(SH_TIME, i / SH_RATE));
       const o = i * SH_S;
       [deck, halfA, halfB].forEach((n, k) => { const q = o + k * 6; T[q] = n.position.x; T[q + 1] = n.position.y; T[q + 2] = n.position.z; T[q + 3] = n.rotation.y; T[q + 4] = n.rotation.z; T[q + 5] = n.visible ? n.n : 0; });
+      if (supported) {
+        // Keep the knuckles just above the cloth when the fingertips meet the packet edges.
+        want[1] = Math.max(want[1], baseY + .07);
+        want[4] = Math.max(want[4], baseY + .07);
+      }
       for (let k = 0; k < 6; k++) T[o + 18 + k] = want[k];
     }
     return T;
-  });
+  };
+  const shuffleTable = M.cached(() => buildShuffleTable());
+
+  const dealerEyes = agent => {
+    const eyes = agent.visualHead && agent.visualHead.geometry ? eyesOf(agent.visualHead.geometry) : null;
+    const pupils = eyes ? S.createNode({ geometry: eyes.pupils }) : null;
+    if (eyes) S.addChild(agent.visualHead, S.createNode({ geometry: eyes.plate }), pupils);
+    return pupils;
+  };
+  const stack = (root, back) => {
+    const n = S.createNode(), body = S.createNode({ geometry: deckGeometry() });
+    const top = S.createNode({ geometry: back, scale: { x: K, y: K, z: K } });
+    n.body = body; n.top = top; n.visible = false;
+    S.addChild(n, body, top); S.addChild(root, n); return n;
+  };
+  const stackHeight = (node, h, rise = 1) => { node.body.scale.y = h; node.top.position.y = h + HALF * rise; };
+  // Both casino games sample the same deck, packet and fist poses through the riffles, bridge and cut.
+  const bindShuffle = (T, stacks, want, clock, timeIndex, riseIndex) => () => {
+    const time = clock[timeIndex], rise = clock[riseIndex];
+    const st = time - SH_GATHER, round = st >= 0 && st < 2 * SH_ROUND ? Math.floor(st / SH_ROUND) : -1;
+    const key = round >= 0 && st - round * SH_ROUND >= SH_SPLIT && st - round * SH_ROUND < SH_SPLIT + SH_RIFFLE ? round : -1;
+    const f = time * SH_RATE;
+    let i = f | 0; if (i > SH_N - 2) i = SH_N - 2;
+    const w = f - i, a = i * SH_S, b = a + SH_S;
+    for (let k = 0; k < 3; k++) {
+      const node = stacks[k], q = a + k * 6, r = b + k * 6, n = T[q + 5];
+      node.visible = n > 0; node.position.x = T[q] + (T[r] - T[q]) * w; node.position.y = T[q + 1] + (T[r + 1] - T[q + 1]) * w; node.position.z = T[q + 2] + (T[r + 2] - T[q + 2]) * w;
+      node.rotation.y = T[q + 3] + (T[r + 3] - T[q + 3]) * w; node.rotation.z = T[q + 4] + (T[r + 4] - T[q + 4]) * w;
+      const h = (n > 0 ? n : 1) * PER; node.body.scale.y = h; node.top.position.y = h + HALF * rise;
+    }
+    for (let k = 0; k < 6; k++) want[k] = T[a + 18 + k] + (T[b + 18 + k] - T[a + 18 + k]) * w;
+    return key;
+  };
 
   // ---- one table's deal -------------------------------------------------------------------------------------------
   const create = table => {
@@ -303,12 +344,8 @@
     for (let n = 0; n < POOL; n++) { const c = S.createNode({ geometry: back, scale: { x: K, y: K, z: K } }); c.visible = false; nodes[n] = c; S.addChild(root, c); }
     // A stack: its banded body scaled to its height (`tall`) and a card back on top, as large as a dealt card and as thick
     // for the table's rise, so the deck in hand reads as the cards it deals.
-    const deckGeo = deckGeometry(), stack = () => {
-      const n = S.createNode(), body = S.createNode({ geometry: deckGeo }), top = S.createNode({ geometry: back, scale: { x: K, y: K, z: K } });
-      n.body = body; n.top = top; n.visible = false; S.addChild(n, body, top); S.addChild(root, n); return n;
-    };
     const tall = (node, h) => { node.body.scale.y = h; node.top.position.y = h + HALF * F[RISE]; };
-    const deck = stack(), halfA = stack(), halfB = stack();
+    const deck = stack(root, back), halfA = stack(root, back), halfB = stack(root, back);
     // Per pool card: state, its flight (from x y z yaw flip, to x y z yaw flip, arc, time, duration), what it lands as
     // (L_* and an argument), its card (-1 unknown), and for a resting pile card its spot.
     const state = new Uint8Array(POOL), from = new Float32Array(POOL * 5), to = new Float32Array(POOL * 5), arc = new Float32Array(POOL);
@@ -362,9 +399,7 @@
     let spreadWant = false, spreadOn = false;
     const head0 = agent.parts ? agent.parts.head : null;
     // The eyes that slide (`eyesOf`), on the head the dealer is drawn with; null where it has none to slide.
-    const eyes = agent.visualHead && agent.visualHead.geometry ? eyesOf(agent.visualHead.geometry) : null;
-    const pupils = eyes ? S.createNode({ geometry: eyes.pupils }) : null;
-    if (eyes) S.addChild(agent.visualHead, S.createNode({ geometry: eyes.plate }), pupils);
+    const pupils = dealerEyes(agent);
     // The hands: where each fist is now and where it is going, the free hand's action, and a gesture's path.
     const hand = new Float32Array(6), want = new Float32Array(6), dest = new Float32Array(4);
     // The chips' gesture on the free hand: its time and length (0 for none), and its path's start and end, x and z.
@@ -813,21 +848,11 @@
     };
 
     // -- the shuffle's pose at F[SHUFT], read from its baked samples --
-    const SHUFFLE_T = shuffleTable(), stacks = [deck, halfA, halfB];
+    const sampleShuffle = bindShuffle(shuffleTable(), [deck, halfA, halfB], want, F, SHUFT, RISE);
     const applyShuffle = () => {
-      const st = F[SHUFT] - SH_GATHER, round = st >= 0 && st < 2 * SH_ROUND ? Math.floor(st / SH_ROUND) : -1;
-      const key = round >= 0 && st - round * SH_ROUND >= SH_SPLIT && st - round * SH_ROUND < SH_SPLIT + SH_RIFFLE ? round : -1;
+      const key = sampleShuffle();
       if (key >= 0 && key !== riffleKey) riffles++;
       riffleKey = key;
-      const f = F[SHUFT] * SH_RATE;
-      let i = f | 0; if (i > SH_N - 2) i = SH_N - 2;
-      const w = f - i, a = i * SH_S, b = a + SH_S, T = SHUFFLE_T;
-      for (let k = 0; k < 3; k++) {
-        const node = stacks[k], q = a + k * 6, r = b + k * 6, n = T[q + 5];
-        node.visible = n > 0; node.position.x = T[q] + (T[r] - T[q]) * w; node.position.y = T[q + 1] + (T[r + 1] - T[q + 1]) * w; node.position.z = T[q + 2] + (T[r + 2] - T[q + 2]) * w;
-        node.rotation.y = T[q + 3] + (T[r + 3] - T[q + 3]) * w; node.rotation.z = T[q + 4] + (T[r + 4] - T[q + 4]) * w; tall(node, (n > 0 ? n : 1) * PER);
-      }
-      for (let k = 0; k < 6; k++) want[k] = T[a + 18 + k] + (T[b + 18 + k] - T[a + 18 + k]) * w;
     };
 
     // -- the free hand's reach, held inside the shoulder's reach --
@@ -1149,7 +1174,7 @@
     if (!deal || kind !== "sweep") return false;
     return deal.chipGesture(kind, seat, x, z, seconds);
   };
-  BL.pokerDeal = Object.freeze({ create, aim, gesture, chipGesture, deckGeometry, KIND, POOL, PER, GAP, DECK, GRIP, REST_R, SHUF, LEAN, SH_TIME, SHOW, FOLD_WIN, TAKE, PICK, BACK, RUNOUT,
+  BL.pokerDeal = Object.freeze({ create, aim, gesture, chipGesture, deckGeometry, dealerEyes, stack, stackHeight, buildShuffleTable, shuffleTable, bindShuffle, KIND, POOL, PER, GAP, DECK, GRIP, REST_R, SHUF, LEAN, SH_TIME, SHOW, FOLD_WIN, TAKE, PICK, BACK, RUNOUT,
     // The longest a table waits after a contested showdown's result before its next deal may start: the reveal, the
     // hold, the collect and the shuffle (nine hands turned over, 42 cards gathered).
     BETWEEN: 9 * BEAT_REVEAL + TURN + SHOW + MUCK + SH_TIME, MUCK });

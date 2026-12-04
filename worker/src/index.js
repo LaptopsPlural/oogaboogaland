@@ -76,7 +76,7 @@ const handleGame = async (request, env, url, ctx) => {
   const found = await serviceSession(request, env);
   if (found instanceof Response) return found;
   const hint = env.GAME_LOCATION_HINT, object = () => env.GAMES.get(env.GAMES.idFromName(name), hint ? { locationHint: hint } : undefined);
-  if (!found) {
+  if (!found || kind === "blackjack" && url.search === "?rail=1") {
     if (!GAME_KINDS.get(kind).watchers) return text("Sign in first", 401);
     if (!(await allowed(env.GAME_WATCH_LIMITER, `ip:${clientIp(request)}`))) return text("Too many reconnects", 429);
     return object().fetch(asWatcher(request, name));

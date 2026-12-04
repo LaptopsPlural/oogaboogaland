@@ -23,9 +23,10 @@
   const RAIL = Object.freeze({ x: TERRACE.out - .3, z: TERRACE.endOut - .3, h: 1.05, pitch: 0.34, pitchLite: 1.1, sideSegments: 18, endSegments: 12 });
   // Members, metres: post (along the wall, then into it), mullion, transom height and depth.
   const POST = { w: 0.12, d: 0.16 }, MULLION = { w: 0.055, d: 0.1 }, TRANSOM = { h: 0.07, d: 0.12 }, LIGHT = 2.4;
+  const extension = BL.pokerFloor.WEST_EXTENSION, WEST_X = -SIDE_X - extension;
   const COLUMN_X = 23.8, COLUMN_Z = Object.freeze(Array.from({ length: 9 }, (_, k) => -34 + k * 8.5)), SCONCE_Y = 3.2;
-  // Every column stands in line at x +-COLUMN_X, the west one at z 0 too: the bandstand stands in front of it.
-  const columnX = side => side * COLUMN_X;
+  // Every column stands in line at x +-COLUMN_X, the west one at z 0 too: the halving dial hangs above its sconce.
+  const columnX = side => side * COLUMN_X - (side < 0 ? extension : 0);
   const GOLD = K.GOLD, PALE_GOLD = "#e0c27e", WHITE = K.WHITE, SHADE = K.SHADE, FLAME = "#ffd27a", WAX = "#f4ead6", GLOW = "#ffe2a8";
   // The terrace, its podium and the balustrade stand outside under the moon alone, where no lamp reaches: their faces
   // keep a little of their own colour (MOONLIT, an emissive share), so they read as a pale edge against the night; so
@@ -278,8 +279,30 @@
     const g = M.bevelBox({ w:.065,h:.049,d:.022,color:"#b0d1d7",bevel:.006 });
     return V.glaze(g,.92);
   });
+  const waterfront = lite => once(lite ? "waterfront-lite" : "waterfront", () => {
+    const frame = [], apron = [], centre = WEST_X + extension / 2;
+    frame.push(box(.23, V.FOOT - HEAD, END_Z * 2, WHITE, WEST_X, (HEAD + V.FOOT) / 2, 0));
+    for (const z of COLUMN_Z) frame.push(box(extension, .18, .14, GOLD, centre, V.FOOT - .08, z));
+    for (const s of [-1, 1]) {
+      const z = s * END_Z;
+      frame.push(box(extension, SILL_TOP, .48, WHITE, centre, SILL_TOP / 2, z),
+        box(extension, .05, .51, GOLD, centre, SILL_TOP - .08, z),
+        box(extension, TRANSOM.h, TRANSOM.d, GOLD, centre, TRANSOM_Y, z),
+        box(extension, V.FOOT - HEAD, .22, WHITE, centre, (V.FOOT + HEAD) / 2, z));
+      for (let i = 1; i <= 3; i++) {
+        const x = WEST_X + i * extension / 3;
+        frame.push(box(POST.w, HEAD - SILL_TOP, POST.d, GOLD, x, (HEAD + SILL_TOP) / 2, z));
+        if (!lite) frame.push(box(MULLION.w, HEAD - SILL_TOP, MULLION.d, GOLD, x - extension / 6, (HEAD + SILL_TOP) / 2, z));
+      }
+      const depth = TERRACE.endOut - SILL.endOuter;
+      apron.push(box(extension, TERRACE.top - TERRACE.podium, depth, WHITE, -SILL.outer - extension / 2,
+        (TERRACE.top + TERRACE.podium) / 2, s * (SILL.endOuter + depth / 2)));
+      run(apron, lite, false, s * RAIL.z, -RAIL.x - extension, -RAIL.x, 3, false);
+    }
+    return { westFrame: noShadow(M.merge(...frame)), westApron: noShadow(moonlit(M.merge(...apron))) };
+  });
   // Every geometry of one set, for the room's record and the checks.
-  const parts = (lite = false) => ({ pane: pane(), paneLow: paneLow(), side: side(lite), eastSide: side(lite, true), eastTerrace: terraceSide(lite, true), end: end(lite), bookEnd:end(lite,true), bookTerrace:terraceEnd(lite,true), terraceSide: terraceSide(lite), terraceEnd: terraceEnd(lite), abacus: abacus(),
+  const parts = (lite = false) => ({ ...waterfront(lite), pane: pane(), paneLow: paneLow(), side: side(lite), eastSide: side(lite, true), eastTerrace: terraceSide(lite, true), end: end(lite), bookEnd:end(lite,true), bookTerrace:terraceEnd(lite,true), terraceSide: terraceSide(lite), terraceEnd: terraceEnd(lite), abacus: abacus(),
     sconce: lite ? null : sconce(), flame: lite ? null : flame(), cup: cup(), portal: portal(), shard: lite ? null : shard() });
   // The panes, one a bay and tier on every wall, in the order the glazing stands them (a pane's id is its place here):
   // the +x side's bays and tiers, the +z end's, then the -x side's and the -z end's. Each describes its glass for an
@@ -297,7 +320,7 @@
     const add = (wall, tier, s, a, b, alongZ) => {
       const [y0, y1] = TIERS[tier], mid = s * (a + b) / 2, len = b - a;
       const members = Object.freeze(lite ? [] : splits(a, b).map(m => s * m).sort((p, q) => p - q));
-      const x = alongZ ? s * SIDE_X : mid, z = alongZ ? mid : s * END_Z;
+      const x = alongZ ? (s < 0 ? WEST_X : SIDE_X) : mid, z = alongZ ? mid : s * END_Z;
       list.push(({ id: list.length, wall, tier, cx: x, cy: (y0 + y1) / 2, cz: z, nx: alongZ ? s : 0, ny: 0, nz: alongZ ? 0 : s, ux: alongZ ? 0 : 1, uz: alongZ ? 1 : 0,
         halfW: len / 2, halfH: (y1 - y0) / 2, y0, y1, edge: alongZ ? COLUMN_BASE : POST.w / 2 + 0.02, members, memberHalf: MULLION.w / 2,
         rail: Object.freeze({ dist: alongZ ? RAIL.x - SIDE_X : RAIL.z - END_Z, top: RAIL_TOP }), ceiling: HEAD,
@@ -307,6 +330,11 @@
       for (const [left, right] of bays(sidePosts())) {
         const a = s > 0 && left === 0 ? OPEN : left, b = s > 0 && right === 0 ? -OPEN : right;
         for (const tier of [0, 1]) add(s > 0 ? "+x" : "-x", tier, s, a, b, true);
+      }
+      // Continue the two end walls across the new west bay.
+      for (let i = 0; i < 3; i++) {
+        const left = WEST_X + i * extension / 3, right = left + extension / 3;
+        for (const tier of [0, 1]) add(s > 0 ? "+z" : "-z", tier, s, s > 0 ? left : -right, s > 0 ? right : -left, false);
       }
       for (const [a, b] of bays(endPosts(lite))) for (const tier of [0, 1]){
         if(s<0 && b>BOOK_X-BOOK_HALF && a<BOOK_X+BOOK_HALF){
@@ -339,7 +367,7 @@
     slab(-6.75, 6.75, 4.6, 8.2, -36.6, -36.1)].map(b => Object.freeze(b)));
   const blockers = () => BLOCKERS;
   const HEAL_AFTER = 3, HEAL_TIME = 2.5, SHARD_LIFE = 2.9, SHARDS_PER = 88, MAX_BROKEN = 2, SHARD_CAP = SHARDS_PER * MAX_BROKEN;
-  const supportAt = (x,z) => Math.abs(x)<=TERRACE.out && Math.abs(z)<=TERRACE.endOut || BL.pokerTerrace?.contains(x,z) ? TERRACE.top : -Infinity;
+  const supportAt = (x,z) => x>=-TERRACE.out-extension && x<=TERRACE.out && Math.abs(z)<=TERRACE.endOut || BL.pokerTerrace?.contains(x,z) ? TERRACE.top : -Infinity;
   const hash = (seed, k) => { const s = Math.sin(seed * 127.1 + k * 311.7) * 43758.5453; return s - Math.floor(s); };
   // A shard's tumble: q turned by the world-frame angular velocity w[i..i+2] over dt, as quat.integrate does, reading the
   // rates from an array so no number is boxed between calls (and with no Math.hypot, which allocates on V8 here).
@@ -352,7 +380,7 @@
   };
   // Where the uplight cups stand: two at each column's flanks and two before each statue's plinth, as [x, z].
   const CUPS = Object.freeze([
-    ...[-1, 1].flatMap(s => COLUMN_Z.filter(z => s < 0 || z !== 0).flatMap(z => [[s * 23.9, z - 0.66], [s * 23.9, z + 0.66]])),
+    ...[-1, 1].flatMap(s => COLUMN_Z.filter(z => s < 0 || z !== 0).flatMap(z => [[columnX(s) + s * .1, z - 0.66], [columnX(s) + s * .1, z + 0.66]])),
     ...BL.pokerStatues.SLOTS.flatMap(({ x, z }) => { const front = x - Math.sign(x) * (BL.pokerStatues.PLINTH.w / 2 + 0.16); return [[front, z - 0.45], [front, z + 0.45]]; })
   ].map(p => Object.freeze(p)));
   const build = (lite = false) => {
@@ -362,11 +390,13 @@
     for (const s of [1, -1]) {
       const ry = s > 0 ? 0 : Math.PI;
       // The terrace's nodes glow, so its moonlit share shows.
-      put(s > 0 ? p.eastSide : p.side, 0, 0, 0, ry).glow = 1;
+      put(s > 0 ? p.eastSide : p.side, s < 0 ? -extension : 0, 0, 0, ry).glow = 1;
       put(s<0?p.bookEnd:p.end, 0, 0, 0, ry).glow = 1;
-      put(s>0?p.eastTerrace:p.terraceSide, 0, 0, 0, ry, walkway).glow = 1;
+      put(s>0?p.eastTerrace:p.terraceSide, s < 0 ? -extension : 0, 0, 0, ry, walkway).glow = 1;
       put(s<0?p.bookTerrace:p.terraceEnd, 0, 0, 0, ry, walkway).glow = 1;
     }
+    put(p.westFrame, 0, 0, 0);
+    put(p.westApron, 0, 0, 0, 0, walkway).glow = 1;
     // The panes, one a bay and tier on every wall, all one geometry: the long sides facing -x / +x, the ends -z / +z.
     // The lower tier's panes glow their sheen; the lite set (Canvas 2D, which sorts its translucent faces by depth and
     // drew the bands over the sill) keeps plain panes there.
@@ -485,6 +515,6 @@
     const dispose = () => { reset(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, walkway, glass, flames, shardNodes:shards, dispose, panes: () => list, blockers, shatter, update, intact, broken, shards: shardsOut, reset };
   };
-  BL.pokerGlazing = Object.freeze({ barGlass, OPEN, BOOK_X, BOOK_HALF, SIDE_X, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
+  BL.pokerGlazing = Object.freeze({ barGlass, OPEN, BOOK_X, BOOK_HALF, SIDE_X, WEST_X, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
     supportAt, HEAL_AFTER, HEAL_TIME, SHARD_LIFE, SHARDS_PER, SHARD_CAP, MAX_BROKEN, sidePosts, endPosts, parts, panes, blockers, build });
 })();

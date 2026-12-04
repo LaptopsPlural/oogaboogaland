@@ -156,6 +156,12 @@
     for (const i of spokes) { const [fx, fy] = foot(i), [x, y] = arc[i]; frame.push(M.beam(fx, fy, z - 0.05, x, y, z - 0.05, 0.1, GOLD)); }
     return { glass, frame: M.merge(...frame) };
   });
+  const waterfrontPane = () => once("waterfront-pane", () => {
+    const g = M.merge(), wall = BL.pokerGlazing, left = wall.WEST_X, right = -wall.SIDE_X, z = wall.END_Z;
+    quad(g, [[left,FOOT,-z],[right,FOOT,-z],[right,FOOT,z],[left,FOOT,z]], GLAZE.color, [0,-1,0]);
+    M.face(g, g.faces[0].i.slice().reverse(), rgb(GLAZE.color));
+    return glaze(g, GLAZE.roof);
+  });
   // Every geometry of one set, for the room's record and the checks.
   const parts = (lite = false) => ({ rib: rib(lite), purlin: purlin(), ridge: ridge(), boss: lite ? null : boss(), cornice: cornice(lite), panes: panes(lite), lunette: lunette(lite) });
   // The bays between neighbouring ribs, as [middle, length]; the end bays reach the lunettes' glass.
@@ -164,8 +170,9 @@
     return Object.freeze([(a + b) / 2, b - a]);
   }));
   const build = (lite = false) => {
-    const p = parts(lite), js = JOINS[lite ? "lite" : "full"], root = S.createNode(), glass = [...p.panes, p.lunette.glass];
+    const p = parts(lite), js = JOINS[lite ? "lite" : "full"], root = S.createNode(), glass = [...p.panes, p.lunette.glass, waterfrontPane()];
     const put = (geo, x, y, z) => { const n = S.createNode({ geometry: geo, position: { x, y, z } }); S.addChild(root, n); return n; };
+    put(waterfrontPane(), 0, 0, 0);
     put(p.cornice, 0, 0, 0); put(p.ridge, 0, 0, 0);
     for (const z of RIBS) put(p.rib, 0, 0, z);
     if (p.boss) for (const z of RIBS.slice(1, -1)) put(p.boss, 0, 0, z);
