@@ -21,6 +21,7 @@
     const hands = panel.querySelector("[data-bj-hands]"), status = panel.querySelector("[data-bj-status]"), controls = panel.querySelector("[data-bj-controls]");
     const pick = panel.querySelector("[data-bj-seats]"), wager = controls.querySelector("input"), buttons = controls.querySelectorAll("[data-bj]");
     const wagerBox = controls.querySelector(".bj-wager"), presets = wagerBox.querySelectorAll("[data-chips]");
+    const portraitTray = window.matchMedia("(max-width: 700px) and (orientation: portrait)");
     const limit = wagerBox.querySelector("#bj-limit"), confirmBet = controls.querySelector('[data-bj="bet"]');
     const menu = panel.querySelector(".bj-menu"), options = panel.querySelector('[data-bj="options"]');
     const showOptions = on => { menu.hidden = !on; options.setAttribute("aria-expanded", String(on)); };
@@ -144,6 +145,12 @@
       }
     };
     const viewport = window.visualViewport;
+    const custom = wagerBox.querySelector("[data-bj-custom]");
+    const editAmount = open => {
+      custom.setAttribute("aria-expanded", String(open));
+      wager.closest("label").hidden = limit.hidden = !open;
+      if (open) wager.focus();
+    };
     const fitWager = () => {
       const gap = viewport && document.activeElement === wager ? Math.max(0, innerHeight - viewport.height - viewport.offsetTop) : 0;
       if (gap > 0) {
@@ -182,7 +189,7 @@
       const betting = !!p && s.phase === "bets";
       panel.classList.toggle("bj-betting", betting);
       panel.classList.toggle("bj-split", p?.hands.length === 2);
-      controls.hidden = !p; wagerBox.hidden = !betting; wager.disabled = locked;
+      controls.hidden = !p; wagerBox.hidden = !betting; wager.disabled = custom.disabled = locked;
       for (const b of buttons) {
         const a = b.dataset.bj;
         b.hidden = a === "bet" ? !betting : a === "refill" ? !betting || p.wager > 0 || p.stack >= R.BUY : !p || s.turn !== mine || !s.actions.includes(a);
@@ -252,7 +259,15 @@
         }
         const s = F.seats[mine], eye = avatar.root.position;
         c.x = eye.x - .22*s.nx; c.z = eye.z - .22*s.nz; c.y = eye.y + avatar.traits.height*.87;
-        const heading = Math.atan2(t.x-c.x, t.z+models[table].agent.root.position.z-c.z) + yaw, tilt = -.08 + pitch;
+        // Keep the shuffle in the exposed part of the screen at every seat, including the ends of the arc.
+        const portrait = portraitTray.matches, sideTray = !portrait && innerWidth <= 1050;
+        const aspect = innerWidth / Math.max(1, innerHeight);
+        camera.fov = Math.max(1.08, pilot.eyeFov(), portrait ? Math.min(1.5, 2 * Math.atan(.34 / aspect)) : 0);
+        const dx = t.x - c.x, dz = t.z + (portrait || sideTray ? -.38 : models[table].agent.root.position.z) - c.z;
+        const inset = sideTray ? Math.atan(.35 * aspect * Math.tan(camera.fov / 2)) : 0;
+        const heading = Math.atan2(dx, dz) + inset + yaw;
+        const focusY = F.FELT_Y + (sideTray ? .48 : 0);
+        const tilt = (portrait || sideTray ? Math.atan2(focusY - c.y, Math.hypot(dx, dz)) : -.08) + pitch;
         let dyaw = 0, dpitch = 0;
         if (glance) {
           const state = current(), part = state?.turn === mine ? state.part : 0;
@@ -271,7 +286,6 @@
         if (!glance && Math.abs(glancePitch) < .0001) glancePitch = 0;
         aim.x = c.x + Math.sin(heading+glanceYaw); aim.z = c.z + Math.cos(heading+glanceYaw);
         aim.y = c.y + Math.tan(tilt+glancePitch);
-        camera.fov = Math.max(1.08, pilot.eyeFov());
       } else {
         const angle = yaw;
         c.x = t.x + 4.5*Math.sin(angle); c.z = t.z + 4.5*Math.cos(angle);
@@ -321,7 +335,7 @@
       if (table >= 0 || !allowed() || !places[i]) return false;
       if (!BL.net.state.me && !secure && !(offered() && chair < 0)) { hud.toast("Secure shuffling is unavailable in this browser."); return false; }
       if (BL.net.state.me && !BL.gameNet.offers("blackjack")) { hud.toast("Live blackjack is unavailable on this server."); return false; }
-      recap.hidden = true; recap.open = false; settled = null; displayedRound = -1;
+      editAmount(false); recap.hidden = true; recap.open = false; settled = null; displayedRound = -1;
       menu.querySelector(".bj-rules").open = false;
       stopRail(); notifiedRound = notifiedPart = -1; table = i; request = chair; seatCheck = check; checkingSeat = false; glance = glanceYaw = glancePitch = 0; account = presence(); mode = BL.pokerSeated.savedView(); yaw = pitch = 0;
       const token = ++epoch;
@@ -394,6 +408,7 @@
       const s = current(); if (!s || mine < 0 || models[table].dealer.busy) return;
       const n = wager.valueAsNumber, at = clock;
       if (a === "bet" && (!Number.isInteger(n) || n < R.MIN || n > R.MAX || n%2 || n > s.seats[mine].stack + s.seats[mine].wager)) { hud.toast("Choose an even wager from 2 to 1,000 within your stack."); return; }
+      if (a === "bet") editAmount(false);
       if (link) { send(a === "bet" ? { t: a, n, v: s.version, round: s.round } : a === "refill" ? { t: a } : { t: "act", a, v: s.version }); return; }
       const t = rules[table];
       if (a === "refill" && t.state.phase === "bets" && !t.state.seats[mine].wager) t.credit(mine, Math.max(0, R.BUY - t.state.seats[mine].stack));
@@ -420,8 +435,9 @@
       return true;
     };
     const click = e => {
+      if (e.target.closest("[data-bj-custom]")) { editAmount(limit.hidden); return; }
       const preset = e.target.closest("[data-chips]");
-      if (preset && !preset.disabled) { wager.value = preset.dataset.chips; showAmount(); return; }
+      if (preset && !preset.disabled) { wager.value = preset.dataset.chips; editAmount(false); showAmount(); return; }
       const b = e.target.closest("[data-bj]"); if (!b || b.disabled) return;
       const a = b.dataset.bj, i = Number(b.dataset.index);
       if (a === "options") { showFeedback(); showOptions(menu.hidden); return; }

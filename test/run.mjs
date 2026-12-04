@@ -40607,6 +40607,49 @@ const pokerSeatedStep = { name: "poker seated 3D", why: "playthrough: a visitor 
   record("poker seated: a table carried from a live one that had finished hand 1 handles its own hand 1's result",
     again.live.result && again.live.hand === 1 && again.live.completed === 1 && again.carried === 0 && again.done === 1, JSON.stringify(again));
 } };
+scene("poker", { label: "waterfront layout", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [{
+  name: "waterfront layout", why: "regression: the portrait entrance cropped the sign and the landscape tray hid the dealer's hands", run: async b => {
+    const entrance = await b.evaluate(`(async () => {
+      const { room } = BL.scenes.poker.debug.poker, sign = room.waterfrontSign;
+      const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      await frame();
+      const ext = BL.scene.boundsOf(sign.geometry), p = sign.position;
+      const ends = [ext.min[0], ext.max[0]].map(x => __ooga.renderer.project(p.x + x, p.y, p.z));
+      BL.sheet.selectTab("poker");
+      const choices = [...document.querySelectorAll('[data-den="game"]')], view = b => document.getElementById(b.getAttribute("aria-controls"));
+      choices[1].click(); await frame();
+      const boxes = choices.map(b => b.getBoundingClientRect()), blackjack = !view(choices[1]).hidden && view(choices[0]).hidden;
+      const first = view(choices[1]).querySelector("details");
+      const seats = first.open && first.querySelector(".bj-minimum").textContent && first.querySelector(".bj-map-actions button").offsetWidth > 0;
+      choices[0].click();
+      return { sign: ends.every(v => v && v.x >= 8 && v.x < innerWidth - 8 && v.y > 0 && v.y < innerHeight),
+        equal: boxes[0].width > 0 && Math.abs(boxes[0].width - boxes[1].width) <= 1 && boxes[0].top === boxes[1].top,
+        switch: blackjack && !view(choices[0]).hidden && view(choices[1]).hidden, seats };
+    })()`);
+    record("waterfront: the full entrance sign and both game choices fit a portrait phone", entrance.sign && entrance.equal && entrance.switch && entrance.seats, JSON.stringify(entrance));
+    await b.send("Emulation.setDeviceMetricsOverride", { width: 568, height: 320, deviceScaleFactor: 1, mobile: true });
+    const samples = await b.evaluate(`(async () => {
+      const { blackjack, room } = BL.scenes.poker.debug.poker, table = room.blackjack[0], panel = document.querySelector("#blackjack-panel");
+      BL.pokerSeated.saveView("first"); blackjack.open(0, 6);
+      let clear = 0, seen = 0;
+      try {
+        for (let i = 0; i < 12; i++) {
+          __ooga.advance(.25, 1/30); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const bounds = panel.getBoundingClientRect();
+          for (const side of ["armL", "armR"]) {
+            const fist = [0, 0, 0]; table.agent.grip(side, fist); const p = __ooga.renderer.project(...fist);
+            seen++;
+            if (p && p.x > 0 && p.x < innerWidth && p.y > 0 && p.y < innerHeight && (p.x > bounds.right + 6 || p.y < bounds.top - 6)) clear++;
+          }
+        }
+        return { clear, seen, seat: blackjack.seat, width: panel.clientWidth, fits: panel.scrollWidth === panel.clientWidth };
+      } finally { blackjack.close(); }
+    })()`);
+    record("waterfront: both shuffling hands stay clear of the landscape tray from the end chair", samples.seat === 6 && samples.width > 0 && samples.fits && samples.clear === 24 && samples.seen === 24, JSON.stringify(samples));
+  }
+}] });
+
+
 scene("poker", { label: "blackjack controller", query: "character=portlandhodl", steps: [{
   name: "blackjack first-person look", why: "regression: the seated camera ignored the configured look stick", run: async b => {
     await b.evaluate(RAID_PAD_ON());

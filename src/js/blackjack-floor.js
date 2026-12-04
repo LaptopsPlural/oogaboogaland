@@ -18,6 +18,37 @@
     { x: t.x, z: t.z + DEALER, hx: .5, hz: .43 },
     ...seats.map(p => ({ x: t.x + p.x, z: t.z + p.z, hx: .38, hz: .36 }))
   ]);
+  // Two brass waves identify the waterfront on the entrance board and above every blackjack felt.
+  const wave = (x, y, z, scale) => {
+    const lines = [];
+    for (const level of [-.14, .14]) {
+      for (let i = 0; i < 4; i++) {
+        const a = x + (i - 2) * .32 * scale, b = a + .32 * scale;
+        lines.push(M.beam(a, y + (level + Math.sin(i * Math.PI / 2) * .12) * scale, z,
+          b, y + (level + Math.sin((i + 1) * Math.PI / 2) * .12) * scale, z, .06 * scale, "#f4d591", .48));
+      }
+    }
+    return M.merge(...lines);
+  };
+  const wayfinder = lite => {
+    // Hung from the rib crossing the entrance aisle. Both arrows point west in room space.
+    const x = 7.35, y = 4.3, z = 18, parts = [];
+    for (const dx of [-2.55, 2.55]) parts.push(M.beam(dx, .86, 0, dx, BL.pokerVault.surfaceAt(x + dx, lite) - y, 0, .035, "#aa864c"));
+    parts.push(M.box({ w: 6.3, h: 1.72, d: .15, color: "#bc975a" }));
+    for (const side of [1, -1]) {
+      const arrow = -side, ax = arrow * 2.4;
+      const face = [M.box({ w: 6.18, h: 1.60, d: .035, color: "#143c38", offset: { x: 0, y: 0, z: .084 } }),
+        wave(-arrow * 2.48, 0, .13, .63),
+        M.beam(ax - .35, 0, .14, ax + .35, 0, .14, .085, "#f4d591", .52)];
+      for (const dy of [-.24, .24]) face.push(M.beam(ax + arrow * .35, 0, .14, ax, dy, .14, .085, "#f4d591", .52));
+      for (const [word, cell, top] of [["WATERFRONT", .077, .55], ["BLACKJACK", .115, .02]]) {
+        const letters = BL.poolModels.carve(word, { cell, joined: true, color: "#fff1c9", emissive: .65 });
+        face.push(M.moved(letters.geometry, -letters.width / 2 + cell, top, .01));
+      }
+      parts.push(M.turnedY(M.merge(...face), side === 1 ? 0 : Math.PI));
+    }
+    return S.createNode({ geometry: M.merge(...parts), position: { x, y, z } });
+  };
   const top = lite => {
     const parts = [], shape = M.geometry(), segments = lite ? 18 : 36;
     const wood = BL.math.hexToRgb("#583b30"), green = BL.math.hexToRgb("#215b52"), leather = BL.math.hexToRgb("#402429");
@@ -54,7 +85,9 @@
       const mesh = BL.pokerMarble.staticMesh(geometry);
       racks.set(colours, mesh); return mesh;
     };
-    const cable = M.beam(0, 3.8, 0, 0, BL.pokerVault.FOOT, 0, .035, "#b49252");
+    const cable = M.merge(M.beam(0, 3.8, 0, 0, BL.pokerVault.FOOT, 0, .035, "#b49252"),
+      M.box({ w: 1.34, h: .55, d: .11, color: "#16423e", offset: { x: 0, y: 4.17, z: 0 } }),
+      wave(0, 4.17, .077, .88), wave(0, 4.17, -.077, .88));
     const node = (root, geometry, x=0, y=0, z=0) => {
       const n = S.createNode({ geometry, position: { x, y, z } }); S.addChild(root, n); return n;
     };
@@ -140,5 +173,5 @@
       return { root, body, chairs, shade, agent, dealer, figures, chipDetail, sync };
     });
   };
-  BL.blackjackFloor = { FELT_Y, seats, layout, blocks, build };
+  BL.blackjackFloor = { FELT_Y, seats, layout, blocks, build, wayfinder };
 })();

@@ -101,6 +101,14 @@
       const b = e.target.closest("[data-den]"); if (!b || b === panel || b.disabled) return;
       const i = Number(b.dataset.table), act = b.dataset.den;
       if (tabs.includes(b)) { go(act); return; }
+      if (act === "game") {
+        for (const choice of page.querySelectorAll('[data-den="game"]')) {
+          const selected = choice === b;
+          choice.setAttribute("aria-pressed", String(selected));
+          document.getElementById(choice.getAttribute("aria-controls")).hidden = !selected;
+        }
+        return;
+      }
       if (act === "open") { opened = opened === i ? -1 : i; paint(); return; }
       b.blur();
       if (act === "seat" || act === "play" && state.seat >= 0) { action("return"); go("seat"); }

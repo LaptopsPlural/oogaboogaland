@@ -27,6 +27,8 @@
       title.append(label,minimum,note); el.append(title,dealer,map,preview,actions); host.append(el);
       return row;
     });
+    // Show the first seat map immediately when the waterfront directory opens.
+    rows[0].el.open = true;
     const paint = row => {
       const query = search.value.trim().toLocaleLowerCase(), pair = together.checked;
       const filter = query + "|" + pair, fresh = filter !== row.filter;

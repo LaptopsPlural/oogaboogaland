@@ -895,6 +895,8 @@
     const games = BL.pokerGames.build(GAMES, { lite, dress: { jacket: geo.jacket, sleeve: geo.sleeve, cuff: geo.cuff }, scale: DEALER_SCALE });
     S.addChild(environment, games.root);
     const blackjack = BL.blackjackFloor.build(BLACKJACK, geo, lite);
+    const waterfrontSign = BL.blackjackFloor.wayfinder(lite);
+    S.addChild(environment, waterfrontSign);
     for (const t of blackjack) S.addChild(environment, t.root);
     const cashier = BL.pokerCashier.create({ cage: FURNITURE.find(f => f.kind === "cage"), dress: { jacket: geo.jacket, sleeve: geo.sleeve, cuff: geo.cuff }, scale: DEALER_SCALE, lite });
     S.addChild(environment, cashier.root);
@@ -902,7 +904,7 @@
     for (const sheet of geo.vaultRime) S.addChild(environment, node(sheet, 0, 0, -BL.pokerGlazing.END_Z));
     S.addChild(environment, node(geo.vaultSign, 0, signY, -36.18),
       node(geo.title.geometry, 0, signY, -35.85));
-    return { root, updateInstruments, tables, wallSeats, fixtures, sparkle, rays, hall, statues, floor, vault, glazing, games, blackjack, cashier };
+    return { root, updateInstruments, tables, wallSeats, fixtures, sparkle, rays, hall, statues, floor, vault, glazing, games, blackjack, waterfrontSign, cashier };
   };
   // Banana Club's fittings as axis-aligned boxes (centre, half-extents) in room coordinates; the geometry is built from
   // the same table. `solid` ones stop walkers, while the high-roller corner is only a mark round the high-roller table.

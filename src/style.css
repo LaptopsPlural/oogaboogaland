@@ -12827,6 +12827,12 @@ body[data-raid-mirror] #overlay {
 .den-page button[aria-pressed="true"] { position: relative; color: var(--ui-on-text); background: var(--ui-on-face); border-color: var(--ui-on); box-shadow: var(--ui-on-ring); }
 .den-page button.poker-primary, .den-page button.poker-primary:not(:disabled):hover { color: var(--pk-ink); background: linear-gradient(120deg, var(--pk-bright), var(--pk-accent)); border-color: var(--pk-bright); }
 :is(.den-nav, .den-page) :is(button, input):focus-visible { outline: 2px solid var(--pk-bright); outline-offset: 2px; }
+#den-poker { display: grid; gap: 10px; }
+#den-poker[hidden], #blackjack-list[hidden] { display: none; }
+.den-games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.den-games button { display: grid; align-content: center; gap: 3px; min-height: 60px; text-align: left; }
+.den-games b { font-size: 17px; }
+.den-games small { font-size: 12px; font-weight: 500; }
 .den-page .den-play { display: block; height: auto; padding: 10px 14px; text-align: left; }
 .den-play b, .den-play small { display: block; line-height: 1.35; }
 .den-play b { font-size: 16px; }
@@ -12856,18 +12862,19 @@ body[data-raid-mirror] #overlay {
 #blackjack-list button:focus-visible { outline: 2px solid white; outline-offset: 1px; }
 /* Give the seat preview room in an untouched phone drawer. A manually sized drawer keeps its height. */
 @media (pointer: coarse) {
-  :root:has(#sheet[data-open="true"][data-dock="bottom"][data-sized="false"] #poker-panel:not([hidden]) [data-den-page="tables"]:not([hidden]) #blackjack-list details[open]:not([hidden])) {
+  :root:has(#sheet[data-open="true"][data-dock="bottom"][data-sized="false"] #poker-panel:not([hidden]) [data-den-page="tables"]:not([hidden]) #blackjack-list:not([hidden]) details[open]:not([hidden])) {
     --drawer-height: min(62dvh, calc(100dvh - var(--stick-size) - var(--drawer-clear) - 86px - var(--safe-top)));
   }
 }
 @media (pointer: coarse) and (max-height: 500px) {
-  #sheet[data-open="true"][data-dock="bottom"][data-sized="false"]:has(#poker-panel:not([hidden]) [data-den-page="tables"]:not([hidden]) #blackjack-list details[open]:not([hidden])) { height: calc(100dvh - 76px - var(--safe-top)); }
-  #sheet[data-open="true"][data-dock="bottom"][data-sized="false"]:has(#poker-panel:not([hidden]) [data-den-page="tables"]:not([hidden]) #blackjack-list details[open]:not([hidden])) ~ :is(.joysticks,.bottom-hud) { visibility: hidden; }
+  #sheet[data-open="true"][data-dock="bottom"][data-sized="false"]:has(#poker-panel:not([hidden]) [data-den-page="tables"]:not([hidden]) #blackjack-list:not([hidden]) details[open]:not([hidden])) { height: calc(100dvh - 76px - var(--safe-top)); }
+  #sheet[data-open="true"][data-dock="bottom"][data-sized="false"]:has(#poker-panel:not([hidden]) [data-den-page="tables"]:not([hidden]) #blackjack-list:not([hidden]) details[open]:not([hidden])) ~ :is(.joysticks,.bottom-hud) { visibility: hidden; }
 }
 #blackjack-list [hidden] { display: none; }
 /* Keep decisions on screen while a long split hand or a spectator's seat list scrolls. */
 #poker #blackjack-panel {
-  width: min(620px, calc(100vw - 24px)); max-height: min(70dvh, 540px);
+  left: max(12px, env(safe-area-inset-left)); transform: none;
+  width: min(410px, 38vw); max-height: min(78dvh, 560px);
   bottom: max(12px, env(safe-area-inset-bottom)); padding: 0; text-align: left;
   display: flex; flex-direction: column; color: #faf6e9; background: #142520;
   border: 1px solid #738477; border-radius: var(--ui-r); box-shadow: 0 8px 30px #0008;
@@ -12921,28 +12928,28 @@ body[data-raid-mirror] #overlay {
 #blackjack-panel input { width: 5em; min-height: 38px; font: inherit; }
 #blackjack-panel [data-bj-signal] { margin: 6px 0 0; }
 body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visibility: hidden; }
-#poker #blackjack-panel.bj-betting { width: min(455px, calc(100vw - 12px)); }
 #poker #blackjack-panel.bj-betting:has(input:focus) { bottom: calc(max(5px, env(safe-area-inset-bottom)) + var(--bj-keyboard, 0px)); max-height: calc(var(--bj-visible, 100dvh) - 12px); overflow-y: auto; }
-#blackjack-panel.bj-betting .bj-turn { font-size: 21px; padding: 12px 14px 2px; }
+#blackjack-panel.bj-betting .bj-turn { font-size: 17px; padding: 6px 14px 0; }
 #blackjack-panel.bj-betting [data-bj-controls] { border: 0; padding-top: 8px; }
-#blackjack-panel .bj-wager { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 14px; align-items: end; }
+#blackjack-panel .bj-wager { flex: 1 0 min(222px, 100%); min-width: 0; display: grid; grid-template-columns: 1fr; gap: 4px; align-items: end; }
 #blackjack-panel .bj-amount { display: grid; gap: 4px; color: #e0e8df; font-size: 13px; font-weight: 650; }
 #blackjack-panel .bj-amount > span { display: flex; align-items: center; gap: 4px; border: 1px solid #869b8c; border-radius: 8px; background: #0f2019; padding: 0 10px; }
 #blackjack-panel .bj-amount:focus-within > span { outline: 2px solid #efce88; }
 #blackjack-panel .bj-amount input { box-sizing: border-box; flex: 1; width: 0; min-width: 0; min-height: 46px; background: transparent; border: 0; outline: 0; color: #fff6df; padding: 0; font-size: 26px; font-weight: 750; font-variant-numeric: tabular-nums; }
 #blackjack-panel .bj-amount small, #blackjack-panel #bj-limit { color: #c0cfc3; font-size: 13px; }
 #blackjack-panel #bj-limit { grid-column: 1/-1; margin-bottom: 4px; }
-#blackjack-panel .bj-presets { display: flex; gap: 7px; align-items: center; padding: 2px; }
+#blackjack-panel .bj-presets { grid-row: 1; display: flex; gap: 7px; align-items: center; padding: 2px; }
 #poker #blackjack-panel .bj-presets [data-chips] { --chip: #485c8a; flex: none; display: grid; place-items: center; width: 46px; height: 46px; padding: 0; min-height: 44px; color: white; font-size: 15px; font-weight: 750; border: 0; border-radius: 50%; background: radial-gradient(circle closest-side, var(--chip) 70%, #f6ead0 72% 75%, transparent 77%), repeating-conic-gradient(from 15deg,var(--chip) 0deg 40deg,#efe3ca 40deg 60deg); box-shadow: 0 2px 1px #0a1711; }
 #poker #blackjack-panel .bj-presets [data-chips="50"] { --chip: #935040; }
 #poker #blackjack-panel .bj-presets [data-chips="100"] { --chip: #316b58; }
 #blackjack-panel .bj-presets [data-chips]::before { content: none; }
 #poker #blackjack-panel .bj-presets [aria-pressed="true"] { outline: 2px solid #f1cf85; outline-offset: 2px; }
-#blackjack-panel [data-bj-controls] [data-bj="bet"] { min-height: 46px; font-size: 17px; }
+#blackjack-panel .bj-wager:has([data-bj-custom][aria-expanded="true"]) { flex-basis: 100%; }
+#blackjack-panel [data-bj-controls] [data-bj="bet"] { flex: 1 0 min(115px, 100%); min-height: 46px; font-size: 17px; }
 #blackjack-panel [data-bj-controls] button:focus-visible, #blackjack-panel .bj-bar button:focus-visible, #blackjack-panel .bj-menu button:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
 #blackjack-panel [data-bj-controls]:not(:has(> button:not([hidden]))):not(:has(.bj-wager:not([hidden]))) { display: none; }
-@media (max-width: 540px) {
-  #poker #blackjack-panel { width: calc(100vw - 12px); max-height: 60dvh; bottom: max(5px, env(safe-area-inset-bottom)); }
+@media (max-width: 700px) and (orientation: portrait) {
+  #poker #blackjack-panel { left: max(6px, env(safe-area-inset-left)); right: max(6px, env(safe-area-inset-right)); width: auto; max-height: 43dvh; bottom: max(5px, env(safe-area-inset-bottom)); }
   #blackjack-panel .bj-bar, #blackjack-panel .bj-turn, #blackjack-panel [data-bj-controls] { padding: 5px 8px; gap: 5px; }
   #blackjack-panel .bj-scroll { padding: 1px 7px 7px; }
   #blackjack-panel .bj-wager { column-gap: 8px; }
@@ -12960,7 +12967,7 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
   #blackjack-panel .bj-bar button, #blackjack-panel [data-bj-controls] button { min-height: 44px; }
 }
 @media (max-height: 490px) and (orientation: landscape) {
-  #poker #blackjack-panel { max-height: 86dvh; width: min(520px, 78vw); }
+  #poker #blackjack-panel { max-height: 88dvh; width: clamp(270px, 40vw, 330px); max-width: 55vw; overflow-y: auto; }
   #blackjack-panel .bj-own .bj-card { width: 52px; height: 70px; }
   #blackjack-panel .bj-own .bj-card b { font-size: 30px; }
   #blackjack-panel .bj-own .bj-card i { font-size: 23px; }

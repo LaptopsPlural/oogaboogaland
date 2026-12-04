@@ -514,16 +514,21 @@
           <button type="button" role="tab" data-den="seat" hidden>My seat</button><button type="button" role="tab" data-den="tables" aria-selected="true">Tables</button><button type="button" role="tab" data-den="help">How to play</button><button type="button" role="tab" data-den="settings">Settings</button>
         </div>
         <div class="slab den-page" data-den-page="tables" role="tabpanel" aria-label="Tables">
-          <button type="button" class="poker-primary den-play" data-den="play"><b></b><small></small></button>
-          <button type="button" class="den-login" data-action="account-login" hidden>Sign in to play with people</button>
-          <h3 hidden>People playing</h3><ul class="den-list"></ul>
-          <h3 hidden>Open tables</h3><ul class="den-list"></ul>
-          <h3>Waterfront blackjack</h3>
-          <div id="blackjack-list">
+          <div class="den-games" role="group" aria-label="Choose a table game">
+            <button type="button" data-den="game" aria-controls="den-poker" aria-pressed="true"><b>Poker</b><small>Texas hold’em</small></button>
+            <button type="button" data-den="game" aria-controls="blackjack-list" aria-pressed="false"><b>Blackjack</b><small><span aria-hidden="true">≈</span> Waterfront</small></button>
+          </div>
+          <div id="den-poker">
+            <button type="button" class="poker-primary den-play" data-den="play"><b></b><small></small></button>
+            <h3 hidden>People playing</h3><ul class="den-list"></ul>
+            <h3 hidden>Open tables</h3><ul class="den-list"></ul>
+          </div>
+          <div id="blackjack-list" hidden>
             <label>Find a player <input type="search" maxlength="64" placeholder="Player name" autocomplete="off"></label>
             <label><input type="checkbox"> Two open seats together</label>
             <div data-bj-rows></div><p data-bj-empty hidden>No tables match these filters.</p>
           </div>
+          <button type="button" class="den-login" data-action="account-login" hidden>Sign in to play with people</button>
           <button type="button" data-den="chips">Chips and leaderboard</button>
         </div>
         <div class="slab poker-tab-body" data-den-page="seat" data-poker-tab="body" role="tabpanel" aria-label="My seat"></div>
@@ -2083,13 +2088,14 @@
           <details class="bj-recap" hidden><summary></summary><ul></ul></details></div>
         <div class="poker-carry-actions" data-bj-controls>
           <div class="bj-wager" hidden>
-            <label class="bj-amount">Wager amount<span><input type="number" inputmode="numeric" min="2" max="1000" step="2" value="10" aria-describedby="bj-limit"><small>chips</small></span></label>
+            <label class="bj-amount" id="bj-custom-amount" hidden>Wager amount<span><input type="number" inputmode="numeric" min="2" max="1000" step="2" value="10" aria-describedby="bj-limit"><small>chips</small></span></label>
             <div class="bj-presets" role="group" aria-label="Choose a wager">
               <button type="button" data-chips="10" aria-label="Wager 10 chips" aria-pressed="true">10</button>
               <button type="button" data-chips="50" aria-label="Wager 50 chips" aria-pressed="false">50</button>
               <button type="button" data-chips="100" aria-label="Wager 100 chips" aria-pressed="false">100</button>
+              <button type="button" data-bj-custom aria-expanded="false" aria-controls="bj-custom-amount bj-limit">Custom</button>
             </div>
-            <small id="bj-limit"></small>
+            <small id="bj-limit" hidden></small>
           </div><button type="button" data-bj="bet" class="poker-primary">Place bet</button>
           <button type="button" data-bj="hit" aria-keyshortcuts="H">Hit <kbd>H</kbd></button><button type="button" data-bj="stand" aria-keyshortcuts="S">Stand <kbd>S</kbd></button>
           <button type="button" data-bj="double" aria-keyshortcuts="D">Double <kbd>D</kbd></button><button type="button" data-bj="split" aria-keyshortcuts="P">Split <kbd>P</kbd></button><button type="button" data-bj="refill">Refill chips</button>
