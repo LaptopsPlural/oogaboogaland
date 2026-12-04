@@ -39949,6 +39949,20 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
   })()`);
   record("poker booths: sit facing the fire in all six enlarged booths and stand with Action or movement",
     booths.length===6 && booths.every(b=>b.sat && b.stood && b.front),JSON.stringify(booths));
+  const couches = await b.evaluate(`(() => {
+    const D = BL.scenes.poker.debug, player = D.pilot.player, p = player.root.position;
+    return D.poker.room.wallSeats.map(seat => {
+      const x = seat.x + 1.3 * Math.sin(seat.yaw);
+      D.pilot.navigate({position:{x,y:0,z:seat.z},yaw:0,pitch:.15,dist:3});
+      __ooga.advance(.12,.04); D.pilot.action(); __ooga.advance(.12,.04);
+      const sat = player.camp.seat?.place === seat && Math.hypot(p.x-seat.x,p.z-seat.z)<.02 &&
+        Math.sign(Math.sin(player.root.rotation.y)) === -Math.sign(p.x) && D.poker.seated.heroChair < 0;
+      D.pilot.action(); __ooga.advance(.12,.04);
+      return sat && !player.camp.seat && Math.hypot(p.x-x,p.z-seat.z)<.03;
+    });
+  })()`);
+  record("poker floor: all twelve couch cushions face the tables and return the spectator to the aisle",
+    couches.length === 12 && couches.every(Boolean), JSON.stringify(couches));
 } }, { name: "Escape asks before leaving", why: "rule: Escape on foot asks before leaving the room; Stay, Escape or a press outside keeps the player there with focus back on the room, and Leave goes", run: async b => {
   // Real key presses, so the dialog's own Escape (the browser's) runs, and the press that opens it does not also shut it.
   const esc = async () => { for (const type of ["keyDown", "keyUp"]) await b.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await b.sleep(60); };
@@ -40029,6 +40043,18 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     const traversed=walk("a",()=>p.x<=R.stairX+.1,8) && p.y>landingY+2 && !player.jet && player.hop===0;
     const entered=walk("w",()=>p.z<=-23,12) && R.onDeck(p.x,p.z) && D.poker.salon===2 &&
       Math.abs(p.y-player.baseY-R.ROOMS[2].y)<.03;
+    const before = {x:p.x,y:R.ROOMS[2].y,z:p.z};
+    const seats = D.poker.salons.roofSeats;
+    const satUpstairs = seats.length === 7 && seats.every(seat => {
+      const x = seat.x - 1.25 * Math.sin(seat.yaw), z = seat.z - 1.25 * Math.cos(seat.yaw);
+      D.pilot.navigate({position:{x,y:seat.floor,z},yaw:0,pitch:.15,dist:3});
+      __ooga.advance(.12,.04); D.pilot.action(); __ooga.advance(.12,.04);
+      const sat = player.camp.seat?.place === seat && Math.hypot(p.x-seat.x,p.z-seat.z)<.02 &&
+        Math.abs(p.y-seat.floor-seat.top-.08*player.traits.height)<.02;
+      D.pilot.action(); __ooga.advance(.12,.04);
+      return sat && !player.camp.seat && Math.abs(p.y-player.baseY-seat.floor)<.03;
+    });
+    D.pilot.navigate({position:before,yaw:0,pitch:.15,dist:3});
     // Walk between the Wall of Fame and the fireside seats to the upper call panel.
     const panel=D.poker.salons.targets[5].position;
     const reached=walk("d",()=>p.x>=panel.x-.55,8) && walk("w",()=>p.z<=panel.z+.7,5);
@@ -40041,7 +40067,7 @@ scene("poker", { label: "rooftop", query: "character=portlandhodl", steps: [{ na
     __ooga.advance(3,1/30);
     const returned=D.poker.salon===-1 && car.y===0 && Math.abs(p.y-player.baseY)<.03;
     D.pilot.action();__ooga.advance(2,1/30);
-    return {climbed,crossed,landed,traversed,entered,reached,firstVisit,called,riding,returned,locked:car.y===0 && D.poker.salon===-1};
+    return {climbed,crossed,landed,traversed,entered,satUpstairs,reached,firstVisit,called,riding,returned,locked:car.y===0 && D.poker.salon===-1};
 
   })()`);
   record("poker rooftop: fly from the terrace, land, walk across the vault into the club and call the elevator down on a first visit",
@@ -44337,7 +44363,11 @@ const pokerGlazingChecks = (BL) => {
       // Re-pinned (the gaming floor): the four roulette and craps tables are the gaming floor's walk blocks, not the
       // glazing's; the rest stay 24.
       const westAisle = !P.FURNITURE.some(f => f.kind === "bandstand") && P.walkable(G.WEST_X + 2.39,-2.4,G.WEST_X + 2.39,2.4,0,2,{bodyRadius:.4});
-      const quiet = westAisle && P.FURNITURE.filter(f => f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 32 &&
+      const couches = P.FURNITURE.filter(f => f.kind === "wallSofa");
+      const wallSeats = couches.length === 4 && [-1, 1].every(side => couches.filter(f => Math.sign(f.x) === side).length === 2) &&
+        couches.every(f => f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})) && room.wallSeats.length === 12 &&
+        couches.every(f => P.BLACKJACK.every(t => BL.blackjackFloor.seats.every(c => Math.abs(t.x + c.x + c.nx - f.x) > f.hx + .5 || Math.abs(t.z + c.z + c.nz - f.z) > f.hz + .5)));
+      const quiet = westAisle && wallSeats && P.FURNITURE.filter(f => f.kind !== "wallSofa" && f.kind !== "armchair" && f.kind !== "lift" && f.kind !== "hourglass" && f.kind !== "game" && f.kind !== "eraSign" && f.kind !== "eraStand" && f.kind !== "founderChair").length === 24 && P.FURNITURE.filter(f=>f.kind==="eraSign" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="eraStand" && f.solid).length === P.TABLES.length && P.FURNITURE.filter(f=>f.kind==="founderChair" && f.solid).length === 1 && P.FURNITURE.filter(f => f.kind === "game").length === 4 && !P.FURNITURE.some(f => f.kind === "highTop") && P.FURNITURE.filter(f=>f.kind==="lift" && f.solid).length===1 && P.FURNITURE.filter(f => f.kind === "hourglass" && f.hx === BL.pokerHourglass.RADIUS).length === 1 && P.FURNITURE.every(f => !/glaz|sill|terrace|rail|sconce|portal/.test(f.kind)) && P.CLUB_LIGHTS.length === 32 &&
         P.walkable(22.5, 0, 23.5, 0, 0, 2, { bodyRadius: 0.4 }) && !P.walkable(0, 35, 0, 37, 0, 2, { bodyRadius: 0.4 }) && room.glazing.root.parent === env;
       const sconces = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).flame), cups = nodesOf(room.glazing.root).filter(n => n.geometry === G.parts(false).cup);
       const pier = cols.find(n=>n.position.x<0 && n.position.z===0);
@@ -45221,9 +45251,11 @@ const pokerChecks = (BL) => {
     // Rule: a floor of 48 has somewhere to be: over twice as many standing places as people, groups to talk in, places
     // at the glass on both sides, and a place to stand at the bar; every standing place one a walker stands on.
     const kinds = k => club.filter(s => s.kind === k).length, standing = club.filter(s => s.kind !== "stool" && s.kind !== "lounge" && s.kind !== "cage");
+    // No standing place lands on a spectator couch or the floor in front of its cushions.
+    const couchClear = standing.every(s => P.FURNITURE.filter(f => f.kind === "wallSofa").every(f => Math.abs(s.x - f.x) > f.hx + 1.2 || Math.abs(s.z - f.z) > f.hz + .5));
     record("poker crowd spots: places for 48: conversation groups, the glass on both sides and the bar, every standing place clear to stand on",
       standing.length >= 96 && kinds("group") >= 20 && kinds("glass") >= 16 && club.filter(s => s.kind === "glass").some(s => s.x < 0) && club.filter(s => s.kind === "glass").some(s => s.x > 0) &&
-      kinds("bar") >= 6 && kinds("stroll") >= 30 && standing.every(s => P.walkable(s.x, s.z, s.x, s.z, 0, 2, { bodyRadius: 0.4 })),
+      kinds("bar") >= 6 && kinds("stroll") >= 30 && couchClear && standing.every(s => P.walkable(s.x, s.z, s.x, s.z, 0, 2, { bodyRadius: 0.4 })),
       JSON.stringify(Object.fromEntries(["rail", "stroll", "group", "glass", "bar", "door", "rope", "stool", "cage", "lounge"].map(k => [k, kinds(k)]))));
     // Rule: the lounges are seating groups: each sofa's three cushions and four armchairs round its low table, every
     // seat a lounge place; the armchairs are walk blocks and leave 2.3 m to every table's chairs.

@@ -394,6 +394,8 @@
     };
     return {update,sources,ventLevel};
   };
+  const roofStool = () => M.merge(turned(0,0,0,[[0,0],[.3,0],[.26,.06],[.065,.13],[.065,.68],[.29,.7]],brass),
+    turned(0,0,0,[[.29,.7],[.33,.75],[.31,.85],[0,.87]],leather));
   const roofBar = lite => {
     const p=[], x=-3.6,z=-4.8;
     p.push(box(x,.6,z,6.45,1.20,.92,copper),K.slab({w:6.65,h:.14,d:1.16,seed:81,color:"#44312e",offset:{x,y:1.26,z}}));
@@ -431,8 +433,6 @@
     p.push(beam(x-3.17,.21,z+.72,x+3.17,.21,z+.72,.065,brass));
     for(const rr of [1.52,1.62,2.15]) p.push(ring(1.5,.045,2,rr,.026,edge));
     for(let i=0;i<8;i++) p.push(bottle(x-1.65+i*.44,1.33,z-.15,.32+(i%3)*.11,["#744128","#3b7166","#a57b4a"][i%3],lite?5:9));
-    for(const sx of [-6,-4,-2]) p.push(turned(sx,0,-3.62,[[0,0],[.3,0],[.26,.06],[.065,.13],[.065,.68],[.29,.7]],brass),
-      turned(sx,0,-3.62,[[.29,.7],[.33,.75],[.31,.85],[0,.87]],leather));
     for(let i=0;i<16;i++){
       const a=i*Math.PI/8, b=a+Math.PI/16, r=i%2?1.3:2.0;
       p.push(beam(1.5+.37*Math.cos(b),.025,2+.37*Math.sin(b),1.5+r*Math.cos(a),.025,2+r*Math.sin(a),.042,brass));
@@ -722,5 +722,5 @@
     for(const y of [-.43,-.13,.23,.60]){const r=y>.2?.165:.134;const band=turned(0,0,0,[[r,y],[r+.007,y+.016],[r,y+.044]],dark,16);S.addChild(pitch,S.createNode({geometry:M.turnedX(band,Math.PI/2)}));}
     const target=add(pitch,M.turnedX(tube,Math.PI/2));return {root,yaw,pitch,target,station};
   };
-  BL.pokerTerrace=Object.freeze({station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,bar,roofBar,mount,build});
+  BL.pokerTerrace=Object.freeze({station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,bar,roofBar,roofStool,mount,build});
 })();

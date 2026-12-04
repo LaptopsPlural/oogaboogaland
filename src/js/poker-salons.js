@@ -71,7 +71,8 @@
         }
         parts.push(M.moved(M.turnedY(M.merge(...tuft),yaw),x,0,z));
       }
-      parts.push(M.moved(M.turnedY(seat,yaw),x,0,z));
+      if (open) seats.push({ geometry: seat, x, z, yaw, top: .545, label: "Firepit chair" });
+      else parts.push(M.moved(M.turnedY(seat,yaw),x,0,z));
       solid(x, z, 1.05, 1.05);
     };
     const cylinder = (x, z, profile, c, glow = 0) => parts.push(M.moved(M.lathe({ profile, color: c, segments: lite ? 8 : 16, emissive: glow }), x, 0, z));
@@ -186,7 +187,11 @@
     } else {
       parts.push(BL.pokerTerrace.roofBar(lite),BL.pokerClub.roof(lite));
       for (const x of [-7.63,.40]) for (const z of [-6.40,-2.65]) solid(x,z,.52,.52); solid(-3.6, -4.8, 6.6, 1.14);
-      for (const x of [-6, -4, -2]) solid(x, -3.62, 0.68, 0.68);
+      const stool = BL.pokerTerrace.roofStool();
+      for (const x of [-6, -4, -2]) {
+        seats.push({ geometry: stool, x, z: -3.62, yaw: Math.PI, top: .87, label: "Bar stool" });
+        solid(x, -3.62, 0.68, 0.68);
+      }
       for (const s of [-1, 1]) { fire(s * 4.3, 1, 0.86); chair(s * 6.3, 1.1, -s * 1.4, "#553e30"); chair(s * 4.3, 3.1, Math.PI, "#553e30"); }
       solid(0,-3,1.25,1.25); solid(0,6.96,5.48,.6);
     }
@@ -268,7 +273,7 @@
   const build = (lite, vaultDoor, den, onLoungeReady, prepare) => {
     let glyph, figure, frozen, hearth, heirlooms, entry, wind, landscapes, exterior, canvasInterior;
     const glasswork={};
-    const chairs=[],windowLight=S.createNode({visible:false});
+    const chairs=[],roofSeats=[],windowLight=S.createNode({visible:false});
     windowLight.lights=new Float32Array(2*BL.pokerCathedral.bayCount*8);
     const root = S.createNode(), solids = [], targets = [], rooms = [];
     // The bookcase hides a whole second scene. Build it once on approach, or immediately for a room spawn.
@@ -333,6 +338,11 @@
       }
       const g = interior(i, lite), room = add(root, g.geometry, r.x, r.y, r.z);
       rooms.push(room); solids.push(g.solids);
+      if (i === 2) for (const seat of g.seats) {
+        const n = add(room, seat.geometry, seat.x, 0, seat.z);
+        n.rotation.y = seat.yaw;
+        roofSeats.push({ node: n, label: seat.label, x: r.x + seat.x, z: r.z + seat.z, yaw: seat.yaw, top: seat.top, floor: r.y });
+      }
       if (g.paving) for (let row = 0; row < 8; row++)
         add(room, g.paving[row % 2], 0, -.013, (row - 3.5) * 1.875);
 
@@ -486,7 +496,7 @@
     show(-1);
     const dispose=()=>{lighting.abort();lounge.reset();heirlooms?.dispose();};
     const exteriorView=()=>exterior ??= BL.pokerLoungeExterior.build(ROOMS[0],glasswork,entry,lite);
-    return { root, solids, targets, chairs, car, liftPose, approach, dispose, exteriorView, get hearth(){return hearth;}, get wind(){return wind;},
+    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, dispose, exteriorView, get hearth(){return hearth;}, get wind(){return wind;},
       get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, portalView, glyph, figure, frozen, shelf, roofScope, roofWins, sighting, refreshGate, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.
