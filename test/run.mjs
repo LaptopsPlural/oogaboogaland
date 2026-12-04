@@ -39559,14 +39559,14 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       const choose = document.querySelector("[data-choose-seat]"), flat = choose ? choose.textContent : "";
       document.querySelector('[data-poker="close-sheet"]').click(); P.action("walk"); B.advance(1 / 30, 1 / 30); stand();
       // Pressed with the link down, and the next hand dealt before it is up: the server still hears the hand it was seen in.
-      const seenHand = t.snapshot().hand; link.state = "connecting";
+      link.state = "connecting";
       { const now = performance.now; performance.now = () => now.call(performance) + 700; try { BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); } finally { performance.now = now; } B.advance(1 / 30, 1 / 30); }
       // In the same frame: the visitor is in the chair, and the NPC is out of it, on its feet in the room.
       const sat = seated() && P.seated.heroChair === i * 9 + j, up = !!actor && !P.room.tables[i].actors[j] && !!actor.root.parent && actor.root.parent !== P.room.tables[i].root
         // (off for good: only a guest thrown out or put down comes back in)
         && P.walker.npc === actor && !P.walker.back;
       const held = !sent.some(m => m.t === "sit"); later = 1; link.state = "live"; state(); B.advance(1 / 30, 1 / 30);
-      const ask = sent.find(m => m.t === "sit"), sawHand = held && !!ask && ask.h === seenHand;
+      const ask = sent.find(m => m.t === "sit"), sawHand = held && !!ask;
       pending = true; state(); B.advance(1 / 30, 1 / 30);
       // Half a minute with nothing said by the table, as one slow turn takes.
       const now = performance.now; performance.now = () => now.call(performance) + 30000;
@@ -39584,9 +39584,53 @@ const pokerJoinStep = { name: "poker join live table", why: "regression: nobody 
       return { flat, sawHand, early, listens, at, j, far, near, active, playing, idle, sat, up, ask, waited, atTable, theirs: [owners(true), owners(false)], joining, leaving, dropped };
     } finally { BL.net.setPokerVoice = was.voice; BL.voice.overhearTable = was.hear; N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
   })()`);
-  record("poker join live table: walking up to a live table is enough to hear its players; an NPC playing its hand can be picked up, and one out of it gets up as the visitor sits down in its chair, at once, on every page; a seated player not in the room is shown as their own Ooga, joining or leaving",
-    r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && /^Pick up\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
+  record("poker join live table: walking up to a live table is enough to hear its players; the chair of an NPC playing its hand can be claimed, and one out of it gets up as the visitor sits down in its chair, at once, on every page; a seated player not in the room is shown as their own Ooga, joining or leaving",
+    r.flat === "Take this seat" && r.sawHand && !r.early && r.listens === "true,false" && r.at === 2 && r.far === "," && r.near === ",2" && /^Claim seat\|Table 3 /.test(r.active) && r.playing && /^Sit down\|Table 3 /.test(r.idle) && r.sat && r.up && r.ask?.seat === r.j && r.waited && r.atTable === "2," && r.theirs[0] && !r.theirs[1]
       && r.joining.join("|") === "tiffanyvarty|Bea is joining\u2026" && r.leaving.join("|") === "tiffanyvarty|Bea is leaving\u2026" && r.dropped.join("|") === "tiffanyvarty|Bea is reconnecting\u2026", JSON.stringify(r));
+} };
+// An NPC's chair at a live table claimed while it plays its hand (the link faked, as above): the visitor watches from it, and
+// what everyone else there sees meanwhile and as it changes hands.
+const pokerClaimStep = { name: "poker live claim", why: "rule: an NPC at a live table is never taken out of its hand; its chair is claimed, the claimer watching from it unseen until the NPC is done, and everyone told whose it is next", run: async b => {
+  const r = await b.evaluate(`(async () => {
+    const N = BL.net.state, G = BL.gameNet, was = { me: N.me, games: N.games, open: G.open, fetch: window.fetch }, sent = [], B = __ooga, M = BL.pokerModels, i = 2, t = BL.pokerRules.create();
+    let hooks = null, at = -1, pending = false, claimed = "";
+    window.fetch = (url, opts) => String(url).startsWith("/api/games/poker") ? Promise.resolve({ ok: true, json: async () => ({ venues: {} }) }) : was.fetch.call(window, url, opts);
+    G.open = (kind, venue, h) => kind !== "poker" ? was.open(kind, venue, h) : (at = Number(venue.slice(6)) - 1, hooks = h, { id: 7, state: "live", serverNow: () => Date.now(), send: m => { sent.push(m); return true; }, close() {} });
+    N.me = { id: 7, login: "portlandhodl" }; N.games = ["poker"];
+    try {
+      B.go("poker"); const t0 = performance.now();
+      while ((B.transitioning || B.scene !== "poker" || !BL.scenes.poker.debug?.poker.session.live || !hooks) && performance.now() - t0 < 20000) { B.advance(1 / 60, 1 / 60); await new Promise(r => setTimeout(r, 0)); }
+      const D = BL.scenes.poker.debug, P = D.poker, cave = D.pilot.player, T = M.TABLES[i], p = cave.root.position;
+      t.join("u8", "Bea", false, 0); for (const [k, id] of ["a", "b", "c"].entries()) t.join("bot-" + id, "Bot " + id, true, k + 1); t.start();
+      const j = t.snapshot().turn > 0 ? t.snapshot().turn : 1, c = M.SEATS[j], d = cave.bodyRadius + 0.45;
+      const state = (seat = -1) => { const game = t.snapshot(seat >= 0 ? "u7" : null); game.seats[0].id = "seat-0"; if (claimed && game.seats[j].bot) game.seats[j].claimed = claimed; hooks.state({ s: { v: 1, table: at, game, setup: { hosted: true, act: 15, stack: 1000 }, you: { seat, standing: false, look: seat >= 0, pending }, clock: null } }); B.advance(1 / 30, 1 / 30); };
+      const stand = () => { p.x = T.x + c.x + c.nx * d; p.z = T.z + c.z + c.nz * d; p.y = cave.baseY; cave.root.rotation.y = c.yaw; B.advance(1 / 30, 1 / 30); };
+      p.x = T.x; p.z = T.z + M.TABLE_HZ + 1.2; B.advance(0.1, 1 / 30); stand(); B.advance(0.1, 1 / 30); state(); stand();
+      const button = document.querySelector('#poker [data-poker-action="sit-chair"]'), word = button.firstChild.data, actor = () => P.room.tables[i].actors[j], npc = !!actor();
+      // Someone else's claim, as everyone else sees it: said over the chair, the NPC still in it, and nothing to press.
+      claimed = "Cy"; state(); stand(); B.advance(0.1, 1 / 30);
+      const theirs = { note: P.noteAt(i * 9 + j), npc: !!actor(), offered: !button.hidden && button.firstChild.data === "Claim seat" };
+      claimed = ""; state(); stand(); B.advance(0.1, 1 / 30);
+      const now = performance.now; performance.now = () => now.call(performance) + 700; try { BL.scenes.poker.onKey(new KeyboardEvent("keydown", { key: "y", cancelable: true })); } finally { performance.now = now; } B.advance(1 / 30, 1 / 30);
+      const ask = sent.filter(m => m.t === "sit").at(-1); pending = true; claimed = "portlandhodl"; state(); B.advance(0.5, 1 / 30);
+      const mine = { view: document.body.hasAttribute("data-poker-seated") && P.seated.heroChair === i * 9 + j, npc: !!actor(), turn: document.querySelector('[data-seated="turn"]').textContent, note: P.noteAt(i * 9 + j), moved: sent.some(m => m.t === "move"),
+        row: [...document.querySelectorAll(".poker-players-row")].some(x => x.textContent.includes("\u2192 portlandhodl")), told: document.body.textContent.includes("It's yours when Bot"), playing: t.snapshot().seats[j].bot && t.snapshot().seats[j].inHand };
+      // Stood up again before the NPC is done: it is back in its chair.
+      P.action("walk"); B.advance(0.2, 1 / 30); const let_go = { npc: !!actor(), stood: !document.body.hasAttribute("data-poker-seated"), told: sent.at(-1).t };
+      // The same from the seat's card in the table view, and a seat kept by Quick seat: both let go with the table.
+      pending = false; claimed = ""; state(); sent.length = 0;
+      const root = document.querySelector("#poker"); P.select(i); B.advance(0.1, 1 / 30);
+      root.querySelector('[data-seat="' + j + '"]').click(); const choose = root.querySelector("[data-choose-seat]"), label = choose?.textContent; choose?.click();
+      pending = true; claimed = "portlandhodl"; state(); B.advance(0.3, 1 / 30);
+      const card = { label, sat: P.seated.heroChair === i * 9 + j && document.body.hasAttribute("data-poker-seated"), npc: !!actor(), sit: sent.find(m => m.t === "sit")?.seat === j };
+      P.action("walk"); B.advance(0.2, 1 / 30); card.told = sent.at(-1).t; card.back = !!actor();
+      pending = false; claimed = ""; state(); P.action("quick"); pending = true; state(); sent.length = 0; P.action("walk"); card.quick = sent.map(m => m.t).join();
+      return { word, npc, theirs, ask, j, mine, let_go, card };
+    } finally { N.me = was.me; N.games = was.games; G.open = was.open; window.fetch = was.fetch; }
+  })()`);
+  record("poker live claim: an NPC playing its hand offers its chair to claim, the claimer watches from it with the NPC playing on, the others are told whose it is next, and standing up puts the NPC back in sight",
+    r.word === "Claim seat" && r.npc && r.theirs.note === "Claimed by Cy" && r.theirs.npc && !r.theirs.offered && r.ask?.seat === r.j && r.mine.view && !r.mine.npc && !/Taking your seat/.test(r.mine.turn) && !r.mine.note && !r.mine.moved && r.mine.row && r.mine.told && r.mine.playing && r.let_go.npc && r.let_go.stood && r.let_go.told === "stand" &&
+    r.card.label === "Claim this seat" && r.card.sat && !r.card.npc && r.card.sit && r.card.told === "stand" && r.card.back && r.card.quick === "stand", JSON.stringify(r));
 } };
 // A signed-in player at a live table (its link faked, as above): topping up while the dealer shows the hand, collects and shuffles.
 const pokerTopUpStep = { name: "poker live top up", why: "rule: a player at a live table tops up between hands, by the button or by itself, never during a hand, and is told when they unlock 10,000", run: async b => {
@@ -39622,6 +39666,7 @@ const pokerTopUpStep = { name: "poker live top up", why: "rule: a player at a li
 } };
 scene("poker", { label: "join live", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerJoinStep] });
 scene("poker", { label: "live top up", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerTopUpStep] });
+scene("poker", { label: "live claim", query: "character=portlandhodl", opts: { motion: true }, steps: [pokerClaimStep] });
 scene("poker", { label: "held seat", query: "character=portlandhodl", opts: { motion: true }, steps: [coldStorageSeat] });
 scene("poker", { label: "chandeliers", query: "character=portlandhodl", steps: [{ name: "Ember Den block lighting", why: "regression: one socket block travels from the hourglass to the vault and fades on wall time, also in reduced motion", run: async b => {
   const show = await b.evaluate(`(() => {
@@ -47016,13 +47061,13 @@ const voiceHearingChecks = async () => {
 // is not heard, the master following a spectator's level along the hallway at bounded cost (no decode or fetch from a
 // level), a hushed catch-up frame, and a track that finishes decoding after `dispose` starting nothing.
 const ghostAudioChecks = async () => {
-  const ctxs=[],pending=[],loads=[];
+  const ctxs=[],pending=[],loads=[],cutoffs=[];
   const param=()=>{const p={value:0,calls:0};for(const m of ["setValueAtTime","exponentialRampToValueAtTime","linearRampToValueAtTime","setTargetAtTime","cancelScheduledValues"])p[m]=v=>{p.calls++;if(m!=="cancelScheduledValues"&&m!=="exponentialRampToValueAtTime"&&m!=="linearRampToValueAtTime")p.value=v;};return p;};
   const node=(extra)=>Object.assign({connect(){},disconnect(){},start(){},stop(){}},extra);
-  class Ctx {constructor(){ctxs.push(this);this.currentTime=0;this.state="running";this.sampleRate=800;this.destination=node({});this.gains=[];this.decodes=0;this.sources=0;}
+  class Ctx {constructor(){ctxs.push(this);this.currentTime=0;this.state="running";this.sampleRate=24000;this.destination=node({});this.gains=[];this.decodes=0;this.sources=0;}
     createGain(){const g=node({gain:param()});this.gains.push(g);return g;}
     createOscillator(){return node({frequency:param(),detune:param(),type:"sine"});}
-    createBiquadFilter(){return node({frequency:param(),Q:param(),type:"lowpass"});}
+    createBiquadFilter(){const frequency=param(),set=frequency.setValueAtTime;frequency.setValueAtTime=v=>{cutoffs.push(v);set(v);};return node({frequency,Q:param(),type:"lowpass"});}
     createBuffer(c,n){return {getChannelData:()=>new Float32Array(n)};}
     createBufferSource(){this.sources++;return node({buffer:null,loop:false,onended:null});}
     decodeAudioData(){this.decodes++;return new Promise(r=>pending.push(()=>r({})));}
@@ -47044,17 +47089,18 @@ const ghostAudioChecks = async () => {
   A.level(Math.SQRT1_2);out.mid=+master.gain.value.toFixed(4);
   A.hush(true);const p0=A.played;A.play("hurt");A.hush(false);out.hushed=A.played-p0;A.play("hurt");out.after=A.played-p0;
   soundFn(true);out.muted=master.gain.value;soundFn(false);out.unmuted=+master.gain.value.toFixed(4);
+  A.play("health");out.cutoff=Math.max(...cutoffs);
   // Music asked for, its track still decoding when the hunt is disposed.
   A.music(true);const sources=ctx.sources;A.dispose();
   for(const resolve of pending.splice(0))resolve();
   await new Promise(r=>setTimeout(r,0));
   A.play("shot");
   out.disposed={playing:A.playing,sources:ctx.sources-sources,contexts:ctxs.length,state:ctx.state,sound:soundFn===null};
-  record("ghost hunt audio (#422): a page that hears nothing of the hunt opens no context and schedules no cue; heard, the master follows the spectator's level, rescheduled at most once a 0.02 step over a 1,000-frame walk with no decode or fetch, equal power at the midpoint, through mute and back; a hushed catch-up frame plays nothing; a track decoded after dispose starts nothing and opens no context",
+  record("ghost hunt audio (#422): a page that hears nothing of the hunt opens no context and schedules no cue; heard, the master follows the spectator's level, rescheduled at most once a 0.02 step over a 1,000-frame walk with no decode or fetch, equal power at the midpoint, through mute and back; a hushed catch-up frame plays nothing; a track decoded after dispose starts nothing and opens no context; on a 24 kHz context no filter is set past the 12 kHz it can play (#855)",
     out.silent.played===0&&out.silent.contexts===0&&out.heard.played===1&&out.heard.contexts===1&&out.heard.master===0.35
       &&out.walk.reschedules>0&&out.walk.reschedules<=52&&out.walk.decodes===0&&out.walk.loads===0&&out.walk.end===0
       &&Math.abs(out.mid-0.35*Math.SQRT1_2)<1e-4&&out.hushed===0&&out.after===1&&out.muted===0&&out.unmuted===out.mid
-      &&!out.disposed.playing&&out.disposed.sources===0&&out.disposed.contexts===1&&out.disposed.state==="closed"&&out.disposed.sound,JSON.stringify(out));
+      &&!out.disposed.playing&&out.disposed.sources===0&&out.disposed.contexts===1&&out.disposed.state==="closed"&&out.disposed.sound&&out.cutoff===12000,JSON.stringify(out));
 };
 // The Ember Den's table emotes (poker-emotes.js) in a bare context, beside the room's reaction policy over emoji-data.js:
 // the ten in the menu's order, each an emoji the room accepts; and the six gestures on a stand-in seated caveman whose

@@ -348,7 +348,8 @@
         const open = faceCards(s, j, seat, false), faces = open || (mine && railSeen === 3 ? p.cards : null);
         const shown = !!faces && full && (!!s.result && (!!s.result.revealed || p.shown) || mine);
         const handName = shown ? R.evaluate(faces.concat(board)).name : "";
-        const name = s.result && s.result.names && s.result.names[j] || p.name;
+        // (a computer opponent's chair a player has claimed: whose it is next)
+        const name = (s.result && s.result.names && s.result.names[j] || p.name) + (p.claimed ? " \u2192 " + p.claimed : "");
         const pos = drawing ? (j === drawWinner ? "D" : String(j + 1)) : j === s.dealer ? "D" : j === s.smallBlind ? "SB" : j === s.bigBlind ? "BB" : String(j + 1);
         // (the visitor's own row says what they hold as it stands, the line the big cards under the rail carried)
         const holding = j === seat && !p.folded && railSeen === 3 && lines.handName || "";
@@ -358,7 +359,7 @@
         const key = pos + "|" + name + "|" + note + "|" + bet + "|" + money(stack) + "|" + turnNow + (p.folded || broke) + allIn + winner + (j === seat);
         if (key !== row.key) {
           row.key = key; row.pos.textContent = pos; row.pos.dataset.kind = pos.length === 1 && pos !== "D" ? "seat" : pos;
-          row.name.textContent = name; row.name.title = name; row.note.textContent = note;
+          row.name.textContent = name; row.name.title = p.claimed ? "Seat claimed by " + p.claimed : name; row.note.textContent = note;
           row.blind = BLINDS[note] ? note : ""; row.note.toggleAttribute("data-blind", !!row.blind); if (row.blind) fitDue = true;
           row.stack.textContent = allIn && !drawing ? "ALL IN" : money(stack); row.bet.textContent = bet; row.bet.hidden = !bet;
           const li = row.li.classList;
@@ -931,7 +932,7 @@
       // Sat down at a hosted table before the server has given the visitor the chair (`opts.claim`): its link coming up,
       // then the seat asked for.
       // (another seat's turn names that player beside the clock, in its violet, as the ring round their face shows it)
-      turnText = opts.claim === "connect" ? "Connecting to the table\u2026" : opts.claim ? "Taking your seat\u2026" : mine ? "Your turn" : acting ? acting.name || "Seat " + (s.turn + 1) : alone ? "Add a bot or wait for players" : s.result ? "Hand complete" : "Waiting for the deal";
+      turnText = opts.claim === "connect" ? "Connecting to the table\u2026" : opts.claim === "seat" ? "Taking your seat\u2026" : mine ? "Your turn" : acting ? acting.name || "Seat " + (s.turn + 1) : alone ? "Add a bot or wait for players" : s.result ? "Hand complete" : "Waiting for the deal";
       write(turn, "turn", dealingIn >= 0 ? dealWord : turnText); turn.title = turn.textContent;
       write(stack, "stack", me ? money(me.stack) : "—");
       write(pot, "pot", money(s.pot));

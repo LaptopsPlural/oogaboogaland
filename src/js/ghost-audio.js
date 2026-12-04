@@ -111,13 +111,13 @@
       return v;
     };
     // A tone on a voice: `type`, a sweep f0 -> f1 over `sweep` seconds, through `filter` at `cut` (Q `q`), an envelope
-    // up to `peak` in `attack` then down by `dur`.
+    // up to `peak` in `attack` then down by `dur`. The cutoff stays within what the context can filter.
     const tone = (v, at, type, f0, f1, sweep, peak, attack, dur, filter = "lowpass", cut = 20000, q = 0.7) => {
       v.osc.type = type;
       v.osc.frequency.setValueAtTime(f0, at);
       if (f1 !== f0) v.osc.frequency.exponentialRampToValueAtTime(f1, at + sweep);
       v.filter.type = filter;
-      v.filter.frequency.setValueAtTime(cut, at);
+      v.filter.frequency.setValueAtTime(Math.min(cut, ctx.sampleRate / 2), at);
       v.filter.Q.setValueAtTime(q, at);
       const g = v.gain.gain;
       g.setValueAtTime(0.0001, at);

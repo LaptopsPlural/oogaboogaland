@@ -152,10 +152,12 @@
       if (to) g.connect(to);
       return g;
     };
+    // A cutoff no higher than the context can filter, half its sample rate (12 kHz on a headset's 24 kHz).
+    const within = (hz) => Math.min(hz, ctx.sampleRate / 2);
     const filter = (type, freq, q, to) => {
       const f = ctx.createBiquadFilter();
       f.type = type;
-      f.frequency.value = freq;
+      f.frequency.value = within(freq);
       f.Q.value = q;
       if (to) f.connect(to);
       return f;
@@ -602,11 +604,12 @@
         T.clankGain.gain.exponentialRampToValueAtTime(0.001, at(AT.boom + s + 0.15));
       }
       // The presser's hearing, muffled from the blast until they come to, ringing.
-      clear(muffle.frequency, CLEAR);
-      muffle.frequency.setValueAtTime(CLEAR, at(AT.boom + 0.04));
+      const open = within(CLEAR);
+      clear(muffle.frequency, open);
+      muffle.frequency.setValueAtTime(open, at(AT.boom + 0.04));
       muffle.frequency.exponentialRampToValueAtTime(MUFFLED, at(AT.boom + 0.2));
       muffle.frequency.setValueAtTime(MUFFLED, at(AT.result));
-      muffle.frequency.exponentialRampToValueAtTime(CLEAR, at(AT.result + 1.4));
+      muffle.frequency.exponentialRampToValueAtTime(open, at(AT.result + 1.4));
       T.ringGain.gain.setValueAtTime(0, at(AT.boom + 0.1));
       T.ringGain.gain.linearRampToValueAtTime(TEST.ring, at(AT.boom + 0.4));
       T.ringGain.gain.linearRampToValueAtTime(0, at(AT.result + 0.8));
@@ -1125,7 +1128,7 @@
         sis.buzzGain.gain.setValueAtTime(S.buzz, now);
         sis.breathGain.gain.setValueAtTime(S.breath, now);
         sis.shake.gain.setValueAtTime(S.shake, now);
-        sis.tone.frequency.setValueAtTime(S.tone, now);
+        sis.tone.frequency.setValueAtTime(within(S.tone), now);
         sis.f3.frequency.setValueAtTime(F3 * S.formant, now);
         sisVoice.pos = pos; sisVoice.least = S.least;
         placeSis(now, true);

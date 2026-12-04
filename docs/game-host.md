@@ -235,7 +235,7 @@ The login is held only while their page is connected, never in the table's recor
 
 | Message | What it does |
 |---|---|
-| `sit { seat, plan }` | takes the seat with no chips (`look`), or draws them at once (`post`, `wait`, an older page) (an NPC's chair is given up when asked for or when none is free); during a hand it is taken at the next hand's start; seated, it takes back a stand asked for in this hand |
+| `sit { seat, plan }` | takes the seat with no chips (`look`), or draws them at once (`post`, `wait`, an older page) (an NPC's chair is given up when asked for or when none is free); one still playing its hand is claimed for that player alone (`claimed` on the seat) and theirs as the NPC folds or its result has been seen; seated, it takes back a stand asked for in this hand |
 | `stand` | stands at once between hands; during one, its remaining turns are checked or folded at once and it stands at the next hand's start |
 | `plan { plan, chips }` | watching from the chair, draws that many chips and joins, posting the big blind or waiting for it |
 | `refill` | up to the starting stack between hands, from the player's total; standing (the cashier), their total up to 1,000 (10,000 once they have had that many) if they have no chips at a table |

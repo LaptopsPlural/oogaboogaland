@@ -405,7 +405,7 @@
         make("p","",content).textContent = [node.badge.textContent, seat === snapshot.smallBlind ? "Small blind" : "", seat === snapshot.bigBlind ? "Big blind" : "", node.stack.textContent + (snapshot.seats[seat] ? " chips" : ""),node.last.textContent].filter(Boolean).join(" · ");
         if (node.available) {
           const choose = make("button","poker-primary",content); choose.type="button"; choose.dataset.chooseSeat=seat;
-          choose.textContent = node.npc ? "Ask Ooga to move" : "Take this seat";
+          choose.textContent = node.npc ? "Ask Ooga to move" : live && snapshot.seats[seat]?.bot && snapshot.seats[seat].inHand && !snapshot.seats[seat].folded ? "Claim this seat" : "Take this seat";
         }
         // A computer opponent at a practice table can be sent away outright, between hands (the rules empty no seat mid-hand).
         if (snapshot.seats[seat]?.bot && !live) {
@@ -622,8 +622,8 @@
         node.wrapper.classList.toggle("empty", !p);
         const f = faceFor(i, p);
         if ((f ? f.key : "") !== node.faceKey) { node.faceKey = f ? f.key : ""; node.faceBox.hidden = !f; if (f) f.paint(node.face); }
-        node.name.textContent = p ? p.name : "Open seat";
-        node.name.title = p ? p.name + (p.bot ? " · Computer opponent" : "") : "Open seat";
+        node.name.textContent = p ? p.name + (p.claimed ? " \u2192 " + p.claimed : "") : "Open seat";
+        node.name.title = p ? p.name + (p.claimed ? " · Seat claimed by " + p.claimed : p.bot ? " · Computer opponent" : "") : "Open seat";
         node.stack.textContent = p ? money(p.stack) : idle && !viewer ? "Sit here" : "Open";
         node.last.textContent = !p ? "" : winner ? `Won ${money(s.result.awards[i])}` : p.folded ? "Folded" : p.inHand && !p.stack ? "All in" : p.lastAction || (i === s.turn ? "Thinking" : "");
         node.badge.textContent = p && s.hand && i === s.dealer ? "D" : "";
@@ -635,7 +635,7 @@
           if (npc) node.b.dataset.npc = String(npc); else delete node.b.dataset.npc;
         }
         // A practice seat can be taken mid-hand (it waits out the hand); a live one between hands.
-        node.available = npc ? npc === 1 && !blocked : (!p || p.bot) && !viewer && (idle || !live || !!p) && !paused && !blocked;
+        node.available = npc ? npc === 1 && !blocked : (!p || p.bot) && !viewer && !p?.claimed && (idle || !live || !!p) && !paused && !blocked;
         node.b.disabled = !p && !node.available;
         node.b.setAttribute("aria-label", phone.matches || p?.bot ? `Seat ${i+1} · ${p?.name || "Open"} · Details` : npc ? `Ask ${p ? p.name : "the guest at seat " + (i + 1)} to move${npc === 2 ? ", after this hand" : ""}` : p ? `${p.name}, ${chips(p.stack)} chips${i === s.turn ? ", acting now" : ""}${p.lastAction ? ", " + p.lastAction : ""}` : `Take seat ${i + 1}`);
         cards(node.cards, p?.inHand ? p.folded ? [null, null] : p.cards : [], false, fresh);

@@ -529,8 +529,8 @@
   // The empty chair at the table stood at that the visitor faces, as `table * 9 + seat`, else -1: within the same reach
   // as the table's prompt, the chair within FACE_COS of straight ahead, no player (nor a live guest's figure) in it, and the visitor holding no seat anywhere; or, stood up during a hand they were dealt into, their own chair there.
   // The one faced best wins; one only to the side still counts, so Y beside an open seat sits in it.
-  // An NPC's chair counts only faced squarely (NPC_COS): sat down in once the NPC is out of the hand (it walks off), the NPC
-  // picked up out of it while it plays one.
+  // An NPC's chair counts only faced squarely (NPC_COS): sat down in once the NPC is out of the hand (it walks off); while it
+  // plays one, claimed at a live table (`claimSeat`), the NPC picked up out of it at a practice table.
   const FACE_COS = 0.2, NPC_COS = 0.8;
   const leavingSeat = () => seatTable >= 0 && pendingStand && !ghostSeat && !!session.live && !!session.live.serverDeals;
   const facedChair = () => {
@@ -542,7 +542,7 @@
     let best = -1, top = FACE_COS;
     for (let j = 0; j < models.SEATS.length; j++) {
       const npc = !own && npcAt(i, j);
-      if (own ? !seats[j] || seats[j].id !== HERO : npc ? !seats[j] : seats[j]) continue;
+      if (own ? !seats[j] || seats[j].id !== HERO : npc ? !seats[j] || seats[j].claimed : seats[j]) continue;
       const dx = T.x + models.SEATS[j].x - p.x, dz = T.z + models.SEATS[j].z - p.z, d = Math.hypot(dx, dz);
       if (d > reach) continue;
       const facing = d < 1e-6 ? 1 : (dx * fx + dz * fz) / d;
@@ -560,18 +560,20 @@
     const pick = chair >= 0 && npcPlays(index, chair % 9);
     if (chair === offeredChair && table === offeredTable && pick === offeredPick) return;
     if (chair === offeredChair && pick !== offeredPick) offeredAt = performance.now();
-    tableSit.firstChild.data = pick ? "Pick up" : "Sit down"; offeredPick = pick;
+    tableSit.firstChild.data = !pick ? "Sit down" : served(index) ? "Claim seat" : "Pick up"; offeredPick = pick;
     offeredChair = chair; offeredTable = table; tablePrompt.hidden = chair < 0 && table < 0;
     tableSit.hidden = chair < 0; tableWatch.hidden = table < 0;
     if (index >= 0) tableQuestion.textContent = `Table ${index + 1} · ${BL.pokerEraTables.names[index]}` + (chair < 0 ? "" : `, seat ${chair % 9 + 1}`);
   };
   // A table's game followed from anywhere in the room (poker-seated.js `watch`): the one selected, while `watching`.
   let watching = false;
-  // (an empty chair first, else one whose NPC is out of the hand)
+  // (an empty chair first, else one whose NPC is out of the hand, else at a live table one to claim)
   const openChair = i => {
     if (!snapshots[i]) return -1;
     const k = snapshots[i].seats.findIndex((p, k) => !p && !npcAt(i, k));
-    return k >= 0 ? k : snapshots[i].seats.findIndex((p, k) => !!p && p.bot && !npcPlays(i, k));
+    if (k >= 0) return k;
+    const out = snapshots[i].seats.findIndex((p, k) => !!p && p.bot && !p.claimed && !npcPlays(i, k));
+    return out >= 0 || !served(i) ? out : snapshots[i].seats.findIndex(p => !!p && p.bot && !p.claimed);
   };
   const watch = i => {
     if (i >= 0 && (seated || seatTable >= 0)) { hud.toast(leavingSeat() ? "You're still leaving your last seat. Try again after this hand." : "Stand up first to watch another table."); return; }
@@ -1273,7 +1275,7 @@
     seatedUi.update(s, own, selected, { autoDeal: session.autoDeal[selected], live: !!session.live, labels: BL.pokerPrefs.state.names, held: !!session.paused || pendingStand,
       dealing: seatDealing = seatTable >= 0 && room.tables[seatTable].deal.dealing,
       pre: preAction && seatTable === selected ? preAction.kind : "", preAmount: preAction ? preAction.amount : 0,
-      claim: claim < 0 || own >= 0 ? "" : session.live?.connected ? "seat" : "connect", looking: !!session.live?.looking && own >= 0,
+      claim: claim < 0 || own >= 0 ? "" : !session.live?.connected ? "connect" : session.live.asked ? "wait" : "seat", looking: !!session.live?.looking && own >= 0,
       // The chips they may bring here, how many of those free, and the most this table seats with.
       purse: session.live?.serverDeals ? session.live.purse : -1, free: session.live?.free || 0, buying: !!session.live?.buying, stack: session.live?.setup?.stack || BL.pokerRules.BUY_IN,
       topTo: panel.topTo, autoTopUp: panel.autoTopUp, hostChooses: !!session.live?.host && !!session.live.setup?.awaiting,
@@ -1736,8 +1738,11 @@
     if (claim >= 0) {
       // (a chair the server has them in meanwhile, not the one claimed, is stood up from too)
       if (seatTable >= 0 && session.live?.connected) { ghostSeat = pendingStand = true; try { session.live.action("depart"); } catch { /* the link dropped: the seat waits for the visitor */ } }
-      else if (claimSent) unclaim = true;
+      // (the claim let go at once, for the next player; a seat given meanwhile is stood up from as it arrives)
+      else if (claimSent) { unclaim = true; if (session.live?.connected) { try { session.live.action("depart"); } catch { /* the link dropped: the claim goes with it */ } } }
+      const t = (claim / 9) | 0;
       claim = -1; claimSent = false;
+      if (room && snapshots[t]) seatFigures(t, true);
     }
   };
   // The statues' placards: a tap, or the act button within 2 m of a plinth off the tables, opens the one board at that
@@ -1948,7 +1953,7 @@
   // room (joining, gone, or playing on in a hidden tab), their character sits there meanwhile (`traitsOf`). `noteText`, over
   // the chair, says when they are joining (JOIN_S at most, from `joinAt`), leaving or reconnecting.
   const JOIN_S = 15;
-  let joinAt = null, floorAt = null, noteCode = null, noteText = null, seek = "", found = null;
+  let joinAt = null, floorAt = null, noteCode = null, noteText = null, claimedBy = null, seek = "", found = null;
   const playerTraits = new Map();
   const seekBody = rec => { if (rec.login === seek) { const b = remotes.body(rec.id); if (b && b.root.visible) found = b; } };
   const onFloor = login => { seek = login; found = null; BL.net.remotes.forEach(seekBody); return found; };
@@ -1960,7 +1965,12 @@
   const NOTES = ["", " is joining\u2026", " is leaving\u2026", " is reconnecting\u2026"];
   // Each frame: what the chair k says of its player; true when its figure is to be made again.
   const noteSeat = k => {
-    const p = snapshots[(k / 9) | 0].seats[k % 9], who = p && !p.bot && p.login && p.id !== HERO && !!session.live;
+    const p = snapshots[(k / 9) | 0].seats[k % 9];
+    // An NPC's chair, claimed by a player: whose it is next (the visitor's own says so in their seat view).
+    const next = p && p.bot && session.live && claim !== k && p.claimed || "";
+    if (next !== claimedBy[k]) { claimedBy[k] = next; noteCode[k] = 0; noteText[k] = next ? `Claimed by ${next}` : ""; }
+    if (next) return false;
+    const who = p && !p.bot && p.login && p.id !== HERO && !!session.live;
     const now = performance.now() / 1000;
     if (!who) joinAt[k] = 0;
     else if (owner[k]) joinAt[k] = -Infinity;
@@ -1996,11 +2006,9 @@
 
       // On a live table a seat no human holds may keep a seated guest (`liveFigure`): a figure only, no rule seat,
       // gone the moment a player sits there.
-      // An NPC this page's Ooga has picked up out of a hosted table's hand (`gone`) has no figure there while the server answers.
       const k9 = i * 9 + j;
-      if (gone[k9] && !(p && p.bot && s.hand === gone[k9] - 1)) gone[k9] = 0;
       // (nor one whose chair the visitor has sat down in, `claimSeat`)
-      const bot = !!p && p.bot && !gone[k9] && claim !== k9 && !owner[k9], figure = !p && liveFigure(i, j) && !owner[k9];
+      const bot = !!p && p.bot && claim !== k9 && !owner[k9], figure = !p && liveFigure(i, j) && !owner[k9];
       // A remote honoured at this chair (`owner`, `pokerPresence.resolve`) holds it too, where this page has the seat empty.
       BL.pokerModels.seatChair(view, j, !!p || figure || !!owner[i * 9 + j], snap);
       const person = !!session.live && !!p && !p.bot && p.id !== HERO ? 1 : 0;
@@ -2165,8 +2173,6 @@
     if (quickWait >= 0 && quickWait !== i) quickWait = -1;
     selected = i;
     if (seatTable >= 0 && !pendingStand) sit(session.tables[i].snapshot().seats.findIndex(s => s?.id === HERO));
-    // Back in a seat they sat out to pick an NPC up from: dealt in again.
-    if (carry.satOut) { carry.satOut = false; if (seatTable >= 0 && session.live) { try { session.live.action("back"); } catch { /* the link dropped: Deal me in stands in the seat's row */ } } }
     updatePanel(); setView(true);
   };
   // Y at an empty chair of a hosted table: the visitor sits down in it at once, in their seat view, and the seat is
@@ -2180,8 +2186,8 @@
     if (!session.live && !pendingLive) return !!session.rules && !!session.rules[i] && session.rules[i].awaiting;
     const l = session.live || pendingLive; return !!l && l.table === i && !!l.setup && !!l.setup.awaiting;
   };
-  // (`claimHand`: the hand the chair was seen in, however long the link takes to come up; -1 at a table this page plays itself)
-  let claimHand = -1;
+  // (`claimTold`: the visitor has been told that theirs waits on an NPC's hand)
+  let claimTold = false;
   const claimSeat = k => {
     const i = (k / 9) | 0, live = session.live || pendingLive;
     if (carry.npc) putDown(); else dropRequest();
@@ -2189,8 +2195,10 @@
     if (session.live && session.live.connection === "failed") connectLive(true).catch(error => panel?.notice(error.message));
     else if (live && live.table !== i) live.action("watch", i);
     selected = i; claim = k; claimSent = false; claimAt = performance.now() / 1000;
-    claimHand = localTable(i) ? -1 : snapshots[i].hand;
-    if (snapshots[i].seats[k % 9]?.bot) getUp(i, k % 9);
+    claimTold = false;
+    // (an NPC still playing its hand plays on, unseen from its own chair; to everyone else it sits there and the visitor is
+    // not seen, poker-presence.js, until the server gives them the seat)
+    if (snapshots[i].seats[k % 9]?.bot) { if (npcPlays(i, k % 9) && served(i)) hideFigure(i, k % 9); else getUp(i, k % 9); }
     BL.net.poseNow();
     sit(k % 9); setView(true); refreshSeated();
     if (!live) ensureLive();
@@ -2206,11 +2214,14 @@
     if (claim < 0 || session.live !== live || !live.connected || live.table !== ((claim / 9) | 0)) return;
     const there = live.tables[live.table].snapshot().seats[claim % 9];
     // (an NPC's chair, asked for, comes free as the hand ends: the visitor waits in it)
-    if (claimSent && live.asked) { claimAt = performance.now() / 1000; return; }
-    if (there && !there.bot && there.id !== HERO) { placeInAisle(); setView(false); hud.toast("Someone took that seat first."); return; }
+    if (claimSent && live.asked) {
+      if (!claimTold && there && there.bot) { claimTold = true; hud.toast(`Seat claimed. It's yours when ${there.name} finishes this hand.`); }
+      claimAt = performance.now() / 1000; return;
+    }
+    if (there && (!there.bot && there.id !== HERO || claimSent && there.claimed)) { placeInAisle(); setView(false); hud.toast("Someone took that seat first."); return; }
     const nickname = document.querySelector('[data-poker="nickname"]').value.trim() || "Ooga";
     if (claimSent) return;
-    try { live.action("seat", { name: nickname, seat: claim % 9, style: panel.chipStyle, plan: joinPlan(live), h: claimHand }); claimSent = true; claimAt = performance.now() / 1000; }
+    try { live.action("seat", { name: nickname, seat: claim % 9, style: panel.chipStyle, plan: joinPlan(live) }); claimSent = true; claimAt = performance.now() / 1000; }
     catch (e) { panel.notice(e.message); }
   };
   // While walking the floor, the live link follows the table the visitor is nearest (within WARM_REACH of its edge), so
@@ -2316,11 +2327,8 @@
       if (k < 0 || held && held.id !== HERO && !held.bot || !held && npcAt(i, k % 9)) { hud.toast("Someone took that seat first."); return; }
       const pick = npcPlays(i, k % 9);
       if (pick !== offeredPick || performance.now() - offeredAt < FLIP_MS) return;
-      // An NPC still playing its hand there: the visitor's Ooga picks it up.
-      if (pick) {
-        if (session.live && session.live.table !== i) { try { session.live.action("watch", i); } catch (e) { hud.toast(e.message); return; } }
-        selected = i; ask(k % 9); return;
-      }
+      // An NPC still playing its hand at a practice table: the visitor's Ooga picks it up.
+      if (pick && !served(i)) { selected = i; ask(k % 9); return; }
       // Their own chair, stood up from during the hand under way: the leaving is taken back, and they sit as it is.
       if (leavingSeat()) { try { session.live.action("seat", { seat: k % 9, style: panel.chipStyle, plan: joinPlan(session.live) }); retake = true; } catch (e) { hud.toast(e.message); } return; }
       showTablePrompt(-1);
@@ -2367,7 +2375,11 @@
         syncTable(selected); cashOut(table); seatTable = -1; pendingStand = false;
         placeInAisle(); setView(false); refresh(true); return;
       }
-      if (name === "walk") { quickWait = -1; if (seatTable >= 0 || claim >= 0) placeInAisle(); setView(false); return; }
+      if (name === "walk") {
+        // (a seat the server is keeping for them, asked for by Quick seat, is let go with the table)
+        if (seatTable < 0 && claim < 0 && session.live?.connected && session.live.asked) { unclaim = true; session.live.action("depart"); }
+        quickWait = -1; if (seatTable >= 0 || claim >= 0) placeInAisle(); setView(false); return;
+      }
       // A pre-action, ticked again to clear it, kept with the bet it was ticked against.
       if (name === "pre") {
         // A raise chosen ahead carries its amount (the third argument); the same raise chosen again at another amount
@@ -2421,6 +2433,8 @@
         }
         if (name === "exit") { leaveFloor(); return; }
         if (name === "verify" || name === "export" || name === "verify-file") { session.live.action(name === "verify-file" ? "verify" : name, name === "verify-file" ? value : null); return; }
+        // An NPC's seat from its card: sat down in and claimed as at its chair.
+        if (name === "seat" && BL.pokerLive.hosted() && seatTable < 0 && snapshots[selected].seats[value]?.bot) { claimSeat(selected * 9 + value); return; }
         const nickname = document.querySelector('[data-poker="nickname"]').value.trim() || "Ooga";
         // A seat asked for afresh is meant: an earlier claim let go no longer stands it up.
         if (name === "seat" || name === "join" || name === "quick") unclaim = false;
@@ -2511,7 +2525,7 @@
   const AIM_HINTS = { glass: "Ready: throw it through the window", frame: "Aim at a window", sill: "Aim at a window", vault: "Aim at a window", column: "Aim at a window",
     blocked: "Aim at a window", none: "Aim at a window", far: "Too far: walk closer to the glass", speed: "Too far: walk closer to the glass",
     near: "Too close: step back from the glass", low: "Aim higher", high: "Aim lower" };
-  let carry = null, flyer = null, walker = null, returns = null, cleared = null, gone = null, blockers = null, reticle = null, musicPlaque = null;
+  let carry = null, flyer = null, walker = null, returns = null, cleared = null, blockers = null, reticle = null, musicPlaque = null;
   let shownTrack = null, nowTime = 0;
   const NOW_SHOWN = 6;
   const DIR = { x: 0, y: 0, z: 0 }, CROSS = { x: 0, y: 0, z: 0 }, SPOT = { x: 0, z: 0 };
@@ -2532,7 +2546,7 @@
   const npcAt = (t, j) => {
     const s = snapshots[t];
     if (!s || !carry) return 0;
-    const p = s.seats[j], npc = guests() ? !p && liveFigure(t, j) && !!room.tables[t].actors[j] : !!p && p.bot && !gone[t * 9 + j];
+    const p = s.seats[j], npc = guests() ? !p && liveFigure(t, j) && !!room.tables[t].actors[j] : !!p && p.bot;
     if (!npc) return 0;
     return carry.table === t && carry.seat === j && carry.phase === QUEUED ? 2 : 1;
   };
@@ -2540,10 +2554,11 @@
   // NPCs alone is nobody's to wait for: whoever sits down there ends it and hosts.
   const npcPlays = (t, j) => {
     const s = snapshots[t], p = s && s.seats[j];
-    return !!p && p.bot && humanAt[t] === 1 && !gone[t * 9 + j] && p.inHand && !p.folded && (s.phase !== "waiting" && s.phase !== "showdown" || stageOf(t) > 0);
+    return !!p && p.bot && humanAt[t] === 1 && p.inHand && !p.folded && (s.phase !== "waiting" && s.phase !== "showdown" || stageOf(t) > 0);
   };
   // What a seat's card in the table view offers (`npcAt`): an NPC out of the hand is not picked up, its seat is taken.
-  const npcAsk = (t, j) => { const n = npcAt(t, j); return n !== 1 || guests() ? n : !npcPlays(t, j) ? 0 : busy(t) ? 3 : 1; };
+  // At a live table its chair is claimed instead, whatever it is doing.
+  const npcAsk = (t, j) => { const n = npcAt(t, j); return n !== 1 || guests() ? n : served(t) || !npcPlays(t, j) ? 0 : busy(t) ? 3 : 1; };
   // Whether a guest at table t has to stay: an NPC may go mid-hand, so only while the visitor plays a hand there.
   const busy = t => {
     if (!guests() && !snapshots[t].seats.some(p => p && p.id === HERO && p.inHand && !p.folded)) return false;
@@ -2585,11 +2600,6 @@
       if (session.tables[seatTable].playing) pendingStand = true;
       else { cashOut(session.tables[seatTable]); seatTable = -1; pendingStand = false; }
     }
-    // A seat at a hosted table is kept, sitting out until the visitor sits back down in it (`select`).
-    if (served(t) && seatTable === t) {
-      const me = snapshots[t].seats.find(p => p && p.id === HERO);
-      if (me && me.state !== "sittingOut" && session.live.sitWish !== 1) { try { session.live.action("sitout"); carry.satOut = true; } catch { /* the link dropped: the seat is dealt in meanwhile */ } }
-    }
     const up = seated;
     if (up) placeInAisle();
     if (panel.focused || up) setView(false);
@@ -2610,11 +2620,6 @@
     const t = carry.table, view = room.tables[t], actor = view.actors[carry.seat], T = BL.pokerModels.TABLES[t], chair = BL.pokerModels.SEATS[carry.seat];
     if (!actor) { dropRequest(); return; }
     if (guests() ? !!snapshots[t].seats[carry.seat] : !BL.pokerCarry.isBot(session.tables[t], carry.seat)) { dropRequest(); return; }
-    if (served(t)) {
-      try { if (session.live.table !== t) throw new Error("Your Ooga let go: that table is no longer the one you are at."); session.live.action("move", carry.seat); }
-      catch (e) { dropRequest(); hud.toast(e.message); return; }
-      gone[t * 9 + carry.seat] = snapshots[t].hand + 1;
-    }
     avatar.root.rotation.y = Math.atan2(T.x + chair.x - avatar.root.position.x, T.z + chair.z - avatar.root.position.z);
     // The carry owns the guest's limbs from here: a tell or fidget it was in settles, and the freed chair forgets it,
     // its bead and any toss or push it showed hidden with it.
@@ -2659,6 +2664,12 @@
     if (!walker.n) finishWalker();
     // And on through the glass.
     else if (walker.n * 2 + 1 < walker.route.length) { walker.route[walker.n * 2] = 0; walker.route[walker.n * 2 + 1] = BL.pokerModels.EXIT_Z + 0.7; walker.n++; }
+  };
+  const hideFigure = (t, j) => {
+    const view = room.tables[t], actor = view.actors[j];
+    if (!actor) return;
+    if (tells.posed[t * 9 + j]) BL.pokerTells.settle(actor);
+    view.actors[j] = null; S.removeChild(view.root, actor.root); resetChair(t * 9 + j);
   };
   // The NPC in a chair somebody sits down in gets up and leaves.
   const getUp = (t, j) => {
@@ -2886,7 +2897,7 @@
     owner = new Array(CHAIRS).fill(null); lastOwner = new Array(CHAIRS).fill(null); lastBody = new Array(CHAIRS).fill(null);
     presenceInput = { tables: BL.pokerModels.TABLES, seats: BL.pokerModels.SEATS, remotes: BL.net.remotes, zone: null, live: false, heroId: null, followed: -1, seatOf, npcIdle: (t, j) => !guests() && !npcPlays(t, j) };
     sat = new Uint8Array(CHAIRS); arriving = new Float64Array(CHAIRS);
-    joinAt = new Float64Array(CHAIRS); floorAt = new Uint8Array(CHAIRS); noteCode = new Uint8Array(CHAIRS); noteText = new Array(CHAIRS).fill(""); playerTraits.clear();
+    joinAt = new Float64Array(CHAIRS); floorAt = new Uint8Array(CHAIRS); noteCode = new Uint8Array(CHAIRS); noteText = new Array(CHAIRS).fill(""); claimedBy = new Array(CHAIRS).fill(""); playerTraits.clear();
     emoteBy = new Array(CHAIRS).fill(null); emoteEmoji = new Array(CHAIRS).fill(""); emoteTime = new Float32Array(CHAIRS); emoteCount = new Int32Array(CHAIRS);
     gestureKind = new Uint8Array(CHAIRS); gestureT = new Float32Array(CHAIRS); shownChair = new Int16Array(9).fill(-1); shownCount = new Int32Array(9); heroChair = -1;
     nearTable = new Uint8Array(TABLE_N); lifted = new Float32Array(CHAIRS); liftE = new Float32Array(CHAIRS * 2); flatGeo = new Array(CHAIRS * 2).fill(null); bentGeo = new Array(CHAIRS * 2).fill(null);
@@ -2927,13 +2938,13 @@
       warmTableHand(i);
     }
     const C = BL.pokerCarry;
-    carry = { phase: IDLE, table: -1, seat: -1, satOut: false, npc: null, npcH: 0, seed: 0, t: 0, time: 0, walk: 0, elapsed: 0,
+    carry = { phase: IDLE, table: -1, seat: -1, npc: null, npcH: 0, seed: 0, t: 0, time: 0, walk: 0, elapsed: 0,
       route: new Float32Array(48), n: 0, i: 0, seatX: 0, seatY: 0, seatZ: 0, fromX: 0, fromZ: 0, qSeat: BL.math.quat.create(), q: BL.math.quat.create(),
       pose: C.createPose(), spot: C.createCarried(), aim: C.createAim(), rel: C.createAim(), point: { x: 0, y: 0, z: 0 }, pane: null, paneId: -1,
       ready: false, hint: "", keys: matchMedia("(pointer: coarse)").matches ? "Aim with the right stick. Throw, or Put down to let go." : "Aim with the camera · Space or Throw throws · Esc puts down" };
     flyer = { npc: null, flight: C.createFlight(), id: -1, seed: 0, shattered: false };
     walker = { npc: null, route: new Float32Array(48), n: 0, i: 0, phase: 0, rise: 0, back: false, fromX: 0, fromY: 0, fromZ: 0, toX: 0, toY: 0, toZ: 0 };
-    returns = new Float64Array(RETURN_SLOTS).fill(Infinity); cleared = new Uint8Array(CHAIRS); gone = new Float64Array(CHAIRS); shownTrack = null; nowTime = 0;
+    returns = new Float64Array(RETURN_SLOTS).fill(Infinity); cleared = new Uint8Array(CHAIRS); shownTrack = null; nowTime = 0;
     selected = session.selected; pendingStand = session.pendingStand;
     seatTable = session.tables.findIndex(t => t.snapshot().seats.some(s => s?.id === HERO));
     if (seatTable >= 0) selected = seatTable;
@@ -3837,7 +3848,7 @@
     document.body.removeAttribute("data-poker-table-view");
     scene.input = scene.debug = null;
     hud = panel = pilot = fx = people = avatar = room = mirror = input = session = game = world = go = cosmos = null;
-    carry = flyer = walker = returns = cleared = gone = blockers = reticle = musicPlaque = shownTrack = null; quickWait = -1;
+    carry = flyer = walker = returns = cleared = blockers = reticle = musicPlaque = shownTrack = null; quickWait = -1;
     tablePrompt.hidden=true;tablePrompt=tableQuestion=tableSit=tableWatch=null;offeredChair=-1;preAction=null;
     salons = null; salon = -1; tubeRise = 0; tubeFx = false; loungeChair=null; actPrompt=false; actShown=""; actTitle="";
     snapshots.fill(null);
@@ -3876,7 +3887,7 @@
   scene.controlsHelp = touch => {
     if (seatedUi && seatedUi.shown) return { title: "The Ember Den · Seated at the table", rows: BL.pokerSeated.help(BL.controlsHelp, touch) };
     const H = BL.controlsHelp, help = pilot.controlsHelp(touch,["jetpack"]);
-    if (pilot.player) help.rows.push(H.row(touch ? [] : ["y"], "Sit down in the chair you face, or pick up the NPC playing there", touch ? "Action button at a chair" : ""), H.row(touch ? [] : ["v"], "Watch the table you stand at", touch ? "Watch button at a table" : ""));
+    if (pilot.player) help.rows.push(H.row(touch ? [] : ["y"], "Sit down in the chair you face, or claim it while an NPC plays there", touch ? "Action button at a chair" : ""), H.row(touch ? [] : ["v"], "Watch the table you stand at", touch ? "Watch button at a table" : ""));
     help.rows.push(H.row([], "Hold’em: two private cards each and five community cards"),
       H.row([], "Free banana chips: no money, purchases or rake"),
       H.row([], "Practice against computer opponents, or play live when the poker service is connected"));

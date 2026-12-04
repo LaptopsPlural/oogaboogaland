@@ -122,7 +122,7 @@ minute later, so the room does not empty. The seat is then free, and the panel
 offers it like any other; nothing sits you there.
 
 At a table with no players, sit down in any chair: the computer opponents' game ends,
-the one in your chair leaves, and you set the table up. With a player seated, a
+the one in your chair leaves, and you set the table up. At a practice table you sit at, a
 computer opponent can be picked up only while it plays a hand, and not while you are
 playing that hand yourself: the card then reads "Finish your hand first". If you
 are sitting at a practice table when it starts, you stand and give up that seat
@@ -131,14 +131,12 @@ table view, taking a seat or switching between practice and live while carrying
 puts the guest down; leaving the room drops it and heals every pane at once. A
 seat you cleared stays empty for the rest of your visit.
 
-At a live table the NPCs are the server's, and any signed-in player there may ask
-one to move (`move` in `worker/src/games/poker.js`). Its chair is free at once, mid-hand
-too: it folds, its stack leaves the table and its bets stay in the pot. The table keeps one NPC fewer until its host adds one in
-Table rules. Seated there yourself, you go once your own hand ends or is folded,
-sit out meanwhile, and are dealt in again when you sit back down; your seat and
-chips are kept. Nobody sits at a table of NPCs alone, so there it changes only
-your page's own game. The external live service seats no NPCs: its free seats
-keep a guest's figure, and only the figure moves.
+At a live table with a player seated, nobody picks an NPC up. Facing one that is playing its hand, **Claim seat** claims its
+chair for you alone: you sit down and watch from it, unseen, while the NPC plays its hand out, and the moment it folds, or
+its hand's result has been seen, it leaves with its chips and the chair is yours. Until then everyone there reads "Claimed
+by" you over it. Standing up lets the claim go. An NPC already out of the hand leaves at once. The table keeps one NPC
+fewer until its host adds one in Table rules. The external live service seats no NPCs: its free seats keep a guest's figure,
+and only the figure moves.
 
 Beyond that, all of this is your page's own. Nothing about it is sent to the room: other
 players see your Ooga walking as usual (the room is sent its place and head
