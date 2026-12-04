@@ -54154,6 +54154,7 @@ const artifactUnitProof = () => {
       if [ "$1" = push ] && [ "$3" = HEAD:rock ]; then return "$PUSH_EXIT"; fi
     }
     node() { return 0; }
+    sleep() { PUSH_EXIT="$RETRY_EXIT"; }
     npm() { printf 'npm|%s\\n' "$*"; return "$UNIT_EXIT"; }
     gh() {
       case "$*" in *"/compare/merged-sha...rock "*) printf '%s\\n' "$COMPARE"; return 0;; esac
@@ -54167,13 +54168,14 @@ const artifactUnitProof = () => {
   `;
   const dir = mkdtempSync(join(tmpdir(), "ooga-artifact-unit-")), rows = [];
   try {
-    for (const [name, changed, unit, status, push, compare = ""] of [["pass", 1, 0, "none", 0], ["fail", 1, 1, "none", 0],
+    for (const [name, changed, unit, status, push, compare = "", retry = push] of [["pass", 1, 0, "none", 0], ["fail", 1, 1, "none", 0],
       ["status", 1, 0, "success", 0], ["pending", 1, 0, "pending", 0], ["unchanged", 0, 0, "none", 0], ["concurrent", 1, 0, "none", 1, "ahead 0"],
-      ["diverged", 1, 0, "none", 1, "diverged 2"], ["superseded", 1, 0, "none", 1, "ahead 1"]]) {
+      ["diverged", 1, 0, "none", 1, "diverged 2"], ["superseded", 1, 0, "none", 1, "ahead 1"],
+      ["late status", 1, 0, "none", 1, "identical 0", 0]]) {
       const result = spawnSync("bash", ["-e", "-c", doubles + script], { cwd: dir, encoding: "utf8", timeout: 5000,
         env: { ...process.env, GH_TOKEN: "character-app", UNIT_STATUS_TOKEN: "actions-job", GITHUB_REPOSITORY: "fixture/repo",
           GITHUB_SERVER_URL: "https://github.com", GITHUB_RUN_ID: "123", GITHUB_RUN_ATTEMPT: "1", GITHUB_SHA: "merged-sha", RUNNER_TEMP: dir, COMPARE: compare,
-          CHANGED: String(changed), UNIT_EXIT: String(unit), STATUS_FAIL: status, PUSH_EXIT: String(push) } });
+          CHANGED: String(changed), UNIT_EXIT: String(unit), STATUS_FAIL: status, PUSH_EXIT: String(push), RETRY_EXIT: String(retry) } });
       const lines = result.stdout.split("\n"), ran = lines.findIndex(l => l.startsWith("npm|") && l.endsWith(" run test:unit")), pushed = lines.indexOf("git|push origin HEAD:rock");
       const pending = lines.findIndex(l => l.includes("state=pending")), success = lines.findIndex(l => l.includes("state=success") && l.includes("context=Unit ·"));
       const failure = lines.findIndex(l => l.includes("state=failure")), cleaned = lines.at(-2) === "git|push origin --delete automation/site-artifact-123-1";
@@ -54183,7 +54185,7 @@ const artifactUnitProof = () => {
         && l.includes("target_url=https://github.com/fixture/repo/actions/runs/123"));
       const ok = !result.error && identity && (name === "unchanged" ? result.status === 0 && ran < 0 && pushed < 0 && !statuses.length && !cleaned
         : !cleaned ? false
-        : name === "pass" ? result.status === 0 && pending < ran && ran < success && success < pushed && !superseded
+        : name === "pass" || name === "late status" ? result.status === 0 && pending < ran && ran < success && success < pushed && !superseded
         : name === "superseded" ? result.status === 0 && success > ran && pushed > success && superseded
         : name === "concurrent" || name === "diverged" ? result.status !== 0 && success > ran && pushed > success && !superseded
         : result.status !== 0 && pushed < 0 && (name === "fail" ? failure > ran && ran > pending && success < 0
@@ -56833,7 +56835,7 @@ const sourceChecks = async () => {
   await oogaChatChecks();
   outdoorVoiceChecks();
   const artifact = artifactUnitProof();
-  record("artifact workflow: tests the generated commit with the Actions-owned status and blocks rock on failed tests, status writes or concurrent pushes; a lost race passes only when rock has moved to a later CI-triggering commit, and the staging branch is always deleted", artifact.parsed && artifact.rows.every(row => row.ok), JSON.stringify(artifact));
+  record("artifact workflow: tests the generated commit with the Actions-owned status and blocks rock on failed tests, status writes or concurrent pushes; a lost race passes only when rock has moved to a later CI-triggering commit, a push refused for a late status is tried again, and the staging branch is always deleted", artifact.parsed && artifact.rows.every(row => row.ok), JSON.stringify(artifact));
   const previewRange=await studioPreviewRangeProof();
   record("Studio preview: local media single-byte ranges, HEAD, bounds and ignored unsupported requests",Object.values(previewRange).every(Boolean),JSON.stringify(previewRange));
   const videoSecurity=await studioVideoSecurityProof();

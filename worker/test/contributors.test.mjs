@@ -79,6 +79,16 @@ test("release priority yields before work and resumes only deferred checks for c
     assert.equal(await f.priority.resume(), 0);
     assert.deepEqual(f.writes, []);
   });
+  await t.test("a release that ends while a unit run waits to yield no longer defers it", async () => {
+    for (const ends of [true, false]) {
+      const f = fixture(), release = f.release();
+      let asked = 0;
+      const gate = await f.priority.gate(async () => ++asked === 2, async () => { if (ends) release.status = "completed"; });
+      assert.deepEqual(gate, { deferred: !ends, pending: true });
+    }
+    const f = fixture(); f.release();
+    assert.deepEqual(await f.priority.gate(), { deferred: true, pending: false });
+  });
   await t.test("resume the yielded job once, preserving successful jobs and rejecting actual failures", async () => {
     const f = fixture(); f.add(1); f.add(2);
     f.jobs.get(1).unshift({ id: 101, conclusion: "success", steps: [] });

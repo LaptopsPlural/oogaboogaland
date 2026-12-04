@@ -137,17 +137,21 @@ jobs:
           for context in 'Character identity ownership' 'Character intake' 'Character bundle safety'; do
             gh api "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success -f context="$context" -f description='Trusted generated-character and activity commit'
           done
-          if ! git push origin HEAD:rock; then
+          tries=0
+          until git push origin HEAD:rock; do
             # Another merge reached rock first. Its own run starts from a
             # newer tree (and reconciles every missing contributor), so this one is
-            # superseded, not lost. Fail only when no later CI-triggering commit exists.
+            # superseded, not lost. Try again only when no later CI-triggering commit exists.
             later="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...rock" --jq '[.status, ([.commits[].commit.message | select(test("\\[skip ci\\]") | not)] | length | tostring)] | join(" ")')"
             if [ "${later%% *}" = ahead ] && [ "${later##* }" != 0 ]; then
               echo "::notice::rock moved past $GITHUB_SHA; a later run commits the data."
               exit 0
             fi
-            exit 1
-          fi
+            # GitHub can take a moment to count the statuses just posted.
+            tries=$((tries + 1))
+            if [ "$tries" = 5 ]; then exit 1; fi
+            sleep 5
+          done
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           UNIT_STATUS_TOKEN: ${{ github.token }}
