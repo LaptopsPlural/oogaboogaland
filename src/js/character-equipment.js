@@ -126,6 +126,27 @@
     }
     return found;
   };
+  // A hood closes round the whole head, so hair standing out past it is pressed in under it: a copy of the head, made once,
+  // with what lies outside the hood's lining moved inside (in the hat's own cells). The face and what hangs below stay.
+  const tucked = new WeakMap();
+  const tuck = (source, node) => {
+    let found = tucked.get(source);
+    if (found) return found;
+    found = BL.models.merge(source);
+    found.smooth = source.smooth; found.characterPart = true;
+    if (source.normals) found.normals = source.normals;
+    const v = found.verts, p = node.position, sx = node.scale.x / 16, sy = node.scale.y / 16, sz = node.scale.z / 16;
+    for (let i = 0; i < v.length; i += 3) {
+      const x = (v[i] - p.x) / sx, y = (v[i + 1] - p.y) / sy, z = (v[i + 2] - p.z) / sz;
+      if (y < -2 || z > 4.5) continue;
+      const top = Math.min(y, 8.9), side = 4.4 - Math.max(0, top - 7.2) * 0.8 - Math.max(0, -0.5 - y) * 0.95;
+      v[i] = p.x + Math.max(-side, Math.min(side, x)) * sx;
+      v[i + 1] = p.y + top * sy;
+      v[i + 2] = p.z + Math.max(z, -3.6) * sz;
+    }
+    tucked.set(source, found);
+    return found;
+  };
   const selection = (cave) => worn.get(cave)?.selection || null;
   const size = (cave) => worn.get(cave)?.size || 100;
   const minimumSize = (cave, selected) => hats.minimumSize(cave?.traits?.name, selected?.item, selected?.version);
@@ -204,8 +225,9 @@
     }
     if (own.node) removeChild(head, own.node);
     for (let i = 0; i < native.length; i++) native[i].visible = selected ? false : own.visible[i];
-    cave.headOpen = bare.headOpen || bare.open; cave.headClosed = bare.headClosed || bare.closed;
-    cave.portraitHead = bare.portraitHead || bare.portrait;
+    const under = profile === "hood" && !apple ? (head) => tuck(head, fit) : (head) => head;
+    cave.headOpen = under(bare.headOpen || bare.open); cave.headClosed = under(bare.headClosed || bare.closed);
+    cave.portraitHead = under(bare.portraitHead || bare.portrait);
     head.geometry = closed ? cave.headClosed : cave.headOpen;
     if (node) addChild(head, node);
     own.node = cave.equipmentHatNode = node;

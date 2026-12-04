@@ -5,7 +5,7 @@
   const BL = globalThis.BL = globalThis.BL || {};
   const HASH = /^[a-f0-9]{64}$/, ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
   const MAX_BYTES = 512 * 1024, MAX_NODES = 12, MAX_VERTICES = 30000, MAX_FACES = 20000, MAX_VERSIONS = 256;
-  const PROFILES = Object.freeze(["standard", "closed-cap", "open-cap", "straw", "ruby-crown", "top-hat", "space-helmet"]);
+  const PROFILES = Object.freeze(["standard", "closed-cap", "open-cap", "straw", "ruby-crown", "top-hat", "space-helmet", "hood"]);
   const LEGACY = Object.freeze({ "bitcoin-bill-straw": "straw", "global-dsb-spiked-helmet": "closed-cap",
     "bc1gui-green-beanie": "closed-cap", "hotpixelgroup-flame-crown": "open-cap", "itsliran-taproot-cap": "closed-cap",
     "johnstackton21m-helmet": "space-helmet", "midy-machete-crown": "ruby-crown", "rules-without-rulers-top-hat": "top-hat",
@@ -108,8 +108,10 @@
   const current = (id) => records.get(id)?.current || null;
   const get = (id, version = current(id)) => id === "none" && version === null ? none : versions.get(version)?.id === id ? versions.get(version) : null;
   const has = (id, version) => (id === "none" ? version === null : typeof version === "string" && hash(version)) && !!get(id, version);
-  const minimumSize = (character, item, version = current(item)) => get(item, version)?.profile === "space-helmet"
-    && typeof character === "string" && character.toLowerCase() === "w-s-bitcoin" ? 100 : 80;
+  const minimumSize = (character, item, version = current(item)) => {
+    const profile = get(item, version)?.profile;
+    return profile === "hood" || profile === "space-helmet" && typeof character === "string" && character.toLowerCase() === "w-s-bitcoin" ? 100 : 80;
+  };
   // Downloaded manifests add a verified revision to this page, never advance its item's current pointer.
   const accept = (id, version, value) => {
     const row = records.get(id), old = get(id, version);

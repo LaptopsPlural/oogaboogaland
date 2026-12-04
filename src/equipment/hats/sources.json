@@ -88,6 +88,17 @@
         "kind": "character",
         "handle": "timechainb"
       }
+    },
+    {
+      "id": "hodldee-hood",
+      "label": "Navy hood",
+      "creator": "HodlDee",
+      "profile": "hood",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "hodldee"
+      }
     }
   ]
 }

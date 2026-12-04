@@ -38,6 +38,10 @@ muzzle lining is hidden. Closed hats tuck the apple's stalk and leaf away using
 a cached head variant. Open flame/ruby crowns, no hat and the original look
 restore them. The original head, face, tusks and blink geometry remain intact.
 
+A `hood` closes round the whole head. While one is worn, hair that would stand out
+past it is pressed inside (a copy of the head; taking the hood off gives the original
+back), and it is never worn under 100%.
+
 ## Shared hats and variants
 
 The catalog follow-up in [#831](https://github.com/OogaBoogaX/oogaboogaland/issues/831)
@@ -343,7 +347,7 @@ studio for account saving. A new creator version offers **Accept update** or
 
 The gold space helmet on `w-s-bitcoin` has a 100% minimum, its reviewed fit
 around the apple shell. The slider offers 100–120% and explains the minimum;
-other hat/head combinations retain 80–120%. The shared `minimumSize` fitting
+other hat/head combinations but hoods retain 80–120%. The shared `minimumSize` fitting
 rule also applies to saved choices and live rendering, including old messages
 or catalog versions. Older undersized saves are corrected to 100% with a new
 equipment revision, preserving the selected version and declined-update choice.

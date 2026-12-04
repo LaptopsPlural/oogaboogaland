@@ -1,5 +1,5 @@
 {
-  "format": 1,
+  "format": 2,
   "items": [
     {
       "id": "bitcoin-bill-straw",
@@ -8,7 +8,8 @@
       "current": "c6f85793cc6314e8e0ca023c21ebb925060400ed3b4bc499694c32daa050e8eb",
       "versions": [
         "c6f85793cc6314e8e0ca023c21ebb925060400ed3b4bc499694c32daa050e8eb"
-      ]
+      ],
+      "parent": null
     },
     {
       "id": "global-dsb-spiked-helmet",
@@ -17,7 +18,8 @@
       "current": "84ceb32b39ae91eb06e1bfee4767d522c83125d88a0c5cd2bc484f650ef99d38",
       "versions": [
         "84ceb32b39ae91eb06e1bfee4767d522c83125d88a0c5cd2bc484f650ef99d38"
-      ]
+      ],
+      "parent": null
     },
     {
       "id": "bc1gui-green-beanie",
@@ -26,7 +28,8 @@
       "current": "5fdd8f47b975be5461f88b2bb9464ad08a106a50064e2d783751ef96101aa86c",
       "versions": [
         "5fdd8f47b975be5461f88b2bb9464ad08a106a50064e2d783751ef96101aa86c"
-      ]
+      ],
+      "parent": null
     },
     {
       "id": "hotpixelgroup-flame-crown",
@@ -35,7 +38,8 @@
       "current": "a02db307ac7533f5abf77304fa44dc0b4885afac7b6385eb5f822762c678386a",
       "versions": [
         "a02db307ac7533f5abf77304fa44dc0b4885afac7b6385eb5f822762c678386a"
-      ]
+      ],
+      "parent": null
     },
     {
       "id": "itsliran-taproot-cap",
@@ -44,7 +48,8 @@
       "current": "bb887370398cee83f57bf29838698ea76be7cccefb0422b43148f589709292d6",
       "versions": [
         "bb887370398cee83f57bf29838698ea76be7cccefb0422b43148f589709292d6"
-      ]
+      ],
+      "parent": null
     },
     {
       "id": "johnstackton21m-helmet",
@@ -53,7 +58,8 @@
       "current": "ca76d20012c00802760ddc7bb81bc42e47267ccd0bdc088f00c6f85aeda4aea9",
       "versions": [
         "ca76d20012c00802760ddc7bb81bc42e47267ccd0bdc088f00c6f85aeda4aea9"
-      ]
+      ],
+      "parent": null
     },
     {
       "id": "midy-machete-crown",
@@ -62,7 +68,8 @@
       "current": "048d285d3e63b63c9fbec5b033dacce22ce33dc83da5a4c2f5d20f739dfa397b",
       "versions": [
         "048d285d3e63b63c9fbec5b033dacce22ce33dc83da5a4c2f5d20f739dfa397b"
-      ]
+      ],
+      "parent": null
     },
     {
       "id": "rules-without-rulers-top-hat",
@@ -71,7 +78,8 @@
       "current": "9ceae44a88cc91185ed244425aeb90ee564a503b36087aff09c01bc7a890d68d",
       "versions": [
         "9ceae44a88cc91185ed244425aeb90ee564a503b36087aff09c01bc7a890d68d"
-      ]
+      ],
+      "parent": null
     },
     {
       "id": "timechainb-gold-crown",
@@ -80,6 +88,17 @@
       "current": "b5f533f2a0fd0c7717438b8e9c3f192615e5110b8c59d5aa81f1c2ab91549257",
       "versions": [
         "b5f533f2a0fd0c7717438b8e9c3f192615e5110b8c59d5aa81f1c2ab91549257"
+      ],
+      "parent": null
+    },
+    {
+      "id": "hodldee-hood",
+      "label": "Navy hood",
+      "creator": "HodlDee",
+      "parent": null,
+      "current": "632137fe8ba3a9960ec4449b86a59c046789cb4f6c233518b72f30850e02e501",
+      "versions": [
+        "632137fe8ba3a9960ec4449b86a59c046789cb4f6c233518b72f30850e02e501"
       ]
     }
   ],
@@ -92,6 +111,7 @@
     "johnstackton21m-helmet": "3fdde8bbaf52442dca87aed78c2ae8d143d6fb58f1d1cac987570142799b634e",
     "midy-machete-crown": "e2b8aa8b0bd0c78f40622927ea65272c59736b575a8d29a8df733e13bd5f8622",
     "rules-without-rulers-top-hat": "cc734645b4e99d5796b477fcc87e8815ef9f6711677b7d955d75987fe900a348",
-    "timechainb-gold-crown": "eb98c2270ea64e1569bfa991de385f19155e25be7e19577c90f4d2c948097d0a"
+    "timechainb-gold-crown": "eb98c2270ea64e1569bfa991de385f19155e25be7e19577c90f4d2c948097d0a",
+    "hodldee-hood": "5dd43857e3a62f49cce613c18573ad0ef9d4167c5f07daf843ff29ce291d769c"
   }
 }
