@@ -13,7 +13,7 @@ npm-debug.log*
 # Local planning and scratch
 untracked/
 
-# Build output: CI commits it back after merges to rock (the artifact job)
+# Build output (CI publishes the page as a release download after merges to rock)
 /oogaboogaland.html
 /src/js/characters.gen.js
 

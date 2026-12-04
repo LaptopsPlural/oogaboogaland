@@ -54045,11 +54045,11 @@ const repoIslandChecks = (BL, island) => {
 const unitWorkflowChecks = () => {
   const parts = (file, list) => (readFileSync(join(root, ".github/workflows", file), "utf8").match(list)?.[1] || "").split(/[, +]+/).sort().join();
   const run = parts("tests.yml", /^ +part: \[([^\]]+)\]$/m), commit = parts("pages.yml", /^ +unit_parts=\(([^)]+)\)$/m), all = [...UNIT_PART_NAMES].sort().join();
-  record("unit tier: CI's matrix and the built page's commit each run every part once", run === all && commit === all, JSON.stringify({ run, commit, all }));
+  record("unit tier: CI's matrix and the generated commit each run every part once", run === all && commit === all, JSON.stringify({ run, commit, all }));
 };
 const artifactUnitProof = () => {
   const workflow = readFileSync(join(root, ".github/workflows/pages.yml"), "utf8");
-  const script = workflow.split("      - name: Commit the built page\n        run: |\n")[1]?.split("        env:\n")[0]?.replace(/^          /gm, "");
+  const script = workflow.split("      - name: Commit contributors and the activity snapshot\n        run: |\n")[1]?.split("        env:\n")[0]?.replace(/^          /gm, "");
   if (!script) return { parsed: false };
   // Execute the workflow's actual shell with local command doubles. No Git
   // state, credentials or network is touched, and npm never recurses into us.
@@ -56613,7 +56613,7 @@ const pokerDealChecks = (BL) => {
     } finally { perf.now = now0; }
   } finally { for (const t of room.tables) t.agent.dispose(); room.games.dispose(); }
   // Rule: a table's deal grows no heap a frame. One deal made in a context of its own (math.js, scene.js, poker-games.js
-  // and poker-deal.js over stand-in models and a stand-in dealer rig, the way the gaming tables' check runs) plays ninety
+  // and poker-deal.js over stand-in models and a stand-in dealer rig, the way the gaming tables' check runs) plays 160
   // practice hands' snapshots, made beforehand, as the scene feeds them: a new hand once the table is ready, a turn once
   // no card is in the air. In the quietest window it adds under 8 bytes a frame to new space (a fraction boxed each frame
   // would add 16 or more): only the deals' own launches, a card at a time.
@@ -56644,7 +56644,7 @@ const pokerDealChecks = (BL) => {
     const deal = own.window.BL.pokerDeal.create(stand), t = R.create();
     for (const j of [0, 2, 4, 6, 8]) t.join("b" + j, "B" + j, true, j);
     const snaps = [t.snapshot()];
-    for (let h = 0; h < 90; h++) {
+    for (let h = 0; h < 160; h++) {
       for (const p of t.snapshot().seats) if (p && p.stack === 0) t.refill(p.id);
       t.start(); snaps.push(t.snapshot());
       while (t.playing) { const st = t.snapshot(); R.botAction(t, st.seats[st.turn].id); snaps.push(t.snapshot()); }
@@ -56653,11 +56653,12 @@ const pokerDealChecks = (BL) => {
     deal.sync(was, null, false);
     const DT = 1 / 60, frame = () => { if (k < snaps.length) { const st = snaps[k]; if (st.hand !== was.hand ? deal.ready : !deal.dealing) { deal.sync(st, was, false); was = st; k++; } } deal.update(DT, false); };
     const newSpace = () => { for (const sp of v8.getHeapSpaceStatistics()) if (sp.space_name === "new_space") return sp.space_used_size; return NaN; };
-    for (let f = 0; f < 20000; f++) frame();
+    // V8 takes about 50,000 frames to settle here, longer on a busy machine, and boxes more until it has.
+    for (let f = 0; f < 60000; f++) frame();
     const windows = [];
     for (let w = 0; w < 5; w++) { const profiler = new v8.GCProfiler(), before = newSpace(); profiler.start(); for (let f = 0; f < 6000; f++) frame(); windows.push({ gcs: profiler.stop().statistics.length, bytes: newSpace() - before }); }
     const quiet = windows.filter(w => w.gcs === 0).map(w => w.bytes), least = quiet.length ? Math.min(...quiet) : NaN;
-    record("poker deal (#955): a table's deal, its cards, deck, shuffle and the dealer's hands, adds under 8 bytes a frame to new space through ninety hands",
+    record("poker deal (#955): a table's deal, its cards, deck, shuffle and the dealer's hands, adds under 8 bytes a frame to new space through 160 hands",
       least < 8 * 6000 && k > snaps.length / 2, JSON.stringify({ least, perFrame: +(least / 6000).toFixed(2), windows, played: k, of: snaps.length }));
   }
 };

@@ -2,7 +2,7 @@ name: Resume deferred PR checks
 
 on:
   workflow_run:
-    workflows: [Commit the built page, Deploy OBL staging, Deploy OBL production, Unit tests]
+    workflows: [Publish the built page, Deploy OBL staging, Deploy OBL production, Unit tests]
     types: [in_progress, completed]
   # Recover delayed completion events, late-yielding jobs and interrupted recovery.
   schedule:

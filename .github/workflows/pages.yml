@@ -1,4 +1,4 @@
-name: Commit the built page
+name: Publish the built page
 
 on:
   push:
@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   # The site is the Cloudflare Worker (cloudflare-*.yml) and github.io only redirects
-  # there, so nothing deploys to Pages. This builds what the artifact job commits.
+  # there, so nothing deploys to Pages. This builds what the artifact job commits and publishes.
   build:
     runs-on: ubuntu-latest
     steps:
@@ -55,7 +55,7 @@ jobs:
             untracked/new-characters/
 
   artifact:
-    name: Artifact · commit the built page after merge
+    name: Artifact · commit the data and publish the page after merge
     if: github.ref == 'refs/heads/rock' && (github.event_name == 'push' || inputs.merge_sha != '')
     needs: [build]
     runs-on: ubuntu-latest
@@ -93,7 +93,7 @@ jobs:
         uses: actions/download-artifact@v7
         with:
           name: oogaboogaland-page
-      - name: Commit the built page
+      - name: Commit contributors and the activity snapshot
         run: |
           if [ -d untracked/new-characters ]; then
             find untracked/new-characters -name '*.js' -exec cp {} src/characters/ \;
@@ -101,13 +101,12 @@ jobs:
           node scripts/sync-characters.mjs --retired-artifact
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f oogaboogaland.html
           git add src/characters src/js/jumbotron-data.js
           if git diff --cached --quiet; then
-            echo "Built page is unchanged; nothing to commit."
+            echo "Nothing to commit."
             exit 0
           fi
-          git commit -m "Reconcile contributors and rebuild site artifact [skip ci]"
+          git commit -m "Reconcile contributors and refresh activity [skip ci]"
           # Publish the object before attaching statuses, then fast-forward rock.
           # A concurrent rock update fails instead of overwriting newer work.
           artifact_branch="automation/site-artifact-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -119,7 +118,7 @@ jobs:
           artifact_sha="$(git rev-parse HEAD)"
           unit_context='Unit · the browser-free lane'
           unit_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          GH_TOKEN="$UNIT_STATUS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/statuses/$artifact_sha" -f state=pending -f context="$unit_context" -f description='Testing the generated site commit' -f target_url="$unit_url"
+          GH_TOKEN="$UNIT_STATUS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/statuses/$artifact_sha" -f state=pending -f context="$unit_context" -f description='Testing the generated commit' -f target_url="$unit_url"
           # Every part of the unit tier at once (the matrix in tests.yml), each in its own checkout of the commit, since
           # the tier writes generated files where it runs.
           unit_parts=(games+hopper room table+source raid+sky rest)
@@ -133,18 +132,18 @@ jobs:
           for pid in "${unit_pids[@]}"; do
             wait "$pid" || unit_state=failure
           done
-          GH_TOKEN="$UNIT_STATUS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/statuses/$artifact_sha" -f state="$unit_state" -f context="$unit_context" -f description='Unit suite on the generated site commit' -f target_url="$unit_url"
+          GH_TOKEN="$UNIT_STATUS_TOKEN" gh api "repos/$GITHUB_REPOSITORY/statuses/$artifact_sha" -f state="$unit_state" -f context="$unit_context" -f description='Unit suite on the generated commit' -f target_url="$unit_url"
           if [ "$unit_state" != success ]; then exit 1; fi
           for context in 'Character identity ownership' 'Character intake' 'Character bundle safety'; do
-            gh api "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success -f context="$context" -f description='Trusted generated-character and site artifact commit'
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$(git rev-parse HEAD)" -f state=success -f context="$context" -f description='Trusted generated-character and activity commit'
           done
           if ! git push origin HEAD:rock; then
-            # Another merge reached rock first. Its own run rebuilds the page from a
+            # Another merge reached rock first. Its own run starts from a
             # newer tree (and reconciles every missing contributor), so this one is
             # superseded, not lost. Fail only when no later CI-triggering commit exists.
             later="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...rock" --jq '[.status, ([.commits[].commit.message | select(test("\\[skip ci\\]") | not)] | length | tostring)] | join(" ")')"
             if [ "${later%% *}" = ahead ] && [ "${later##* }" != 0 ]; then
-              echo "::notice::rock moved past $GITHUB_SHA; a later run publishes the page."
+              echo "::notice::rock moved past $GITHUB_SHA; a later run commits the data."
               exit 0
             fi
             exit 1
@@ -154,3 +153,17 @@ jobs:
           UNIT_STATUS_TOKEN: ${{ github.token }}
           GITHUB_TOKEN: ${{ steps.app.outputs.token || github.token }}
           CHARACTER_BOT_LOGIN: ${{ vars.CHARACTER_BOT_LOGIN || 'github-actions[bot]' }}
+      # One release holds the newest page as a download. It is too large to commit: GitHub refuses files over 100 MB.
+      - name: Publish the built page
+        run: |
+          # An older run, or one run again, must not replace a later merge's page.
+          later="$(gh api "repos/$GH_REPO/compare/$GITHUB_SHA...rock" --jq '[.commits[].commit.message | select(test("\\[skip ci\\]") | not)] | length')"
+          if [ "$later" != 0 ]; then
+            echo "::notice::rock moved past $GITHUB_SHA; a later run publishes the page."
+            exit 0
+          fi
+          gh release view built-page >/dev/null 2>&1 || gh release create built-page --target "$GITHUB_SHA" --title 'Ooga Booga Land in one file' --notes 'Download `oogaboogaland.html` and open it in a browser. Replaced after every merge to rock.'
+          gh release upload built-page oogaboogaland.html --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

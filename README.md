@@ -170,7 +170,7 @@ A headless Chrome suite over the DevTools protocol, a clean console required. Ne
 npm run build
 ```
 
-Writes `oogaboogaland.html`, one self-contained page with the content policy pinned to its hashes. CI commits it back after each merge to `rock`. The old GitHub Pages address, https://oogaboogax.github.io/oogaboogaland/, now redirects to https://oogabooga.land/.
+Writes `oogaboogaland.html`, one self-contained page with the content policy pinned to its hashes. After each merge to `rock`, CI publishes the newest one as [a download](https://github.com/OogaBoogaX/oogaboogaland/releases/download/built-page/oogaboogaland.html). The old GitHub Pages address, https://oogaboogax.github.io/oogaboogaland/, now redirects to https://oogabooga.land/.
 
 For a smaller offline download, `npm run build:offline` also writes `untracked/offline/oogaboogaland-core.html` and `untracked/offline/lounge.roompack`. The core runs on its own. To visit the lounge behind the casino bookcase, choose the matching pack at the door once per session. The regular `oogaboogaland.html` includes the same artwork and needs no pack.
 

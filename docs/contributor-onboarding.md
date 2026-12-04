@@ -32,7 +32,7 @@ the same handle at build time and during a temporary session.
 The deploy job remains read-only with checkout credentials disabled. It builds
 with the new files and uploads them with the page and refreshed jumbotron bake.
 The existing separate artifact job is the only job with `contents: write`; it
-commits those files with the page. Its bot commit does not recursively reconcile.
+commits those files and publishes the page. Its bot commit does not recursively reconcile.
 A concurrent branch change can make that push fail safely; rerun the failed
 workflow after reviewing the newer branch, rather than force-pushing an artifact.
 
