@@ -56283,15 +56283,16 @@ const pokerChipChecks = (BL) => {
     let roll = 11; const dice = k => { roll = (roll * 1103515245 + 12345) & 0x7fffffff; return (roll >> 8) % k; };
     const look = (what, style, stack) => {
       const piles = new Map(), all = new Set();
-      for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (!h || h.bucket !== 0 || h.den === C.PLAQUE) continue; all.add(h.den); if (!h.sorted) continue; const at = h.x.toFixed(3) + "," + h.z.toFixed(3); if (!piles.has(at)) piles.set(at, []); piles.get(at).push(h.den); }
+      for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (!h || h.bucket !== 0 || h.den === C.PLAQUE) continue; all.add(h.den); if (!h.sorted) continue; const at = h.x.toFixed(3) + "," + h.z.toFixed(3); if (!piles.has(at)) piles.set(at, []); piles.get(at).push(h); }
+      for (const [at, l] of piles) piles.set(at, l.sort((a, b) => a.y - b.y).map(h => h.den));
       const list = [...piles.values()], chosen = R.STYLE_STACKS[style], colours = all.size, mixed = list.filter(l => new Set(l).size > 1).length;
       // (while a pot is being stacked, a stack may still be to come)
       const short = !tb.loose[0] && !tb.stagePending && list.length < Math.min(list.flat().length, chosen);
-      if (list.some(l => l.length > 16) || short || chosen > 2 && mixed > (colours > chosen ? 2 : 0)) bad.push({ what, chosen, stack, piles: list.map(l => l.join("")) });
+      if (list.some(l => l.length > 16) || short || chosen < 3 && list.some(l => l.some((d, k) => k && d < l[k - 1])) || chosen > 2 && mixed > (colours > chosen ? 2 : 0)) bad.push({ what, chosen, stack, piles: list.map(l => l.join("")) });
     };
     for (let style = 0; style < R.STYLES; style++) for (let game = 0; game < 25; game++) {
       const pot = 5 * (4 + dice(120));
-      let s = table([seat("A", 5 * (40 + dice(300)), { style, totalBet: pot }), seat("B", 500, { totalBet: pot })], { phase: "river", hand: game + 1 }), was = null;
+      let s = table([seat("A", 5 * (40 + dice(300)) + game % 5, { style, totalBet: pot }), seat("B", 500, { totalBet: pot })], { phase: "river", hand: game + 1 }), was = null;
       const go = (n, frames, what) => { chips.sync(0, n, was, false); was = s = n; for (let f = 0; f < frames; f++) { chips.update(1 / 30); if (f % 10 === 9) look(what, style, n.seats[0].stack); } look(what, style, n.seats[0].stack); };
       const clone = () => JSON.parse(JSON.stringify(s));
       go(s, 30, "sit");
@@ -56299,10 +56300,13 @@ const pokerChipChecks = (BL) => {
       n.result = { revealed: true, names: [], awards: [2 * pot, 0, 0, 0, 0, 0, 0, 0, 0], pots: [{ amount: 2 * pot, winners: [0], refund: false }] };
       go(n, 85 + dice(60), "win");
       n = clone(); n.seats[0].stack += 5 * (1 + dice(150)); go(n, 200, "top up");
+      // Every chip of its lowest colour.
+      const held = tb.counts(0, new Int32Array(D.length)), low = held.findIndex(k => k > 0), all = held[low] * D[low];
+      n = clone(); n.phase = "preflop"; n.hand++; n.result = null; if (all < n.seats[0].stack) { n.seats[0].stack -= all; n.seats[0].roundBet = n.seats[0].totalBet = all; } go(n, 60, "lowest");
       n = clone(); n.phase = "preflop"; n.hand++; n.result = null; const bet = 5 * (1 + dice(Math.floor(n.seats[0].stack / 5.5))); n.seats[0].stack -= bet; n.seats[0].roundBet = n.seats[0].totalBet = bet; go(n, 60, "bet");
       n = clone(); const more = 5 * Math.floor(n.seats[0].stack / 10 * 0.8); n.seats[0].stack -= more; n.seats[0].roundBet = n.seats[0].totalBet = bet + more; go(n, 60, "raise");
     }
-    record("poker chips: through wins, top-ups while a pot is still being stacked and bets, no stack passes 16 chips and each keeps to its colour", !bad.length, JSON.stringify({ count: bad.length, bad: bad.slice(0, 5) }));
+    record("poker chips: through wins, top-ups while a pot is still being stacked and bets, no stack passes 16 chips, one or two run from the lowest colour up to the highest and more keep each to its colour", !bad.length, JSON.stringify({ count: bad.length, bad: bad.slice(0, 5) }));
     chips.dispose();
   }
   // Rule: an uncalled bet stays its owner's and goes straight back; a fold win is pushed to the last player in.
