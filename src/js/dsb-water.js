@@ -215,7 +215,43 @@ vec3 dsbWaterShade(out vec3 bright) {
   float shoreWave=.5+.5*sin(depth*7.0-uWindTime*1.7+vnoise(p*.6)*1.5);
   float foam=bed.g*smoothstep(.06,.22,depth)*(1.0-smoothstep(.4,1.15,depth))*smoothstep(.88,.99,shoreWave)*.16*uDSBEnvironment.w;
   vec3 col=mix(body,reflection,fres)+uSun*glint*1.5+vec3(foam*lightLevel);
-  bright=uSun*glint*.65;
+  // Eight bounded nightlife samples, with irregular glints driven by the existing FFT surface.
+  // Break the streaks across wave crests, not into evenly spaced bright bars.
+  // No geometric mirror, new render target or light pass: 8 bounded samples.
+  vec3 neonReflection=vec3(0.0);
+  // Frustum culling compacts the light array, so find nightlife samples by tag.
+  if(uLightCount>0){
+    vec2 waveWarp=slope*2.8;
+    float waveGrain=0.0,crestGrain=0.0;
+    int samples=0;
+    for(int i=0;i<32;i++){
+      if(i>=uLightCount||samples>=8)break;
+      vec4 source=uLights[i*2],color=uLights[i*2+1];
+      if(abs(color.a-.25)>=.01)continue;
+      vec2 delta=p-source.xz;
+      float sq=dot(delta,delta);
+      if(sq>400.0)continue;
+      if(samples==0){
+        waveGrain=vnoise(p*vec2(.85,2.4)+vec2(uWindTime*.17,-uWindTime*.29));
+        crestGrain=vnoise(p*vec2(2.6,5.1)+vec2(-uWindTime*.34,uWindTime*.21));
+      }
+      samples++;
+      vec2 toward=normalize(uEye.xz-source.xz+vec2(.001));
+      float across=dot(delta,vec2(-toward.y,toward.x));
+      float along=dot(delta,toward);
+      // The streak widens and breaks up with distance, bending with the surface normal.
+      float spread=1.15+.10*max(along,0.0);
+      float warpedAcross=across+dot(waveWarp,vec2(-toward.y,toward.x))+(waveGrain-.5)*1.1;
+      float stripe=exp(-warpedAcross*warpedAcross/(spread*spread))*exp(-abs(along)/10.0);
+      float forward=.28+.72*smoothstep(-3.0,3.0,along);
+      float ripples=.5+.5*sin(along*7.0+across*2.1+uWindTime*2.1+waveGrain*8.0);
+      float shards=smoothstep(.35,.81,ripples*.55+crestGrain*.45);
+      float falloff=1.0-smoothstep(8.0,20.0,sqrt(sq));
+      neonReflection+=color.rgb*(.035+.20*shards)*stripe*forward*falloff;
+    }
+  }
+  col+=neonReflection;
+  bright=uSun*glint*.65+neonReflection*.32;
   return col;
 }
 `;
