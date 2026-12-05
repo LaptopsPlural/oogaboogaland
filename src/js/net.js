@@ -138,6 +138,8 @@
     catch { /* A denied cookie leaves this visit's authenticated account usable. */ }
   };
   let localCharacter = null;
+  // Set once prepareLocalCharacter has fixed the cast the scenes build their crews from.
+  let castFixed = false;
   const POSE_MS = 1000 / 10;
   // Health in steps of the smallest hit, a few reports a second at most; the room's own bounds for poses.
   const HP_MS = 250, HP_STEP = 4, BOUND_XZ = 160, BOUND_Y_MIN = -130, BOUND_Y_MAX = 100;
@@ -1238,9 +1240,16 @@
       state.games = Array.isArray(data.games) ? data.games.filter((g) => typeof g === "string").slice(0, 8) : [];
       state.resolved = data.player === null || !!state.me;
       if (state.me) {
-        BL.contributors.addTemporary(data.character, state.me.login);
+        const joined = BL.contributors.addTemporary(data.character, state.me.login);
         rememberLogin(state.me.login);
         localCharacter = ownCharacter();
+        // A newcomer's default Ooga (`addTemporary`) and an invited guest's bundled one (`addInvited`, as their own
+        // avatar) join the roster only now. A crew already built (an account found late, by `recheck`) has no actor for
+        // either, and the room lets them drive no other, so the page loads again, with the Ooga in its cast. A recheck
+        // comes only from a visitor's Retry (the Sphere's keypad), so this never loops by itself.
+        const had = localCharacter && BL.contributors.roster.some((entry) => entry.name === localCharacter.handle);
+        const invitedNow = localCharacter && BL.contributors.addInvited(localCharacter.handle) && !had;
+        if ((joined || invitedNow) && castFixed) location.reload();
       }
     } catch {
       return false;
@@ -1735,9 +1744,15 @@
   // A local control preference only: never used by room, microphone or sign-in checks.
   const preferredCharacter = () => ownCharacter() || localCharacter;
   const prepareLocalCharacter = () => {
+    castFixed = true;
     const own = ownCharacter();
-    if (own) return localCharacter = own;
+    if (own) {
+      BL.contributors.addInvited(own.handle);
+      return localCharacter = own;
+    }
     const login = rememberedLogin(), known = login && characterOf(login);
+    // A remembered invited guest's bundled Ooga joins as their avatar, as a signed-in one's does.
+    if (known) BL.contributors.addInvited(known.handle);
     localCharacter = known;
     if (!known || mayDrive(known.handle)) {
       // An unbundled remembered login gets its own likeness, unless that name is already another Ooga's.

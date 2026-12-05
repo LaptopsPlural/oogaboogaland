@@ -3977,7 +3977,12 @@ mkdirSync(join(root, "untracked"), { recursive: true });
 const RATES = [1 / 20];
 // One Ooga per character file; the generated bundle is rebuilt so every run sees new files.
 writeCharacters();
-const CAST = readdirSync(join(root, "src", "characters")).filter((f) => f.endsWith(".js")).length;
+// Invited guests' files (contributor-identities.js) are bundled but stay off the roster until their owner arrives, so
+// CAST, the roster and the crew it builds, leaves them out; CHARACTER_FILES counts every file.
+const CHARACTER_FILES = readdirSync(join(root, "src", "characters")).filter((f) => f.endsWith(".js"));
+const identityContext = { window: {} };
+runInNewContext(readFileSync(join(root, "src", "js", "contributor-identities.js"), "utf8"), identityContext);
+const CAST = CHARACTER_FILES.filter((f) => !identityContext.window.BL.contributorIdentities.invited(f.slice(0, -3))).length;
 // HTTP media acceptance needs a real same-origin server, never a relaxed file security flag.
 const testOrigin = process.env.TEST_ORIGIN ? new URL(process.env.TEST_ORIGIN) : null;
 if (testOrigin && (testOrigin.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(testOrigin.hostname) || testOrigin.username || testOrigin.password || testOrigin.pathname !== "/" || testOrigin.search || testOrigin.hash)) throw new Error("TEST_ORIGIN must be a loopback HTTP origin");
@@ -4550,7 +4555,8 @@ const contributorActivityChecks = async () => {
   // Every character must join the stats by login, or their Ooga freezes on the
   // baked lastCommit and sleeps in the HQ forever (the DrNeski/itsneski bug).
   // Characters younger than the committed bake are exempt: their login cannot
-  // be in it yet, and CI regenerates the bake after each merge.
+  // be in it yet, and CI regenerates the bake after each merge. So are invited
+  // guests (contributor-identities.js): no contributor, and never an NPC that sleeps.
   const bakedLogins = new Set([
     ...live.jumbotronData.contributors.map((c) => c.login),
     ...Object.values(live.jumbotronData.leaderboards).flat().map((c) => c.login),
@@ -4558,7 +4564,7 @@ const contributorActivityChecks = async () => {
     ...live.jumbotronData.recent.map((c) => c.login)
   ].map((login) => login.toLowerCase()));
   const unjoined = live.characters.all()
-    .filter((c) => c.joined * 1e3 <= generatedAt && !bakedLogins.has((c.github || c.handle).toLowerCase()))
+    .filter((c) => c.joined * 1e3 <= generatedAt && !bakedLogins.has((c.github || c.handle).toLowerCase()) && !live.contributorIdentities.invited(c.github || c.handle))
     .map((c) => ({ handle: c.handle, joinKey: (c.github || c.handle).toLowerCase() }));
   record("characters: every join key (github || handle) matches a login in the baked Oogatron snapshot, so no Ooga sleeps forever on a mismatch", unjoined.length === 0,
     unjoined.length ? `fix the handle, add github: "<login>" to the character file, or regenerate src/js/jumbotron-data.js: ${JSON.stringify(unjoined)}` : "");
@@ -5214,7 +5220,7 @@ const characterChecks = async () => {
   });
   const unique = new Set(all.map((c) => c.handle.toLowerCase())).size === all.length;
   const ordered = all.every((c, i) => !i || all[i - 1].joined <= c.joined);
-  record("characters: every src/characters file registers one handle, builds a whole Ooga and uses only known hooks", rows.length === CAST && CAST === BL.contributors.roster.length && unique && ordered && rows.every((r) => r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette), JSON.stringify(rows.filter((r) => !(r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette))));
+  record("characters: every src/characters file registers one handle, builds a whole Ooga and uses only known hooks", rows.length === CHARACTER_FILES.length && CAST === BL.contributors.roster.length && unique && ordered && rows.every((r) => r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette), JSON.stringify(rows.filter((r) => !(r.joined && r.built && r.parts && r.hooks && r.tint && r.voice && r.display && r.palette))));
   Object.assign(BL, { pilot: { WALK: { speed: 2.8, gravity: 9.8 } }, crew: { JUMP_SPEED: 4 } });
   for (const name of ["convex", "agent"]) runGame(await readFile(join(root, `src/js/${name}.js`), "utf8"), context);
   // A gorilla is drawn as the new clanker body (clanker-body.js); the old rig's voxel parts, coat and suits only drive it

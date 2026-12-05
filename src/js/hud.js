@@ -467,8 +467,9 @@
       for (const c of BL.net.state.clouds) if (c.character === name) return true;
       return false;
     };
+    // An invited guest's avatar (contributors.js `addInvited`) is no contributor's, so it is left off the list.
     const rosterPanel = BL.rosterPanel.create(el.rosterPanel, {
-      roster, stamp: stampOf, login: (contributor) => loginOf(contributor), joinedAt: (contributor) => joinedAt(contributor, BL.characters.get(contributor.name)),
+      roster: roster.filter((contributor) => !contributor.invited), stamp: stampOf, login: (contributor) => loginOf(contributor), joinedAt: (contributor) => joinedAt(contributor, BL.characters.get(contributor.name)),
       stateFor: (contributor) => BL.contributors.contributionStateFor(contributor), ageLabel: (contributor) => BL.contributors.contributionAgeLabel(contributor),
       stats: () => liveStats || BL.jumbotronData, face: faceOf,
       // A scene's local driver needs a signed-in account; remote drivers and the room's signed-in identities remain

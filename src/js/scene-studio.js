@@ -1268,9 +1268,10 @@
     const valid = /^[A-Za-z0-9-]{1,39}$/.test(asked);
     const find = (name) => contributors.roster.find((c) => c.name.toLowerCase() === name.toLowerCase());
     if (valid && !find(asked)) {
-      // No file yet: the Ooga this login gets by default, in the build asked for.
+      // No file yet: the Ooga this login gets by default, in the build asked for. An invited guest's file is shown as
+      // their own avatar.
       if (!BL.characters.get(asked)) BL.characters.add({ handle: asked, joined: Math.floor(Date.now() / 1000), lastCommit: Math.floor(Date.now() / 1000), temporary: true, studio: true, look: params.get("build") === "slim" ? { build: "slim" } : {} });
-      contributors.addLocal(asked);
+      contributors.addInvited(asked) || contributors.addLocal(asked);
     }
     entry = valid && find(asked) || contributors.roster[0];
     state.name = asked = entry.name;

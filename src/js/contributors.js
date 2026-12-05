@@ -13,8 +13,10 @@
   const ENTROPY = "oogaboogax/entropylab", MAX_REPOS = 64;
   const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
   // Historical EntropyLab activity; a backend can refresh it with applyActivity.
-  // One entry per file in src/characters/, in join order.
-  const characters = BL.characters.all();
+  // One entry per file in src/characters/, in join order, but for invited guests (contributor-identities.js), whose
+  // Ooga is no contributor's: it joins only as its owner's own avatar (`addInvited`).
+  const invited = (c) => BL.contributorIdentities.invited(c.github || c.handle);
+  const characters = BL.characters.all().filter((c) => !invited(c));
   // `look.maintainer` marks someone who keeps every project on the island: until
   // the backend reports their commits they are busy in all of them, whatever the
   // clock says (explicit debug roster modes take precedence). Delete the flag once
@@ -56,6 +58,22 @@
     roster.push(entry);
     if (solo && character === name.toLowerCase()) activeRoster.push(entry);
     byName.set(name.toLowerCase(), entry);
+    return entry;
+  };
+  // An invited guest's own Ooga, once its owner signs in or this browser remembers their login: their bundled custom
+  // character as a local avatar (crew.js `avatar`: in the world only while driven, no NPC copy, bed or work), kept out
+  // of shared NPC frames and the Contributing Oogas list. Null for anyone not invited.
+  const addInvited = (handle) => {
+    const c = typeof handle === "string" && BL.characters.get(handle);
+    if (!c || !invited(c)) return null;
+    const existing = byName.get(c.handle.toLowerCase());
+    if (existing) return existing.invited ? existing : null;
+    const entry = { name: c.handle, display: c.display || c.handle, lastCommitAt: 0, lastContributionAt: 0, activity: new Map(),
+      maintainer: false, temporary: true, local: true, invited: true };
+    roster.push(entry);
+    if (solo && character === c.handle.toLowerCase()) activeRoster.push(entry);
+    byName.set(c.handle.toLowerCase(), entry);
+    if (c.github) byName.set(c.github.toLowerCase(), entry);
     return entry;
   };
   const listeners = new Set(), snapshotRepos = new Set();
@@ -229,5 +247,5 @@
   // The look an Ooga is built from (characters.js `traitsFor`, which Ooga Chat's 3D view shares), named here as the
   // roster names it.
   const traitsFor = (name) => BL.characters.traitsFor(name, byName.get(name.toLowerCase())?.display);
-  BL.contributors = { roster, activeRoster, solo, debugState, debugRoster, addTemporary, addLocal, stateFor, ageLabel, contributionStateFor, contributionAgeLabel, traitsFor, voiceFor, hasRecentActivity, applyActivity, applySnapshot, subscribe, seedDebugActivity };
+  BL.contributors = { roster, activeRoster, solo, debugState, debugRoster, addTemporary, addLocal, addInvited, stateFor, ageLabel, contributionStateFor, contributionAgeLabel, traitsFor, voiceFor, hasRecentActivity, applyActivity, applySnapshot, subscribe, seedDebugActivity };
 })();

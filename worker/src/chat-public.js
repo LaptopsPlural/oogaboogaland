@@ -6,10 +6,13 @@
 // account, voice or position.
 
 import { BridgeRefusal } from "./chat-bridge-protocol.js";
+import "../../src/js/contributor-identities.js";
 
 const CAST_MAX = 4096;
 
-export const castRows = (cast) => cast.slice(0, CAST_MAX).map((row) => ({
+// An invited guest (contributor-identities.js) has an Ooga but is no contributor, so the panel leaves them out.
+export const castRows = (cast) => cast.filter((row) => !globalThis.BL.contributorIdentities.invited(row.github_login || row.handle))
+  .slice(0, CAST_MAX).map((row) => ({
   handle: row.handle,
   github: row.github_login || row.handle,
   display: typeof row.display === "string" && row.display ? row.display : null,

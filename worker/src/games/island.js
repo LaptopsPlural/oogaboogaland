@@ -71,8 +71,11 @@ export const readPile = async (donations, origin) => {
 export const bananasAt = (pile, at) => Math.max(0, pile.bananas - pile.eatPerHour * Math.max(0, at - pile.at) / HOUR_MS);
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
-/** The cast as the island world runs it, from the Worker's cast rows: join order, each with its owner's login. */
+/** The cast as the island world runs it, from the Worker's cast rows: join order, each with its owner's login. An
+ * invited guest's Ooga (contributor-identities.js) is no NPC, in the world only while its owner drives it, so it is left
+ * out, as the page leaves it out of its crew. */
 export const castFrom = (rows) => rows
+  .filter((row) => !IDENTITIES.invited(row.github_login || row.handle))
   .map((row) => ({ name: row.handle, login: String(row.github_login || row.handle).toLowerCase(), joined: Date.parse(row.joined_at),
     lastCommitAt: Date.parse(row.last_commit_at) || 0, maintainer: !!(row.look && row.look.maintainer), seen: 0,
     activity: new Map([[ENTROPY, Date.parse(row.last_commit_at) || 0]]) }))
