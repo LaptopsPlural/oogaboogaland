@@ -12902,9 +12902,12 @@ dialog.poker-rules > details.bj-rules { margin: 0 20px 14px; font-size: 13.5px; 
 body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visibility: hidden; }
 /* A phone's keyboard lifts the panel it types in. */
 #poker #blackjack-panel > .poker-seated-actions { translate: 0 calc(-1 * var(--bj-keyboard, 0px)); }
+/* On a short screen the bet's controls stand aside while a hand plays, so the visitor's own cards stay in sight. */
+@media (max-height: 700px) { #blackjack-panel:has([data-bj="bet"][hidden]) .poker-seated-size { display: none; } }
 /* On a phone on its side both panels are one column at the left, clear of the dealer's hands. */
 @media (max-height: 520px) and (min-width: 561px) {
   #poker #blackjack-panel { inset: auto auto max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); width: clamp(230px, 40vw, 330px); max-height: 80dvh; overflow: hidden auto; pointer-events: auto; border-radius: var(--ui-r); }
+  body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker #blackjack-panel { bottom: calc(53px + env(safe-area-inset-bottom)); max-height: calc(100dvh - 121px); }
   #poker #blackjack-panel > * { position: static; width: auto; max-height: none; overflow: visible; border-radius: 0; }
   /* The cards side by side over the moves, and only what the moment needs: nothing to scroll to before acting. */
   #blackjack-panel .poker-seated-own { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
@@ -13043,7 +13046,7 @@ body[data-poker-suits] .poker-seated-card[data-suit="♣"], body[data-poker-suit
 .poker-seated-mine .poker-seated-turn, .poker-seated-mine .poker-seated-turn:empty { display: block; min-height: 1.3em; margin: 0; font-size: 14px; line-height: 1.3; }
 body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated > :is(.poker-seated-own, .poker-seated-actions) { --own-foot: calc(53px + var(--safe-bottom, 0px)); bottom: var(--own-foot); }
 /* Seated in 3D, a sheet open at the right stops 12px above the betting panel under it (`--poker-actions-h`, kept by poker-seated.js). */
-body[data-poker-seated-3d] .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - var(--poker-actions-h, 230px) - 24px - var(--safe-bottom, 0px)); }
+body:is([data-poker-seated-3d], :has(#blackjack-panel:not([hidden]))) .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - var(--poker-actions-h, 230px) - 24px - var(--safe-bottom, 0px)); }
 /* Watching a table from the floor, the left panel is the players and the board alone, under the table's name; folded, that
    line over the street and pot. On a touch screen it hangs under the banner, clear of the sticks. */
 .poker-seated:not([data-watch]) :is(.poker-watch-head, .poker-watch-sit) { display: none; }
@@ -13072,8 +13075,8 @@ body[data-poker-seated-3d] .sheet[data-dock="right"] { max-height: calc(100% - 7
   .poker-seated:has(> .poker-seated-actions:not([hidden])) .poker-players-wgrip { bottom: calc(-1 * var(--poker-actions-h, 212px)); z-index: 1; width: 10px; }
   body:not([data-poker-seated-table]) #poker .poker-seated:has(> .poker-seated-own) > .poker-seated-actions { border-top-left-radius: 0; border-top-right-radius: 0; border-top-color: #ffffff12; }
   body:has(.sheet[data-dock="bottom"]:not([hidden])) #poker .poker-seated:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { --own-foot: calc(53px + var(--poker-actions-h, 212px) + var(--safe-bottom, 0px)); }
-  body[data-poker-seated-3d] .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - 12px - var(--safe-bottom, 0px)); }
-  body[data-poker-seated-3d] .sheet[data-dock="right"][data-sized="true"] { max-height: none; }
+  body:is([data-poker-seated-3d], :has(#blackjack-panel:not([hidden]))) .sheet[data-dock="right"] { max-height: calc(100% - 72px - var(--safe-top) - 12px - var(--safe-bottom, 0px)); }
+  body:is([data-poker-seated-3d], :has(#blackjack-panel:not([hidden]))) .sheet[data-dock="right"][data-sized="true"] { max-height: none; }
   .poker-players-list { max-height: max(46px, calc(28px * var(--rk) * 7 / 5 + 8px), var(--poker-rail-h, min(450px, calc(100dvh - 272px - var(--poker-actions-h, 212px) - var(--safe-top, 0px) - var(--safe-bottom, 0px))))); }
 }
 @media (max-width: 560px) {

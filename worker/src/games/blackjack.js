@@ -91,7 +91,7 @@ const create = (now, env, name) => {
     const occupant = game.state.seats[m.seat];
     if (occupant && (!occupant.bot || !game.leave(m.seat))) return;
     if (occupant) setup.bots--;
-    if (!game.join(m.seat, String(p.display || p.login).slice(0, 32), false, 0)) return;
+    if (!game.join(m.seat, String(p.display || p.login).slice(0, 32), false, 0, at)) return;
     const mine = { id: p.id, login: p.login, seat: m.seat, token: crypto.randomUUID(), sid: crypto.randomUUID(), op: 1, done: 0, kept: 0, ends: [], rest: -1, afar: 0, given: -1, own: -1, full: 0, elsewhere: false, job: null, away: 0, leaving: false, big: false, tell: at + IDLE_MS };
     people.set(p.id, mine);
     if (!setup.host) Object.assign(setup, { host: p.id, awaiting: true, due: 0 });

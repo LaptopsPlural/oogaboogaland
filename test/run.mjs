@@ -40694,9 +40694,9 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
       const half = BL.pokerModels.CARD_L / 2;
       const gap = n => n.position.y - half * Math.abs(Math.sin(n.rotation.x)) - BL.blackjackFloor.FELT_Y;
       const state = BL.blackjackRules.create().snapshot();
-      floor.sync(state, true); floor.sync(state, false);
+      floor.sync(state, true); floor.sync({ ...state, shoe: { n: 1, left: 311 } }, false);
       let error = 0, split = 0, cut = 0, tilt = 0;
-      for (let i=0;i<Math.ceil(BL.pokerDeal.SH_TIME*120);i++) {
+      for (let i=0;i<Math.ceil(BL.blackjackRules.SHUFFLE_S*120);i++) {
         floor.dealer.update(1/120,false);
         if (left.visible && right.visible) {
           split++; tilt = Math.max(tilt,Math.abs(left.rotation.x));
@@ -40796,6 +40796,33 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
       seen.first.includes("hand 1 of 2") && seen.second.includes("hand 2 of 2") && seen.items.length===2 &&
       seen.items[0].includes("10 wagered, 10 returned") && seen.items[1].includes("20 wagered, 0 returned") &&
       seen.summary.includes("−20 chips"),JSON.stringify(seen));
+  }
+}, {
+  name: "blackjack panels and voice", why: "regression: the side panel went away at a blackjack table, and its voices were never heard from beside it", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const D=BL.scenes.poker.debug, table=D.poker.blackjack, R=BL.blackjackRules, game=R.create(), net=BL.net.state, transport=BL.gameNet, sheet=document.getElementById("sheet");
+      const panel=document.getElementById("blackjack-panel"), me=net.me, games=net.games, open=transport.open, fetch0=window.fetch, voice=BL.net.setPokerVoice, overhear=BL.voice.overhearTable;
+      const at=D.pilot.player.root.position, stood={x:at.x,z:at.z}, heard=[], out={}, tick=()=>{__ooga.advance(.2,1/30);return heard.at(-1);};
+      let receive; const link={state:"live",serverNow:()=>10000,send:()=>true,close(){}};
+      const friend={id:901,login:"cedar",display:"Cedar",voice:true,muted:false,zone:"emberden",poseZone:"emberden",body:null,x:0,y:0,z:0};
+      try {
+        window.fetch=(url,...args)=>String(url).startsWith("/api/games/blackjack") ? Promise.resolve(Response.json({venues:{}})) : fetch0(url,...args);
+        BL.net.setPokerVoice=(t,near=null)=>{heard.push([t,near,false]);}; BL.voice.overhearTable=(on,watched)=>{heard.at(-1)[2]=!!on;};
+        const t=BL.pokerModels.BLACKJACK[2]; at.x=t.x; at.z=t.z+4; out.beside=tick();
+        net.me={id:824,login:"guest"}; net.games=["blackjack"]; transport.open=(_,__,opts)=>{receive=opts.state;return link;};
+        game.join(3,"Guest",false,100); game.join(4,"Cedar",false,100);
+        const push=seat=>{const g=game.snapshot();g.seats[4].login="cedar";receive({s:{game:g,seat,rest:0,afar:0}});};
+        table.open(2); push(-1); out.watching=tick();
+        BL.net.remotes.set(901,friend); push(3); out.seated=tick(); out.sheet=!sheet.hidden;
+        const mark=panel.querySelector('[data-rail-voice="4"]'); out.mark=!mark.hidden;
+        mark.click(); out.muted=BL.voice.mutedLocally(901); if (out.muted) BL.voice.muteLocal(901,false);
+        table.close(); out.left=tick();
+        return out;
+      } finally {BL.net.remotes.delete(901);link.refused=true;table.close();BL.net.setPokerVoice=voice;BL.voice.overhearTable=overhear;transport.open=open;net.me=me;net.games=games;window.fetch=fetch0;at.x=stood.x;at.z=stood.z;}
+    })()`);
+    record("blackjack: the side panel stays up, and the table's voices are heard from beside it, watching and seated, each with its mark",
+      seen.sheet && seen.beside[0]===null && seen.beside[1]===10 && String(seen.watching)===",10,true" && String(seen.seated)==="10,,true" &&
+      seen.left[0]===null && seen.mark && seen.muted, JSON.stringify(seen));
   }
 }, {
   name: "blackjack friend seat preview", why: "regression: a directory refresh must invalidate a stale adjacent seat choice", run: async b => {
@@ -44278,25 +44305,27 @@ const pokerFloorChecks = (BL) => {
       record("blackjack: seven tables stand nine metres apart with seven chairs each and a clear waterfront approach", row);
       const dealer = blackjack[0].dealer, seats = Array(7).fill(null);
       seats[0] = { hands: [{cards:[2,3]}] }; seats[4] = { hands: [{cards:[7,8]}] };
-      const round = { round:1, phase:"players", dealer:[10,null], turn:0, seats };
+      const round = { round:1, phase:"players", dealer:[10,null], turn:0, seats, shoe:{n:1,left:305} };
       const tick = seconds => { for (let k=0;k<Math.ceil(seconds*120);k++) dealer.update(1/120,false); };
       dealer.sync({round:0,phase:"bets",dealer:[],turn:-1,seats:[]}, true);
-      dealer.sync({round:0,phase:"bets",dealer:[],turn:-1,seats:[],due:4000}, false);
-      tick(4);
+      dealer.sync({round:0,phase:"bets",dealer:[],turn:-1,seats:[],due:4000,shoe:{n:1,left:311}}, false);
+      tick(BL.blackjackRules.SHUFFLE_S+1);
       dealer.sync(round, false);
       const held = dealer.busy && !dealer.shown(0).length;
       tick(.72);
       const firstPass = dealer.shown(1).length === 1 && !dealer.shown(0).length;
-      tick(2);
-      const dealt = !dealer.busy && dealer.shown(1).join() === "2,3" && dealer.shown(9).join() === "7,8" &&
+      const head = blackjack[0].agent.parts.head, neutral = head.rotation.x;
+      tick(2.2);
+      const peeked = dealer.busy && head.rotation.x > neutral + .3 && dealer.shown(0)[1] === null;
+      tick(1.7);
+      const dealt = peeked && !dealer.busy && dealer.shown(1).join() === "2,3" && dealer.shown(9).join() === "7,8" &&
         dealer.shown(0)[0] === 10 && dealer.shown(0)[1] === null;
       dealer.sync({...round,phase:"dealer",turn:-1,dealer:[10,4]},false);
       const hidden = dealer.shown(0)[1] === null;
       tick(.6);
-      record("blackjack: two riffles and a cut precede alternating pitches, and the hole card turns over on the felt",
-        dealer.riffles === 2 && held && firstPass && dealt && hidden && dealer.shown(0)[1] === 4 && dealer.cards === 7);
+      record("blackjack: six riffles and a cut precede alternating pitches, the dealer looks at the hole card under a ten, and it turns over on the felt",
+        dealer.riffles === 6 && held && firstPass && dealt && hidden && dealer.shown(0)[1] === 4 && dealer.cards === 7);
       dealer.sync(round,true);
-      const head = blackjack[0].agent.parts.head, neutral = head.rotation.x;
       const hit = {...round, signal:{seq:9,seat:0,action:"hit"},
         seats:round.seats.map((p,j)=>j===0 ? {hands:[{cards:[2,3,5]}]} : p)};
       dealer.sync(hit,false); tick(.50); dealer.sync(hit,false);

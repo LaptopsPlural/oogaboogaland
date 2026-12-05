@@ -385,6 +385,14 @@ has sat longest; with nobody left it goes back to its defaults. Rules changed la
 dealt once everyone who can bet has, or when the time between hands is up. Someone who stands up mid-round and sits back
 down keeps their seat.
 
+Cards come from a shoe of six decks that carries over from hand to hand, its first card burned. Once the cut card (1.25 to
+1.75 decks from the back) is out, the hand is finished and a new shoe shuffled; betting stays open meanwhile, but nothing is
+dealt until the dealer's shuffle has played. Pages hear only the shoe's number, how many cards it holds and whether its cut
+card is out. A shoe played to its last card finishes the hand from the cards already played.
+
+Voice works as at the poker tables: the room numbers the blackjack tables after them (8 to 14), so a seated player hears
+their table and whoever stands near it, and someone beside or watching a table hears its players.
+
 A player socket at `/game/blackjack/<venue>` receives the public cards, its own seat and balance,
 and the other players’ display names and logins. A separate random token identifies each sitting.
 An adjacent-seat request carries the neighbour’s token so the host can recheck the choice before buying in.

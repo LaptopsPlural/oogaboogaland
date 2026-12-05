@@ -169,10 +169,24 @@
       const li = document.createElement("li"); li.className = "poker-players-row"; li.hidden = true;
       li.innerHTML = '<span class="poker-players-pos"></span><span class="poker-players-pfp" aria-hidden="true"><canvas class="poker-players-face" width="96" height="96"></canvas></span><span class="poker-players-who"><b></b><small></small></span><span class="poker-players-cards"></span><span class="poker-players-chips"><b></b><small></small></span>';
       li.firstChild.textContent = String(j+1);
-      return { li, face: li.querySelector("canvas"), name: li.querySelector(".poker-players-who b"), note: li.querySelector(".poker-players-who small"), cards: li.querySelector(".poker-players-cards"),
+      return { li, who: li.querySelector(".poker-players-who"), face: li.querySelector("canvas"), name: li.querySelector(".poker-players-who b"), note: li.querySelector(".poker-players-who small"), cards: li.querySelector(".poker-players-cards"),
         stack: li.querySelector(".poker-players-chips b"), bet: li.querySelector(".poker-players-chips small"), key: "" };
     });
     panel.querySelector("[data-bj-rows]").replaceChildren(...playerRows.map(q => q.li));
+    // Who is in voice at the table, as at a poker table. Whose own Ooga sits at seat j: their id in the room, 0 the visitor, -1 nobody's.
+    const personAt = j => {
+      if (j === mine) return 0;
+      const login = link && live?.game.seats[j]?.login;
+      if (login) for (const rec of BL.net.remotes.values()) if (rec.login === login) return rec.id;
+      return -1;
+    };
+    const marks = BL.pokerSeated.voiceMarks(playerRows, personAt, () => table >= 0);
+    let listening = 0;
+    const people = i => {
+      const seats = (i === table && link ? live?.game : i === railAt && railView || summaries[i])?.seats;
+      if (seats) for (let j = 0; j < seats.length; j++) if (seats[j] && !seats[j].bot) return true;
+      return false;
+    };
     // The players' list folded to the visitor's own row, as it opens on a phone.
     const fold = on => { panel.querySelector(".poker-players").toggleAttribute("data-closed", on); panel.querySelector('[data-bj="fold"]').setAttribute("aria-expanded", String(!on)); };
     const recap = panel.querySelector(".bj-recap");
@@ -290,9 +304,9 @@
       pick.hidden = !ready || !s || mine >= 0;
       text(panel.querySelector('[data-bj="leave"]'), p ? "Stand up" : "Walk away");
       if (!ready || !s) { text(status, "Connecting"); text(note, link?.refused ? "Connection closed: " + link.refused : "Reaching the live table…"); return; }
-      text(panel.querySelector("[data-bj-count]"), s.seats.filter(Boolean).length + " seated");
+      text(panel.querySelector("[data-bj-count]"), s.seats.filter(Boolean).length + " seated" + (listening ? " · " + listening + " listening" : ""));
       s.seats.forEach((seat, j) => { if (seatButtons[j].disabled !== !!seat) seatButtons[j].disabled = !!seat; });
-      paintRows(s, dealer);
+      paintRows(s, dealer); marks.paint();
       showBoard(boards.house, dealer.shown(0), "Dealer", false, s.phase === "result");
       const split = p?.hands.length === 2;
       boards.own.el.hidden = !p; boards.split.el.hidden = !split;
@@ -304,8 +318,9 @@
         s.phase === "dealer" ? "Dealer plays" : s.phase === "result" ? "Round over" : s.turn === mine ? "Your turn" : (s.seats[s.turn]?.name || "Ooga") + " plays");
       text(note, live?.leaving ? "You leave when this round ends." : set?.awaiting ? set.host ? "" : "The host is choosing the table's rules." :
         short ? bring > 0 ? "Top up to bet: the minimum here is " + say(s.rules.min) + "." : live?.afar > 0 ? say(live.afar) + " of your chips are at another table. Stand up there, then top up." : "You have no chips left to bet." :
-        !p ? "Choose a seat to play." : s.phase === "bets" ? "Bets " + say(s.rules.min) + " to " + say(s.rules.max) + ", in even amounts" :
-        s.turn === mine && !dealer.busy ? (split ? "Playing hand " + (s.part+1) + " of 2" : s.actions.includes("double") ? "Doubling adds " + say(p.hands[s.part].bet) : "") : "");
+        !p ? "Choose a seat to play." : s.phase === "bets" ? (dealer.shuffling ? "Shuffling a new shoe · bets " : "Bets ") + say(s.rules.min) + " to " + say(s.rules.max) + ", in even amounts" :
+        s.turn === mine && !dealer.busy ? (split ? "Playing hand " + (s.part+1) + " of 2" : s.actions.includes("double") ? "Doubling adds " + say(p.hands[s.part].bet) : "") :
+        s.shoe?.last ? "The cut card is out: the dealer shuffles after this hand." : "");
     };
     const pose = () => {
       if (mine < 0 || table < 0) return false;
@@ -383,7 +398,7 @@
       if (pilot.player !== avatar) { pilot.possess(avatar); if (pilot.player !== avatar) return; pilot.setActive(false); }
       if (link) { checkingSeat = send({ t: "sit", seat: j, ...check }); return; }
       resetDemo(table); if (rules[table].state.seats[j]?.bot) rules[table].leave(j);
-      if (!rules[table].join(j, avatar.traits.name, false, 0)) { hud.toast("That chair is occupied."); return; }
+      if (!rules[table].join(j, avatar.traits.name, false, 0, clock)) { hud.toast("That chair is occupied."); return; }
       // The visitor hosts: chips come to the table once they have chosen its rules.
       practice = { awaiting: true, waiting: false, bots: 2 }; practiceRest = saved();
       mine = j; pose(); sync(table);
@@ -411,14 +426,15 @@
       if (i === table) { if (mine >= 0 && !link) save(practiceRest + views[i].seats[mine].stack); paint(); }
     };
     const open = (i, chair=-1, check=null) => {
-      if (table >= 0 || !allowed() || !places[i]) return false;
+      if (table >= 0) { if (i !== table) hud.toast("Leave your blackjack table first."); return false; }
+      if (!allowed() || !places[i]) return false;
       if (!BL.net.state.me && !secure && !(offered() && chair < 0)) { hud.toast("Secure shuffling is unavailable in this browser."); return false; }
       if (BL.net.state.me && !BL.gameNet.offers("blackjack")) { hud.toast("Live blackjack is unavailable on this server."); return false; }
       fold(portraitTray.matches); recap.hidden = true; chosen = false; recap.open = false; settled = null; displayedRound = -1;
       stopRail(); notifiedRound = notifiedPart = -1; table = i; request = chair; seatCheck = check; checkingSeat = false; glance = glanceYaw = glancePitch = 0; account = presence(); mode = BL.pokerSeated.savedView(); yaw = pitch = 0;
       const token = ++epoch;
-      prompt.hidden = true; nearby = -1; panel.hidden = false; hud.tooltip.hide(); hud.setPanelsHidden(true);
-      pilot.controls.reset(); pilot.setActive(false); BL.net.setPokerVoice(BL.pokerRules.TABLES+i); seatedAudio(true);
+      prompt.hidden = true; nearby = -1; panel.hidden = false; hud.tooltip.hide();
+      pilot.controls.reset(); pilot.setActive(false); seatedAudio(true);
       if (account || offered() && summaries[i] && chair < 0) {
         link = BL.gameNet.open("blackjack", "blackjack-" + (i+1), { keep: () => mine >= 0, state: m => {
           if (dead || !m.s?.game) return;
@@ -482,7 +498,7 @@
       }
       const wasLive = !!link; pendingWin = null; glance = glanceYaw = glancePitch = 0; checkingSeat = false;
       link = live = null; busy = false; table = mine = request = -1; faces.clear(); for (const row of playerRows) row.key = ""; closing = false; lastLink = "";
-      panel.hidden = true; hud.setPanelsHidden(false); BL.net.setPokerVoice(null); seatedAudio(false);
+      panel.hidden = true; seatedAudio(false);
       pilot.controls.reset(); pilot.setActive(true); if (!wasLive && j >= 0) resetDemo(i); else sync(i, wasLive); balanceChanged();
     };
     const command = a => {
@@ -527,6 +543,8 @@
         else if (d.bjView) { glance = glanceYaw = glancePitch = 0; mode = d.bjView; BL.pokerSeated.saveView(mode); showOptions(); paint(); }
         return;
       }
+      const voice = e.target.closest("[data-rail-voice]");
+      if (voice) { marks.press(voice); return; }
       const b = e.target.closest("[data-bj]"); if (!b || b.disabled) return;
       const a = b.dataset.bj, i = Number(b.dataset.index);
       if (a === "options") { showOptions(); optionsDialog.showModal(); return; }
@@ -594,7 +612,8 @@
         if (t.state.version !== revisions[i]) sync(i);
       }
       if (table >= 0) {
-        const s = current();
+        const s = current(), heard = link && mine >= 0 ? BL.net.state.tableListeners : 0;
+        if (heard !== listening) { listening = heard; paint(); }
         const dealer = models[table].dealer;
         if (mine >= 0 && s?.turn === mine && s.phase === "players" && !dealer.busy && dealer.invited(s) &&
             (!link || link.state === "live" && !live.pending && !live.leaving) &&
@@ -655,7 +674,7 @@
       if (railAt >= 0 && railView) models[railAt].sync(railView, true);
     };
     return { open, close, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
-      get rest() { return link ? live?.rest ?? -1 : practiceRest; }, get afar() { return live?.afar || 0; }, get given() { return live?.given ?? -1; }, get active() { return table >= 0; }, get seat() { return mine; }, get nearby() { return nearby; },
+      get rest() { return link ? live?.rest ?? -1 : practiceRest; }, get afar() { return live?.afar || 0; }, get given() { return live?.given ?? -1; }, get active() { return table >= 0; }, get table() { return table; }, get seat() { return mine; }, people, get nearby() { return nearby; },
       accountChanged() { if (table >= 0 && account !== presence()) close(); if (directoryAccount !== presence()) {
         stopRail(); directoryAccount = presence(); lobby.length = 0; summaries.length = 0; lastPoll = 0;
         for (let i=0;i<R.TABLES;i++) directoryAt(i);
@@ -665,7 +684,7 @@
         yaw -= dx*.004;
         pitch = BL.math.clamp(pitch + (mine >= 0 && mode === "first" ? -dy : dy)*.004, -.65, .65);
       },
-      dispose() { stopRail(); close(); dead = true; for (const old of departures.values()) old.close(); departures.clear(); directory.dispose(); endEdit(); slider.removeEventListener("input",slideAmount); typed.removeEventListener("keydown",submitAmount);
+      dispose() { stopRail(); close(); marks.dispose(); dead = true; for (const old of departures.values()) old.close(); departures.clear(); directory.dispose(); endEdit(); slider.removeEventListener("input",slideAmount); typed.removeEventListener("keydown",submitAmount);
         typed.removeEventListener("focus",focusAmount); typed.removeEventListener("blur",blurAmount); prompt.hidden = panel.hidden = true; for (const el of [panel,prompt,rulesDialog,optionsDialog]) el.removeEventListener("click", click); rulesDialog.removeEventListener("cancel", cancelRules); measure?.disconnect(); } };
   };
   BL.blackjackTable = { create, nearChair };

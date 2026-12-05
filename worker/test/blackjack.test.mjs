@@ -282,3 +282,39 @@ test("chips that come home from another table can be drawn at a seat that had no
   host.message(fir, { t: "refill" }, 3); for (const j of host.jobs()) host.ran(j, bank.run(j, 4), 4);
   assert.deepEqual([s().game.seats[3].stack, s().afar], [1000, 0]);
 });
+
+test("a shoe of six decks is dealt hand after hand and shuffled only once its cut card is out", () => {
+  const game = R.create(); let now = 1000, shoes = 1, hands = 0;
+  game.join(0, "Ooga", false, 1e6, now); game.setBots(5, i => "Ooga " + i);
+  assert.ok(game.state.ready - now > R.SHUFFLE_S * 1000);
+  game.bet(0, 10, now); game.botsBet(now);
+  assert.ok(game.state.due >= game.state.ready, "nothing is dealt before the shuffle is done");
+  for (let last = game.snapshot().shoe.left; hands < 60; hands++) {
+    game.step(now = game.state.due);
+    while (game.state.phase !== "bets") { const s = game.snapshot(); if (s.turn === 0) game.act(0, "stand", now); else game.step(now = s.due); }
+    const s = game.snapshot();
+    if (s.shoe.n === shoes) {
+      assert.ok(s.shoe.left < last && s.shoe.left > game.state.cut, "the shoe carries over");
+    } else {
+      assert.equal(s.shoe.n, ++shoes); assert.ok(last - s.shoe.left < 0); assert.equal(s.shoe.left, R.SHOE - 1);
+    }
+    last = s.shoe.left;
+    game.bet(0, 10, now); game.botsBet(now);
+  }
+  assert.ok(shoes > 3 && shoes < 12, shoes + " shoes in 60 hands");
+});
+
+test("a shoe played to its last card finishes the round from the cards already played", () => {
+  const game = R.create(); game.join(0, "Ooga", false, 1000); game.bet(0, 10, 1);
+  const record = game.dump(); record.deck = [six, seven, ten, ten, six, seven].reverse(); game.restore(record);
+  game.step(game.state.due);
+  assert.ok(game.act(0, "hit", 5000)); if (game.state.phase === "players") game.act(0, "hit", 6000);
+  finish(game);
+  const on = [...game.state.dealer, ...game.state.seats[0].hands[0].cards], all = [...on, ...game.state.deck];
+  for (let c = 0; c < 52; c++) assert.ok(all.filter(x => x === c).length <= 6);
+});
+
+test("the first decision waits for the dealer to look under an ace or a ten", () => {
+  const due = up => deal([nine, up, ten, six]).state.due;
+  assert.equal(due(ten) - due(nine), R.PEEK_S * 1000); assert.equal(due(ace), due(ten));
+});

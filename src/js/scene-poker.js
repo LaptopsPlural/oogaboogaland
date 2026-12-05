@@ -1326,25 +1326,27 @@
   // them, kept until HEAR_KEEP further off or another is that much nearer.
   const HEAR_M = 8, HEAR_KEEP = 1;
   let heardTable = -1;
+  // Whether anyone's own Ooga plays live at table i, counted as voice counts them: the poker tables, then the blackjack ones.
+  const peopleAt = i => i < TABLE_N ? !!session.live?.serverDeals && humanAt[i] === 1 : !!blackjack?.people(i - TABLE_N);
   const tableVoice = () => {
-    if (blackjack?.active) return;
-    if (seated) {
-      heardTable = -1; BL.net.setPokerVoice(selected);
-      BL.voice.overhearTable(!!session.live?.serverDeals && humanAt[selected] === 1); seatedUi.setListening(session.live ? BL.net.state.tableListeners : 0);
+    const at = blackjack?.active ? TABLE_N + blackjack.table : selected;
+    if (seated || blackjack?.seat >= 0) {
+      heardTable = -1; BL.net.setPokerVoice(at);
+      BL.voice.overhearTable(peopleAt(at)); if (seated) seatedUi.setListening(session.live ? BL.net.state.tableListeners : 0);
       return;
     }
-    const on = watching || panel.focused;
-    let best = on ? selected : -1, bestD = HEAR_M;
+    const followed = watching || !!blackjack?.active, on = followed || panel.focused;
+    let best = on ? at : -1, bestD = HEAR_M;
     if (!on && avatar && !exterior && !leaving && salon < 0 && !liftRide && !outdoors() && Math.abs(avatar.root.position.y - avatar.baseY) < 1) {
-      const p = avatar.root.position, T = BL.pokerModels.TABLES;
-      for (let i = 0; i < TABLE_N; i++) {
-        const d = Math.hypot(T[i].x - p.x, T[i].z - p.z) - (i === heardTable ? HEAR_KEEP : 0);
+      const p = avatar.root.position, T = BL.pokerModels.TABLES, W = BL.pokerModels.BLACKJACK;
+      for (let i = 0; i < TABLE_N + W.length; i++) {
+        const t = i < TABLE_N ? T[i] : W[i - TABLE_N], d = Math.hypot(t.x - p.x, t.z - p.z) - (i === heardTable ? HEAR_KEEP : 0);
         if (d < bestD) { best = i; bestD = d; }
       }
     }
     heardTable = best;
     BL.net.setPokerVoice(null, best < 0 ? null : best);
-    BL.voice.overhearTable(best >= 0 && !!session.live?.serverDeals && humanAt[best] === 1, watching);
+    BL.voice.overhearTable(best >= 0 && peopleAt(best), followed);
   };
   // The table played for real this frame (`playedTable`), or -1: the floor's tables cost little to play, but every
   // hand event a table syncs (its dealer, chips and figures) is a stall on a slow computer, so only one plays at a time.
@@ -2102,7 +2104,7 @@
     return staged[i];
   };
   // The table panel (2D) keeps the sheet out of the way while a hand plays; seated in 3D it stays, as it was left.
-  const hidePanels = () => hud.setPanelsHidden(blackjack?.active || seatTable >= 0 && session.tables[seatTable].playing && !in3d());
+  const hidePanels = () => hud.setPanelsHidden(seatTable >= 0 && session.tables[seatTable].playing && !in3d());
   // The visitor's chips, all of them, in the banner beside their Ooga: their seat's as the table shows it (a hand's pot only
   // once the dealer has given it) and the rest of their total, the server's for a signed-in player.
   // Chips at another table (another tab or device) are as last counted, and said to be.
@@ -2316,7 +2318,8 @@
     finally { if (visitId === visit) { pendingLive = null; connecting = false; if (panel) { panel.setConnecting(false); updatePanel(); } } }
   };
   const action = (name, value, expectedVersion) => {
-    if(liftRide || blackjack?.active)return;
+    if (blackjack?.active) { if (name === "den-sit" || name === "watch") hud.toast("Leave the blackjack table first."); return; }
+    if(liftRide)return;
     if (name === "watch-close") { watch(-1); return; }
     if (salon >= 0) { hud.toast("Return to the gaming floor to use a table."); return; }
     if (name === "redraw") { updatePanel(); return; }

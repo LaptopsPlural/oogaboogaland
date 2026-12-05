@@ -49,19 +49,49 @@
     }
     return S.createNode({ geometry: M.merge(...parts), position: { x, y, z } });
   };
+  // The dealer's float: a recess cut into the felt, a rounded row a colour, the chips lying in it on their edges, each row as
+  // long as the bank holds of it: 5s at the right, up to 1,000s. `x`, `z` its middle.
+  const FLOAT = { x: -1.16, z: -.43, deep: .42, rows: [12, 8, 10, 5, 3] };
+  const floatPitch = () => 2 * BL.pokerModels.CHIP_R + .03, floatWide = () => FLOAT.rows.length * floatPitch();
+  const floatX = d => floatWide() / 2 - (d + .5) * floatPitch();
+  // What is left of the convex `poly` (of [x, z]) where `axis` times `sign` is at least `at` times it.
+  const keepSide = (poly, axis, sign, at) => poly.flatMap((p, i) => {
+    const q = poly[(i + 1) % poly.length], a = (p[axis] - at) * sign, b = (q[axis] - at) * sign, out = a >= 0 ? [p] : [];
+    if (a * b < 0) { const c = p.map((v, k) => v + (q[k] - v) * a / (a - b)); c[axis] = at; out.push(c); }
+    return out;
+  });
+  const floatTray = lite => {
+    const R = BL.pokerModels.CHIP_R + .005, wide = floatWide(), half = FLOAT.deep / 2, n = lite ? 6 : 12, shape = M.geometry(), parts = [shape];
+    const DARK = BL.math.hexToRgb("#22282c"), RIM = "#c9986b", box = (w, d, x, z) => parts.push(M.box({ w, h: .012, d, color: RIM, offset: { x, y: .001, z } }));
+    for (let d = 0; d < FLOAT.rows.length; d++) {
+      const x = floatX(d), ends = [-half, half].map(z => Array.from({ length: n + 1 }, (_, i) => M.pushVert(shape, x + R * Math.cos(Math.PI * (1 + i / n)), R * Math.sin(Math.PI * (1 + i / n)), z)));
+      for (let i = 0; i < n; i++) M.face(shape, [ends[0][i], ends[1][i], ends[1][i+1], ends[0][i+1]], DARK);
+      for (let i = 1; i < n; i++) { M.face(shape, [ends[0][0], ends[0][i], ends[0][i+1]], DARK); M.face(shape, [ends[1][0], ends[1][i+1], ends[1][i]], DARK); }
+      if (d) box(floatPitch() - 2 * R + .002, FLOAT.deep, x + floatPitch() / 2, 0);
+    }
+    for (const k of [-1, 1]) { box(.03, FLOAT.deep + .04, k * (wide / 2 + .004), 0); box(wide, .02, 0, k * (half + .01)); }
+    return M.merge(...parts);
+  };
   const top = lite => {
     const parts = [], shape = M.geometry(), segments = lite ? 18 : 36;
     const wood = BL.math.hexToRgb("#583b30"), green = BL.math.hexToRgb("#215b52"), leather = BL.math.hexToRgb("#402429");
     const bands = [[0, .53], [0, .75], [0, .85], [.085, .89], [.16, FELT_Y]];
-    const centre = M.pushVert(shape, 0, FELT_Y, BACK), rows = [];
+    const rows = [], felt = [];
     for (let i = 0; i <= segments; i++) {
       const a = Math.PI * (i / segments - .5);
+      felt.push([(A - .16) * Math.sin(a), BACK + (B - .16) * Math.cos(a)]);
       rows.push(bands.map(([inset, y]) => M.pushVert(shape, (A - inset) * Math.sin(a), y, BACK + (B - inset) * Math.cos(a))));
     }
     for (let i = 1; i <= segments; i++) {
       const l = rows[i-1], r = rows[i];
       for (let j = 0; j < bands.length - 1; j++) M.face(shape, [l[j], r[j], r[j+1], l[j+1]], j < 2 ? wood : leather);
-      M.face(shape, [centre, l[4], r[4]], green);
+    }
+    // The felt in four pieces round the float's recess.
+    const x0 = FLOAT.x - floatWide() / 2, x1 = FLOAT.x + floatWide() / 2, z0 = FLOAT.z - FLOAT.deep / 2, z1 = FLOAT.z + FLOAT.deep / 2;
+    const middle = keepSide(keepSide(felt, 0, 1, x0), 0, -1, x1);
+    for (const poly of [keepSide(felt, 0, -1, x0), keepSide(felt, 0, 1, x1), keepSide(middle, 1, 1, z1), keepSide(middle, 1, -1, z0)]) {
+      const v = poly.map(([x, z]) => M.pushVert(shape, x, FELT_Y, z));
+      for (let i = 2; i < v.length; i++) M.face(shape, [v[0], v[i-1], v[i]], green);
     }
     parts.push(shape, M.box({ w: 2*A, h: .26, d: .09, color: "#684738", offset: { x: 0, y: .66, z: BACK } }));
     for (const p of seats) parts.push(M.moved(M.ring({ r: .18, thickness: .009, y: .795, color: "#dcc98a", segments: lite ? 12 : 24 }), p.betX, 0, p.betZ));
@@ -74,13 +104,15 @@
   const build = (places, kit, lite) => {
     const PM = BL.pokerModels, felt = top(lite), chips = BL.pokerChips;
     const chipsByDetail = chips.geometry();
+    const tray = floatTray(lite);
     const racks = new Map();
     const rackMesh = colours => {
       if (racks.has(colours)) return racks.get(colours);
       const parts = [];
-      for (let d = 0; d < 5; d++) for (let k = 0; k < 4; k++) {
-        parts.push(M.moved(M.merge(colours[d]), -d * (2 * PM.CHIP_R + .012), k * chips.STEP, 0));
-      }
+      FLOAT.rows.forEach((n, d) => {
+        const row = M.turnedX(M.merge(...Array.from({ length: n }, (_, k) => M.moved(M.merge(colours[d + 1]), 0, k * chips.STEP, 0))), Math.PI / 2);
+        parts.push(M.moved(row, floatX(d), 0, -FLOAT.deep / 2));
+      });
       const geometry = M.merge(...parts); geometry.castShadow = false;
       const mesh = BL.pokerMarble.staticMesh(geometry);
       racks.set(colours, mesh); return mesh;
@@ -106,9 +138,10 @@
       const body = node(root, felt), chairs = [], wagers = [], actors = [], stacks = seats.map(() => []), held = new Int32Array(R.SEATS).fill(-1);
       const composition = new Uint16Array(chips.DENOMS.length);
       node(root, kit.base);
-      // The bank behind the betting arc uses the same denominations as the wagers on the felt.
+      // The float behind the betting arc uses the same denominations as the wagers on the felt.
       let colours = lite ? chipsByDetail.lite : chipsByDetail.full;
-      const rack = node(root, rackMesh(colours), -.86, .798, -.47);
+      const rack = node(root, rackMesh(colours), FLOAT.x, FELT_Y - .004, FLOAT.z);
+      node(root, tray, FLOAT.x, FELT_Y, FLOAT.z);
       const chipDetail = distant => {
         const next = lite || distant ? chipsByDetail.lite : chipsByDetail.full;
         if (next === colours) return;
@@ -191,7 +224,7 @@
               }
             };
             pileAt(paying ? Math.min(stake, paid) : settled ? paid : stake, a.betX, a.betZ, a.betX, a.betZ, false, 0);
-            const rackX = -.85, rackZ = -.4;
+            const rackX = FLOAT.x, rackZ = FLOAT.z;
             if (paying && paid < stake) pileAt(stake-paid, a.betX, a.betZ, rackX, rackZ, true, count);
             if (paying && paid > stake) pileAt(paid-stake, rackX, rackZ, a.betX+.23, a.betZ, false, 0);
             for (let k = count; k < pile.length; k++) pile[k].visible = false;
