@@ -537,12 +537,15 @@ For an explicitly scoped browser check that must not rerun the global tier, `nod
 | `retro-games.js` | `invaders`, `snake`, `pong`, `stampede`, `flap`, `breaker`, `dash`, `stacker` |
 | anything shared (`director.js`, `scene.js`, the renderers, `icon-renderer.js`, `crew.js`, `pile.js`, `fx.js`, `game.js`, `hud.js`, `sheet.js`, `players.js`, `zone-map.js`, `models.js`, `terrain.js`, `deferred.js`, `scene-deferred.js`, `build-tasks.js`) | `full` |
 
+`npm test -- changed` picks them for you from everything the branch changed since it left `rock` (`CHANGED_BASE` names another base), uncommitted and untracked files included, and `node test/run.mjs changed --list` prints the choice and the file behind each scene without running anything. It follows this table (`SCENE_FILES` in `test/run.mjs`), every script `src/index.html` tags `data-defer` by its group (`DEFER_SCENES`), and, for an edit to `test/run.mjs` itself, the scene registrations that reach the edited statement. Any other file under `src/` and the runner's own machinery ask for `full`; docs, scripts and the Worker add nothing to the global tier (the Worker's checks are `node --test "worker/test/*.test.mjs"`). A new eager file that belongs to some scenes gets its row in both this table and `SCENE_FILES`.
+
 | Command | Runs | Takes |
 |---|---|---|
-| `npm run test:unit` or `npm test` | the global tier: the rules as functions in Node, no Chrome (the mine's seeded sim, every game's saves, the tickets a machine spends and the jackpot wheel's odds, rocket parts and flights, Ooga Raid's stages, enemies (every attack told by its wind-up), terrain, two players, campaign, autopilot, art and music, characters, activity, feeds, adaptive quality, island geometry, collision, sight guides, the Mempool island's layout and its water, Merge Rock's list, layout and feed and the meadow totems' golden) | about 3 s |
+| `npm run test:unit` or `npm test` | the global tier: the rules as functions in Node, no Chrome (the mine's seeded sim, every game's saves, the tickets a machine spends and the jackpot wheel's odds, rocket parts and flights, Ooga Raid's stages, enemies (every attack told by its wind-up), terrain, two players, campaign, autopilot, art and music, characters, activity, feeds, adaptive quality, island geometry, collision, sight guides, the Mempool island's layout and its water, Merge Rock's list, layout and feed and the meadow totems' golden) | about two minutes on one machine; CI splits it in five (`UNIT_PART`) |
 | `npm test -- <scene> …` | the global tier plus those scenes | about 5–15 s a scene, in parallel |
+| `npm test -- changed` | the global tier plus the scenes the branch's changes can reach | as the scenes it picks |
 | `npm run test:perf` | the frame-rate floor alone; close other Chrome windows first | one serial session |
-| `npm run test:full` | every scene and the perf floor | under a minute |
+| `npm run test:full` | every scene and the perf floor | about 30 minutes on a 16-core Mac (3 lanes), 36 on 2 |
 
 What each scene proves:
 
@@ -584,6 +587,8 @@ A new check must not repeat an existing one: extend that check or leave it. No p
 - One failure, one attempt: read the check and the code it measures, fix the code (never the threshold), and rerun that scene only.
 - When the same check fails a second run in a row, the runner prints `STOP`. Do not try again: report the ledger entry to the maintainer and move on. A handover saying checks fail is not a request to run them.
 - A step marked `open` is a known, unfixed bug: it prints `OPEN` with the reason and does not fail the run. Fixing the bug removes the `open`.
+
+**Lanes and order.** Browser sessions run in `LANES` Chromes side by side: three on a machine of twelve cores or more, two otherwise (four lost the GPU context). The longest sessions start first, by their last run's wall time in `untracked/test-times.json`, which every run rewrites; a session not timed yet counts as longest. When browser scenes run, the global tier runs beside the lanes in a child process and must finish before the sessions marked `exclusive` (strict frame delivery or Canvas 2D playthroughs), which then run one at a time with nothing else on the machine. The run ends with each phase's time (`perf`, `lanes`, `exclusive`, `unit`); in a full run the exclusive sessions are the largest serial part, so mark a session `exclusive` only when it fails without it.
 
 **Files.** `test/` is two files: `run.mjs` holds every check and probe, `browser.mjs` is the Chrome driver. Do not add a third. Every page opens with `?debug=1&nosim=1&hour=12&day=80`. A page build costs far more than a check, so make the suite faster with fewer page builds, not faster checks. Never return a scene node or a pick hit from an evaluate, only the fields a check reads.
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { load as loadLectures } from "../scripts/lecture-check.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
@@ -10,7 +10,7 @@ import { getHeapStatistics, setFlagsFromString } from "node:v8";
 import { PerformanceObserver } from "node:perf_hooks";
 import { dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import v8 from "node:v8";
 import { createHash, webcrypto } from "node:crypto";
 import { externalizeAudio } from "../scripts/distribution-audio.mjs";
@@ -3976,7 +3976,8 @@ mkdirSync(join(root, "untracked"), { recursive: true });
 // caught real bugs (long steps skipping collision), so it is the one kept.
 const RATES = [1 / 20];
 // One Ooga per character file; the generated bundle is rebuilt so every run sees new files.
-writeCharacters();
+// The global tier's child process (UNIT_CHILD, below) leaves the generated cast to this one, whose lanes are loading it.
+if (!process.env.UNIT_CHILD) writeCharacters();
 // Invited guests' files (contributor-identities.js) are bundled but stay off the roster until their owner arrives, so
 // CAST, the roster and the crew it builds, leaves them out; CHARACTER_FILES counts every file.
 const CHARACTER_FILES = readdirSync(join(root, "src", "characters")).filter((f) => f.endsWith(".js"));
@@ -4375,8 +4376,11 @@ const fold = async (url, steps, opts = {}) => {
 const untilPage = (b, cond, ms = 6000) => b.evaluate(`new Promise((resolve) => { const B = window.__ooga, t0 = performance.now(); let hitFrame = 0; const tick = () => { const s = B.stats(); if (!hitFrame && (${cond})) hitFrame = B.renderedFrames; if ((hitFrame && B.renderedFrames >= hitFrame + 2) || performance.now() - t0 > ${ms}) resolve(!!hitFrame); else requestAnimationFrame(tick); }; tick(); })`);
 
 
+// Each track is drawn once and the director's housekeeping run before its GPU records are counted, so the count is that
+// track's and whatever stays live, with the track before released; read straight after the build it counted only what
+// earlier steps had left resident (531 after a played race), never the tracks.
 const raceTracks = ["race tracks", async (b) => {
-  const built = await b.evaluate(`(() => { const B = window.__ooga, T = window.BL.raceTrack, out = {}; for (const def of T.TRACKS) { const t0 = performance.now(); document.querySelector('[data-track="' + def.id + '"]').click(); const ms = performance.now() - t0; const t = B.track, S = t.samples, n = t.count; let maxStep = 0, gapNearCheck = false; for (let i = 0; i < n; i++) { const q = (i + 1) % n; if (S.surface[i] !== T.SURF.gap && S.surface[q] !== T.SURF.gap) maxStep = Math.max(maxStep, Math.abs(S.y[q] - S.y[i])); } for (const c of t.checkpoints) for (let k = 0; k < 30; k++) if (S.surface[(c + k) % n] === T.SURF.gap) gapNearCheck = true; const resident = new Set(); let placedFaces = 0; for (const sector of t.sectors) for (const node of sector.node.children) if (node.geometry) { resident.add(node.geometry); placedFaces += node.geometry.faces.length; } const faces = [...resident].reduce((sum, geo) => sum + geo.faces.length, 0); const h0 = t.heightAt(t.grid[0].x, t.grid[0].z, -1); out[def.id] = { ms: Math.round(ms), samples: n, length: Math.round(t.length), sectors: t.sectors.length, chunks: t.terrainNodes.length, checkpoints: t.checkpoints.length, first: t.checkpoints[0], gapNearCheck, maxStep: +maxStep.toFixed(2), faces, placedFaces, bananas: t.spawns.bananas.length, crates: t.spawns.crates.length, pads: t.spawns.pads.length, map: t.mapPts.length, grid: t.grid.length, field: window.BL.racers.FIELD, gridHeight: Math.abs(h0 - t.grid[0].y) < 1e-6, torches: t.torches.length, spectators: t.spectators.count, records: B.renderer.stats.records, sky: !!(t.renderOpts.horizon && t.renderOpts.zenith) }; } return out; })()`);
+  const built = await b.evaluate(`(() => { const B = window.__ooga, T = window.BL.raceTrack, out = {}; for (const def of T.TRACKS) { const t0 = performance.now(); document.querySelector('[data-track="' + def.id + '"]').click(); const ms = performance.now() - t0; B.advance(1 / 60, 1 / 60); B.housekeep(); const t = B.track, S = t.samples, n = t.count; let maxStep = 0, gapNearCheck = false; for (let i = 0; i < n; i++) { const q = (i + 1) % n; if (S.surface[i] !== T.SURF.gap && S.surface[q] !== T.SURF.gap) maxStep = Math.max(maxStep, Math.abs(S.y[q] - S.y[i])); } for (const c of t.checkpoints) for (let k = 0; k < 30; k++) if (S.surface[(c + k) % n] === T.SURF.gap) gapNearCheck = true; const resident = new Set(); let placedFaces = 0; for (const sector of t.sectors) for (const node of sector.node.children) if (node.geometry) { resident.add(node.geometry); placedFaces += node.geometry.faces.length; } const faces = [...resident].reduce((sum, geo) => sum + geo.faces.length, 0); const h0 = t.heightAt(t.grid[0].x, t.grid[0].z, -1); out[def.id] = { ms: Math.round(ms), samples: n, length: Math.round(t.length), sectors: t.sectors.length, chunks: t.terrainNodes.length, checkpoints: t.checkpoints.length, first: t.checkpoints[0], gapNearCheck, maxStep: +maxStep.toFixed(2), faces, placedFaces, bananas: t.spawns.bananas.length, crates: t.spawns.crates.length, pads: t.spawns.pads.length, map: t.mapPts.length, grid: t.grid.length, field: window.BL.racers.FIELD, gridHeight: Math.abs(h0 - t.grid[0].y) < 1e-6, torches: t.torches.length, spectators: t.spectators.count, records: B.renderer.stats.records, sky: !!(t.renderOpts.horizon && t.renderOpts.zenith) }; } return out; })()`);
   for (const [id, t] of Object.entries(built)) {
     record(`race tracks: ${id} builds fast into culled sectors with checkpoints clear of its gaps`, t.ms < 900 && t.samples > 300 && t.length > 600 && t.sectors >= 12 && t.chunks > 20 && t.checkpoints === 8 && t.first === 0 && !t.gapNearCheck && t.maxStep < 0.8 && t.faces > 15000 && t.faces < 120000 && t.bananas >= 30 && t.crates >= 6 && t.pads >= 2 && t.map >= 100 && t.grid === Math.max(8, Math.min(t.field, CAST)) && t.gridHeight && t.spectators > 12 && t.records < 320, JSON.stringify(t));
   }
@@ -4455,10 +4459,157 @@ const orbitFlow = async (b) => {
 // `node test/run.mjs race mine` runs the global unit tier plus those scenes; `full` runs every scene and the
 // perf floor; `perf` runs the perf floor alone; `unit` (or nothing) runs only the global tier.
 // Two lanes limit concurrent WebGL boot pressure; four produced long startups
-// and a GPU context loss during the full suite.
+// and a GPU context loss during the full suite. A machine of twelve cores or more runs three: the full suite took
+// 28 min there against 35 with two, every check passing.
 const SCENES = ["hub", "lab", "studio", "race", "drop", "block", "orbit", "mine", "dsb", "factory", "hangar", "cleanroom", "bifrost", "keep", "keephalls", "timechain", "poker", "arcade", "raid", "skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride", "invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
-const LANES = Number(process.env.LANES) || 2;
-const ARGS = process.argv.slice(2);
+const LANES = Number(process.env.LANES) || (availableParallelism() >= 12 ? 3 : 2);
+// `changed` picks the scenes the branch's changes can reach: everything since it left rock (CHANGED_BASE names another
+// base) plus uncommitted and untracked files. A script tagged `data-defer` in src/index.html runs only in its group's
+// scenes (DEFER_SCENES); an eager one only where SCENE_FILES names it; anything else under src/, and the runner itself,
+// can reach every scene and asks for `full`. `changed --list` prints the choice and why, and runs nothing.
+const CARNIVAL = ["skee", "hoops", "shy", "claw", "hockey", "billiards", "darts", "pinball", "ride"], RETRO = ["invaders", "snake", "pong", "stampede", "flap", "breaker", "dash", "stacker"];
+const DEFER_SCENES = [
+  [/^poker|^lounge-track/, ["poker"]], [/^dsb$/, ["dsb"]], [/^raid-scene$/, ["raid"]], [/^timechain|^lecture-|^party-radio$/, ["timechain"]],
+  [/^hangar-scene$/, ["hangar"]], [/^keep-scene$/, ["keep", "keephalls", "bifrost"]], [/^cloud-hopper$/, ["arcade", "hub"]], [/^halloween/, ["arcade"]],
+  [/^cleanroom-scene$/, ["cleanroom"]], [/^arcade$/, ["arcade", ...CARNIVAL, ...RETRO]], [/^arcade-scene$/, ["arcade"]], [/^carnival-scene$/, [...CARNIVAL, ...RETRO]],
+  [/^factory-scene$/, ["factory", "hangar"]], [/^race/, ["race"]], [/^orbit/, ["orbit"]], [/^mine/, ["mine"]], [/^drop/, ["drop"]], [/^block-(scene|viewer)$/, ["block"]],
+  [/^terrain-cache$|^hq-den$|^chats-fixture$/, ["hub"]], [/^wardrobe$|^studio-scene$|^hat-archives$/, ["studio"]], [/^lab-wallpaper$/, ["lab"]]
+];
+// The eager scripts that belong to some scenes, from AGENTS.md's Testing table; a file matching several takes them all.
+const SCENE_FILES = [
+  [/^(scene-hub|duel|duel-rules|voice-blend|bca-models|critters|chain|mempool|npc-paths|npc-ghosts|pilot)\.js$|^(hub-|repo-island|repo-feed|headquarters|pool-|totem-|weather|jumbotron)/, ["hub"]],
+  [/^outdoor-(scope|voice)\.js$/, ["hub", "dsb"]], [/^timechain-(models|gate|rooms)\.js$/, ["hub", "timechain"]],
+  [/^(scene-lab|lab-(?!doors))/, ["lab"]], [/^lab-doors\.js$/, ["cleanroom", "hub"]],
+  [/^(agent|clanker-model|clanker-body|clanker-dress|clankers|clanker-play)\.js$/, ["hub", "arcade", "factory", "hangar", "poker", "block"]],
+  [/^(scene-studio|equipment-wardrobe|character-wardrobe)\.js$/, ["studio", "equipment-app"]],
+  [/^(scene-race|racers)\.js$|^race-/, ["race"]], [/^(scene-drop|skydiver)\.js$|^drop-/, ["drop"]], [/^(scene-block\.js|block-)/, ["block"]],
+  [/^(scene-orbit\.js|rocket)/, ["orbit"]], [/^(scene-mine\.js|mine-)/, ["mine"]], [/^(scene-raid\.js|raid-)/, ["raid"]],
+  [/^(scene-factory|door-ready)\.js$|^(factory-|kortik)/, ["factory"]], [/^(scene-hangar|forklift-models|sis-models|sis)\.js$|^(hangar-|jet-)/, ["hangar"]],
+  [/^(scene-cleanroom\.js|cleanroom-)/, ["cleanroom"]], [/^tess\.js$/, ["factory", "hub"]],
+  [/^(scene-timechain|model-viewer|whitepaper-pages)\.js$|^timechain-/, ["timechain"]],
+  [/^(scene-bifrost\.js|bifrost-)/, ["bifrost", "hub"]], [/^(scene-keep|scene-keep-halls)\.js$|^keep-/, ["keep", "keephalls", "bifrost"]],
+  [/^(scene-arcade|game-net|game-wire|game-timeline)\.js$|^(arcade-|ghost-)/, ["arcade", "hub"]],
+  [/^arcade-(games|models|scene-models)\.js$/, [...CARNIVAL, ...RETRO]], [/^(scene-carnival|carnival-audio)\.js$/, [...CARNIVAL, ...RETRO]], [/^retro-games\.js$/, RETRO],
+  [/^(scene-dsb\.js|dsb-)/, ["dsb"]], [/^(scene-poker\.js|poker-)/, ["poker"]]
+];
+// A change to this file selects what it can reach: each changed line's top-level statement (statementsOf: a line at column
+// 0 outside any bracket, string, template or comment starts one, and every identifier in it, template text included, is
+// kept), then every statement that names it, and theirs, up to the statements that register scenes (`scene("hub"`, a
+// task's `scene: "hub"`, an ARGS test for a check that runs apart, STANDALONE). A registration with a computed id takes
+// every scene it names, or all of them; the ARGS tests that narrow the unit tier (`dsb-menus-unit` and the like) are
+// never picked, since the global tier runs anyway; a changed statement that declares nothing and registers nothing (the run itself) asks for `full`.
+// Names are matched as words, so a local name shared with a top-level one only widens the choice, never narrows it.
+const statementsOf = (text) => {
+  const starts = [], names = [], stack = [];
+  const WORD = /[A-Za-z0-9_$]/, REGEX_AFTER = "(,=:[!&|?{};+-*%<>~^", REGEX_WORDS = new Set(["return", "typeof", "case", "in", "of", "new", "delete", "void", "throw", "else", "do", "await", "yield"]);
+  let i = 0, line = 1, atLineStart = true, prev = "", prevWord = "", words = null;
+  const n = text.length;
+  const word = () => { let j = i; while (j < n && WORD.test(text[j])) j++; const w = text.slice(i, j); i = j; if (words) words.add(w); return w; };
+  while (i < n) {
+    const c = text[i];
+    if (stack[stack.length - 1] === "`") {
+      if (c === "\\") { if (text[i + 1] === "\n") line++; i += 2; }
+      else if (c === "\n") { line++; i++; }
+      else if (c === "`") { stack.pop(); i++; prev = ")"; }
+      else if (c === "$" && text[i + 1] === "{") { stack.push("${"); i += 2; prev = "("; }
+      else if (WORD.test(c)) word();
+      else i++;
+      continue;
+    }
+    if (c === "\n") { line++; i++; atLineStart = true; continue; }
+    if (atLineStart) {
+      atLineStart = false;
+      if (!stack.length && !/[\s})\]]/.test(c) && text.slice(i, i + 2) !== "//") { starts.push(line); names.push(words = new Set()); }
+    }
+    if (c === " " || c === "\t" || c === "\r") { i++; continue; }
+    if (c === "/" && text[i + 1] === "/") { while (i < n && text[i] !== "\n") i++; continue; }
+    if (c === "/" && text[i + 1] === "*") { i += 2; while (i < n && !(text[i] === "*" && text[i + 1] === "/")) { if (text[i] === "\n") line++; i++; } i += 2; continue; }
+    if (c === '"' || c === "'") { i++; while (i < n && text[i] !== c) { if (text[i] === "\n") throw new Error(`a string runs past line ${line}`); if (text[i] === "\\") i++; i++; } i++; prev = ")"; continue; }
+    if (c === "`") { stack.push("`"); i++; continue; }
+    if (c === "/") {
+      if (!prev || REGEX_AFTER.includes(prev) || (prev === "w" && REGEX_WORDS.has(prevWord))) {
+        let inClass = false;
+        for (i++; i < n; i++) {
+          const t = text[i];
+          if (t === "\\") i++;
+          else if (t === "[") inClass = true;
+          else if (t === "]") inClass = false;
+          else if (t === "/" && !inClass) break;
+          else if (t === "\n") throw new Error(`a regular expression runs past line ${line}`);
+        }
+        i++; while (i < n && /[a-z]/.test(text[i])) i++;
+        prev = ")"; continue;
+      }
+      i++; prev = "/"; continue;
+    }
+    if (WORD.test(c)) { prevWord = word(); prev = /^[0-9]/.test(prevWord) ? ")" : "w"; continue; }
+    if (c === "{" || c === "(" || c === "[") stack.push(c);
+    else if (c === "}" || c === ")" || c === "]") { const open = stack.pop(); if (open === "${") { i++; continue; } }
+    prev = c === "}" || c === ")" || c === "]" ? ")" : c;
+    i++;
+  }
+  if (stack.length) throw new Error(`brackets left open at the end: ${stack.join(" ")}`);
+  return { starts, names, lines: line };
+};
+const STANDALONE = ["full", "perf", "poker-protocol", "cloud-hopper-arcade", "cloud-hopper-record", "ooga-chat-app", "character-catalog-app", "equipment-app"];
+const reachOf = (text, changed) => {
+  const { starts, names } = statementsOf(text), lines = text.split("\n"), declared = new Map(), ids = [];
+  const at = (line) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= line) lo = mid; else hi = mid - 1; } return lo; };
+  for (let k = 0; k < starts.length; k++) {
+    const source = lines.slice(starts[k] - 1, k + 1 < starts.length ? starts[k + 1] - 1 : lines.length).join("\n"), head = lines[starts[k] - 1];
+    for (const [, name] of head.matchAll(/(?:^(?:export\s+)?(?:const|let|var)\s+|,\s*)([A-Za-z_$][\w$]*)\s*=(?![=>])/g)) declared.set(name, k);
+    const fn = head.match(/^(?:async\s+)?(?:function\*?|class)\s+([A-Za-z_$][\w$]*)/); if (fn) declared.set(fn[1], k);
+    if (/^import\b/.test(head)) for (const [, name] of source.replace(/ from .*/s, "").matchAll(/([A-Za-z_$][\w$]*)(?=\s*[,}]|\s+from)/g)) declared.set(name, k);
+    const literal = [...source.matchAll(/(?:^|[^.\w$])scene\(\s*"([\w-]+)"|scene:\s*"([\w-]+)"|ARGS\.includes\("([\w-]+)"\)/g)].map((m) => m[1] || m[2] || m[3]);
+    const computed = /(?:^|[^.\w$])scene\(\s*[A-Za-z_$]|scene:\s*[A-Za-z_$][\w$]*\s*[,}]/.test(source) && /tasks\.push|(?:^|[^.\w$])scene\(/.test(source);
+    const named = computed ? SCENES.filter((id) => source.includes(`"${id}"`)) : [];
+    // A statement that runs the global tier (`unitChecks`, the `UNIT_PART` list) stops the walk there: that tier runs anyway.
+    ids.push(computed && !named.length ? ["full"] : /\bunitChecks\(|\bUNIT_PART\b/.test(source) ? ["unit"] : [...new Set([...literal, ...named])].filter((id) => SCENES.includes(id) || STANDALONE.includes(id)));
+  }
+  const users = starts.map(() => []);
+  names.forEach((words, k) => { for (const w of words) { const d = declared.get(w); if (d !== undefined && d !== k) users[d].push(k); } });
+  const seen = new Set(), queue = [], out = new Set(), owns = new Set(declared.values());
+  // A reached statement that declares nothing and registers nothing is the run itself (`await runTasks();`, the ledger),
+  // so a change that reaches it (LANES, the body of runTasks) can reach every scene. The walk goes on regardless, since
+  // `full` never runs the apps' and Cloud Hopper's own checks, which it may reach too.
+  const reach = (k) => { if (!owns.has(k) && !ids[k].length) out.add("full"); if (!seen.has(k)) { seen.add(k); queue.push(k); } };
+  for (const line of changed) { const k = at(line); if (k >= 0 && starts[k] <= line) reach(k); }
+  while (queue.length) { const k = queue.pop(); ids[k].forEach((id) => out.add(id)); users[k].forEach(reach); }
+  out.delete("unit");
+  return [...out];
+};
+const changedArgs = (args) => {
+  const git = (...a) => { const r = spawnSync("git", a, { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8" }); if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr.trim()}`); return r.stdout; };
+  const base = process.env.CHANGED_BASE || git("merge-base", "HEAD", git("rev-parse", "--verify", "-q", "origin/rock").trim() ? "origin/rock" : "rock").trim();
+  const files = new Set([...git("diff", "--name-only", base).split("\n"), ...git("ls-files", "--others", "--exclude-standard").split("\n")].filter(Boolean));
+  const groups = new Map([...readFileSync(new URL("../src/index.html", import.meta.url), "utf8").matchAll(/<script src="js\/([^"]+)"([^>]*)>/g)].map(([, file, rest]) => [file, (rest.match(/data-defer="([^"]+)"/) || [, ""])[1]]));
+  const why = new Map(), want = (name, file) => { if (!why.has(name)) why.set(name, file); };
+  for (const file of files) {
+    const js = file.match(/^src\/js\/([^/]+\.js)$/), name = js && js[1];
+    if (file === "test/run.mjs") {
+      const changed = [];
+      for (const [, from, count = "1", added] of git("diff", "-U0", base, "--", file).matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@[^\n]*\n((?:[-+][^\n]*\n?)*)/gm)) {
+        if (added.split("\n").every((l) => !l || /^[-+]\s*(\/\/.*)?$/.test(l))) continue;
+        for (let l = +from - (+count ? 0 : 0); l < +from + Math.max(+count, 1); l++) changed.push(Math.max(l, 1));
+      }
+      for (const name of reachOf(readFileSync(new URL("./run.mjs", import.meta.url), "utf8"), changed)) want(name, file);
+    } else if (/^test\/|^package\.json$/.test(file)) want("full", file);
+    else if (name && groups.get(name)) { const rule = DEFER_SCENES.find(([test]) => test.test(groups.get(name))); rule ? rule[1].forEach((s) => want(s, file)) : want("full", file); }
+    else if (name && SCENE_FILES.some(([test]) => test.test(name))) for (const [test, scenes] of SCENE_FILES) { if (test.test(name)) scenes.forEach((s) => want(s, file)); }
+    else if (/^src\/characters\/|^src\/equipment\//.test(file)) { want("studio", file); want("equipment-app", file); }
+    else if (/^src\/ooga-chat\//.test(file)) want("ooga-chat-app", file);
+    else if (file === "src/poker-panel.css") want("poker", file);
+    else if (/^src\//.test(file) && !/^src\/map\//.test(file)) want("full", file);
+  }
+  // `full` stands in for every scene, perf and the poker protocol, never the apps' and Cloud Hopper's own checks, which run only when named.
+  const picked = why.has("full") ? ["full", ...[...why.keys()].filter((s) => STANDALONE.includes(s) && !["full", "perf", "poker-protocol"].includes(s))] : [...why.keys()];
+  console.log(`changed since ${base.slice(0, 8)}: ${files.size} files → ${picked.length ? picked.map((s) => `${s} (${why.get(s)})`).join(", ") : "the global tier alone"}`);
+  if ([...files].some((f) => f.startsWith("worker/"))) console.log("changed: the Worker changed too; its checks run apart: node --test \"worker/test/*.test.mjs\"");
+  if (args.includes("--list")) process.exit(0);
+  // "unit" keeps the global tier when the choice is one standalone check alone, which would otherwise run without it.
+  return [...args.filter((a) => a !== "changed" && a !== "--list"), ...picked, "unit"];
+};
+const ARGS = process.argv.slice(2).includes("changed") ? changedArgs(process.argv.slice(2)) : process.argv.slice(2);
 for (const a of ARGS) if (!SCENES.includes(a) && !["--browser-only", "unit", "poker-unit", "cloud-hopper-arcade", "cloud-hopper-record", "cloud-hopper-controller", "highscores-unit", "chat-unit", "integration-unit", "ooga-chat-app", "character-catalog-app", "equipment-app", "svrn-unit", "svrn-review", "vacancy-unit", "rescue-unit", "wallets-unit", "portal-unit", "water-baseline", "water-review", "water-unit", "stackchain-review", "stackchain-unit", "dsb-menus-unit", "maxis-unit", "exterior-unit", "rulers-unit", "ink-unit", "big-unit", "perf", "full", "poker-protocol"].includes(a)) throw new Error(`Unknown argument "${a}" (unit | perf | full | poker-protocol | --browser-only <scene> | ${SCENES.join(" | ")})`);
 const ONLY = process.env.ONLY || ""; // Optional comma-separated substrings within the requested scenes.
 const onlyMatches = value => ONLY.split(",").some(part => value.includes(part));
@@ -22294,7 +22445,7 @@ for (const id of ["hub", "lab", "factory"]) {
     });
     await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
     try {
-      await fold(`http://127.0.0.1:${server.address().port}/?debug=1&scene=${id}&mempool=0&chain=0&oogatron=0&totems=0&hour=12&day=80`,
+      await fold(`http://127.0.0.1:${server.address().port}/?debug=1&scene=${id}&mempool=0&chain=0&oogatron=0&totems=0&rate=0&hour=12&day=80`,
         [[signedOutDonation.name, signedOutDonation.run]], { initScript: `(${signedOutDonationWire.toString()})()` });
     } finally {
       await new Promise(resolve => server.close(resolve));
@@ -23511,7 +23662,10 @@ const sharedPanelTravel = { name: "shared panel travel", why: "regression: Arcad
       await b.evaluate('__ooga.hud.selectTab("bananas")');
       const metrics = await b.evaluate(`(() => { const costs = []; for (let i = 0; i < 24; i++) { const t = performance.now(); __ooga.advance(1 / 60, 1 / 60); costs.push(performance.now() - t); } costs.sort((a,b)=>a-b); return { median: costs[12], p95: costs[22], dom: document.getElementsByTagName("*").length }; })()`);
       rounds.push({ subscriptions: state.subscriptions, listeners: await listeners(), metrics });
-      record("shared panel: ordinary environments preserve the " + (pass ? "closed" : "open") + " choice and one content owner", rows.every(r => r.scene && r.painted && !r.hidden && r.open === String(!pass) && r.saved.tab === "bananas" && r.panels === 1 && r.content === "bananas,chat,cloud,players,poker,roster"), JSON.stringify(rows));
+      // The Ember Den opens its own tab once its tables are drawn (poker-den.js, `sheet.offer`), which may come after the
+      // row is read; the next place puts the visitor's choice back.
+      const kept = r => r.open === String(!pass) && r.saved.tab === "bananas";
+      record("shared panel: ordinary environments preserve the " + (pass ? "closed" : "open") + " choice and one content owner, the Ember Den opening its own tab", rows.every(r => r.scene && r.painted && !r.hidden && (kept(r) || r.scene === "poker" && r.open === "true" && r.tab === "poker") && r.panels === 1 && r.content === "bananas,chat,cloud,players,poker,roster"), JSON.stringify(rows));
     }
     record("shared panel: repeated travel keeps net subscriptions, DOM and event listeners bounded", rounds[0].subscriptions === rounds[1].subscriptions && rounds[0].metrics.dom === rounds[1].metrics.dom && JSON.stringify(rounds[0].listeners) === JSON.stringify(rounds[1].listeners), JSON.stringify(rounds));
     await b.evaluate('__ooga.hud.selectTab("bananas"); __ooga.hud.foldPanels()');
@@ -23566,13 +23720,14 @@ const sharedPanelGameplay = { name: "shared panel gameplay", why: "regression: a
     ["drop", "__ooga.drop.start()", '__ooga.drop.finish("lost", 0)'],
     ["orbit", "__ooga.orbit.launch()", "__ooga.orbit.toBuild()"],
     ["mine", "__ooga.mine.start()", '__ooga.mine.sim.end("left"); __ooga.mine.finish()'],
-    // Table one quieted first (its computer opponents finish the hand they are in and it deals no more), so Quick seat
+    // The Ember Den's seated play keeps the sheet (in its default 3D view the seated HUD shares it; scene-poker.js
+    // `hidePanels` hides it only in 2D), so there "playing" is the sheet still up. Table one quieted first (its computer opponents finish the hand they are in and it deals no more), so Quick seat
     // always finds it between hands and seats the visitor into a hand.
     ["poker", '(() => { const P = BL.scenes.poker.debug.poker; P.session.autoDeal[0] = false; for (let g = 0; g < 300 && P.session.tables[0].playing; g++) __ooga.advance(0.4, 0.2); P.select(0); P.action("walk"); P.action("quick"); })()', null]
   ]) {
     await tourGo(b, id);
     const r = await b.evaluate(`(() => { const s = document.getElementById("sheet"); const idle = !s.hidden;
-      ${start}; const playing = document.body.classList.contains("arcade-game") ? !s.hidden : s.hidden; const tab = document.getElementById("sheet-bananas"); if (tab.getAttribute("aria-selected") !== "true") tab.click();
+      ${start}; const playing = document.body.classList.contains("arcade-game") || ${JSON.stringify(id)} === "poker" ? !s.hidden : s.hidden; const tab = document.getElementById("sheet-bananas"); if (tab.getAttribute("aria-selected") !== "true") tab.click();
       ${end || ""}; return { idle, playing, ended: ${end ? "!s.hidden" : "true"} }; })()`);
     await tourGo(b, "arcade");
     r.returned = await b.evaluate('!document.getElementById("sheet").hidden && document.getElementById("sheet").dataset.open === "true" && document.querySelector("#sheet [aria-selected=true]").dataset.tab === "bananas"');
@@ -29954,12 +30109,12 @@ const bifrostEntrance = { name: "bifrost entrance", why: "playthrough: an Ooga w
       const B = __ooga;
       for (let i = 0; i < 240 && (B.transitioning || B.scene !== "bifrost"); i++) B.advance(1 / 30, 1 / 30);
       const probe = window.__bifrostPreview; BL.scenes.bifrost.enter = probe.enter;
-      return { scene: B.scene, ooga: B.crew?.player?.traits.name || null, entered: probe.entered };
+      return { scene: B.scene, ooga: B.crew?.player?.traits.name || null, entered: probe.entered, travel: BL.bifrostModels.WINDOWS.filter(r => r.kind === "travel" && BL.scenes[r.scene]).length };
     })()`);
-    record("bifrost entrance: the portal takes the same Ooga into the chamber with its authored stand-ins and island view, without loading either destination on the critical path",
+    record("bifrost entrance: the portal takes the same Ooga into the chamber with its authored stand-ins and island view, without loading any destination on the critical path",
       arrived.scene === "bifrost" && arrived.ooga === "portlandhodl" && arrived.entered?.criticalLoads === 0
       && arrived.entered.enterLoads === 0 && !arrived.entered.pictured && arrived.entered.outside
-      && arrived.entered.windows.length === 2 && arrived.entered.windows.every(w => !w.owned && w.faces > 0), JSON.stringify(arrived));
+      && arrived.travel >= 2 && arrived.entered.windows.length === arrived.travel && arrived.entered.windows.every(w => !w.owned && w.faces > 0), JSON.stringify(arrived));
     const view = await b.evaluate(`(() => { const B = __ooga; B.advance(2, 1 / 60); const a = B.pilot.player, p = a.root.position, z = p.z; B.advance(0.3, 1 / 60); return { actual: B.pilot.viewState(), expected: window.__bifrostView, x: p.x, z: p.z, field: BL.bifrostModels.ENTRY.field, eyeZ: B.camera.position.z, stopped: Math.abs(p.z - z) }; })()`);
     await checkDoorCamera(b, "bifrost entrance");
     record("bifrost entrance: walking from the field restores pitch, zoom and mode, and a released key stays released", view.actual.view === view.expected.view && Math.abs(view.actual.pitch - view.expected.pitch) < 0.02 && Math.abs(view.actual.distance - view.expected.distance) < 0.03 && view.z < view.field - 3 && view.eyeZ < view.field - 0.5 && view.stopped < 0.03, JSON.stringify(view));
@@ -29971,9 +30126,9 @@ const bifrostEntrance = { name: "bifrost entrance", why: "playthrough: an Ooga w
         calls: { dsb: calls.filter(group => group === "dsb").length, poker: calls.filter(group => group === "poker").length },
         windows: D.scene.windows.filter(w => w.kind === "travel").map(w => ({ scene: w.row.scene, owned: !!w.picture.owned })) };
     })()`);
-    record("bifrost entrance: the chamber eventually hangs both destinations' photographs while preserving the same Ooga and the view back out",
+    record("bifrost entrance: the chamber eventually hangs every travel window's picture while preserving the same Ooga and the view back out",
       pictured && previews.scene === "bifrost" && previews.ooga === "portlandhodl" && previews.pictured && previews.outside
-      && previews.calls.dsb > 0 && previews.calls.poker > 0 && previews.windows.length === 2
+      && previews.calls.dsb > 0 && previews.calls.poker > 0 && previews.windows.length === arrived.travel
       && previews.windows.every(w => w.owned), JSON.stringify(previews));
   } finally {
     await b.evaluate(`(() => { const probe = window.__bifrostPreview; if (probe) { BL.scenes.bifrost.enter = probe.enter; BL.deferred.load = probe.load; delete window.__bifrostPreview; } })()`);
@@ -31918,8 +32073,9 @@ const hostedChatCopy = (phone) => ({ name: phone ? "hosted chat copy phone" : "h
   await click('.hc-start button[type="submit"]');
   const ready = await until((s) => !!s.go && !s.go.disabled);
   const fits = await b.evaluate(`(() => { const g = document.querySelector(".hc-go"); g.scrollIntoView({ block: "nearest" }); const r = g.getBoundingClientRect(), stage = g.closest(".iv-stage").getBoundingClientRect();
-    // Go there stands on the island view, inside its stage; on a phone the footer's buttons (Unmute, Join voice, End chat) on one row, its links over them.
-    const tops = [...document.querySelectorAll("#cloud-panel .cloud-foot .foot-button")].filter((e) => !e.hidden && e.offsetParent).map((e) => Math.round(e.getBoundingClientRect().top));
+    // Go there stands on the island view, inside its stage; on a phone the footer's buttons (Unmute, the microphone
+    // picker, Join voice, End chat) on one row by their middles (the picker is a touch target taller), its links over them.
+    const tops = [...document.querySelectorAll("#cloud-panel .cloud-foot .foot-button")].filter((e) => !e.hidden && e.offsetParent).map((e) => { const q = e.getBoundingClientRect(); return Math.round(q.top + q.height / 2); });
     return r.width > 0 && r.left >= stage.left - 1 && r.right <= stage.right + 1 && r.bottom <= stage.bottom + 1 && r.right <= innerWidth + 1 && document.documentElement.scrollWidth <= innerWidth + 1
       && (innerWidth >= 480 || tops.length >= 2 && new Set(tops).size === 1); })()`);
   await b.sleep(200);
@@ -37823,7 +37979,7 @@ const cabinetVisit = id => ({ name: `cabinet ${id}`, why: "rule: each cabinet co
   }
 } });
 for (const id of ["cloud-hopper", "drop", "orbit", "mine", "invaders", "stampede", "pong", "snake", "flap", "breaker", "dash", "stacker"]) {
-  scene("arcade", { label: `cabinet ${id} desktop`, exclusive: true, query: "character=portlandhodl&pos=0", opts: { motion: true }, steps: [cabinetVisit(id)] });
+  scene("arcade", { label: `cabinet ${id} desktop`, query: "character=portlandhodl&pos=0", opts: { motion: true }, steps: [cabinetVisit(id)] });
   scene("arcade", { label: `cabinet ${id} phone`, query: "character=portlandhodl&pos=0", opts: { w:390,h:844,mobile:true,motion:true }, steps: [cabinetVisit(id)] });
 }
 // ---- Ooga Raid ----
@@ -38669,8 +38825,13 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         // seat to the burn pile.
         out.emote = { ok: false };
         if (toMyTurn()) {
-          // Let a preceding bot's folded cards land too, so the only ones in flight are the visitor's.
-          for (let g = 0; g < 600 && (view.deal.dealing || view.deal.foldCards); g++) B.advance(1 / 30, 1 / 30);
+          // Let a preceding bot's folded cards land too, so the only ones in flight are the visitor's: a fold still queued
+          // behind the deal is not yet in the air, so its beat and flight are waited out before the cards are counted again.
+          for (let pass = 0; pass < 3; pass++) {
+            for (let g = 0; g < 600 && (view.deal.dealing || view.deal.foldCards); g++) B.advance(1 / 30, 1 / 30);
+            B.advance(R.DEAL.BEAT_FOLD + R.DEAL.FLY + 1 / 15, 1 / 30);
+          }
+          for (let g = 0; g < 600 && view.deal.foldCards; g++) B.advance(1 / 30, 1 / 30);
           P.action("fold"); B.advance(0.15, 1 / 30);
           const tossing = { kind: P.tells.kind[k], arms: look(cave), from: view.deal.foldSeat, cards: view.deal.foldCards };
           P.react(0, "👏"); B.advance(0.2, 1 / 30);
@@ -40314,7 +40475,8 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
   const r = await b.evaluate(`(() => { const P = BL.scenes.poker.debug.poker; P.action("join"); P.action("bots"); P.action("start"); __ooga.advance(1); const phase = P.session.tables[0].snapshot().phase; __ooga.advance(2, 1 / 30); const stack = [BL.scenes.poker.root]; let reflectors = 0; while (stack.length) { const x = stack.pop(); if (x.geometry && x.geometry.reflector && x.geometry.gloss) reflectors++; for (const c of x.children) stack.push(c); } return { kind: __ooga.renderer.kind, phase, nodes: __ooga.stats().visibleNodes, crowd: P.crowd.stats().crowd, lounge: P.crowd.stats().lounge, gloss: P.room.floor.gloss, floor: !!P.room.floor.root.parent, reflectors }; })()`);
   // Re-pinned (wave 3 final): Canvas 2D's crowd is twelve (it paints every face on the CPU; eighteen cost 60 ms a frame).
   record("poker fallback: the tables, a playable hand, a crowd of twelve and the sofas' six residents on Canvas 2D, and the floor built without a gloss sheet", r.kind === "canvas2d" && r.phase !== "waiting" && r.nodes > 120 && r.crowd === 12 && r.lounge === 6 && r.floor && r.gloss === null && r.reflectors === 0, JSON.stringify(r));
-  // Banana Club's roof on the fallback: the glass vault's lite set stands in the room, the night's lighter sky (the
+  // Banana Club's roof on the fallback: the glass vault's lite set stands in the room (its facets, then the lunettes'
+  // glass and the waterfront's pane, poker-vault.js `build`), the night's lighter sky (the
   // sparse rig, whose own stars and planets the Canvas 2D renderer draws, having no sky pass of its own) stands once
   // over it with the sky's gradient passed, and the frame paints (its polygons, the renderer's main-pass calls).
   const v = await b.evaluate(`(() => {
@@ -40326,7 +40488,7 @@ scene("poker", { label: "canvas2d", query: "canvas2d=1", steps: [{ name: "poker 
     // Glass walls on the fallback: the glazing's lite set, plain panes alone (no warm sheen bands, which Canvas 2D's
     // depth sort drew over the sill).
     const glassNodes = []; { const st = [P.room.glazing.root]; while (st.length) { const x = st.pop(); if (x.geometry && x.geometry.glassOpacity) glassNodes.push(x); for (const c of x.children) st.push(c); } }
-    return { vault: P.room.vault.root.parent !== null, lite: P.room.vault.glass.length === panes.length + 1 && P.room.vault.glass.every((g, i) => i === panes.length || g === panes[i]), sparse, full,
+    return { vault: P.room.vault.root.parent !== null, lite: P.room.vault.glass.length === panes.length + 2 && panes.every((g, i) => P.room.vault.glass[i] === g), sparse, full,
       glazing: !!env && P.room.glazing.glass.length === 1 && P.room.glazing.glass[0] === G.pane && glassNodes.length >= 40 && glassNodes.every(n => n.geometry === G.pane),
       below: !!P.cosmos.parts.low, gradient: Array.isArray(P.renderOpts.horizon) && Array.isArray(P.renderOpts.zenith), moon: !!P.renderOpts.moonSun, painted: B.renderer.stats.info.passes.main.calls };
   })()`);
@@ -41092,7 +41254,10 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
     P.session.autoDeal[${T}] = false; let g = 0; while (t.playing && g++ < 400) { const v = t.snapshot(), p = v.seats[v.turn]; if (!p || !p.bot) break; BL.pokerRules.botAction(t, p.id); } g = 0; while (t.playing && g++ < 200) B.advance(0.8, 0.2); g = 0; while ((P.room.tables[${T}].deal.beforeResult || P.room.tables[${T}].deal.dealing) && g++ < 160) B.advance(0.25, 0.25);
     for (const p of t.snapshot().seats) if (p) t.leave(p.id);
     B.advance(0.9, 1 / 30);
-    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); for (let k = 0; k < 3; k++) document.querySelector('[data-poker-action="bot-add"]').click(); B.advance(1 / 30, 1 / 30);
+    // A frame between the join and the bot counter's +, as a visitor has: the panel draws table four's own counter, not the
+    // one it last drew for the table shown before, which a hand under way there had shut ("between hands only").
+    P.select(${T}); document.querySelector('[data-poker-action="join"]').click(); B.advance(1 / 30, 1 / 30);
+    for (let k = 0; k < 3; k++) { document.querySelector('[data-poker-action="bot-add"]').click(); B.advance(1 / 30, 1 / 30); }
     // The bots take the longest names a seat holds (32 characters), one with no break in it, so every label, plaque and
     // result names them at full length.
     const LONG = ${JSON.stringify(POKER_LONG_NAMES)};
@@ -41605,8 +41770,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       && spoken.said.join("|") === "Joins will be read aloud|Eve is online|Fay and Gus are online|Hal is online|Ivy is online|Joins will be read aloud|Lou is online"
       && spoken.muted.toast === "Dee, Eve, Fay and 3 others are online" && out.players === "" && out.chat === "" && out.stoppedWithoutNewBadge, JSON.stringify({ box, spoken, out }));
   const { pinned, out: bellsOut, back: bellsBack, again } = out.bells;
-  record("join alerts: signing out hides and closes every panel's bell, even one tapped open, and signing back in returns all five closed and centred",
-    pinned.expanded === 1 && pinned.shown === 5 && bellsOut.shown === 0 && bellsOut.expanded === 0 && out.bells.me && bellsCentred(bellsBack) && again.shown === 0, JSON.stringify(out.bells));
+  record("join alerts: signing out hides and closes every panel's bell, even one tapped open, and signing back in returns all six closed and centred",
+    pinned.expanded === 1 && pinned.shown === 6 && bellsOut.shown === 0 && bellsOut.expanded === 0 && out.bells.me && bellsCentred(bellsBack) && again.shown === 0, JSON.stringify(out.bells));
   await b.open(hubPage(src, "pos=0")); await untilReady(b);
   record("join alerts: the enabled reading choice survives reload", await b.evaluate('BL.players.stats.speakOn&&document.getElementById("players-speak-input").checked'));
 
@@ -60828,24 +60993,65 @@ const runTasks = async () => {
   const picked = tasks.filter((t) => (t.perf ? PERF : PICKED.includes(t.scene)));
   if (ONLY && (PICKED.length || PERF) && !picked.length) throw new Error(`No requested scene checks match ONLY=${ONLY}`);
   // The perf floor runs first and alone, so no other Chrome skews its frame timing.
+  const phaseStart = Date.now();
   realTimeTask = true;
   for (const t of picked.filter((t) => t.perf)) await t.run();
   realTimeTask = false;
-  const queue = picked.filter((t) => !t.perf && !t.exclusive);
+  phases.perf = Date.now() - phaseStart;
+  // The longest sessions first, by their last run's wall time in untracked/test-times.json (a session not timed yet
+  // counts as longest, in the order it was registered), so the lanes finish together rather than one running the
+  // longest session alone at the end. Only the order changes: every session runs in a fresh or reset Chrome either way.
+  const TIMES = join(root, "untracked", "test-times.json"), seen = new Map();
+  let times = {};
+  try { times = JSON.parse(readFileSync(TIMES, "utf8")); } catch { /* No timings yet. */ }
+  for (const t of picked) { const n = (seen.get(t.name) || 0) + 1; seen.set(t.name, n); t.key = n > 1 ? `${t.name} #${n}` : t.name; }
+  const queue = picked.filter((t) => !t.perf && !t.exclusive).sort((a, b) => (times[b.key] ?? 1e9) - (times[a.key] ?? 1e9));
   const lane = async () => {
-    while (queue.length) await queue.shift().run();
+    while (queue.length) { const t = queue.shift(), t0 = Date.now(); await t.run(); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
   };
+  const laneStart = Date.now(), unit = unitBeside();
   await Promise.all(Array.from({ length: LANES }, lane));
+  phases.lanes = Date.now() - laneStart;
+  if (unit) await unit;
+  mkdirSync(dirname(TIMES), { recursive: true });
+  writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
   // Pool resets and killed children can still own GPU resources after their last check.
   // Drain them before the exclusive sessions, including when POOL=1 was requested.
   await dispose();
   // Strict travel deadlines and CPU-heavy Canvas playthroughs must observe
   // their own frame delivery, rather than other Chrome renderers or heap snapshots.
   // Preserve every assertion, frame and watchdog while ordinary scenes keep their lanes.
-  for (const t of picked.filter((t) => !t.perf && t.exclusive)) await t.run();
+  const alone = Date.now();
+  for (const t of picked.filter((t) => !t.perf && t.exclusive)) { const t0 = Date.now(); await t.run(); times[t.key] = +((Date.now() - t0) / 1000).toFixed(1); }
+  writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
   await dispose();
+  phases.exclusive = Date.now() - alone;
 };
-if (!PICKED.length && !PERF) console.log(`Global tier only. Name scenes to test them too: npm test -- ${SCENES.join(" ")} | full`);
+// Wall time of each phase of the run, printed with the total so a slow run says where its time went.
+const phases = {};
+// The global tier is Node alone, so while browser lanes run it runs beside them in a child process (its shim installs
+// browser globals, which this process must not have while it drives Chrome), finishing before the exclusive sessions,
+// which keep the machine to themselves. The child prints its FAIL lines as they come and hands its records back here.
+const UNIT_CHILD = process.env.UNIT_CHILD;
+const UNIT_ARGS = ARGS.filter((a) => a === "unit" || a === "cloud-hopper-controller" || /-unit$|-review$|^water-baseline$/.test(a));
+let unitRan = false;
+const unitBeside = () => {
+  if (UNIT_CHILD || !(UNIT || ARGS.includes("cloud-hopper-controller")) || !PICKED.length) return null;
+  unitRan = true;
+  const file = join(mkdtempSync(join(tmpdir(), "ooga-unit-")), "results.json");
+  const child = spawn(process.execPath, [...process.execArgv, fileURLToPath(import.meta.url), ...(UNIT_ARGS.length ? UNIT_ARGS : ["unit"])], { env: { ...process.env, UNIT_CHILD: file }, stdio: ["ignore", "inherit", "inherit"] });
+  const t0 = Date.now();
+  return new Promise((done) => child.on("exit", (code, signal) => {
+    phases.unit = Date.now() - t0;
+    let records = null;
+    try { records = JSON.parse(readFileSync(file, "utf8")); } catch { /* The child died before handing its records back. */ }
+    rmSync(dirname(file), { recursive: true, force: true });
+    if (records) results.push(...records);
+    else record("global tier: the child process running it hands back its records", false, `exited ${signal || code} without them`);
+    done();
+  }));
+};
+if (!PICKED.length && !PERF && !UNIT_CHILD) console.log(`Global tier only. Name scenes to test them too: npm test -- ${SCENES.join(" ")} | full`);
 if (BROWSER_ONLY) console.log("Browser scenes only; global tier not run.");
 await runTasks();
 if (ARGS.includes("cloud-hopper-arcade")) {
@@ -60857,7 +61063,8 @@ if (ARGS.includes("ooga-chat-app")) { await oogaChatAppChecks(); await dispose()
 if (ARGS.includes("character-catalog-app")) { await characterCatalogAppChecks(); await dispose(); }
 if (ARGS.includes("equipment-app")) { await equipmentAppChecks(); await dispose(); }
 // The shim installs browser globals in this process, so it runs after the browser lanes finish with Chrome.
-if (UNIT || ARGS.includes("cloud-hopper-controller")) await unitChecks();
+if ((UNIT || ARGS.includes("cloud-hopper-controller")) && !unitRan) { const t0 = Date.now(); await unitChecks(); phases.unit = Date.now() - t0; }
+if (UNIT_CHILD) { writeFileSync(UNIT_CHILD, JSON.stringify(results)); process.exit(0); }
 if (PROTOCOL) await pokerProtocolChecks();
 
 // The ledger is the memory a session does not have: every failing check, how many runs in a row it has
@@ -60886,6 +61093,7 @@ writeFileSync(LEDGER, JSON.stringify(ledger, null, 1) + "\n");
 const failed = results.filter((r) => !r.ok && !r.open), open = results.filter((r) => r.open);
 if (retried.length) console.log(`\n${retried.length} session${retried.length === 1 ? "" : "s"} retried after an infrastructure error:\n${retried.map((r) => `  ${r}`).join("\n")}`);
 console.log(`\n${results.length - failed.length - open.length}/${results.length} checks passed${open.length ? `, ${open.length} known open` : ""} in ${(performance.now() / 60000).toFixed(1)} min`);
+if (Object.keys(phases).length > 1) console.log(`  ${Object.entries(phases).filter(([, ms]) => ms > 500).map(([phase, ms]) => `${phase} ${(ms / 60000).toFixed(1)} min`).join(" · ")}`);
 const stuck = failed.filter((r) => ledger[r.name].streak >= 2);
 if (stuck.length) console.log(`\nSTOP · these failed ${stuck.length === 1 ? "this run and the last" : "in consecutive runs"}; do not try another fix, hand them to the maintainer with untracked/test-ledger.json:\n${stuck.map((r) => `  ${r.name} (${ledger[r.name].streak} runs since ${ledger[r.name].first})`).join("\n")}`);
 process.exit(failed.length ? 1 : 0);

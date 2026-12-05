@@ -418,31 +418,55 @@
   // Exposed voxel faces emitted as run-merged quads.
   const CELL = [0, 0, 0];
   const SIX = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+  // A cell's exposed faces onto the six directions' lists, in FACE_QUADS' order (+y, -y, +x, -x, +z, -z).
+  const exposeCell = (F, has, x, y, z, c) => {
+    if (!has(x, y + 1, z)) F[0].push({ a: y, b: z, r: x, c });
+    if (!has(x, y - 1, z)) F[1].push({ a: y, b: z, r: x, c });
+    if (!has(x + 1, y, z)) F[2].push({ a: x, b: y, r: z, c });
+    if (!has(x - 1, y, z)) F[3].push({ a: x, b: y, r: z, c });
+    if (!has(x, y, z + 1)) F[4].push({ a: z, b: y, r: x, c });
+    if (!has(x, y, z - 1)) F[5].push({ a: z, b: y, r: x, c });
+  };
+  const FACE_QUADS = [
+    (emit, f, r1) => emit([[f.r, f.a + 1, f.b], [f.r, f.a + 1, f.b + 1], [r1 + 1, f.a + 1, f.b + 1], [r1 + 1, f.a + 1, f.b]], f.c),
+    (emit, f, r1) => emit([[f.r, f.a, f.b], [r1 + 1, f.a, f.b], [r1 + 1, f.a, f.b + 1], [f.r, f.a, f.b + 1]], f.c),
+    (emit, f, r1) => emit([[f.a + 1, f.b, f.r], [f.a + 1, f.b + 1, f.r], [f.a + 1, f.b + 1, r1 + 1], [f.a + 1, f.b, r1 + 1]], f.c),
+    (emit, f, r1) => emit([[f.a, f.b, f.r], [f.a, f.b, r1 + 1], [f.a, f.b + 1, r1 + 1], [f.a, f.b + 1, f.r]], f.c),
+    (emit, f, r1) => emit([[f.r, f.b, f.a + 1], [r1 + 1, f.b, f.a + 1], [r1 + 1, f.b + 1, f.a + 1], [f.r, f.b + 1, f.a + 1]], f.c),
+    (emit, f, r1) => emit([[f.r, f.b, f.a], [f.r, f.b + 1, f.a], [r1 + 1, f.b + 1, f.a], [r1 + 1, f.b, f.a]], f.c)
+  ];
+  const sortFaces = (list) => list.sort((p, q) => p.a - q.a || p.b - q.b || p.r - q.r);
+  // The end of the run of faces from `i` that merge into one quad: same plane and row, consecutive along r, one colour.
+  const runEnd = (list, i) => {
+    let j = i + 1;
+    while (j < list.length && list[j].a === list[i].a && list[j].b === list[i].b && list[j].r === list[j - 1].r + 1 && list[j].c === list[i].c) j++;
+    return j;
+  };
   const voxelFaces = (iterate, has, emit) => {
-    const F = { py: [], ny: [], px: [], nx: [], pz: [], nz: [] };
-    iterate((x, y, z, c) => {
-      if (!has(x, y + 1, z)) F.py.push({ a: y, b: z, r: x, c });
-      if (!has(x, y - 1, z)) F.ny.push({ a: y, b: z, r: x, c });
-      if (!has(x + 1, y, z)) F.px.push({ a: x, b: y, r: z, c });
-      if (!has(x - 1, y, z)) F.nx.push({ a: x, b: y, r: z, c });
-      if (!has(x, y, z + 1)) F.pz.push({ a: z, b: y, r: x, c });
-      if (!has(x, y, z - 1)) F.nz.push({ a: z, b: y, r: x, c });
-    });
-    const mergeEmit = (list, quad) => {
-      list.sort((p, q) => p.a - q.a || p.b - q.b || p.r - q.r);
+    const F = [[], [], [], [], [], []];
+    iterate((x, y, z, c) => exposeCell(F, has, x, y, z, c));
+    for (let d = 0; d < 6; d++) {
+      const list = sortFaces(F[d]), quad = FACE_QUADS[d];
+      for (let i = 0; i < list.length;) { const j = runEnd(list, i); quad(emit, list[i], list[j - 1].r); i = j; }
+    }
+  };
+  // `voxelFaces` a slice at a time, for a builder readied behind a door while the visitor walks (factory-scene-models.js
+  // `hall`): the same faces in the same order, its clock read every 512th cell or run.
+  const voxelFacesSteps = function* (vox, emit, slice) {
+    const cells = [], F = [[], [], [], [], [], []], due = () => !!slice && BL.buildTasks.due(slice, 511);
+    vox.each((x, y, z, c) => { cells.push(x, y, z, c); });
+    for (let i = 0; i < cells.length; i += 4) {
+      if (due()) yield* BL.buildTasks.pause(slice);
+      exposeCell(F, vox.has, cells[i], cells[i + 1], cells[i + 2], cells[i + 3]);
+    }
+    for (let d = 0; d < 6; d++) {
+      if (slice) yield* BL.buildTasks.pause(slice);
+      const list = sortFaces(F[d]), quad = FACE_QUADS[d];
       for (let i = 0; i < list.length;) {
-        let j = i + 1;
-        while (j < list.length && list[j].a === list[i].a && list[j].b === list[i].b && list[j].r === list[j - 1].r + 1 && list[j].c === list[i].c) j++;
-        quad(list[i], list[j - 1].r);
-        i = j;
+        if (due()) yield* BL.buildTasks.pause(slice);
+        const j = runEnd(list, i); quad(emit, list[i], list[j - 1].r); i = j;
       }
-    };
-    mergeEmit(F.py, (f, r1) => emit([[f.r, f.a + 1, f.b], [f.r, f.a + 1, f.b + 1], [r1 + 1, f.a + 1, f.b + 1], [r1 + 1, f.a + 1, f.b]], f.c));
-    mergeEmit(F.ny, (f, r1) => emit([[f.r, f.a, f.b], [r1 + 1, f.a, f.b], [r1 + 1, f.a, f.b + 1], [f.r, f.a, f.b + 1]], f.c));
-    mergeEmit(F.px, (f, r1) => emit([[f.a + 1, f.b, f.r], [f.a + 1, f.b + 1, f.r], [f.a + 1, f.b + 1, r1 + 1], [f.a + 1, f.b, r1 + 1]], f.c));
-    mergeEmit(F.nx, (f, r1) => emit([[f.a, f.b, f.r], [f.a, f.b, r1 + 1], [f.a, f.b + 1, r1 + 1], [f.a, f.b + 1, f.r]], f.c));
-    mergeEmit(F.pz, (f, r1) => emit([[f.r, f.b, f.a + 1], [r1 + 1, f.b, f.a + 1], [r1 + 1, f.b + 1, f.a + 1], [f.r, f.b + 1, f.a + 1]], f.c));
-    mergeEmit(F.nz, (f, r1) => emit([[f.r, f.b, f.a], [f.r, f.b + 1, f.a], [r1 + 1, f.b + 1, f.a], [r1 + 1, f.b, f.a]], f.c));
+    }
   };
   // Exposed voxel faces merged into the largest same-coloured rectangles each plane allows, wound as `voxelFaces` winds
   // them. The refined Oogas bake this way: cells split eight ways would otherwise cost them several times the faces.
@@ -522,6 +546,17 @@
     };
     if (rects) gridRects(vox, quad);
     else voxelFaces((fn) => vox.each(fn), vox.has, emit);
+    return geo;
+  };
+  // voxelGeometry's run-merged faces a slice at a time (`voxelFacesSteps`), the same geometry.
+  const voxelGeometrySteps = function* (vox, { unit, palette, origin = { x: 0, y: 0, z: 0 }, emissive = {} }, slice = null) {
+    const geo = geometry();
+    geo.voxel = new Float32Array([unit, origin.x, origin.y, origin.z]);
+    const rgb = palette.map((c) => typeof c === "string" ? hexToRgb(c) : c);
+    const emit = (pts, c) => {
+      face(geo, pts.map(([x, y, z]) => pushVert(geo, origin.x + x * unit, origin.y + y * unit, origin.z + z * unit)), rgb[c], { emissive: emissive[c] || 0 });
+    };
+    yield* voxelFacesSteps(vox, emit, slice);
     return geo;
   };
   const clamp255 = (v) => Math.max(0, Math.min(255, Math.round(v)));
@@ -2982,5 +3017,5 @@
     for (const geo of set) if (geo.foliageLods?.owner === geo) { set.add(geo.foliageLods.medium); set.add(geo.foliageLods.far); }
     return set;
   };
-  BL.models = { STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, track, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, QUAD_GAIT, poseQuadruped, templateFor, templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
+  BL.models = { STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, track, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, QUAD_GAIT, poseQuadruped, templateFor, templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
 })();

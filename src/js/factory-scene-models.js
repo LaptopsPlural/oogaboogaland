@@ -159,8 +159,8 @@
     const falls = FALLS;
     // A wall's face stands `depth` in from its line: half a metre, the lean, and the heave. `put` lays one of the
     // shell's cells, `d` of them back from the face, in the wall's own axes.
-    const shell = (name, from, to, k, put) => {
-      for (let iu = cell(from); iu <= cell(to); iu++) for (let iy = 0; iy * C < H + 1; iy++) {
+    const shell = function* (name, from, to, k, put) {
+      for (let iu = cell(from); iu <= cell(to); iu++) { yield* pause(slice); for (let iy = 0; iy * C < H + 1; iy++) {
         const u = (iu + 0.5) * C, y = (iy + 0.5) * C;
         if (open(name, u, y)) continue;
         // The back wall is smooth where the water runs down it.
@@ -168,17 +168,16 @@
         const depth = recess(name, u, y) || 0.5 + y / H * WALL_LEAN + (groove ? 0 : heave(u, y, 3.2, k) * 0.95 + hash(iu, iy, k + 9) * 0.3) - setBack(name, u, y);
         const tone = hash(iu >> 1, iy >> 1, k + 3), color = tone < 0.1 ? 5 : 1 + Math.floor(hash(iu >> 1, iy >> 1, k + 5) * 3.99);
         for (let d = 0; d < 3; d++) put(iu, iy, depth, d, color);
-      }
+      } }
     };
-    shell("back", -W - 1, W + 1, 1, (iu, iy, depth, d, c) => v.set(iu, iy, cell(B + depth) - d, c));
+    // A column of a wall at a time and its faces meshed in slices: the hall is readied while the visitor walks up to the
+    // island's shield (door-ready.js), where one wall in a go, or all four meshed at once, cost a frame 15 to 25 ms.
+    yield* shell("back", -W - 1, W + 1, 1, (iu, iy, depth, d, c) => v.set(iu, iy, cell(B + depth) - d, c));
+    yield* shell("front", -W - 1, W + 1, 2, (iu, iy, depth, d, c) => v.set(iu, iy, cell(F - depth) + d, c));
+    yield* shell("left", B, F, 3, (iu, iy, depth, d, c) => v.set(cell(-W + depth) - d, iy, iu, c));
+    yield* shell("right", B, F, 4, (iu, iy, depth, d, c) => v.set(cell(W - depth) + d, iy, iu, c));
     yield* pause(slice);
-    shell("front", -W - 1, W + 1, 2, (iu, iy, depth, d, c) => v.set(iu, iy, cell(F - depth) + d, c));
-    yield* pause(slice);
-    shell("left", B, F, 3, (iu, iy, depth, d, c) => v.set(cell(-W + depth) - d, iy, iu, c));
-    yield* pause(slice);
-    shell("right", B, F, 4, (iu, iy, depth, d, c) => v.set(cell(W - depth) + d, iy, iu, c));
-    yield* pause(slice);
-    const walls = voxelGeometry(v, { unit: C, palette: [null, ...STONE, ROCK_LT] });
+    const walls = yield* BL.models.voxelGeometrySteps(v, { unit: C, palette: [null, ...STONE, ROCK_LT] }, slice);
     // The vault: slabs across the top and stalactites hanging from them in three tapering courses.
     for (let x = -W; x < W; x += 5) { for (let z = B; z < F; z += 5) { yield* pause(slice); ceiling.push(box({ w: 5.4, h: 2, d: 5.4, color: STONE[Math.floor(rand() * 4)], offset: { x: x + 2.5, y: H + rand() * 1.2, z: z + 2.5 } })); } }
     for (let i = 0; i < 70; i++) { yield* pause(slice);
