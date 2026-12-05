@@ -80,7 +80,7 @@
     // A practice table's set-up and the visitor's chips off it; `lastRules`, what they last chose, opens the next table's.
     let practice = null, practiceRest = 0, lastRules = null, held = null;
     const currentSetup = () => link ? live?.setup : practice && { host: true, ...practice, ...rules[table].state.rules };
-    const inHand = p => p.stack + p.wager;
+    const inHand = p => p.stack + R.staked(p);
     const purse = () => {
       if (link) return live?.purse ?? -1;
       const p = views[table]?.seats[mine];
@@ -194,7 +194,7 @@
     const showSettlement = () => {
       const player = settled?.seats[mine];
       if (!player?.hands.length || settled.round === displayedRound) return;
-      const net = player.hands.reduce((sum,h) => sum + h.paid - h.bet, 0);
+      const net = R.paid(player) - R.staked(player);
       const result = net > 0 ? "+" + net + " chips" : net < 0 ? "−" + Math.abs(net) + " chips" : "Even";
       recap.querySelector("summary").textContent = "Round " + settled.round + " · " + result;
       const list = recap.querySelector("ul");
@@ -207,25 +207,40 @@
           " · " + h.bet + " wagered, " + h.paid + " returned";
         list.append(item);
       }
+      for (const x of player.extras || []) {
+        const item = document.createElement("li");
+        item.textContent = x.kind + " · " + x.outcome + " · " + x.bet + " wagered, " + x.paid + " returned";
+        list.append(item);
+      }
       displayedRound = settled.round; recap.hidden = false;
     };
     // The bet being chosen, kept from round to round, always an even amount the table and the stack allow.
     let amount = R.DEFAULTS.min;
     const limits = () => {
-      const s = current(), p = s?.seats[mine], most = p ? Math.min(s.rules.max, inHand(p)) : 0;
+      const s = current(), p = s?.seats[mine];
+      // Side bets the stack can no longer cover beside the smallest bet are let go, the last chosen first, so they never keep the visitor from betting.
+      if (p) for (let k = sidesOn.length - 1; k >= 0 && inHand(p) - sideStake() < s.rules.min; k--) sidesOn[k] = false;
+      const most = p ? Math.min(s.rules.max, inHand(p) - sideStake()) : 0;
       return p && most >= s.rules.min ? { min: s.rules.min, max: most - most % 2, wager: p.wager } : null;
     };
+    // The side bets chosen, each the table's minimum while on, kept from round to round.
+    const sidesOn = [false, false], sideButtons = [...panel.querySelectorAll("[data-bj-side]")];
+    const sideStake = () => sidesOn.filter(Boolean).length * (current()?.rules.min || 0);
+    const sideBets = () => sidesOn.map(on => on ? current().rules.min : 0);
     const setAmount = n => { const l = limits(); if (l) amount = BL.math.clamp(Math.round(n / 2) * 2 || 0, l.min, l.max); showAmount(); };
     const showAmount = () => {
       const l = limits(), open = !!l && !size.hidden && current().phase === "bets" && !locked;
       if (l) amount = BL.math.clamp(amount, l.min, l.max);
       for (const el of [slider, typed, ...sizes]) el.disabled = !open;
+      const p = current()?.seats[mine], sideable = open && !!p?.extras;
+      // (one chosen can always be let go while bets are open)
+      sideButtons.forEach((b, k) => { b.disabled = sidesOn[k] ? !(p?.extras && current().phase === "bets" && !locked) : !sideable || inHand(p) < amount + sideStake() + current().rules.min; b.setAttribute("aria-pressed", String(sidesOn[k])); text(b, (k ? "21+3 " : "Perfect Pairs ") + say(current()?.rules.min || 0)); });
       if (l) { slider.min = String(l.min); slider.max = String(l.max); }
       slider.value = String(amount);
       if (document.activeElement !== typed) typed.value = say(amount);
-      const placed = !!l && l.wager === amount;
+      const placed = !!l && l.wager === amount && sideBets().every((n, k) => n === (p.sides?.[k] || 0)), side = sideStake();
       confirmBet.disabled = !open || placed;
-      confirmBet.textContent = placed ? "Bet placed" : (l?.wager ? "Change bet to " : "Bet ") + say(amount) + " (B)";
+      confirmBet.textContent = placed ? "Bet placed" : (l?.wager ? "Change bet to " : "Bet ") + say(amount) + (side ? " + " + say(side) + " side" : "") + " (B)";
     };
     const viewport = window.visualViewport;
     const fitWager = () => {
@@ -254,9 +269,9 @@
         const own = j === mine, name = own ? avatar.traits.name : seat.login || seat.name;
         if (row.key !== name) { row.key = name; BL.hud.renderFaceIcon(row.face, own ? avatar : face(name), null, 96); }
         const cards = [], totals = [];
-        seat.hands.forEach((h, k) => { const shown = dealer.shown(1 + j*2 + k); if (shown.length) { cards.push(...shown); totals.push(total(shown, h.done)); } });
+        seat.hands.forEach((h, k) => { const shown = dealer.shown(1 + j*R.HANDS + k); if (shown.length) { cards.push(...shown); totals.push(total(shown, h.done)); } });
         const over = !dealer.busy && s.phase === "result", active = !dealer.busy && s.turn === j;
-        const net = seat.hands.reduce((n, h) => n + h.paid - h.bet, 0), bet = seat.wager || seat.hands.reduce((n, h) => n + h.bet, 0);
+        const net = R.paid(seat) - R.staked(seat), bet = R.staked(seat);
         text(row.name, own ? "You" : seat.name);
         text(row.note, over && seat.hands.length ? seat.hands.map(h => h.outcome).join(" & ") : active ? "Thinking…" : totals.join(" & "));
         // (the newest three; the total says the rest)
@@ -287,14 +302,19 @@
       locked = dealer.busy || busy || !!live?.pending || !!live?.leaving || !ready || !!set?.awaiting;
       if (p?.hands.length && s.phase === "result") settled = s;
       if (settled && s && (!dealer.busy || s.round !== settled.round || s.phase === "bets")) showSettlement();
-      const betting = !p || s.phase === "bets";
-      size.hidden = moves.hidden = refill.hidden = !p;
+      const betting = !p || s.phase === "bets", insuring = !!p && s.phase === "insurance" && !!p.hands.length && p.insured === null;
+      moves.hidden = refill.hidden = !p; size.hidden = !p || !betting;
       for (const b of moves.children) {
-        const a = b.dataset.bj;
-        b.hidden = betting !== (a === "bet");
+        const a = b.dataset.bj, group = a === "bet" ? "bet" : a === "insure" || a === "decline" ? "insurance" : "play";
+        b.hidden = group !== (betting ? "bet" : insuring ? "insurance" : "play");
         if (a === "bet") continue;
-        b.disabled = locked || !p || s.turn !== mine || !s.actions.includes(a);
+        b.disabled = locked || !may(a);
         if (a === "split" || a === "double") b.setAttribute("aria-label", (a === "split" ? "Split" : "Double") + (b.disabled ? "" : " for " + p.hands[s.part].bet + " more chips"));
+      }
+      if (insuring) {
+        const natural = R.score(p.hands[0].cards) === 21;
+        text(moves.querySelector('[data-bj="insure"]'), natural ? "Even money (I)" : "Insurance " + say(p.hands[0].bet / 2) + " (I)");
+        text(moves.querySelector('[data-bj="decline"]'), natural ? "No, play it (N)" : "No insurance (N)");
       }
       showAmount();
       const bring = purse(), short = !!p && s.phase === "bets" && inHand(p) < s.rules.min;
@@ -308,20 +328,29 @@
       s.seats.forEach((seat, j) => { if (seatButtons[j].disabled !== !!seat) seatButtons[j].disabled = !!seat; });
       paintRows(s, dealer); marks.paint();
       showBoard(boards.house, dealer.shown(0), "Dealer", false, s.phase === "result");
-      const split = p?.hands.length === 2;
-      boards.own.el.hidden = !p; boards.split.el.hidden = !split;
-      for (const [k, b] of [boards.own, boards.split].entries()) if (p && (!k || split)) {
+      const hands = p ? Math.max(1, p.hands.length) : 0, split = hands > 1;
+      [boards.own, boards.split, boards.third, boards.fourth].forEach((b, k) => {
+        b.el.hidden = k >= hands;
+        if (k >= hands) return;
         const h = p.hands[k];
-        showBoard(b, h ? dealer.shown(1 + mine*2 + k) : [], split ? (k ? "Second hand" : "First hand") : "Your hand", !dealer.busy && s.turn === mine && s.part === k, !!h?.done, !dealer.busy && h?.outcome || "");
-      }
+        showBoard(b, h ? dealer.shown(1 + mine*R.HANDS + k) : [], split ? HAND_NAMES[k] : "Your hand", !dealer.busy && s.turn === mine && s.part === k, !!h?.done, !dealer.busy && h?.outcome || "");
+      });
       text(status, set?.awaiting ? "Setting up" : s.phase === "bets" ? !p ? "Taking bets" : p.wager ? "Bet placed" : "Place your bet" : dealer.busy ? "Dealing" :
-        s.phase === "dealer" ? "Dealer plays" : s.phase === "result" ? "Round over" : s.turn === mine ? "Your turn" : (s.seats[s.turn]?.name || "Ooga") + " plays");
+        s.phase === "insurance" ? insuring ? "Insurance?" : "Dealer checks" : s.phase === "dealer" ? "Dealer plays" : s.phase === "result" ? "Round over" : s.turn === mine ? "Your turn" : (s.seats[s.turn]?.name || "Ooga") + " plays");
       text(note, live?.leaving ? "You leave when this round ends." : set?.awaiting ? set.host ? "" : "The host is choosing the table's rules." :
         short ? bring > 0 ? "Top up to bet: the minimum here is " + say(s.rules.min) + "." : live?.afar > 0 ? say(live.afar) + " of your chips are at another table. Stand up there, then top up." : "You have no chips left to bet." :
         !p ? "Choose a seat to play." : s.phase === "bets" ? (dealer.shuffling ? "Shuffling a new shoe · bets " : "Bets ") + say(s.rules.min) + " to " + say(s.rules.max) + ", in even amounts" :
-        s.turn === mine && !dealer.busy ? (split ? "Playing hand " + (s.part+1) + " of 2" : s.actions.includes("double") ? "Doubling adds " + say(p.hands[s.part].bet) : "") :
-        s.shoe?.last ? "The cut card is out: the dealer shuffles after this hand." : "");
+        s.turn === mine && !dealer.busy ? (split ? "Playing hand " + (s.part+1) + " of " + hands : s.actions.includes("double") ? "Doubling adds " + say(p.hands[s.part].bet) : "") :
+        insuring ? "The dealer shows an ace and checks for blackjack once everyone has answered." : s.shoe?.last ? "The cut card is out: the dealer shuffles after this hand." : "");
     };
+    // `may`: whether the visitor may make move `a` now: insurance while it is offered, the rest on their turn.
+    const may = a => {
+      const s = current(), p = s?.seats[mine];
+      if (!p) return false;
+      if (s.phase === "insurance") return p.hands.length > 0 && p.insured === null && (a === "decline" || a === "insure" && p.stack >= p.hands[0].bet / 2);
+      return s.turn === mine && s.actions.includes(a);
+    };
+    const HAND_NAMES = ["First hand", "Second hand", "Third hand", "Fourth hand"];
     const pose = () => {
       if (mine < 0 || table < 0) return false;
       const t = places[table], s = F.seats[mine], r = avatar.root;
@@ -362,7 +391,7 @@
         let dyaw = 0, dpitch = 0;
         if (glance) {
           const state = current(), part = state?.turn === mine ? state.part : 0;
-          const card = models[table].dealer.glanceAt(glance === 1 ? 1+mine*2+part : 0);
+          const card = models[table].dealer.glanceAt(glance === 1 ? 1+mine*R.HANDS+part : 0);
           const dx = t.x + (card ? card.x : glance === 1 ? s.cardX : -.09) - c.x;
           const dz = t.z + (card ? card.z : glance === 1 ? s.cardZ : -.38) - c.z;
           const turn = Math.atan2(dx,dz) - heading;
@@ -408,7 +437,7 @@
       for (let j = 0; j < s.seats.length; j++) {
         const player = s.seats[j];
         if (!player || player.bot) continue;
-        const profit = player.hands.reduce((total, h) => total + h.paid - h.bet, 0);
+        const profit = R.paid(player) - R.staked(player);
         if (profit > 0) won(i, player.name, profit, j === mine);
       }
     };
@@ -505,14 +534,15 @@
       const s = current(); if (!s || mine < 0 || models[table].dealer.busy) return;
       const at = clock, n = amount;
       if (a === "bet" && (confirmBet.disabled || s.phase !== "bets") || a === "refill" && refill.disabled) return;
-      if (link) { send(a === "bet" ? { t: a, n, v: s.version, round: s.round } : a === "refill" ? { t: a } : { t: "act", a, v: s.version }); return; }
+      if (a !== "bet" && a !== "refill" && !may(a)) return;
+      if (link) { send(a === "bet" ? { t: a, n, v: s.version, round: s.round, sides: sideBets() } : a === "refill" ? { t: a } : { t: "act", a, v: s.version }); return; }
       const t = rules[table];
       if (a === "refill") topUp();
-      else if (a === "bet") { if (t.bet(mine, n, at)) t.botsBet(at); }
+      else if (a === "bet") { if (t.bet(mine, n, at, sideBets())) t.botsBet(at); }
       else t.act(mine, a, at);
       sync(table);
     };
-    const shortcuts = { h: "hit", s: "stand", d: "double", p: "split" };
+    const shortcuts = { h: "hit", s: "stand", d: "double", p: "split", r: "surrender", i: "insure", n: "decline" };
     const submitAmount = e => {
       if (e.key !== "Enter" && e.key !== "Escape" || e.isComposing) return;
       e.preventDefault(); e.stopPropagation(); typed.blur();
@@ -528,10 +558,12 @@
       if (e.key.toLowerCase() === "b" && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && e.target !== typed && mine >= 0) { e.preventDefault(); command("bet"); return true; }
       const s = current(), move = shortcuts[e.key.toLowerCase()];
       if (move && !busy && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && e.target !== typed &&
-          mine >= 0 && s?.turn === mine && s.actions.includes(move)) { e.preventDefault(); command(move); }
+          mine >= 0 && may(move)) { e.preventDefault(); command(move); }
       return true;
     };
     const click = e => {
+      const side = e.target.closest("[data-bj-side]");
+      if (side) { if (!side.disabled) { const k = Number(side.dataset.bjSide); sidesOn[k] = !sidesOn[k]; showAmount(); } return; }
       const picked = e.target.closest("[data-bj-size],[data-bj-rule],[data-bj-bots],[data-bj-view]");
       if (picked) {
         const d = picked.dataset, l = limits();
@@ -625,10 +657,10 @@
           }
         }
         // The clock: the player's turn in green, the rest of the table's in its quieter colours, as at a poker table.
-        const due = !dealer.busy && s?.due && (s.phase === "players" || s.phase === "bets" && !(link ? live?.setup : practice)?.awaiting) ? s.due : 0;
+        const due = !dealer.busy && s?.due && (s.phase === "players" || s.phase === "insurance" || s.phase === "bets" && !(link ? live?.setup : practice)?.awaiting) ? s.due : 0;
         // (a turn's clock runs on past its seconds for the cards still in the air)
         const left = due ? BL.math.clamp(due - (link ? link.serverNow() : clock), 0, s.phase === "players" ? s.rules.act * 1000 : Infinity) : 0, secs = Math.ceil(left/1000);
-        if (due !== shownDue) { shownDue = due; span = Math.max(1, left); timer.toggleAttribute("data-off", !due); timer.dataset.stage = s?.phase === "bets" && (mine < 0 || s.seats[mine]?.wager) ? "deal" : s?.phase === "bets" || s?.turn === mine ? "green mine" : "green"; shownSeconds = -1; }
+        if (due !== shownDue) { shownDue = due; span = Math.max(1, left); timer.toggleAttribute("data-off", !due); timer.dataset.stage = s?.phase === "bets" && (mine < 0 || s.seats[mine]?.wager) ? "deal" : s?.phase === "bets" || s?.turn === mine || may("decline") ? "green mine" : "green"; shownSeconds = -1; }
         if (due && secs !== shownSeconds) { shownSeconds = secs; timerNum.textContent = secs + "s"; timerBar.style.transform = "scaleX(" + (left/span).toFixed(2) + ")"; }
       }
       if (link && link.state !== lastLink) { lastLink = link.state; if (lastLink !== "live") busy = chosen = false; paint(); }
@@ -667,7 +699,7 @@
     const inPlay = () => {
       const s = current(), p = s?.seats[mine];
       if (!p) return 0;
-      return p.stack + p.wager + (s.phase === "players" || s.phase === "dealer" ? p.hands.reduce((sum, h) => sum + h.bet, 0) : 0);
+      return p.stack + (s.phase === "result" ? p.wager : R.staked(p));
     };
     const skipped = () => {
       if (link && live) { models[table].sync(live.game, true); paint(); }

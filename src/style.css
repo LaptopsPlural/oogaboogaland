@@ -12893,9 +12893,17 @@ dialog.poker-rules > details.bj-rules { margin: 0 20px 14px; font-size: 13.5px; 
 #blackjack-panel .poker-players-cards[data-more] { gap: 0; }
 #blackjack-panel .poker-players-cards[data-more] .poker-seated-card:not(:first-child) { margin-left: calc((31px * var(--rk)) / (var(--n) - 1) - 28px * var(--rk)); }
 #blackjack-panel .poker-players-cards .poker-seated-card[hidden] { display: none; }
-#blackjack-panel .poker-seated-buttons { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-#blackjack-panel .poker-seated-buttons > button { word-spacing: 100vw; }
-#blackjack-panel .poker-seated-buttons > [data-bj="bet"] { grid-column: 1 / -1; word-spacing: normal; }
+/* Hit and Stand on one row, Double, Split and Surrender on the next, so every label fits its button; one that still does not
+   (a narrow panel) takes its key to a second line. */
+#blackjack-panel .poker-seated-buttons { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#blackjack-panel .poker-seated-buttons > button { grid-column: span 2; white-space: normal; }
+#blackjack-panel .poker-seated-buttons > :is([data-bj="hit"], [data-bj="stand"], [data-bj="insure"], [data-bj="decline"]) { grid-column: span 3; }
+#blackjack-panel .poker-seated-buttons > [data-bj="bet"] { grid-column: 1 / -1; }
+#blackjack-panel .bj-sides { margin-top: 6px; grid-template-columns: 1fr 1fr; }
+/* Three or four hands split from one sit two to a row, their cards smaller. */
+#blackjack-panel .bj-hands { display: contents; }
+#blackjack-panel .bj-hands:has(> [data-bj-hand="third"]:not([hidden])) { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; }
+#blackjack-panel .bj-hands:has(> [data-bj-hand="third"]:not([hidden])) .poker-players-five { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
 #blackjack-panel .bj-recap { font-size: 11px; color: var(--pk-text); padding: 0 5px; }
 #blackjack-panel .bj-recap ul { margin: 6px 0 0; padding-left: 16px; line-height: 1.45; }
 #blackjack-panel .bj-signal { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -40825,6 +40825,28 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
       seen.left[0]===null && seen.mark && seen.muted, JSON.stringify(seen));
   }
 }, {
+  name: "blackjack side bets never block a bet", why: "regression: side bets chosen with a larger stack disabled Bet and both side-bet buttons once the stack fell", run: async b => {
+    const seen = await b.evaluate(`(() => {
+      const D=BL.scenes.poker.debug, table=D.poker.blackjack, panel=document.getElementById("blackjack-panel");
+      const R=BL.blackjackRules, game=R.create(), net=BL.net.state, transport=BL.gameNet;
+      const me=net.me, games=net.games, open=transport.open, fetch0=window.fetch;
+      let receive; const link={state:"live",serverNow:()=>10000,send:()=>true,close(){}};
+      const btn=k=>panel.querySelector(k), side=k=>btn('[data-bj-side="'+k+'"]');
+      try {
+        window.fetch=(url,...args)=>String(url).startsWith("/api/games/blackjack") ? Promise.resolve(Response.json({venues:{}})) : fetch0(url,...args);
+        net.me={id:824,login:"guest"}; net.games=["blackjack"]; transport.open=(_,__,opts)=>{receive=opts.state;return link;};
+        game.join(3,"Guest",false,100);
+        table.open(0); receive({s:{game:game.snapshot(),seat:3,rest:0,afar:0}}); __ooga.advance(.2,1/30);
+        side(0).click(); side(1).click(); const both=side(0).getAttribute("aria-pressed")==="true" && side(1).getAttribute("aria-pressed")==="true";
+        game.state.seats[3].stack=20; receive({s:{game:game.snapshot(),seat:3,rest:0,afar:0}}); __ooga.advance(.2,1/30);
+        const bet=btn('[data-bj="bet"]');
+        return {both,bet:!bet.disabled,label:bet.textContent,kept:side(0).getAttribute("aria-pressed"),dropped:side(1).getAttribute("aria-pressed"),off:!side(0).disabled};
+      } finally {link.refused=true; table.close();transport.open=open;net.me=me;net.games=games;window.fetch=fetch0;}
+    })()`);
+    record("blackjack: side bets the stack can no longer cover are let go, the bet stays open, and a chosen one can always be turned off",
+      seen.both && seen.bet && seen.label.startsWith("Bet 10 + 10 side") && seen.kept==="true" && seen.dropped==="false" && seen.off, JSON.stringify(seen));
+  }
+}, {
   name: "blackjack friend seat preview", why: "regression: a directory refresh must invalidate a stale adjacent seat choice", run: async b => {
     const seen = await b.evaluate(`(() => {
       const list = document.querySelector("#blackjack-list").cloneNode(true);
@@ -44318,7 +44340,7 @@ const pokerFloorChecks = (BL) => {
       tick(2.2);
       const peeked = dealer.busy && head.rotation.x > neutral + .3 && dealer.shown(0)[1] === null;
       tick(1.7);
-      const dealt = peeked && !dealer.busy && dealer.shown(1).join() === "2,3" && dealer.shown(9).join() === "7,8" &&
+      const dealt = peeked && !dealer.busy && dealer.shown(1).join() === "2,3" && dealer.shown(1 + 4 * BL.blackjackRules.HANDS).join() === "7,8" &&
         dealer.shown(0)[0] === 10 && dealer.shown(0)[1] === null;
       dealer.sync({...round,phase:"dealer",turn:-1,dealer:[10,4]},false);
       const hidden = dealer.shown(0)[1] === null;

@@ -61,7 +61,10 @@
     const shuffleClock = new Float64Array([0,1]);
     const sampleShuffle = D.bindShuffle(feltShuffle(), packets, wanted, shuffleClock, 0, 1);
     const sourceX = MOUTH.x, sourceZ = MOUTH.z;
-    const lanes = Array.from({ length: 1 + seats.length * 2 }, () => []);
+    const H = R.HANDS, lanes = Array.from({ length: 1 + seats.length * H }, () => []);
+    // How a seat's hands share its room: spread GAP apart, their cards SIZE of a card, as many as it has.
+    const GAP = [0, 0, .56, .34, .25], SIZE = [1, 1, .82, .68, .58];
+    let phase = "";
     const events = [], spare = [], signals = [];
     const headPitch = agent.parts.head.rotation.x;
     let lastSignal = -1, ack = null, ackUntil = 0;
@@ -147,17 +150,17 @@
         }
       }
       round = s.round;
-      const place = (id, k, value, split) => {
-        const lane = lanes[id], j = (id - 1) >> 1, seat = seats[j];
-        const yaw = id ? seat.yaw + Math.PI : 0, spacing = split ? .065 : .088;
-        const dx = Math.min(k, 10) * spacing - .09 + (split ? ((id - 1) % 2 - .5) * .56 : 0);
+      const place = (id, k, value, hands = 1) => {
+        const lane = lanes[id], j = Math.floor((id - 1) / H), seat = seats[j], size = SIZE[hands];
+        const yaw = id ? seat.yaw + Math.PI : 0, spacing = .088 * (hands > 1 ? size * .9 : 1);
+        const dx = Math.min(k, 10) * spacing - .09 + (hands > 1 ? ((id - 1) % H - (hands - 1) / 2) * GAP[hands] : 0);
         const x = (id ? seat.cardX : 0) + Math.cos(yaw) * dx;
         const z = (id ? seat.cardZ : -.38) - Math.sin(yaw) * dx, y = id ? .808 + k * .008 : .812 + (k === 1 && value === null ? -.006 : k * .008);
         let n = lane[k], fresh = !n;
         if (fresh) lane[k] = n = acquire();
         const moved = !fresh && (n.tx !== x || n.tz !== z || n.ty !== y);
         const reveal = !fresh && n.face !== value;
-        n.scale.x = n.scale.z = PM.CARD_K * (split ? .82 : 1); n.scale.y = PM.CARD_K;
+        n.scale.x = n.scale.z = PM.CARD_K * size; n.scale.y = PM.CARD_K;
         n.tx = x; n.tz = z; n.ty = y; n.face = value;
         if (immediate) {
           n.visible = true; n.position.x = x; n.position.y = y; n.position.z = z;
@@ -176,26 +179,28 @@
       };
       if (opening && !immediate && s.dealer.length) {
         for (let k = 0; k < 2; k++) {
-          s.seats.forEach((p, j) => { if (p?.hands[0]) place(1 + j*2, k, p.hands[0].cards[k], false); });
-          place(0, k, k === 1 ? null : s.dealer[k], false);
-        }
-        if (R.peeks(s.dealer[0])) {
-          const start = Math.max(end, time);
-          for (const n of lanes[0]) schedule("peek", n, n.tx, n.ty, n.tz, 0, n.face, start, R.PEEK_S);
-          next = end;
+          s.seats.forEach((p, j) => { if (p?.hands[0]) place(1 + j*H, k, p.hands[0].cards[k]); });
+          place(0, k, k === 1 ? null : s.dealer[k]);
         }
       }
+      // A ten is looked under at once; an ace once everyone has answered for insurance.
+      if (!immediate && lanes[0].length === 2 && (opening && R.peeks(s.dealer[0]) && R.value(s.dealer[0]) < 11 || phase === "insurance" && s.phase !== "insurance" && round === s.round)) {
+        const start = Math.max(end, time);
+        for (const n of lanes[0]) schedule("peek", n, n.tx, n.ty, n.tz, 0, n.face, start, R.PEEK_S);
+        next = end;
+      }
+      phase = s.phase;
       s.seats.forEach((p, j) => {
         if (!p) return;
-        const first = 1 + j*2, split = p.hands.length === 2;
-        if (split && !lanes[first+1].length && lanes[first].length === 2) {
-          // Move the original second card to the new hand before drawing either replacement.
-          lanes[first+1].push(lanes[first].pop());
-          place(first, 0, p.hands[0].cards[0], true); place(first+1, 0, p.hands[1].cards[0], true);
-        }
-        p.hands.forEach((h, part) => h.cards.forEach((v, k) => place(first + part, k, v, split)));
+        const first = 1 + j*H, n = p.hands.length;
+        p.hands.forEach((h, k) => {
+          // A hand split off: the second card of the one it came from moves over to start it, before either draws.
+          const from = lanes[first + (h.from ?? 0)];
+          if (k && !lanes[first+k].length && from.length === 2) lanes[first+k].push(from.pop());
+        });
+        p.hands.forEach((h, part) => h.cards.forEach((v, k) => place(first + part, k, v, n)));
       });
-      s.dealer.forEach((v, k) => place(0, k, v, false));
+      s.dealer.forEach((v, k) => place(0, k, v));
       if (immediate) { changed++; home(); }
     };
     // The dealer rakes a losing bet to the rack and sends a winning stack out along the felt.

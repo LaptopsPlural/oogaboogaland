@@ -53,7 +53,7 @@ test("split aces get a single card and ordinary odds; doubles need funds and sto
   assert.ok(game.act(0, "double", 5400));
   assert.equal(finish(game).stack, 140);
   const short = deal([six, ten, six, nine, ten], 10);
-  assert.deepEqual(short.snapshot().actions, ["hit", "stand"]);
+  assert.deepEqual(short.snapshot().actions, ["hit", "stand", "surrender"]);
   assert.equal(short.act(1, "hit", 5500), false);
   assert.ok(short.act(0, "hit", 5500));
   assert.equal(finish(short).stack, 0);
@@ -316,5 +316,47 @@ test("a shoe played to its last card finishes the round from the cards already p
 
 test("the first decision waits for the dealer to look under an ace or a ten", () => {
   const due = up => deal([nine, up, ten, six]).state.due;
-  assert.equal(due(ten) - due(nine), R.PEEK_S * 1000); assert.equal(due(ace), due(ten));
+  assert.equal(due(ten) - due(nine), R.PEEK_S * 1000);
+  const game = deal([nine, ace, ten, six]);
+  assert.equal(game.state.phase, "insurance"); assert.equal(game.state.due - game.state.dealt, 10000);
+  game.step(game.state.due); assert.equal(game.state.due - game.state.dealt - 10000 - game.state.rules.act * 1000, R.PEEK_S * 1000);
+});
+
+test("insurance pays 2 to 1 under a dealer blackjack, is even money on a player's own, and is lost otherwise", () => {
+  const insured = deal([ten, ace, nine, ten]);
+  assert.deepEqual(insured.snapshot().dealer, [ace, null]); assert.deepEqual(insured.snapshot().seats[0].hands[0].cards, [ten, nine]);
+  assert.ok(insured.act(0, "insure", 5000)); assert.equal(insured.state.seats[0].stack, 85);
+  insured.step(insured.state.due); assert.equal(insured.state.phase, "result"); assert.equal(insured.state.seats[0].stack, 100);
+  const even = deal([ace, ace, ten, ten]);
+  even.act(0, "insure", 5000); even.step(even.state.due); assert.equal(even.state.seats[0].stack, 110);
+  const lost = deal([ten, ace, nine, six, ten]);
+  lost.act(0, "insure", 5000); lost.step(lost.state.due);
+  assert.equal(lost.state.phase, "players"); assert.deepEqual(lost.snapshot().dealer, [ace, null]);
+  assert.equal(finish(lost).stack, 105);
+  const declined = deal([ten, ace, nine, six, ten]);
+  declined.step(declined.state.due); assert.equal(declined.state.seats[0].insured, 0); assert.equal(finish(declined).stack, 110);
+});
+
+test("late surrender returns half, and pairs split again up to four hands", () => {
+  const gave = deal([ten, ten, six, seven]);
+  assert.ok(gave.act(0, "surrender", 5000)); assert.deepEqual(finish(gave).hands.map(h => [h.outcome, h.paid]), [["Surrender", 5]]);
+  assert.equal(gave.state.dealer.length, 2, "no hand left to draw against");
+  const eights = deal([six, ten, six, seven, six, six, six, ten, ten, ten], 1000);
+  assert.ok(eights.act(0, "split", 5000)); assert.ok(eights.act(0, "split", 5100)); assert.ok(eights.act(0, "split", 5200));
+  assert.equal(eights.state.seats[0].hands.length, 4); assert.ok(!eights.snapshot().actions.includes("split"));
+  assert.deepEqual(eights.state.seats[0].hands.map(h => h.from), [undefined, 0, 0, 0]);
+});
+
+test("Perfect Pairs and 21+3 pay on the first cards, and their stakes are checked", () => {
+  const C = (rank, suit) => suit * 13 + rank;
+  assert.deepEqual(R.pairs(C(5, 2), C(5, 2)), ["Perfect pair", 25]); assert.deepEqual(R.pairs(C(5, 1), C(5, 2)), ["Coloured pair", 12]);
+  assert.deepEqual(R.pairs(C(5, 0), C(5, 2)), ["Mixed pair", 6]); assert.equal(R.pairs(C(5, 0), C(6, 0)), null);
+  assert.deepEqual(R.threes(C(12, 3), C(0, 3), C(1, 3)), ["Straight flush", 40]); assert.deepEqual(R.threes(C(4, 0), C(4, 1), C(4, 2)), ["Three of a kind", 30]);
+  assert.deepEqual(R.threes(C(2, 1), C(9, 1), C(5, 1)), ["Flush", 5]); assert.equal(R.threes(C(11, 0), C(12, 1), C(0, 2)), null);
+  const game = R.create(); game.join(0, "Ooga", false, 100);
+  assert.equal(game.bet(0, 10, 1, [20, 0]), false); assert.ok(game.bet(0, 10, 1, [10, 10])); assert.equal(game.state.seats[0].stack, 70);
+  const record = game.dump(); record.deck = [C(5, 2), C(9, 0), C(5, 2), C(2, 1), ten].reverse(); game.restore(record); game.step(game.state.due);
+  assert.deepEqual(game.state.seats[0].extras.map(x => [x.kind, x.outcome, x.paid]), [["Perfect Pairs", "Perfect pair", 260], ["21+3", "Lose", 0]]);
+  assert.equal(blackjack.parse({ t: "bet", n: 10, v: 1, sides: [10, 7] }), null);
+  assert.deepEqual(blackjack.parse({ t: "bet", n: 10, v: 1, sides: [10, 0] }).sides, [10, 0]);
 });

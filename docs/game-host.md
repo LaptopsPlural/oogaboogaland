@@ -390,6 +390,11 @@ Cards come from a shoe of six decks that carries over from hand to hand, its fir
 dealt until the dealer's shuffle has played. Pages hear only the shoe's number, how many cards it holds and whether its cut
 card is out. A shoe played to its last card finishes the hand from the cards already played.
 
+Players can split pairs up to four hands, surrender their first two cards for half their bet, and take insurance (even
+money on a blackjack of their own), which all players are offered at once in an `insurance` phase before the dealer looks
+under an ace. Two side bets, Perfect Pairs and 21+3, are each the table's minimum, settled with the round; a bet message's
+`sides` gives them (`[0, 0]` when left out, so older pages still bet).
+
 Voice works as at the poker tables: the room numbers the blackjack tables after them (8 to 14), so a seated player hears
 their table and whoever stands near it, and someone beside or watching a table hears its players.
 

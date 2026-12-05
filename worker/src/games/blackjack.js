@@ -10,7 +10,7 @@ import { BIG, IDLE_MS, LINE, run } from "./poker-bank.js";
 
 const R = globalThis.BL.blackjackRules;
 const venues = Array.from({ length: R.TABLES }, (_, i) => `blackjack-${i + 1}`);
-const moves = new Set(["hit", "stand", "double", "split"]);
+const moves = new Set(["hit", "stand", "double", "split", "surrender", "insure", "decline"]);
 const sittingToken = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const parse = m => {
   if (!m || typeof m.t !== "string") return false;
@@ -25,7 +25,9 @@ const parse = m => {
   if (!Number.isSafeInteger(m.v) || m.v < 0) return null;
   if (m.t === "bet" && Number.isInteger(m.n) && m.n >= R.MINS[0] && m.n <= R.MAXS.at(-1) && !(m.n % 2)) {
     if (m.round !== undefined && (!Number.isSafeInteger(m.round) || m.round < 0)) return null;
-    return { t: m.t, n: m.n, v: m.v, round: m.round };
+    const sides = m.sides === undefined ? [0, 0] : m.sides;
+    if (!Array.isArray(sides) || sides.length !== R.SIDES.length || !sides.every(n => n === 0 || R.MINS.includes(n))) return null;
+    return { t: m.t, n: m.n, v: m.v, round: m.round, sides };
   }
   return m.t === "act" && moves.has(m.a) ? { t: m.t, a: m.a, v: m.v } : null;
 };
@@ -101,6 +103,7 @@ const create = (now, env, name) => {
   };
   const release = (q, at) => {
     q.leaving = true;
+    if (game.state.phase === "insurance") game.act(q.seat, "decline", at);
     if (game.state.turn === q.seat && q.seat >= 0) game.act(q.seat, "stand", at, false);
     cash(q, at);
   };
@@ -131,7 +134,7 @@ const create = (now, env, name) => {
   // What a player could still bring here: their own chips off the tables, and free ones up to their total (-1 not yet known).
   const purse = q => {
     if (!q || !(q.own >= 0)) return -1;
-    const p = game.state.seats[q.seat], held = p ? p.stack + p.wager : 0;
+    const p = game.state.seats[q.seat], held = p ? p.stack + R.staked(p) : 0;
     return q.own + (q.elsewhere ? 0 : Math.max(0, q.full - q.own - held));
   };
   const publicView = () => {
@@ -170,9 +173,10 @@ const create = (now, env, name) => {
       else if (m.t === "bet") {
         // Another seat can wager from the same snapshot. Only amendments need the latest revision.
         const first = !game.state.seats[q.seat].wager && m.round === game.state.round && m.v <= game.state.version;
-        if ((first || m.v === game.state.version) && game.bet(q.seat, m.n, at)) game.botsBet(at);
+        if ((first || m.v === game.state.version) && game.bet(q.seat, m.n, at, m.sides)) game.botsBet(at);
       }
-      else if (m.v === game.state.version && m.t === "act") game.act(q.seat, m.a, at);
+      // (insurance is answered by everyone at once, so another's answer never turns one away)
+      else if (m.t === "act" && (m.v === game.state.version || before === "insurance" && m.v <= game.state.version && (m.a === "insure" || m.a === "decline"))) game.act(q.seat, m.a, at);
       changed(before, at); return true;
     },
     step(at) {
