@@ -7,14 +7,14 @@
     const element = (tag, text) => { const el = document.createElement(tag); if (text) el.textContent = text; return el; };
     const rows = Array.from({ length: R.TABLES }, (_, i) => {
       const el = element("details"), title = element("summary"), label = element("b", "Blackjack " + (i+1));
-      const note = element("small"), minimum = element("span", R.MIN + "-chip minimum");
+      const note = element("small"), minimum = element("span");
       minimum.className = "bj-minimum";
       const map = element("ol"), dealer = element("div", "Dealer"), preview = element("p");
       map.className = "bj-seat-map"; map.setAttribute("aria-label", "Seats from left to right facing the dealer");
       dealer.className = "bj-map-dealer"; preview.className = "bj-seat-preview"; preview.setAttribute("aria-live","polite");
       const sit = element("button"), watch = element("button", "Watch table"), actions = element("div");
       actions.className = "bj-map-actions"; sit.type = watch.type = "button"; actions.append(sit,watch);
-      const row = { el, note, map, dealer, preview, sit, chairs:[], state:null, mode:"", key:"", selected:-1, friend:0, filter:null };
+      const row = { el, note, minimum, map, dealer, preview, sit, chairs:[], state:null, mode:"", key:"", selected:-1, friend:0, filter:null };
       watch.addEventListener("click", () => visit(i, -1));
       sit.addEventListener("click", () => {
         if (row.selected >= 0 && !sit.disabled) visit(i, row.selected, { open:true, friend:row.friend, pair:together.checked });
@@ -40,6 +40,8 @@
         row.map.hidden = row.dealer.hidden = row.preview.hidden = row.sit.hidden = true;
         row.selected = -1; row.friend = 0; return;
       }
+      const least = (state.rules || R.DEFAULTS).min + "-chip minimum";
+      row.minimum.textContent = least;
       const matches = p => p && !p.bot && (!query || p.name.toLocaleLowerCase().includes(query) ||
         p.login && ("@"+p.login).toLocaleLowerCase().includes(query));
       const neighbor = j => [seats[j-1],seats[j+1]].find(matches);
@@ -60,7 +62,7 @@
       row.friend = friend?.person || 0;
       const beside = friend ? " beside " + friend.name + " (seat " + (seats.indexOf(friend)+1) + ")" : "";
       row.map.hidden = row.dealer.hidden = row.preview.hidden = false;
-      row.preview.textContent = mode === "watch" ? "Spectating" : j >= 0 ? "Seat " + (j+1) + beside + " · " + R.MIN + "-chip minimum" :
+      row.preview.textContent = mode === "watch" ? "Spectating" : j >= 0 ? "Seat " + (j+1) + beside + " · " + least :
         query && best < 0 ? "No open seat beside this player." : best >= 0 ? "Choose an open seat." : "No open seats.";
       row.sit.hidden = mode === "watch"; row.sit.disabled = j < 0;
       row.sit.textContent = j < 0 ? "Choose a seat" : "Sit in seat " + (j+1);
@@ -75,7 +77,7 @@
     const emptyState = () => { empty.hidden = rows.some(r => !r.el.hidden); };
     const all = () => { for (const r of rows) paint(r); emptyState(); };
     const update = (i,state,mode) => {
-      const r = rows[i], key = JSON.stringify([mode,state?.phase,state?.seats.map(p => p && [p.name,p.bot,p.person,p.login])]);
+      const r = rows[i], key = JSON.stringify([mode,state?.phase,state?.rules?.min,state?.seats.map(p => p && [p.name,p.bot,p.person,p.login])]);
       if (key === r.key) return;
       if (!r.state?.seats && state?.seats) r.filter = null;
       r.state = state; r.mode = mode; paint(r); r.key = key; emptyState();

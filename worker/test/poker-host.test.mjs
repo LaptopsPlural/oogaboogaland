@@ -1881,6 +1881,7 @@ test("an idle seat at blackjack or poker is told of, so the unlock at another ta
   const bj = blackjack.create(now, {}, "blackjack:blackjack-1:v1");
   const settle = (g, seen = []) => { for (let jobs = g.jobs(); jobs.length; jobs = g.jobs()) for (const j of jobs) { seen.push(j); g.ran(j, bank.run(j, now), now); } return seen; };
   bj.join(p, now); bj.message(p, { t: "sit", seat: 0 }, now); settle(bj);
+  bj.message(p, { t: "setup", ...globalThis.BL.blackjackRules.DEFAULTS, bots: 2 }, now); settle(bj);
   assert.equal(bj.running(), false, "nothing ticks at an idle table");
   assert.ok(bj.wakeAt() - now <= 300000);
   now = bj.wakeAt(); assert.equal(bj.step(now), true);

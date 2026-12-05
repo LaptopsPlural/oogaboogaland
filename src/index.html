@@ -2068,39 +2068,6 @@
       <div id="blackjack-approach" class="poker-carry" hidden>
         <p class="poker-carry-hint"></p><div class="poker-carry-actions"><button type="button" data-bj="sit" class="poker-primary">Sit down (Y)</button><button type="button" data-bj="watch">Watch (V)</button></div>
       </div>
-      <section id="blackjack-panel" class="poker-carry" aria-label="Blackjack table" tabindex="-1" hidden>
-        <header class="bj-bar"><div class="bj-table-name"><strong></strong><span data-bj-balance></span></div>
-          <button type="button" data-bj="options" aria-expanded="false" aria-controls="bj-view-options">Table options</button><button type="button" data-bj="leave">Walk the floor</button>
-        </header>
-        <div id="bj-view-options" class="bj-menu" hidden>
-            <button type="button" data-bj="view">Change view</button>
-            <button type="button" data-bj="sound" aria-pressed="false">Table sounds</button>
-            <button type="button" data-bj="pulse" aria-pressed="false">Turn vibration</button>
-            <div data-bj-glances hidden role="group" aria-label="First-person glance">
-              <button type="button" data-bj="own-cards" aria-pressed="false">My cards</button>
-              <button type="button" data-bj="upcard" aria-pressed="false">Dealer upcard</button>
-              <button type="button" data-bj="free-look">Free look</button>
-            </div>
-            <details class="bj-rules"><summary>Table rules</summary><p>Blackjack pays 3:2. The dealer stands on all 17s. Six decks are shuffled each round.</p><p>Double your opening bet for one more card, including after a split. Split equal-value cards once. Split aces get one card each. Insurance is unavailable.</p></details>
-        </div>
-        <div class="bj-turn"><span data-bj-status role="status"></span><span data-bj-clock></span></div>
-        <div class="bj-scroll"><div data-bj-hands></div><p data-bj-signal role="status" hidden></p><div data-bj-seats class="poker-carry-actions"></div>
-          <details class="bj-recap" hidden><summary></summary><ul></ul></details></div>
-        <div class="poker-carry-actions" data-bj-controls>
-          <div class="bj-wager" hidden>
-            <label class="bj-amount" id="bj-custom-amount" hidden>Wager amount<span><input type="number" inputmode="numeric" min="2" max="1000" step="2" value="10" aria-describedby="bj-limit"><small>chips</small></span></label>
-            <div class="bj-presets" role="group" aria-label="Choose a wager">
-              <button type="button" data-chips="10" aria-label="Wager 10 chips" aria-pressed="true">10</button>
-              <button type="button" data-chips="50" aria-label="Wager 50 chips" aria-pressed="false">50</button>
-              <button type="button" data-chips="100" aria-label="Wager 100 chips" aria-pressed="false">100</button>
-              <button type="button" data-bj-custom aria-expanded="false" aria-controls="bj-custom-amount bj-limit">Custom</button>
-            </div>
-            <small id="bj-limit" hidden></small>
-          </div><button type="button" data-bj="bet" class="poker-primary">Place bet</button>
-          <button type="button" data-bj="hit" aria-keyshortcuts="H">Hit <kbd>H</kbd></button><button type="button" data-bj="stand" aria-keyshortcuts="S">Stand <kbd>S</kbd></button>
-          <button type="button" data-bj="double" aria-keyshortcuts="D">Double <kbd>D</kbd></button><button type="button" data-bj="split" aria-keyshortcuts="P">Split <kbd>P</kbd></button><button type="button" data-bj="refill">Refill chips</button>
-        </div>
-      </section>
       <div class="poker-carry" data-poker="approach" role="group" aria-labelledby="poker-approach-title" hidden>
         <p class="poker-carry-hint" id="poker-approach-title"></p>
         <div class="poker-carry-actions"><button type="button" class="poker-primary" data-poker-action="sit-chair" aria-keyshortcuts="Y">Sit down<span class="poker-open-key"> (Y)</span></button><button type="button" data-poker-action="watch-near" aria-keyshortcuts="V">Watch<span class="poker-open-key"> (V)</span></button></div>
@@ -2126,6 +2093,27 @@
           <div class="poker-seated-size"><div class="poker-seated-presets"><button type="button" data-seated-size="min">Min</button><button type="button" data-seated-size="half">½ pot</button><button type="button" data-seated-size="pot">Pot</button><button type="button" data-seated-size="all">All in</button></div><label><input type="range" data-seated="slider" min="0" max="1000" step="1" aria-label="Bet total for this round"><input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" spellcheck="false" data-seated="amount" data-own-escape value="0" aria-label="Bet total for this round: type an amount"></label></div>
           <div class="poker-seated-buttons"><button type="button" data-seated-act="fold" aria-pressed="false">Fold (F)</button><button type="button" data-seated-act="call" aria-pressed="false">Check (C)</button><button type="button" class="poker-primary" data-seated-act="raise" aria-pressed="false">Raise (R)</button></div>
           <button type="button" class="poker-primary poker-seated-deal-row" data-seated-act="start" hidden>Deal next hand (D)</button>
+        </div>
+      </section>
+      <!-- Seated at blackjack (blackjack-table.js): the poker seat's own panel, with the dealer's cards where the board is. -->
+      <section class="poker-seated" id="blackjack-panel" aria-label="Blackjack table" tabindex="-1" hidden>
+        <div class="poker-seated-own" data-rail>
+          <section class="poker-players" aria-label="Players at the table"><button type="button" class="poker-players-head" data-bj="fold" aria-expanded="true"><span data-bj-name></span><b data-bj-count></b><i aria-hidden="true"></i></button><ol class="poker-players-list" data-bj-rows></ol></section>
+          <section class="poker-players-board" data-bj-hand="house" aria-label="Dealer's hand"><p class="poker-players-stage"><span>Dealer</span><b class="bj-total"></b></p><div class="poker-players-five"></div></section>
+          <section class="poker-players-board" data-bj-hand="own" aria-label="Your hand"><p class="poker-players-stage"><span>Your hand</span><b class="bj-total"></b></p><div class="poker-players-five"></div></section>
+          <section class="poker-players-board" data-bj-hand="split" aria-label="Your second hand" hidden><p class="poker-players-stage"><span>Second hand</span><b class="bj-total"></b></p><div class="poker-players-five"></div></section>
+          <details class="bj-recap" hidden><summary></summary><ul></ul></details>
+        </div>
+        <div class="poker-seated-actions" role="group" aria-label="Your move">
+          <div class="poker-seated-presets" data-bj-seats hidden></div>
+          <div class="poker-seated-size"><div class="poker-seated-presets"><button type="button" data-bj-size="min">Min</button><button type="button" data-bj-size="half">½</button><button type="button" data-bj-size="double">2×</button><button type="button" data-bj-size="max">Max</button></div><label><input type="range" data-bj-slider min="10" max="1000" step="2" aria-label="Your bet"><input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" spellcheck="false" data-seated="amount" data-own-escape aria-label="Your bet: type an amount"></label></div>
+          <div class="poker-seated-buttons" data-bj-moves><button type="button" class="poker-primary" data-bj="bet" aria-keyshortcuts="B">Bet</button><button type="button" data-bj="stand" aria-keyshortcuts="S">Stand (S)</button><button type="button" class="poker-primary" data-bj="hit" aria-keyshortcuts="H">Hit (H)</button><button type="button" data-bj="double" aria-keyshortcuts="D">Double (D)</button><button type="button" data-bj="split" aria-keyshortcuts="P">Split (P)</button></div>
+          <div class="poker-seated-mine">
+            <p class="poker-seated-turn" data-bj-status role="status"></p>
+            <div class="poker-seated-clock" data-bj-clock data-off><span class="poker-seated-clock-bar"><i></i></span><b></b></div>
+            <div class="poker-seated-plan"><p data-bj-note></p><div><button type="button" data-bj="options">Options</button><button type="button" data-bj="refill">Top up</button><button type="button" data-seated-act="stand" data-bj="leave">Stand up</button></div></div>
+            <p class="bj-signal" data-bj-signal role="status" hidden></p>
+          </div>
         </div>
       </section>
       <section class="poker-focus" data-poker="focus" hidden aria-label="Poker table">
@@ -2186,6 +2174,26 @@
         <fieldset><legend>Time between hands</legend><div role="group" aria-label="Time between hands"><button type="button" data-rules-pace="0">10s</button><button type="button" data-rules-pace="1">15s</button><button type="button" data-rules-pace="2">20s</button></div></fieldset>
         <fieldset><legend>Computer opponents</legend><div class="poker-rules-bots" role="group" aria-label="Computer opponents"><button type="button" data-rules-bots="-1" aria-label="One fewer computer opponent">−</button><output data-poker="rules-bots" aria-live="polite">0</output><button type="button" data-rules-bots="1" aria-label="One more computer opponent">+</button></div><p class="poker-rules-note" data-poker="rules-note"></p></fieldset>
         <div class="poker-rules-foot"><button type="button" data-poker="rules-cancel">Cancel</button><button type="button" class="poker-primary" data-poker="rules-done" autofocus>Play with these rules</button></div>
+      </dialog>
+      <dialog class="poker-leave poker-rules" id="blackjack-rules" aria-labelledby="blackjack-rules-title" aria-describedby="blackjack-rules-detail">
+        <header class="poker-rules-head"><span class="bj-crest" aria-hidden="true">21</span><div><span class="poker-rules-table" data-bj-name></span><h3 id="blackjack-rules-title">Set up your table</h3></div></header>
+        <p id="blackjack-rules-detail"></p>
+        <fieldset><legend>Minimum bet</legend><div role="group" aria-label="Minimum bet"><button type="button" data-bj-rule="min" value="10">10</button><button type="button" data-bj-rule="min" value="20">20</button><button type="button" data-bj-rule="min" value="50">50</button><button type="button" data-bj-rule="min" value="100">100</button></div></fieldset>
+        <fieldset><legend>Maximum bet</legend><div role="group" aria-label="Maximum bet"><button type="button" data-bj-rule="max" value="100">100</button><button type="button" data-bj-rule="max" value="500">500</button><button type="button" data-bj-rule="max" value="1000">1,000</button><button type="button" data-bj-rule="max" value="5000">5,000</button></div></fieldset>
+        <fieldset><legend>Starting stack</legend><div role="group" aria-label="Starting stack"><button type="button" data-bj-rule="stack" value="1000">1,000</button><button type="button" data-bj-rule="stack" value="2500">2,500</button><button type="button" data-bj-rule="stack" value="5000">5,000</button><button type="button" data-bj-rule="stack" value="10000">10,000</button></div></fieldset>
+        <fieldset><legend>Time to act</legend><div role="group" aria-label="Time to act"><button type="button" data-bj-rule="act" value="10">10s</button><button type="button" data-bj-rule="act" value="15">15s</button><button type="button" data-bj-rule="act" value="20">20s</button><button type="button" data-bj-rule="act" value="30">30s</button><button type="button" data-bj-rule="act" value="45">45s</button></div></fieldset>
+        <fieldset><legend>Time between hands</legend><div role="group" aria-label="Time between hands"><button type="button" data-bj-rule="pace" value="15">15s</button><button type="button" data-bj-rule="pace" value="20">20s</button><button type="button" data-bj-rule="pace" value="30">30s</button></div></fieldset>
+        <fieldset><legend>Computer players</legend><div class="poker-rules-bots" role="group" aria-label="Computer players"><button type="button" data-bj-bots="-1" aria-label="One fewer computer player">−</button><output aria-live="polite">0</output><button type="button" data-bj-bots="1" aria-label="One more computer player">+</button></div><p class="poker-rules-note"></p></fieldset>
+        <div class="poker-rules-foot"><button type="button" data-bj="rules-cancel">Cancel</button><button type="button" class="poker-primary" data-bj="rules-done" autofocus>Play with these rules</button></div>
+      </dialog>
+      <dialog class="poker-leave poker-rules" id="blackjack-options" aria-labelledby="blackjack-options-title">
+        <header class="poker-rules-head"><span class="bj-crest" aria-hidden="true">21</span><div><span class="poker-rules-table" data-bj-name></span><h3 id="blackjack-options-title">Options</h3></div></header>
+        <p data-bj-facts></p>
+        <fieldset><legend>View</legend><div role="group" aria-label="View"><button type="button" data-bj-view="first">3D</button><button type="button" data-bj-view="2d">2D</button></div></fieldset>
+        <fieldset data-bj-glances><legend>Look at (G)</legend><div role="group" aria-label="Look at"><button type="button" data-bj="own-cards">My cards</button><button type="button" data-bj="upcard">Dealer’s card</button><button type="button" data-bj="free-look">Free look</button></div></fieldset>
+        <fieldset><legend>Sound and vibration</legend><div role="group" aria-label="Sound and vibration"><button type="button" data-bj="sound">Table sounds</button><button type="button" data-bj="pulse">Turn vibration</button></div></fieldset>
+        <details class="bj-rules"><summary>How to play</summary><p>Blackjack pays 3:2. The dealer stands on all 17s. Six decks are shuffled each round.</p><p>Double your opening bet for one more card, including after a split. Split equal-value cards once. Split aces get one card each. Insurance is unavailable.</p></details>
+        <div class="poker-rules-foot"><button type="button" data-bj="rules-open">Table rules</button><button type="button" class="poker-primary" data-bj="options-done" autofocus>Done</button></div>
       </dialog>
       <dialog class="poker-leave poker-rules poker-chips" data-poker="chips-board" aria-labelledby="poker-chips-title" aria-describedby="poker-chips-detail" tabindex="-1">
         <header class="poker-rules-head"><div><h3 id="poker-chips-title">Chip leaderboard</h3><span id="poker-chips-detail">Net winnings after each hand</span></div><button type="button" aria-label="Close">×</button></header>

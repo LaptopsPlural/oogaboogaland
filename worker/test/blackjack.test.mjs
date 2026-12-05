@@ -16,6 +16,15 @@ const deal = (cards, stack = 100, stake = 10) => {
   game.step(game.state.due);
   return game;
 };
+const rules = { min: 10, max: 1000, stack: 1000, act: 30, pace: 15, bots: 2 };
+// The host chooses the rules, then everyone seated draws their chips.
+const open = (host, p, bank, at, more) => {
+  const settle = () => { for (let l = host.jobs(); l.length; l = host.jobs()) for (const j of l) host.ran(j, bank.run(j, at), at); };
+  settle(); host.message(p, blackjack.parse({ t: "setup", ...rules, ...more }), at);
+  const jobs = host.jobs();
+  for (const j of jobs) host.ran(j, bank.run(j, at), at);
+  settle(); return jobs.find(j => j.t === "buy");
+};
 const finish = game => {
   for (let i = 0; i < 32 && game.state.phase !== "result"; i++) game.step(game.state.due);
   assert.equal(game.state.phase, "result");
@@ -73,9 +82,8 @@ test("cash-out across a restart settles once and the same chips can fund a poker
   const name = "blackjack:blackjack-1:v1", account = { id: 7, login: "seven", display: "Seven" };
   const host = blackjack.create(10, {}, name), bank = memoryBank();
   host.join(account, 10); host.message(account, { t: "sit", seat: 0 }, 20);
-  const [buy] = host.jobs();
+  const buy = open(host, account, bank, 30);
   assert.equal(buy.venue, name);
-  host.ran(buy, bank.run(buy), 30);
   const v = host.stateFor(account).game.version;
   host.message(account, { t: "bet", n: 10, v }, 40);
   host.message(account, { t: "bet", n: 20, v }, 50);
@@ -108,7 +116,7 @@ test("a round that brings a player to 10,000 unlocks it though the database is a
   const name = "blackjack:blackjack-1:v1", account = { id: 9, login: "birch" }, bank = memoryBank(new Map([[9, { chips: 9500, play: {}, free: 0, unlocked: 0 }]]));
   const host = blackjack.create(10, {}, name);
   host.join(account, 10); host.message(account, { t: "sit", seat: 0 }, 20);
-  for (const j of host.jobs()) host.ran(j, bank.run(j, 30), 30);
+  open(host, account, bank, 30);
   host.message(account, { t: "bet", n: 100, v: host.stateFor(account).game.version }, 40);
   let hold;
   for (let i = 0; i < 60 && !hold; i++) { host.step(host.wakeAt()); hold = host.jobs().find((j) => j.t === "hold"); }
@@ -127,7 +135,7 @@ test("friends can place their first wagers together without accepting a stale am
   const players = [{ id: 21, login: "cedar" }, { id: 22, login: "juniper" }];
   for (const [i, p] of players.entries()) {
     host.join(p, 0); host.message(p, { t: "sit", seat: i+2 }, 1);
-    const [buy] = host.jobs(); host.ran(buy, bank.run(buy), 2);
+    if (!i) open(host, p, bank, 2); else { const [buy] = host.jobs(); host.ran(buy, bank.run(buy), 2); }
   }
   const s = host.stateFor(players[0]).game;
   const wager = (n, round) => blackjack.parse({ t: "bet", n, v: s.version, round });
@@ -209,4 +217,68 @@ test("the named directory authenticates and limits each caller before reusing it
   const publicRead=await read("");
   assert.equal((await publicRead.json()).venues["blackjack-1"].named,false);
   assert.equal(reads,2*R.TABLES);
+});
+
+test("the first to sit hosts: nothing is bet and no chips drawn until they choose the rules, which then hold", () => {
+  const host = blackjack.create(0, {}, "blackjack:blackjack-3:v1"), bank = memoryBank(new Map([[31, { chips: 6000, play: {}, free: 0, unlocked: 0 }]]));
+  const ash = { id: 31, login: "ash" }, elm = { id: 32, login: "elm" }, s = p => host.stateFor(p);
+  for (const p of [ash, elm]) host.join(p, 0);
+  host.message(ash, { t: "sit", seat: 2 }, 1); for (const j of host.jobs()) host.ran(j, bank.run(j, 1), 1);
+  assert.deepEqual([s(ash).setup.host, s(ash).setup.awaiting, s(ash).game.seats[2].stack, s(ash).purse], [true, true, 0, 6000]);
+  host.message(ash, blackjack.parse({ t: "bet", n: 10, v: s(ash).game.version, round: 0 }), 2);
+  assert.equal(s(ash).game.seats[2].wager, 0);
+  assert.equal(blackjack.parse({ t: "setup", ...rules, min: 15 }), null);
+  open(host, elm, bank, 3); assert.equal(s(elm).setup.awaiting, true, "only the host chooses");
+  open(host, ash, bank, 3, { min: 50, max: 500, stack: 5000, bots: 4 });
+  const state = s(ash).game;
+  assert.deepEqual([state.seats[2].stack, state.seats.filter(p => p?.bot).length, state.rules.min], [5000, 4, 50]);
+  const bet = n => { host.message(ash, blackjack.parse({ t: "bet", n, v: s(ash).game.version, round: 0 }), 4); return s(ash).game.seats[2].wager; };
+  assert.deepEqual([bet(10), bet(600), bet(500)], [0, 0, 500]);
+  // Rules changed during a round wait for it to end.
+  host.message(ash, blackjack.parse({ t: "setup", ...rules, min: 20 }), 5);
+  assert.deepEqual([s(ash).game.rules.min, s(ash).setup.next], [50, true]);
+});
+
+test("a host who keeps others waiting hands the choice on, and an empty table forgets its rules", () => {
+  const host = blackjack.create(0, {}, "blackjack:blackjack-3:v1"), bank = memoryBank();
+  const ash = { id: 41, login: "ash" }, elm = { id: 42, login: "elm" };
+  const pay = at => { for (let l = host.jobs(); l.length; l = host.jobs()) for (const j of l) host.ran(j, bank.run(j, at), at); };
+  for (const [i, p] of [ash, elm].entries()) { host.join(p, 0); host.message(p, { t: "sit", seat: 2 + i }, 10); pay(10); }
+  host.step(60009); assert.equal(host.stateFor(ash).setup.host, true);
+  host.step(60010); assert.deepEqual([host.stateFor(ash).setup.host, host.stateFor(elm).setup.host], [false, true]);
+  open(host, elm, bank, 60020, { min: 100 });
+  host.message(elm, { t: "leave" }, 60030); pay(60030);
+  assert.deepEqual([host.stateFor(ash).setup.host, host.stateFor(ash).game.rules.min], [true, 100]);
+  host.message(ash, { t: "leave" }, 60040); pay(60040);
+  assert.deepEqual([host.stateFor(ash).game.rules.min, host.save()], [10, null]);
+});
+
+test("a player who stands up mid-round and sits back down can bet again", () => {
+  const host = blackjack.create(0, {}, "blackjack:blackjack-4:v1"), bank = memoryBank(), oak = { id: 51, login: "oak" };
+  const pay = at => { for (let l = host.jobs(); l.length; l = host.jobs()) for (const j of l) host.ran(j, bank.run(j, at), at); };
+  host.join(oak, 0); host.message(oak, { t: "sit", seat: 3 }, 1); open(host, oak, bank, 2);
+  const bet = at => { const s = host.stateFor(oak); host.message(oak, { t: "bet", n: 10, v: s.game.version, round: s.game.round }, at); return host.stateFor(oak).game.seats[3].wager; };
+  assert.equal(bet(3), 10);
+  host.message(oak, { t: "leave" }, 4); host.message(oak, { t: "sit", seat: 3 }, 5);
+  assert.deepEqual([host.stateFor(oak).seat, host.stateFor(oak).leaving], [3, false]);
+  for (let at = 4100, k = 0; k < 400 && !(host.stateFor(oak).game.phase === "bets" && host.stateFor(oak).game.round); k++, at += 500) { host.step(at); pay(at); }
+  assert.equal(bet(90000), 10);
+  // Back while the last sitting is still being paid in: seated again as soon as it is.
+  const again = blackjack.create(0, {}, "blackjack:blackjack-4:v1"); again.join(oak, 0);
+  again.message(oak, { t: "sit", seat: 3 }, 1); open(again, oak, bank, 2); again.message(oak, { t: "leave" }, 3);
+  again.message(oak, { t: "sit", seat: 3 }, 4);
+  for (let l = again.jobs(); l.length; l = again.jobs()) for (const j of l) again.ran(j, bank.run(j, 5), 5);
+  assert.equal(again.stateFor(oak).seat, 3);
+});
+
+test("chips that come home from another table can be drawn at a seat that had none of them", () => {
+  const bank = memoryBank(new Map([[61, { chips: 1000, play: {}, free: 1000, unlocked: 0 }]])), fir = { id: 61, login: "fir" };
+  bank.run({ t: "buy", id: 61, venue: "poker:table-1:v1", sid: "poker-seat", op: 1, hold: 0, want: 1000 });
+  const host = blackjack.create(0, {}, "blackjack:blackjack-6:v1");
+  host.join(fir, 0); host.message(fir, { t: "sit", seat: 3 }, 1); open(host, fir, bank, 2);
+  const s = () => host.stateFor(fir);
+  assert.deepEqual([s().game.seats[3].stack, s().purse, s().afar], [0, 0, 1000]);
+  bank.run({ t: "cash", id: 61, venue: "poker:table-1:v1", sid: "poker-seat", op: 1, stack: 1000 });
+  host.message(fir, { t: "refill" }, 3); for (const j of host.jobs()) host.ran(j, bank.run(j, 4), 4);
+  assert.deepEqual([s().game.seats[3].stack, s().afar], [1000, 0]);
 });

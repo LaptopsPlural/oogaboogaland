@@ -8,6 +8,7 @@
   // board, and View opens the controller screen. A range slider takes left and right as its own steps. Focus shows
   // with `.pad-focus`. The gamepad calls `verb` on a press and `open` as it polls, which only looks again after a change.
   // Seated at an Ember Den table in 3D (poker-seated.js) the pad drives that HUD: its actions, peek and views.
+  // At a blackjack table too (blackjack-table.js), where the right stick looks round instead of scrolling.
   // The ghost hunt's round cards take no input (hunters walk and shoot behind them), so they never take the pad.
   const LAYERS = ["dialog:modal", ".dsb-menu-engaged", "[data-intro]:not([hidden])", "#mine-intro:not([hidden])",
     "#ghost-lobby:not([hidden])", ".race-results:not([hidden]):not(.ghost-intro)", ".race-pause:not([hidden])", "#prize-panel:not([hidden])",
@@ -38,7 +39,7 @@
   };
   let scroller = null;
   const open = () => {
-    if (dirty) { dirty = false; const top = layer(); scroller = top && scrollerOf(top); cached = !!top; }
+    if (dirty) { dirty = false; const top = layer(); scroller = top && top.id !== "blackjack-panel" ? scrollerOf(top) : null; cached = !!top; }
     return cached;
   };
   const scroll = (dy) => { if (scroller) scroller.scrollTop += dy; };

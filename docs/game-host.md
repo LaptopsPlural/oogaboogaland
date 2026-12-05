@@ -378,6 +378,13 @@ The seven `blackjack-1` through `blackjack-7` venues each run a server-owned gam
 `worker/src/games/blackjack.js`. The host checks bets and moves against the shared blackjack rules.
 Players buy in and cash out through poker’s D1 play-chip balance. Signed-out players can practice locally.
 
+The first person to sit hosts the table, as at a poker table. They choose the minimum and maximum bet, starting stack,
+time to act, time between hands and computer players (`setup`, from the choices in `blackjack-rules.js`), and nothing is
+bet and no chips drawn until they have. A host who keeps someone waiting a minute, or leaves, hands the table to whoever
+has sat longest; with nobody left it goes back to its defaults. Rules changed later start with the next hand. A round is
+dealt once everyone who can bet has, or when the time between hands is up. Someone who stands up mid-round and sits back
+down keeps their seat.
+
 A player socket at `/game/blackjack/<venue>` receives the public cards, its own seat and balance,
 and the other players’ display names and logins. A separate random token identifies each sitting.
 An adjacent-seat request carries the neighbour’s token so the host can recheck the choice before buying in.

@@ -40630,7 +40630,7 @@ scene("poker", { label: "waterfront layout", query: "character=portlandhodl", op
     await b.send("Emulation.setDeviceMetricsOverride", { width: 568, height: 320, deviceScaleFactor: 1, mobile: true });
     const samples = await b.evaluate(`(async () => {
       const { blackjack, room } = BL.scenes.poker.debug.poker, table = room.blackjack[0], panel = document.querySelector("#blackjack-panel");
-      BL.pokerSeated.saveView("first"); blackjack.open(0, 6);
+      BL.pokerSeated.saveView("first"); blackjack.open(0, 6); document.querySelector('#blackjack-rules [data-bj="rules-done"]').click();
       let clear = 0, seen = 0;
       try {
         for (let i = 0; i < 12; i++) {
@@ -40665,7 +40665,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
           return tilt()-before;
         };
         try {
-          BL.pokerSeated.saveView("first"); table.open(0,3); advance(.1);
+          BL.pokerSeated.saveView("first"); table.open(0,3); document.querySelector('#blackjack-rules [data-bj="rules-done"]').click(); advance(.1);
           G.setFeel("look",1); G.setFeel("invertY",false); G.setFeel("swap",false); G.setFeel("dead",.18);
           const chair=BL.blackjackFloor.seats[3], tablePos=D.poker.room.blackjack[0].root.position;
           const eyeOffset=Math.hypot(c.position.x-(tablePos.x+chair.x-.30*chair.nx),c.position.z-(tablePos.z+chair.z-.30*chair.nz));
@@ -40742,23 +40742,28 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
         const chair=panel.querySelector('[data-bj="seat"][data-index="3"]');
         chair.focus(); tick(5);
         const kept=document.activeElement===chair && chair.isConnected;
-        chair.click(); const ready=table.seat===3 && !action("bet").disabled && !action("bet").hidden;
-        action("options").click(); const rules=panel.querySelector(".bj-rules"); rules.open=true;
-        const terms=rules.textContent.includes("3:2") && rules.textContent.includes("all 17s");
-        action("options").click();
+        // The first to sit sets the table up, as at a poker table, and nothing is bet until they have.
+        const setup=document.getElementById("blackjack-rules"), choose=k=>setup.querySelector(k).click();
+        chair.click(); const asked=table.seat===3 && setup.open && action("bet").disabled;
+        choose('[data-bj-rule="min"][value="20"]'); choose('[data-bj-rule="max"][value="500"]'); choose('[data-bj-bots="1"]'); choose('[data-bj="rules-done"]');
+        const ready=asked && !setup.open && !action("bet").disabled && !action("bet").hidden && action("bet").textContent.startsWith("Bet 20") &&
+          panel.querySelector("[data-bj-slider]").max==="500" && panel.querySelector("[data-bj-count]").textContent==="4 seated";
+        action("options").click(); const options=document.getElementById("blackjack-options"), rules=options.querySelector(".bj-rules"); rules.open=true;
+        const terms=options.open && rules.textContent.includes("3:2") && rules.textContent.includes("all 17s");
+        options.querySelector('[data-bj="options-done"]').click();
         action("bet").click();
-        for (let i=0;i<400 && !(recap.hidden===false && status.textContent==="Place your wager");i++) {
+        for (let i=0;i<400 && !(recap.hidden===false && status.textContent==="Place your bet");i++) {
           tick(.25); if (!action("stand").hidden && !action("stand").disabled) action("stand").click();
         }
         const detail=recap.querySelector("li")?.textContent || "";
         const receipt=!recap.hidden && /Round 1 ·/.test(recap.querySelector("summary").textContent) &&
-          detail.includes("vs dealer") && detail.includes("10 wagered") && detail.includes("returned");
-        const next=status.textContent==="Place your wager" && !action("bet").disabled;
+          detail.includes("vs dealer") && detail.includes("20 wagered") && detail.includes("returned");
+        const next=status.textContent==="Place your bet" && !action("bet").disabled;
         table.close(); table.open(0,3);
         return {kept,ready,terms,receipt,next,detail,clean:recap.hidden};
       } finally { table.close(); }
     })()`);
-    record("blackjack: rail seating starts at the wager and the itemized result lasts into the next hand",
+    record("blackjack: the first to sit sets the table's bets and computer players, plays by them, and the itemized result lasts into the next hand",
       seen.kept && seen.ready && seen.terms && seen.receipt && seen.next && seen.clean,JSON.stringify(seen));
   }
 }, {
@@ -40768,7 +40773,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
       const R=BL.blackjackRules, game=R.create(), net=BL.net.state, transport=BL.gameNet;
       const me=net.me, games=net.games, open=transport.open, fetch0=window.fetch, messages=[];
       let receive; const link={state:"live",serverNow:()=>10000,send:m=>{messages.push(m);return true;},close(){}};
-      const btn=k=>panel.querySelector('[data-bj="'+k+'"]'), state=()=>panel.querySelector("[data-bj-status]").textContent;
+      const btn=k=>panel.querySelector('[data-bj="'+k+'"]'), state=()=>panel.querySelector("[data-bj-note]").textContent;
       const push=()=>receive({s:{game:game.snapshot(),seat:3,rest:0,afar:0}});
       const advance=()=>__ooga.advance(4,1/30);
       const move=a=>{btn(a).click();const m=messages.pop();if(m?.a!==a || !game.act(3,a,10000))throw Error("Missing "+a);push();advance();};
@@ -40779,7 +40784,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
         const saved=game.dump(); saved.deck=[6,8,6,7,12,0,4].reverse(); game.restore(saved); game.step(4001);
         table.open(0); push();
         const split=btn("split").getAttribute("aria-label"); move("split");
-        const soft=panel.querySelector(".bj-playing .bj-total")?.getAttribute("aria-label"), first=state();
+        const soft=panel.querySelector("[data-bj-hand][data-turn] .bj-total")?.getAttribute("aria-label"), first=state();
         move("stand"); const second=state(), double=btn("double").getAttribute("aria-label");
         move("double"); game.step(game.state.due); push(); advance();
         const items=[...panel.querySelectorAll(".bj-recap li")].map(n=>n.textContent);
@@ -40788,7 +40793,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
     })()`);
     record("blackjack: a split soft 19 pushes and a doubled 16 loses exactly the additional wager",
       seen.split==="Split for 10 more chips" && seen.double==="Double for 10 more chips" && seen.soft==="Total 9 or 19" &&
-      seen.first.includes("Hand 1 of 2") && seen.second.includes("Hand 2 of 2") && seen.items.length===2 &&
+      seen.first.includes("hand 1 of 2") && seen.second.includes("hand 2 of 2") && seen.items.length===2 &&
       seen.items[0].includes("10 wagered, 10 returned") && seen.items[1].includes("20 wagered, 0 returned") &&
       seen.summary.includes("−20 chips"),JSON.stringify(seen));
   }
@@ -40809,7 +40814,7 @@ scene("poker", { label: "blackjack controller", query: "character=portlandhodl",
       directory.dispose(); return { preview,confirmed,visit:visits[0],stale };
     })()`);
     record("blackjack: previews the open chair, friend and minimum, then confirms that exact seat",
-      seen.confirmed===0 && seen.preview.includes("Seat 4 beside Cedar (seat 3)") && seen.preview.includes("2-chip minimum") &&
+      seen.confirmed===0 && seen.preview.includes("Seat 4 beside Cedar (seat 3)") && seen.preview.includes("10-chip minimum") &&
       seen.visit?.[0]===0 && seen.visit[1]===3 && seen.visit[2].friend==="28f11595-dbfe-4400-b0ba-b6c288445aa6" && seen.stale,JSON.stringify(seen));
   }
 }] });

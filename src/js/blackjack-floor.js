@@ -85,6 +85,16 @@
       const mesh = BL.pokerMarble.staticMesh(geometry);
       racks.set(colours, mesh); return mesh;
     };
+    // A seat's own chips, in the colours a poker stack holds: columns of one colour, each a mesh shared by every table.
+    const columns = new Map();
+    const column = (colours, d, n) => {
+      const key = (colours === chipsByDetail.lite ? 0 : 1) + ":" + d + ":" + n;
+      if (!columns.has(key)) {
+        const geometry = M.merge(...Array.from({ length: n }, (_, k) => M.moved(M.merge(colours[d]), 0, k * chips.STEP, 0)));
+        geometry.castShadow = false; columns.set(key, BL.pokerMarble.staticMesh(geometry));
+      }
+      return columns.get(key);
+    };
     const cable = M.merge(M.beam(0, 3.8, 0, 0, BL.pokerVault.FOOT, 0, .035, "#b49252"),
       M.box({ w: 1.34, h: .55, d: .11, color: "#16423e", offset: { x: 0, y: 4.17, z: 0 } }),
       wave(0, 4.17, .077, .88), wave(0, 4.17, -.077, .88));
@@ -93,7 +103,7 @@
     };
     return places.map(p => {
       const root = S.createNode({ position: { x: p.x, y: 0, z: p.z } });
-      const body = node(root, felt), chairs = [], wagers = [], actors = [];
+      const body = node(root, felt), chairs = [], wagers = [], actors = [], stacks = seats.map(() => []), held = new Int32Array(R.SEATS).fill(-1);
       const composition = new Uint16Array(chips.DENOMS.length);
       node(root, kit.base);
       // The bank behind the betting arc uses the same denominations as the wagers on the felt.
@@ -103,6 +113,7 @@
         const next = lite || distant ? chipsByDetail.lite : chipsByDetail.full;
         if (next === colours) return;
         colours = next; rack.geometry = rackMesh(next);
+        for (const pile of stacks) for (const n of pile) n.geometry = column(next, n.denom, n.chips);
         for (const pile of wagers) for (const chip of pile) chip.geometry = next[chip.denom];
       };
       const shade = node(root, kit.shade);
@@ -139,6 +150,23 @@
           }
         }
       };
+      // Two columns abreast in the gap to the next chair, at the player's right hand, the high colours toward the dealer. The
+      // last chair has no gap there: its chips stand past its cards.
+      const stackAt = (j, amount) => {
+        if (held[j] === amount) return;
+        held[j] = amount;
+        const last = j === R.SEATS - 1, a = (j - 3 + (last ? 0 : .5)) * Math.PI / 7, sx = Math.sin(a), sz = Math.cos(a);
+        const x = sx * (A - (last ? 1.42 : .7)), z = BACK + sz * (B - (last ? 1.3 : .62)), pile = stacks[j], pitch = 2 * PM.CHIP_R + .006;
+        let used = 0;
+        chips.compose(0, amount, amount > R.SEATS * R.BUY, composition);
+        for (let d = composition.length - 1; d >= 0; d--) for (let left = composition[d]; left > 0; left -= chips.TALL) {
+          const n = pile[used] || (pile[used] = node(root, null)), across = ((used & 1) - .5) * pitch, out = ((used >> 1) - 1) * pitch;
+          n.denom = d; n.chips = Math.min(left, chips.TALL); n.geometry = column(colours, d, n.chips); n.visible = true;
+          n.position.x = x + sz * across + sx * out; n.position.y = .798; n.position.z = z - sx * across + sz * out;
+          used++;
+        }
+        for (let k = used; k < pile.length; k++) pile[k].visible = false;
+      };
       const sync = (s, snap) => {
         const settled = s.phase === "result", paying = settled && !snap && lastResult !== s.round;
         if (snap || s.phase === "bets") dealer.resetChips();
@@ -147,6 +175,8 @@
           const a = seats[j], pile = wagers[j];
           const stake = p ? p.wager || p.hands.reduce((sum,h) => sum + h.bet, 0) : 0;
           const paid = settled && p ? p.hands.reduce((sum,h) => sum + h.paid, 0) : 0;
+          // What was paid is still on the betting spot: it joins the stack as betting opens.
+          stackAt(j, p ? p.stack - paid : 0);
           // Keep the returned wager in place. Only the lost chips or the house's profit payment travel.
           if (!settled || paying || snap) {
             let count = 0;

@@ -262,7 +262,7 @@
   // ---- Reading ----
   const actions = { held: 0, pressed: 0, released: 0 };
   const state = { connected: false, frame: 0, lx: 0, ly: 0, rx: 0, ry: 0, held: 0, pressed: 0, released: 0, actions,
-    physical: 0, rawLx: 0, rawLy: 0, rawRx: 0, rawRy: 0, unknown: "", id: "", lastAt: 0 };
+    physical: 0, rawLx: 0, rawLy: 0, rawRx: 0, rawRy: 0, lookX: 0, lookY: 0, unknown: "", id: "", lastAt: 0 };
   // The pad normalized: 18 places' values (a trigger's depth, 1 or 0 for the rest) and the four stick axes.
   const value = new Float32Array(COUNT), axis = new Float32Array(4);
   let plugged = 0, physicalHeld = 0, blocked = 0, holding = false, active = -1, focused = true;
@@ -460,6 +460,7 @@
   };
   const neutral = () => {
     const changed = state.lx || state.ly || state.rx || state.ry || state.held || state.pressed || state.released;
+    state.lookX = state.lookY = 0;
     state.lx = state.ly = state.rx = state.ry = state.held = state.pressed = state.released = 0;
     actions.held = actions.pressed = actions.released = 0;
     entryHeld = 0;
@@ -496,7 +497,7 @@
     if (!pad) {
       physicalHeld = blocked = 0;
       state.physical = 0;
-      state.rawLx = state.rawLy = state.rawRx = state.rawRy = 0;
+      state.rawLx = state.rawLy = state.rawRx = state.rawRy = state.lookX = state.lookY = 0;
       if (holding) { neutral(); return; }
       if (!state.held && !state.lx && !state.ly && !state.rx && !state.ry) return;
       state.lx = state.ly = state.rx = state.ry = 0;
@@ -542,6 +543,8 @@
     state.lx = state.rawLx * k; state.ly = -state.rawLy * k;
     k = blockedAxes ? 0 : scale(state.rawRx, state.rawRy, true);
     state.rx = state.rawRx * k * (feel.invertX ? -1 : 1); state.ry = -state.rawRy * k * (feel.invertY ? -1 : 1);
+    // (the look a seated HUD leaves the right stick, whose buttons take the pad as a menu)
+    state.lookX = state.rx; state.lookY = state.ry;
     if (context === "menus") { state.lx = state.ly = state.rx = state.ry = 0; menuStick(performance.now() / 1000); }
     const pressed = held & ~state.held, released = state.held & ~held;
     if (!pressed && !released && !state.pressed && !state.released) return;
