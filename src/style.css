@@ -9785,15 +9785,15 @@ body[data-active-scene="poker"] .emberden-icon {
 }
 body[data-active-scene="dsb"] :is(#freeroam-icon, #weapon-hud, #magazine-hud) { display: none !important; }
 body[data-active-scene] :is(.world-clock, .world-block) {
-  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button, 36px) * 2 + var(--hub-banner-button-gap, 8px) + 12px + var(--hub-banner-account, 0px));
+  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button-w, var(--hub-banner-button, 36px)) * 2 + var(--hub-banner-button-gap, 8px) + 12px + var(--hub-banner-account, 0px));
 }
 /* Sign in, or out again, left of the controls button and of its size: a mark alone, named by its label and tooltip.
    hud.js publishes the room it takes (`--hub-banner-account`) for the clock to clear. */
 .account-top {
   position: absolute;
   top: var(--hub-banner-button-top, calc(10px + var(--safe-top)));
-  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + (var(--hub-banner-button, 36px) + var(--hub-banner-button-gap, 8px)) * 2);
-  width: var(--hub-banner-button, 36px);
+  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + (var(--hub-banner-button-w, var(--hub-banner-button, 36px)) + var(--hub-banner-button-gap, 8px)) * 2);
+  width: var(--hub-banner-button-w, var(--hub-banner-button, 36px));
   height: var(--hub-banner-button, 36px);
   touch-action: manipulation;
 }
@@ -9813,7 +9813,7 @@ body[data-active-scene] :is(.world-clock, .world-block) {
   position: absolute;
   top: var(--hub-banner-button-top, calc(10px + var(--safe-top)));
   right: var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right)));
-  width: var(--hub-banner-button, 36px);
+  width: var(--hub-banner-button-w, var(--hub-banner-button, 36px));
   height: var(--hub-banner-button, 36px);
 }
 .environment-sound svg { width: calc(var(--hub-banner-button, 36px) * 2 / 3); height: calc(var(--hub-banner-button, 36px) * 2 / 3); }
@@ -14921,7 +14921,7 @@ body[data-active-scene] #environment-sound { display: flex; align-items: center;
 .studio-pick {
   position: absolute;
   top: var(--hub-banner-button-top, calc(10px + var(--safe-top)));
-  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button, 36px) + var(--hub-banner-button-gap, 8px));
+  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button-w, var(--hub-banner-button, 36px)) + var(--hub-banner-button-gap, 8px));
   width: min(190px, 42vw);
   height: var(--hub-banner-button, 36px);
   padding: 0 8px;
@@ -15340,7 +15340,30 @@ body.cloud-hopper-active #destination-hud { display: none; }
 
 /* Controls reference: a quiet native modal, with real, independently lit keycaps. */
 body[data-active-scene] #controls-help-button { display: flex; align-items: center; justify-content: center; }
-.controls-help-button { position: absolute; top: var(--hub-banner-button-top, calc(10px + var(--safe-top))); right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button, 36px) + var(--hub-banner-button-gap, 8px)); width: var(--hub-banner-button, 36px); height: var(--hub-banner-button, 36px); }
+.controls-help-button { position: absolute; top: var(--hub-banner-button-top, calc(10px + var(--safe-top))); right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + var(--hub-banner-button-w, var(--hub-banner-button, 36px)) + var(--hub-banner-button-gap, 8px)); width: var(--hub-banner-button-w, var(--hub-banner-button, 36px)); height: var(--hub-banner-button, 36px); }
+/* On a wide screen (hud.js `data-banner-labels`) the three top buttons stand as large as the equipment row's, a smaller
+   icon over its name in small capitals; elsewhere the name stays in the tooltip alone. */
+.banner-label { display: none; }
+.topbar[data-banner-labels="true"] :is(.account-top, .controls-help-button, .environment-sound) { flex-direction: column; gap: 3px; }
+.topbar[data-banner-labels="true"] :is(.account-top, .controls-help-button, .environment-sound) svg {
+  width: calc(var(--hub-banner-button, 36px) * 0.46);
+  height: calc(var(--hub-banner-button, 36px) * 0.46);
+}
+/* The Sign in button's name follows its state (hud.js sets `data-signed`). */
+.account-top .banner-label::before { content: "Sign in"; }
+.account-top[data-signed="true"] .banner-label::before { content: "Sign out"; }
+.topbar[data-banner-labels="true"] .banner-label {
+  display: block;
+  font-size: 9px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--paper);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.85), 0 0 4px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
 .controls-help-button svg { width: calc(var(--hub-banner-button, 36px) * 2 / 3); height: calc(var(--hub-banner-button, 36px) * 2 / 3); }
 /* A first visit to the island: a ring grows off the controls button three times, then stops (destination-map.js). */
 .controls-help-button[data-hint="pulse"] { color: var(--accent-text); }
