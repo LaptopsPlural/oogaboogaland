@@ -6,6 +6,20 @@
   const { geometry, pushVert, face } = BL.models;
   const { hexToRgb } = BL.math;
 
+  const rnd = (x, y, z) => {
+    let n = Math.imul(x + 11, 73856093) ^ Math.imul(y + 7, 19349663) ^ Math.imul(z + 5, 83492791);
+    n = Math.imul(n ^ (n >>> 15), 2246822519);
+    n ^= n >>> 13;
+    return ((n >>> 0) % 1000) / 1000;
+  };
+
+  const greyTips = (v, grey, x0, x1, y0, y1, z0, z1, chance) => {
+    for (let x = x0; x <= x1; x++)
+      for (let y = y0; y <= y1; y++)
+        for (let z = z0; z <= z1; z++)
+          if (rnd(x, y, z) < chance) v.set(x, y, z, grey);
+  };
+
   const boulderGeometry = (h) => {
     const geo = geometry();
     const u = h / 16;
@@ -113,12 +127,16 @@
         const red = k.color("#ed3025");
         const dark = k.color("#b91d18");
         const orange = k.color("#ff8c00");
+        const grey = k.color("#a9a9a9");
 
         const redJ = k.jit(red, dark, 0.08);
 
         v.fill(-1, 7, 0, 7, -1, 5, redJ);
 
-        v.fill(2, 4, 5, 7, 6, 7, orange);
+        greyTips(v, grey, 0, 6, 7, 7, -1, 5, 0.3);
+        greyTips(v, grey, 0, 6, 0, 7, -1, -1, 0.18);
+
+        v.fill(2, 4, 2, 3, 6, 7, orange);
 
         return true;
       },
@@ -126,12 +144,35 @@
       eyes(k, v) {
         const white = k.color("#ffffff");
         const black = k.color("#080808");
+        const tooth = k.color("#e8dcae");
+        const brokenTooth = k.color("#c9bb8a");
 
-        for (const x of [1, 5]) {
-          v.set(x, 5, 5, white);
-          v.set(x, 5, 6, black);
-          k.eyeCells.push([x, 5]);
+        for (const x0 of [1, 4]) {
+          for (let dx = 0; dx < 2; dx++) {
+            for (let y = 4; y <= 6; y++) {
+              v.set(x0 + dx, y, 5, white);
+              k.eyeCells.push([x0 + dx, y]);
+            }
+          }
         }
+
+        v.set(1, 5, 6, black);
+        v.set(5, 5, 6, black);
+
+        v.set(0, 7, 6, black);
+        v.set(1, 7, 6, black);
+        v.set(2, 6, 6, black);
+        v.set(6, 7, 6, black);
+        v.set(5, 7, 6, black);
+        v.set(4, 6, 6, black);
+
+        v.fill(1, 5, 0, 1, 6, 6, black);
+        v.set(0, 0, 6, black);
+        v.set(6, 0, 6, black);
+
+        v.set(2, 1, 6, tooth);
+        v.set(3, 1, 6, tooth);
+        v.set(5, 1, 6, brokenTooth);
 
         return true;
       },
@@ -139,9 +180,22 @@
       torso(k, v) {
         const red = k.color("#ed3025");
         const dark = k.color("#b91d18");
+        const grey = k.color("#a9a9a9");
+        const tan = k.color("#d9a441");
+        const spot = k.color("#4a2a0c");
         const redJ = k.jit(red, dark, 0.08);
 
         v.fill(0, 7, 0, 7, 0, 5, redJ);
+
+        greyTips(v, grey, 0, 6, 5, 6, 0, 4, 0.22);
+
+        const LOIN_TOP = 2;
+        v.fill(0, 7, 0, LOIN_TOP, 0, 5, tan);
+
+        for (let x = 0; x <= 7; x++)
+          for (let y = 0; y <= LOIN_TOP; y++)
+            for (let z = 0; z <= 5; z++)
+              if (rnd(x + 40, y, z) < 0.28) v.set(x, y, z, spot);
 
         return true;
       },
