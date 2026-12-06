@@ -943,6 +943,15 @@ export class Room extends DurableObject {
     if (msg.t === "tess-guide") { tessQueue.message(this, p, msg); return; }
     if (msg.t === "bf") { block.message(this, p, msg); return; }
     // Duels save their own attachments as they change (duel.js).
+    if (msg.t === "chair-invite") {
+      const q = this.players.get(msg.to);
+      const ok = q && q !== p && BLEND.group(p.zone) === "emberden" && p.pokerVoice === 8 + msg.table &&
+        !p.pm.blocked.includes(q.id) && !q.pm.blocked.includes(p.id) &&
+        takeToken(this.pmAccount(p).invite, PM_INVITE_HZ, p.seenAt, PM_INVITE_BURST);
+      if (ok) this.send(q.ws, { t: msg.t, from: p.login, name: p.display || p.login, table: msg.table, seat: msg.seat, friend: msg.friend, min: msg.min });
+      this.send(p.ws, { t: msg.t, sent: !!ok });
+      return;
+    }
     if (msg.t === "duel") { duel.message(this, p, msg); return; }
     if (msg.t === "hockey") { hockey.message(this, p, msg); ws.serializeAttachment(this.attachment(p)); return; }
     if (CONTROL_FRAMES.has(msg.t)) {

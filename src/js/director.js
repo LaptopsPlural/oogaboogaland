@@ -965,12 +965,29 @@
   if (!params.has("nosim") && params.get("chain") !== "0") chain.start({ source: params.get("chain") });
   // The account needs the Worker: without one /api/me finds nothing and the sheet shows no sign-in.
   const net = window.BL.net;
+  const chairNotice = $("chair-invitation"), chairButtons = chairNotice.querySelectorAll("button");
+  let offeredChair = null, requestedChair = null;
+  const dismissChair = () => { offeredChair = null; chairNotice.hidden = true; };
+  const inspectChair = () => {
+    if (!offeredChair) return;
+    if (active?.id !== "poker" && !go("poker")) { BL.hud.toast("Wait for the room to open and try again."); return; }
+    requestedChair = offeredChair; dismissChair();
+  };
+  chairButtons[0].addEventListener("click", inspectChair); chairButtons[1].addEventListener("click", dismissChair);
+  ctx.takeChairInvite = () => { const invite = requestedChair; requestedChair = null; return invite; };
+  const unsubscribeChair = net.subscribeChairInvites(msg => {
+    if ("sent" in msg) { BL.hud.toast(msg.sent ? "Chair invitation sent." : "The invitation could not be delivered."); return; }
+    offeredChair = msg;
+    chairNotice.querySelector("p").textContent = msg.name + " invites you to seat " + (msg.seat + 1) + " at Blackjack " + (msg.table + 1) + " · " + msg.min + "-chip minimum";
+    chairNotice.hidden = false;
+  });
   const unsubscribeAccount = net.subscribe(window.BL.hud.showAccount);
   // A new room connection or account reopens no earlier outdoor grant (outdoor-scope.js `reset`).
   let scopeRoom = net.state.room, scopeMe = net.state.me?.id ?? 0;
   const unsubscribeScope = net.subscribe((state) => {
     const me = state.me?.id ?? 0;
     if (state.room === scopeRoom && me === scopeMe) return;
+    dismissChair(); requestedChair = null;
     scopeRoom = state.room;
     scopeMe = me;
     window.BL.outdoorScope.reset();
@@ -1307,6 +1324,7 @@
     unsubscribeMic();
     window.BL.voice.dispose();
     window.BL.highscores.dispose();
+    unsubscribeChair(); chairButtons[0].removeEventListener("click", inspectChair); chairButtons[1].removeEventListener("click", dismissChair); dismissChair();
     net.dispose();
     offSound(); soundPanel.dispose();
     window.removeEventListener("keydown", onVoiceMuteKey, true);

@@ -416,6 +416,13 @@ export const parseClientMessage = (text) => {
   if (msg.t === "outdoor") return audienceRoom.parseOutdoor(msg);
   if (msg.t === "hockey") return HOCKEY.parse(msg);
   if (msg.t === "bf") return BLOCK.parse(msg);
+  if (msg.t === "chair-invite") {
+    const { to, table, seat, friend, min } = msg;
+    if (!Number.isSafeInteger(to) || to <= 0 || !Number.isInteger(table) || table < 0 || table >= 7 ||
+        !Number.isInteger(seat) || seat < 0 || seat >= 7 || ![10, 20, 50, 100].includes(min) ||
+        typeof friend !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(friend)) return null;
+    return { t: msg.t, to, table, seat, friend, min };
+  }
   if (msg.t === "duel") return DUEL.parse(msg);
   if (msg.t === "studio") return parseStudioCommand(msg);
   if (msg.t === "pose") {

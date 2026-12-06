@@ -64,7 +64,6 @@
     const H = R.HANDS, lanes = Array.from({ length: 1 + seats.length * H }, () => []);
     // How a seat's hands share its room: spread GAP apart, their cards SIZE of a card, as many as it has.
     const GAP = [0, 0, .56, .34, .25], SIZE = [1, 1, .82, .68, .58];
-    let phase = "";
     const events = [], spare = [], signals = [];
     const headPitch = agent.parts.head.rotation.x;
     let lastSignal = -1, ack = null, ackUntil = 0;
@@ -183,13 +182,11 @@
           place(0, k, k === 1 ? null : s.dealer[k]);
         }
       }
-      // A ten is looked under at once; an ace once everyone has answered for insurance.
-      if (!immediate && lanes[0].length === 2 && (opening && R.peeks(s.dealer[0]) && R.value(s.dealer[0]) < 11 || phase === "insurance" && s.phase !== "insurance" && round === s.round)) {
+      if (!immediate && opening && lanes[0].length === 2 && R.peeks(s.dealer[0])) {
         const start = Math.max(end, time);
         for (const n of lanes[0]) schedule("peek", n, n.tx, n.ty, n.tz, 0, n.face, start, R.PEEK_S);
         next = end;
       }
-      phase = s.phase;
       s.seats.forEach((p, j) => {
         if (!p) return;
         const first = 1 + j*H, n = p.hands.length;

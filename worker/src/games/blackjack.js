@@ -10,7 +10,7 @@ import { BIG, IDLE_MS, LINE, run } from "./poker-bank.js";
 
 const R = globalThis.BL.blackjackRules;
 const venues = Array.from({ length: R.TABLES }, (_, i) => `blackjack-${i + 1}`);
-const moves = new Set(["hit", "stand", "double", "split", "surrender", "insure", "decline"]);
+const moves = new Set(["hit", "stand", "double", "split", "surrender"]);
 const sittingToken = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const parse = m => {
   if (!m || typeof m.t !== "string") return false;
@@ -103,7 +103,6 @@ const create = (now, env, name) => {
   };
   const release = (q, at) => {
     q.leaving = true;
-    if (game.state.phase === "insurance") game.act(q.seat, "decline", at);
     if (game.state.turn === q.seat && q.seat >= 0) game.act(q.seat, "stand", at, false);
     cash(q, at);
   };
@@ -175,8 +174,7 @@ const create = (now, env, name) => {
         const first = !game.state.seats[q.seat].wager && m.round === game.state.round && m.v <= game.state.version;
         if ((first || m.v === game.state.version) && game.bet(q.seat, m.n, at, m.sides)) game.botsBet(at);
       }
-      // (insurance is answered by everyone at once, so another's answer never turns one away)
-      else if (m.t === "act" && (m.v === game.state.version || before === "insurance" && m.v <= game.state.version && (m.a === "insure" || m.a === "decline"))) game.act(q.seat, m.a, at);
+      else if (m.t === "act" && m.v === game.state.version) game.act(q.seat, m.a, at);
       changed(before, at); return true;
     },
     step(at) {

@@ -56,7 +56,7 @@
   const PEEK_S = 2.4, peeks = up => value(up) >= 10;
   // The side bets, each as much as the table's minimum: on the player's first two cards being a pair, and on those two and
   // the dealer's first card making a poker hand. What each makes and pays to one, or null.
-  const SIDES = Object.freeze(["Perfect Pairs", "21+3"]), HANDS = 4, INSURE_MS = 10000;
+  const SIDES = Object.freeze(["Perfect Pairs", "21+3"]), HANDS = 4;
   const red = card => card >= 13 && card < 39;
   const pairs = (a, b) => a % 13 !== b % 13 ? null : a === b ? ["Perfect pair", 25] : red(a) === red(b) ? ["Coloured pair", 12] : ["Mixed pair", 6];
   const threes = (...cards) => {
@@ -80,7 +80,7 @@
     };
     const join = (index, name, bot, stack, now = 0) => {
       if (!Number.isInteger(index) || index < 0 || index >= SEATS || s.seats[index] || !Number.isSafeInteger(stack) || stack < 0) return false;
-      s.seats[index] = { name, bot, stack, wager: 0, sides: [0, 0], hands: [], extras: [], insured: null };
+      s.seats[index] = { name, bot, stack, wager: 0, sides: [0, 0], hands: [], extras: [] };
       if (!bot && !s.deck.length) newShoe(now);
       return touch();
     };
@@ -148,7 +148,6 @@
     // The dealer has looked at the hole card: a blackjack ends the round, else the players play.
     const looked = now => {
       const natural = score(s.dealer) === 21;
-      for (const p of s.seats) if (p) for (const x of p.extras) if (x.kind === "Insurance") { x.paid = natural ? 3 * x.bet : 0; x.outcome = natural ? "Pays 2 to 1" : "Lose"; }
       if (natural) { settle(now); return; }
       s.phase = "players";
       for (const p of s.seats) if (p && p.hands.length) p.hands[0].done = score(p.hands[0].cards) === 21;
@@ -156,7 +155,7 @@
     };
     const start = now => {
       s.dealer = []; s.signal = null; s.round++; s.phase = "players";
-      for (const p of s.seats) if (p) { p.hands = p.wager ? [hand(p.wager)] : []; p.wager = 0; p.insured = null; }
+      for (const p of s.seats) if (p) { p.hands = p.wager ? [hand(p.wager)] : []; p.wager = 0; }
       for (let i = 0; i < 2; i++) {
         for (const p of s.seats) if (p && p.hands.length) draw(p.hands[0].cards);
         draw(s.dealer);
@@ -173,16 +172,9 @@
       // Give the opening pitches and the last card's flight their time before the first decision clock.
       const timing = BL.pokerRules.DEAL, recipients = 1 + s.seats.filter(p => p?.hands.length).length;
       const landed = now + Math.ceil(1000 * (2 * recipients * (timing.TAKE + timing.BEAT_HOLE) + timing.FLY + 3 * timing.FLY_M));
-      if (value(s.dealer[0]) < 11) { looked(landed + (peeks(s.dealer[0]) ? PEEK_S * 1000 : 0)); return; }
-      // Under an ace everyone is offered insurance, all at once, before the dealer looks.
-      s.phase = "insurance"; s.turn = -1; s.dealt = landed;
-      s.due = landed + (s.seats.some(p => p && !p.bot && p.hands.length) ? INSURE_MS : 0);
+      looked(landed + (peeks(s.dealer[0]) ? PEEK_S * 1000 : 0));
     };
     const legal = index => {
-      if (s.phase === "insurance") {
-        const p = s.seats[index];
-        return !p || p.bot || !p.hands.length || p.insured !== null ? [] : p.stack >= p.hands[0].bet / 2 ? ["insure", "decline"] : ["decline"];
-      }
       if (s.phase !== "players" || s.turn !== index) return [];
       const p = s.seats[index], h = p.hands[s.part], actions = ["hit", "stand"];
       if (h.cards.length === 2 && p.stack >= h.bet) {
@@ -195,12 +187,6 @@
     const act = (index, action, now, signal = true) => {
       if (!legal(index).includes(action)) return false;
       const p = s.seats[index], h = p.hands[s.part];
-      if (s.phase === "insurance") {
-        p.insured = action === "insure" ? p.hands[0].bet / 2 : 0;
-        if (p.insured) { p.stack -= p.insured; p.extras.push({ kind: "Insurance", bet: p.insured, paid: 0, outcome: "" }); }
-        if (s.seats.every((q, i) => !legal(i).length)) s.due = Math.max(s.dealt, now + 300);
-        return touch();
-      }
       if (action === "split") {
         // (`from`: the hand it was split from, for the dealer to move its card)
         const second = { ...hand(h.bet), from: s.part }, aces = value(h.cards[0]) === 11;
@@ -226,10 +212,13 @@
         start(now);
       }
       else if (s.phase === "insurance") {
-        for (const p of s.seats) if (p && p.insured === null) p.insured = 0;
-        looked(now + PEEK_S * 1000);
-      }
-      else if (s.phase === "players") {
+        // Finish a round saved by an older host. The normal settlement path records any committed chips.
+        const natural = score(s.dealer) === 21;
+        for (const p of s.seats) if (p) for (const x of p.extras) if (x.kind === "Insurance") {
+          x.paid = natural ? 3 * x.bet : 0; x.outcome = natural ? "Pays 2 to 1" : "Lose";
+        }
+        looked(now);
+      } else if (s.phase === "players") {
         const p = s.seats[s.turn], h = p.hands[s.part], n = score(h.cards);
         return act(s.turn, p.bot && n < 17 && (n < 12 || value(s.dealer[0]) >= 7) ? "hit" : "stand", now, p.bot);
       } else if (s.phase === "dealer") {
@@ -264,7 +253,8 @@
     return { join, leave, setRules, setBots, bet, act, step, botsBet, credit, snapshot, get state() { return s; },
       dump: () => structuredClone(s), restore: data => {
         s = { called: false, rules: { ...DEFAULTS }, shoes: 0, cut: CUT, ready: 0, ...structuredClone(data) };
-        s.seats = s.seats.map(p => p && { sides: [0, 0], extras: [], insured: null, ...p });
+        s.seats = s.seats.map(p => p && { sides: [0, 0], extras: [], ...p });
+        if (s.phase === "insurance") s.due = Math.min(s.due || Infinity, s.dealt || 1);
       } };
   };
   BL.blackjackRules = Object.freeze({ TABLES, SEATS, BUY, MINS, MAXS, STACKS, ACTS, PACES, BOTS_MAX, DEFAULTS, validSetup, SHOE, RIFFLES, SHUFFLE_S, PEEK_S, peeks, SIGNAL_MS, SIDES, HANDS, pairs, threes, staked, paid, fits, value, score, totalLabel, create });

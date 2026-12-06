@@ -415,3 +415,10 @@ test("hub roster handshake accepts only a bounded SHA256 digest while preserving
     assert.equal(parseClientMessage(JSON.stringify({ t: "hub", on: true, roster })), null);
   }
 });
+
+test("chair invitations name one recipient, table, chair, sitting and table minimum", () => {
+  const message = { t: "chair-invite", to: 18, table: 6, seat: 0, friend: "807aa743-4a31-4bbb-a7cf-41aa83755413", min: 20 };
+  const parse = change => parseClientMessage(JSON.stringify({ ...message, ...change }));
+  assert.deepEqual(parse({}), message);
+  for (const change of [{ to: 0 }, { seat: -1 }, { table: 7 }, { min: 15 }, { friend: "Juniper" }]) assert.equal(parse(change), null);
+});

@@ -41,7 +41,7 @@
         row.selected = -1; row.friend = 0; return;
       }
       const least = (state.rules || R.DEFAULTS).min + "-chip minimum";
-      row.minimum.textContent = least;
+      row.minimum.textContent = least + " · 3:2 · stands on 17 · no insurance";
       const matches = p => p && !p.bot && (!query || p.name.toLocaleLowerCase().includes(query) ||
         p.login && ("@"+p.login).toLocaleLowerCase().includes(query));
       const neighbor = j => [seats[j-1],seats[j+1]].find(matches);

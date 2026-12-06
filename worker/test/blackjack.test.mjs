@@ -317,24 +317,31 @@ test("a shoe played to its last card finishes the round from the cards already p
 test("the first decision waits for the dealer to look under an ace or a ten", () => {
   const due = up => deal([nine, up, ten, six]).state.due;
   assert.equal(due(ten) - due(nine), R.PEEK_S * 1000);
-  const game = deal([nine, ace, ten, six]);
-  assert.equal(game.state.phase, "insurance"); assert.equal(game.state.due - game.state.dealt, 10000);
-  game.step(game.state.due); assert.equal(game.state.due - game.state.dealt - 10000 - game.state.rules.act * 1000, R.PEEK_S * 1000);
+  assert.equal(due(ace) - due(nine), R.PEEK_S * 1000);
 });
 
-test("insurance pays 2 to 1 under a dealer blackjack, is even money on a player's own, and is lost otherwise", () => {
-  const insured = deal([ten, ace, nine, ten]);
-  assert.deepEqual(insured.snapshot().dealer, [ace, null]); assert.deepEqual(insured.snapshot().seats[0].hands[0].cards, [ten, nine]);
-  assert.ok(insured.act(0, "insure", 5000)); assert.equal(insured.state.seats[0].stack, 85);
-  insured.step(insured.state.due); assert.equal(insured.state.phase, "result"); assert.equal(insured.state.seats[0].stack, 100);
-  const even = deal([ace, ace, ten, ten]);
-  even.act(0, "insure", 5000); even.step(even.state.due); assert.equal(even.state.seats[0].stack, 110);
-  const lost = deal([ten, ace, nine, six, ten]);
-  lost.act(0, "insure", 5000); lost.step(lost.state.due);
-  assert.equal(lost.state.phase, "players"); assert.deepEqual(lost.snapshot().dealer, [ace, null]);
-  assert.equal(finish(lost).stack, 105);
-  const declined = deal([ten, ace, nine, six, ten]);
-  declined.step(declined.state.due); assert.equal(declined.state.seats[0].insured, 0); assert.equal(finish(declined).stack, 110);
+test("an ace-up peek settles naturals or offers the first player a decision without insurance", () => {
+  const loss = deal([ten, ace, nine, ten]);
+  assert.equal(loss.state.phase, "result"); assert.equal(loss.state.seats[0].stack, 90);
+  const push = deal([ace, ace, ten, ten]);
+  assert.equal(push.state.seats[0].stack, 100);
+  const play = deal([ten, ace, nine, six, ten]);
+  assert.equal(play.state.phase, "players"); assert.deepEqual(play.snapshot().dealer, [ace, null]);
+  assert.equal(play.act(0, "insure", 5000), false); assert.equal(finish(play).stack, 110);
+});
+
+test("a restored insurance decision honours a committed wager once on the host's next step", () => {
+  const game = deal([seven, ace, six, nine]);
+  const old = game.dump(), p = old.seats[0];
+  old.phase = "insurance"; old.dealer = [ace, ten]; old.dealt = 5000;
+  p.stack -= 5; p.extras.push({ kind: "Insurance", bet: 5, paid: 0 });
+  game.restore(old);
+  assert.deepEqual(game.snapshot().dealer, [ace, null]);
+  assert.equal(game.act(0, "insure", 5000), false);
+  assert.ok(game.step(game.state.due));
+  assert.equal(game.state.phase, "result"); assert.equal(game.state.seats[0].stack, 100);
+  game.restore(game.dump()); game.step(game.state.due);
+  assert.equal(game.state.seats[0].stack, 100);
 });
 
 test("late surrender returns half, and pairs split again up to four hands", () => {

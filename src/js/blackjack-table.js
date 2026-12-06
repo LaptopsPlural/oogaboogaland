@@ -14,7 +14,7 @@
     }
     return found;
   };
-  const create = ({ dealerStep, tableAudio, models, avatar, pilot, hud, camera, allowed, saved, save, sound, seatedAudio, balanceChanged, cashReturned, won, calm }) => {
+  const create = ({ takeInvite, dealerStep, tableAudio, models, avatar, pilot, hud, camera, allowed, saved, save, sound, seatedAudio, balanceChanged, cashReturned, won, calm }) => {
     const PM = BL.pokerModels, places = PM.BLACKJACK, rules = places.map(() => R.create());
     const views = [], summaries = [], lobby = [], masks = new Uint8Array(R.TABLES), revisions = new Int32Array(R.TABLES).fill(-1);
     const panel = document.getElementById("blackjack-panel"), prompt = document.getElementById("blackjack-approach"), list = document.getElementById("blackjack-list");
@@ -35,7 +35,46 @@
     const pulseKey = "ooga-blackjack-turn-vibration";
     let pulse = false, notifiedRound = -1, notifiedPart = -1;
     try { pulse = localStorage.getItem(pulseKey) === "1"; } catch {}
+    const inviteBox = optionsDialog.querySelector("[data-bj-invite]"), invitePeer = inviteBox.querySelector("select");
+    const offeredSeat = () => {
+      if (mine < 0 || !live?.game || !link || live.leaving) return -1;
+      return [mine - 1, mine + 1].find(j => R.fits(live.game.seats, j)) ?? -1;
+    };
+    const inviteOptions = () => {
+      inviteBox.hidden = !link || !account || mine < 0;
+      if (inviteBox.hidden) return;
+      const was = invitePeer.value, choice = offeredSeat();
+      let count = 0;
+      for (const peer of BL.net.remotes.values()) {
+        if (live?.game?.seats.some(p => p?.login && p.login === peer.login)) continue;
+        const id = String(peer.id), label = peer.display || peer.login, old = invitePeer.options[count++];
+        if (!old) invitePeer.add(new Option(label, id));
+        else if (old.value !== id || old.text !== label) { old.value = id; old.text = label; }
+      }
+      while (invitePeer.length > count) invitePeer.remove(invitePeer.length - 1);
+      if ([...invitePeer.options].some(o => o.value === was)) invitePeer.value = was;
+      option("invite").disabled = choice < 0 || !invitePeer.value;
+      inviteBox.querySelector("p").textContent = choice < 0 ? "Both neighbouring chairs are occupied." : !invitePeer.value ? "No friends available in this room." :
+        "Seat " + (choice + 1) + " beside you · " + live.game.rules.min + "-chip minimum";
+    };
+    const seatOffer = panel.querySelector(".bj-invited-seat");
+    let invitation = null, waitingInvite = null;
+    const chairAvailable = () => {
+      const s = live?.game, i = invitation;
+      return !!i && i.table === table && !!s && R.fits(s.seats, i.seat, i.friend) &&
+        s.seats.some(p => p?.person === i.friend && p.login === i.from);
+    };
+    const paintChair = () => {
+      seatOffer.hidden = !invitation || mine >= 0 || !live?.game;
+      const available = !seatOffer.hidden && chairAvailable();
+      if (table >= 0) models[table].markChair(available ? invitation.seat : -1);
+      if (seatOffer.hidden) return;
+      const b = seatOffer.querySelector("button"); b.hidden = !available; b.disabled = busy || checkingSeat;
+      text(seatOffer.querySelector("span"), available ? "Seat " + (invitation.seat + 1) + " beside " + invitation.name + " · " + live.game.rules.min + "-chip minimum" : "That chair is no longer available beside " + invitation.name + ".");
+    };
+    const unsubInviteRoster = BL.net.subscribeRoster(() => { if (optionsDialog.open) inviteOptions(); });
     const showOptions = () => {
+      inviteOptions();
       const set = currentSetup(), r = current()?.rules;
       for (const b of optionsDialog.querySelectorAll("[data-bj-view]")) b.setAttribute("aria-pressed", String(b.dataset.bjView === (mode === "first" ? "first" : "2d")));
       optionsDialog.querySelector("[data-bj-glances]").disabled = mine < 0 || mode !== "first";
@@ -158,6 +197,32 @@
     };
     const total = (cards, done) => { const up = cards.filter(c => c !== null); return !up.length ? "" : done ? String(R.score(up)) : R.totalLabel(up); };
     const boards = {}; for (const el of panel.querySelectorAll("[data-bj-hand]")) boards[el.dataset.bjHand] = { el, name: el.querySelector("span"), total: el.querySelector(".bj-total"), five: el.querySelector(".poker-players-five") };
+    const decision = panel.querySelector(".bj-decision"), splitTitle = decision.querySelector("[data-bj-active-hand]");
+    const splitCards = decision.querySelector("[data-bj-active-cards]"), splitOthers = decision.querySelector("[data-bj-other-hands]");
+    const upcard = decision.querySelector("[data-bj-dealer-card]"), activeTotal = decision.querySelector("[data-bj-active-total]");
+    const cardName = c => RANKS[c % 13] + SUITS[Math.floor(c / 13)];
+    const showDecision = (s, p, dealer) => {
+      decision.hidden = !p || p.hands.length < 2 || s.turn !== mine || s.phase !== "players";
+      if (decision.hidden) return;
+      const k = s.part, h = p.hands[k], cards = dealer.shown(1 + mine * R.HANDS + k).filter(Number.isInteger);
+      const house = dealer.shown(0)[0];
+      text(upcard, "Dealer " + (Number.isInteger(house) ? cardName(house) : "…"));
+      text(splitTitle, "Hand " + (k + 1) + " of " + p.hands.length + " · " + say(h.bet) + " chips");
+      const key = cards.join(",");
+      if (splitCards.dataset.cards !== key) {
+        splitCards.dataset.cards = key;
+        splitCards.replaceChildren(...cards.map(c => {
+          const face = document.createElement("span"); face.textContent = cardName(c);
+          face.dataset.red = String(c >= 13 && c < 39); face.setAttribute("aria-label", BL.pokerCards.label(c)); return face;
+        }));
+      }
+      text(activeTotal, cards.length ? total(cards, h.done) : "Dealing");
+      text(splitOthers, p.hands.map((other, j) => {
+        if (j === k) return "";
+        const shown = dealer.shown(1 + mine * R.HANDS + j).filter(Number.isInteger);
+        return "H" + (j + 1) + " " + (shown.length ? total(shown, other.done) : "…") + (other.done ? " ✓" : "");
+      }).filter(Boolean).join("   "));
+    };
     const showBoard = (b, cards, name, active = false, done = false, outcome = "") => {
       cardRow(b.five, cards, 5); b.name.textContent = name; b.el.toggleAttribute("data-turn", active);
       const text = total(cards, done); b.total.textContent = outcome ? text + " · " + outcome : text;
@@ -302,19 +367,15 @@
       locked = dealer.busy || busy || !!live?.pending || !!live?.leaving || !ready || !!set?.awaiting;
       if (p?.hands.length && s.phase === "result") settled = s;
       if (settled && s && (!dealer.busy || s.round !== settled.round || s.phase === "bets")) showSettlement();
-      const betting = !p || s.phase === "bets", insuring = !!p && s.phase === "insurance" && !!p.hands.length && p.insured === null;
+      const betting = !p || s.phase === "bets";
       moves.hidden = refill.hidden = !p; size.hidden = !p || !betting;
       for (const b of moves.children) {
-        const a = b.dataset.bj, group = a === "bet" ? "bet" : a === "insure" || a === "decline" ? "insurance" : "play";
-        b.hidden = group !== (betting ? "bet" : insuring ? "insurance" : "play");
+        const a = b.dataset.bj;
+        b.hidden = (a === "bet") !== betting;
         if (a === "bet") continue;
         b.disabled = locked || !may(a);
+        if (a === "double") text(b, !b.disabled && p?.hands.length > 1 ? "Double +" + say(p.hands[s.part].bet) : "Double (D)");
         if (a === "split" || a === "double") b.setAttribute("aria-label", (a === "split" ? "Split" : "Double") + (b.disabled ? "" : " for " + p.hands[s.part].bet + " more chips"));
-      }
-      if (insuring) {
-        const natural = R.score(p.hands[0].cards) === 21;
-        text(moves.querySelector('[data-bj="insure"]'), natural ? "Even money (I)" : "Insurance " + say(p.hands[0].bet / 2) + " (I)");
-        text(moves.querySelector('[data-bj="decline"]'), natural ? "No, play it (N)" : "No insurance (N)");
       }
       showAmount();
       const bring = purse(), short = !!p && s.phase === "bets" && inHand(p) < s.rules.min;
@@ -323,10 +384,12 @@
         bring <= 0 && !(link && (live.afar > 0 || short));
       pick.hidden = !ready || !s || mine >= 0;
       text(panel.querySelector('[data-bj="leave"]'), p ? "Stand up" : "Walk away");
+      paintChair(); if (optionsDialog.open) inviteOptions();
       if (!ready || !s) { text(status, "Connecting"); text(note, link?.refused ? "Connection closed: " + link.refused : "Reaching the live table…"); return; }
       text(panel.querySelector("[data-bj-count]"), s.seats.filter(Boolean).length + " seated" + (listening ? " · " + listening + " listening" : ""));
       s.seats.forEach((seat, j) => { if (seatButtons[j].disabled !== !!seat) seatButtons[j].disabled = !!seat; });
       paintRows(s, dealer); marks.paint();
+      showDecision(s, p, dealer);
       showBoard(boards.house, dealer.shown(0), "Dealer", false, s.phase === "result");
       const hands = p ? Math.max(1, p.hands.length) : 0, split = hands > 1;
       [boards.own, boards.split, boards.third, boards.fourth].forEach((b, k) => {
@@ -336,18 +399,17 @@
         showBoard(b, h ? dealer.shown(1 + mine*R.HANDS + k) : [], split ? HAND_NAMES[k] : "Your hand", !dealer.busy && s.turn === mine && s.part === k, !!h?.done, !dealer.busy && h?.outcome || "");
       });
       text(status, set?.awaiting ? "Setting up" : s.phase === "bets" ? !p ? "Taking bets" : p.wager ? "Bet placed" : "Place your bet" : dealer.busy ? "Dealing" :
-        s.phase === "insurance" ? insuring ? "Insurance?" : "Dealer checks" : s.phase === "dealer" ? "Dealer plays" : s.phase === "result" ? "Round over" : s.turn === mine ? "Your turn" : (s.seats[s.turn]?.name || "Ooga") + " plays");
+        s.phase === "dealer" ? "Dealer plays" : s.phase === "result" ? "Round over" : s.turn === mine ? "Your turn" : (s.seats[s.turn]?.name || "Ooga") + " plays");
       text(note, live?.leaving ? "You leave when this round ends." : set?.awaiting ? set.host ? "" : "The host is choosing the table's rules." :
         short ? bring > 0 ? "Top up to bet: the minimum here is " + say(s.rules.min) + "." : live?.afar > 0 ? say(live.afar) + " of your chips are at another table. Stand up there, then top up." : "You have no chips left to bet." :
         !p ? "Choose a seat to play." : s.phase === "bets" ? (dealer.shuffling ? "Shuffling a new shoe · bets " : "Bets ") + say(s.rules.min) + " to " + say(s.rules.max) + ", in even amounts" :
         s.turn === mine && !dealer.busy ? (split ? "Playing hand " + (s.part+1) + " of " + hands : s.actions.includes("double") ? "Doubling adds " + say(p.hands[s.part].bet) : "") :
-        insuring ? "The dealer shows an ace and checks for blackjack once everyone has answered." : s.shoe?.last ? "The cut card is out: the dealer shuffles after this hand." : "");
+        s.shoe?.last ? "The cut card is out: the dealer shuffles after this hand." : "");
     };
-    // `may`: whether the visitor may make move `a` now: insurance while it is offered, the rest on their turn.
+    // `may`: whether the visitor may make move `a` now: a legal action on their own turn.
     const may = a => {
       const s = current(), p = s?.seats[mine];
       if (!p) return false;
-      if (s.phase === "insurance") return p.hands.length > 0 && p.insured === null && (a === "decline" || a === "insure" && p.stack >= p.hands[0].bet / 2);
       return s.turn === mine && s.actions.includes(a);
     };
     const HAND_NAMES = ["First hand", "Second hand", "Third hand", "Fourth hand"];
@@ -499,6 +561,7 @@
       rules[i] = t; sync(i, true);
     };
     const close = () => {
+      invitation = null; seatOffer.hidden = true; if (table >= 0) models[table].markChair(-1);
       if (table < 0 || closing) return;
       closing = true; const token = epoch++;
       for (const d of [rulesDialog, optionsDialog]) if (d.open) d.close();
@@ -542,7 +605,7 @@
       else t.act(mine, a, at);
       sync(table);
     };
-    const shortcuts = { h: "hit", s: "stand", d: "double", p: "split", r: "surrender", i: "insure", n: "decline" };
+    const shortcuts = { h: "hit", s: "stand", d: "double", p: "split", r: "surrender" };
     const submitAmount = e => {
       if (e.key !== "Enter" && e.key !== "Escape" || e.isComposing) return;
       e.preventDefault(); e.stopPropagation(); typed.blur();
@@ -579,6 +642,18 @@
       if (voice) { marks.press(voice); return; }
       const b = e.target.closest("[data-bj]"); if (!b || b.disabled) return;
       const a = b.dataset.bj, i = Number(b.dataset.index);
+      if (a === "invite") {
+        const seat = offeredSeat(), host = live?.game?.seats[mine], to = Number(invitePeer.value);
+        if (seat < 0 || !host?.person || !BL.net.remotes.has(to)) { inviteOptions(); return; }
+        if (BL.net.inviteChair(to, table, seat, host.person, live.game.rules.min)) optionsDialog.close();
+        else hud.toast("Reconnect to invite a friend.");
+        return;
+      }
+      if (a === "accept-chair") {
+        if (chairAvailable()) sit(invitation.seat, { open: true, friend: invitation.friend, pair: false });
+        else paintChair();
+        return;
+      }
       if (a === "options") { showOptions(); optionsDialog.showModal(); return; }
       if (a === "options-done") { optionsDialog.close(); return; }
       if (a === "rules-open") { optionsDialog.close(); openRules(false); return; }
@@ -604,6 +679,16 @@
     const sitPrompt = prompt.querySelector('[data-bj="sit"]');
     const approach = sitDown => nearby >= 0 && (!sitDown || !sitPrompt.hidden) && open(Math.floor(nearby / R.SEATS), sitDown ? nearby % R.SEATS : -1);
     const step = (dt, canWalk, elapsed, compact) => {
+      const invited = takeInvite?.();
+      if (invited) {
+        waitingInvite = invited;
+        if (mine >= 0 || table >= 0 && table !== invited.table) hud.toast("Your chair invitation will open when you leave this table.");
+        else if (table < 0) allowed();
+      }
+      if (waitingInvite && mine < 0 && (table < 0 || table === waitingInvite.table) && presence() && (table === waitingInvite.table || allowed(true))) {
+        const offer = waitingInvite; waitingInvite = null;
+        if (table === offer.table || open(offer.table)) { invitation = offer; paintChair(); }
+      }
       clock += dt*1000;
       if (table >= 0 && account !== presence()) close();
       followFloor();
@@ -657,10 +742,10 @@
           }
         }
         // The clock: the player's turn in green, the rest of the table's in its quieter colours, as at a poker table.
-        const due = !dealer.busy && s?.due && (s.phase === "players" || s.phase === "insurance" || s.phase === "bets" && !(link ? live?.setup : practice)?.awaiting) ? s.due : 0;
+        const due = !dealer.busy && s?.due && (s.phase === "players" || s.phase === "bets" && !(link ? live?.setup : practice)?.awaiting) ? s.due : 0;
         // (a turn's clock runs on past its seconds for the cards still in the air)
         const left = due ? BL.math.clamp(due - (link ? link.serverNow() : clock), 0, s.phase === "players" ? s.rules.act * 1000 : Infinity) : 0, secs = Math.ceil(left/1000);
-        if (due !== shownDue) { shownDue = due; span = Math.max(1, left); timer.toggleAttribute("data-off", !due); timer.dataset.stage = s?.phase === "bets" && (mine < 0 || s.seats[mine]?.wager) ? "deal" : s?.phase === "bets" || s?.turn === mine || may("decline") ? "green mine" : "green"; shownSeconds = -1; }
+        if (due !== shownDue) { shownDue = due; span = Math.max(1, left); timer.toggleAttribute("data-off", !due); timer.dataset.stage = s?.phase === "bets" && (mine < 0 || s.seats[mine]?.wager) ? "deal" : s?.phase === "bets" || s?.turn === mine ? "green mine" : "green"; shownSeconds = -1; }
         if (due && secs !== shownSeconds) { shownSeconds = secs; timerNum.textContent = secs + "s"; timerBar.style.transform = "scaleX(" + (left/span).toFixed(2) + ")"; }
       }
       if (link && link.state !== lastLink) { lastLink = link.state; if (lastLink !== "live") busy = chosen = false; paint(); }
@@ -707,7 +792,7 @@
     };
     return { open, close, step, skipped, pose, remotePose, figures, view, approach, inPlay, key,
       get rest() { return link ? live?.rest ?? -1 : practiceRest; }, get afar() { return live?.afar || 0; }, get given() { return live?.given ?? -1; }, get active() { return table >= 0; }, get table() { return table; }, get seat() { return mine; }, people, get nearby() { return nearby; },
-      accountChanged() { if (table >= 0 && account !== presence()) close(); if (directoryAccount !== presence()) {
+      accountChanged() { if (directoryAccount !== presence()) waitingInvite = null; if (table >= 0 && account !== presence()) close(); if (directoryAccount !== presence()) {
         stopRail(); directoryAccount = presence(); lobby.length = 0; summaries.length = 0; lastPoll = 0;
         for (let i=0;i<R.TABLES;i++) directoryAt(i);
       } },
@@ -716,7 +801,7 @@
         yaw -= dx*.004;
         pitch = BL.math.clamp(pitch + (mine >= 0 && mode === "first" ? -dy : dy)*.004, -.65, .65);
       },
-      dispose() { stopRail(); close(); marks.dispose(); dead = true; for (const old of departures.values()) old.close(); departures.clear(); directory.dispose(); endEdit(); slider.removeEventListener("input",slideAmount); typed.removeEventListener("keydown",submitAmount);
+      dispose() { unsubInviteRoster(); stopRail(); close(); marks.dispose(); dead = true; for (const old of departures.values()) old.close(); departures.clear(); directory.dispose(); endEdit(); slider.removeEventListener("input",slideAmount); typed.removeEventListener("keydown",submitAmount);
         typed.removeEventListener("focus",focusAmount); typed.removeEventListener("blur",blurAmount); prompt.hidden = panel.hidden = true; for (const el of [panel,prompt,rulesDialog,optionsDialog]) el.removeEventListener("click", click); rulesDialog.removeEventListener("cancel", cancelRules); measure?.disconnect(); } };
   };
   BL.blackjackTable = { create, nearChair };

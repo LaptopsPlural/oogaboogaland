@@ -40828,6 +40828,45 @@ scene("poker", { label: "waterfront layout", query: "character=portlandhodl", op
 }] });
 
 
+scene("poker", { label: "mobile split hands", query: "character=portlandhodl", opts: PHONE_SIZE, steps: [{
+  name: "Play the active split hand", why: "regression: a later hand and its legal moves must clear the island drawer without scrolling", run: async b => {
+    await b.send("Emulation.setDeviceMetricsOverride", { width: 320, height: 568, deviceScaleFactor: 1, mobile: true });
+    const result = await b.evaluate(`(async () => {
+      const table = BL.scenes.poker.debug.poker.blackjack, panel = document.querySelector("#blackjack-panel");
+      const game = BL.blackjackRules.create(), s = game.state, net = BL.net.state;
+      const oldMe = net.me, offers = BL.gameNet.offers, open = BL.gameNet.open;
+      const frame = () => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      let receive, played;
+      const sendState = () => receive({ s: { game: game.snapshot(), seat: 3, rest: 0, afar: 0 } });
+      try {
+        net.me = { id: 1, login: "player" }; BL.gameNet.offers = kind => kind === "blackjack";
+        game.join(3, "Player", false, 1000); s.round = 2; s.turn = 3; s.part = 2;
+        s.phase = "players"; s.dealer = [16, 4]; s.due = Date.now() + 30000;
+        s.seats[3].hands = [[7,7],[8,8],[12,4],[6,4]].map((cards, k) => ({ cards, bet: 10, done: k < 2, paid: 0 }));
+        BL.gameNet.open = (kind, id, opts) => {
+          receive = opts.state;
+          return { state: "live", close() {}, serverNow: Date.now, send(m) {
+            if (m.t === "act") { played = m.a; game.act(3, m.a, Date.now()); queueMicrotask(sendState); }
+            return true;
+          } };
+        };
+        table.open(0); sendState(); await frame();
+        const accessible = el => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+        };
+        const box = panel.querySelector(".bj-decision"), actions = [...panel.querySelectorAll("[data-bj-moves] button")].filter(b => !b.hidden && !b.disabled);
+        const third = box.innerText, visible = [...box.children, ...actions].every(accessible), at = scrollY;
+        panel.querySelector('[data-bj="stand"]').click(); await frame();
+        return { third, fourth: box.innerText, played, visible, targets: actions.map(b => b.dataset.bj), scrolled: scrollY !== at };
+      } finally { table.close(); BL.gameNet.open = open; net.me = oldMe; BL.gameNet.offers = offers; }
+    })()`);
+    record("blackjack: the third split hand, soft total, upcard and every legal move are reachable and stand advances to hand four",
+      result.visible && !result.scrolled && result.played === "stand" && result.third.includes("Hand 3 of 4") && result.third.includes("7 / 17") &&
+      result.third.includes("Dealer 5♦") && result.targets.join(",") === "hit,stand,double" && result.fourth.includes("Hand 4 of 4"), JSON.stringify(result));
+  }
+}] });
+
 scene("poker", { label: "blackjack controller", query: "character=portlandhodl", steps: [{
   name: "blackjack first-person look", why: "regression: the seated camera ignored the configured look stick", run: async b => {
     await b.evaluate(RAID_PAD_ON());

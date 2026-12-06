@@ -16,10 +16,10 @@
   const seats = Array.from({ length: R.SEATS }, (_, i) => {
     const t = along(i / (R.SEATS - 1)), [ex, ez] = edge(t), [nx, nz] = normal(t);
     const at = (u, v) => [ex + nz * u - nx * v, ez - nx * u - nz * v];
-    const [x, z] = at(0, -.53), [betX, betZ] = at(0, .41), [cardX, cardZ] = at(0, .94), [insX, insZ] = at(0, 1.32);
-    // The side bets' rings either side of the bet toward the dealer, Perfect Pairs on the left; the insurance line beyond the cards.
+    const [x, z] = at(0, -.53), [betX, betZ] = at(0, .41), [cardX, cardZ] = at(0, .94);
+    // The side bets' rings either side of the bet toward the dealer, Perfect Pairs on the left.
     const sides = [at(-.25, .64), at(.25, .64)];
-    return { x, z, yaw: Math.atan2(-nx, -nz), nx, nz, betX, betZ, cardX, cardZ, insX, insZ, at,
+    return { x, z, yaw: Math.atan2(-nx, -nz), nx, nz, betX, betZ, cardX, cardZ, at,
       sideX: sides.map(p => p[0]), sideZ: sides.map(p => p[1]) };
   });
   const layout = () => Array.from({ length: R.TABLES }, (_, i) => ({
@@ -112,7 +112,7 @@
       parts.push(M.moved(M.ring({ r: .18, thickness: .009, y: .795, color: "#dcc98a", segments: lite ? 12 : 24 }), p.betX, 0, p.betZ));
       for (let k = 0; k < 2; k++) parts.push(M.moved(M.ring({ r: .1, thickness: .007, y: .795, color: k ? "#9fd0c4" : "#e3a6a0", segments: lite ? 10 : 18 }), p.sideX[k], 0, p.sideZ[k]));
     }
-    const line = BL.poolModels.carve("INSURANCE PAYS 2 TO 1", { joined: true, cell: .012, color: "#f7e8ad", emissive: .3 });
+    const line = BL.poolModels.carve("BLACKJACK PAYS 3 TO 2", { joined: true, cell: .012, color: "#f7e8ad", emissive: .3 });
     const flat = line.geometry.verts;
     for (let k = 2; k < flat.length; k += 3) flat[k] = (flat[k] - .16) * .025;
     parts.push(M.moved(M.turnedX(M.moved(line.geometry, -line.width / 2, 0, 0), -Math.PI / 2), 0, .796, .55));
@@ -154,10 +154,19 @@
     const node = (root, geometry, x=0, y=0, z=0) => {
       const n = S.createNode({ geometry, position: { x, y, z } }); S.addChild(root, n); return n;
     };
-    return places.map(p => {
+    const seatRing = M.ring({ r: .42, thickness: .045, y: .06, color: "#f6d389", segments: 24 });
+    return places.map((p, i) => {
       const root = S.createNode({ position: { x: p.x, y: 0, z: p.z } });
       const body = node(root, felt), chairs = [], wagers = [], actors = [], stacks = seats.map(() => []), held = new Int32Array(R.SEATS).fill(-1);
       const composition = new Uint16Array(chips.DENOMS.length);
+      const marker = node(root, seatRing); marker.visible = false;
+      const markChair = j => {
+        marker.visible = j >= 0;
+        if (marker.visible) { marker.position.x = seats[j].x; marker.position.z = seats[j].z; }
+      };
+      const numerals = BL.poolModels.carve(String(i + 1), { joined: true, cell: .09, color: "#ffe1a1", emissive: .55 });
+      const digit = M.moved(numerals.geometry, -numerals.width / 2 + .09, 4.76, 0);
+      node(root, M.merge(M.box({ w: .66, h: .62, d: .12, color: "#16423e", offset: { x: 0, y: 4.57, z: 0 } }), digit, M.turnedY(M.merge(digit), Math.PI)));
       node(root, kit.base);
       // The float behind the betting arc uses the same denominations as the wagers on the felt.
       let colours = lite ? chipsByDetail.lite : chipsByDetail.full;
@@ -234,11 +243,10 @@
         dealer.sync(s, snap);
         s.seats.forEach((p, j) => {
           const a = seats[j], pile = wagers[j];
-          // Each spot's chips: the bet, the two side bets and insurance, what was staked there and, settled, what it paid.
+          // Each spot's chips: the bet, the two side bets, what was staked there and, settled, what it paid.
           const extras = p?.extras || [], extra = kind => extras.find(x => x.kind === kind);
           const spots = !p ? [] : [[p.wager || p.hands.reduce((sum,h) => sum + h.bet, 0), p.hands.reduce((sum,h) => sum + h.paid, 0), a.betX, a.betZ],
-            ...R.SIDES.map((kind, k) => [p.sides?.[k] || extra(kind)?.bet || 0, extra(kind)?.paid || 0, a.sideX[k], a.sideZ[k]]),
-            [extra("Insurance")?.bet || 0, extra("Insurance")?.paid || 0, a.insX, a.insZ]];
+            ...R.SIDES.map((kind, k) => [p.sides?.[k] || extra(kind)?.bet || 0, extra(kind)?.paid || 0, a.sideX[k], a.sideZ[k]])];
           const paid = settled ? spots.reduce((sum, spot) => sum + spot[1], 0) : 0;
           // What was paid is still on the betting spots: it joins the stack as betting opens.
           stackAt(j, p ? p.stack - paid : 0);
@@ -269,7 +277,7 @@
         occupied = s.seats;
         lastResult = settled ? s.round : -1;
       };
-      return { root, body, chairs, shade, agent, dealer, figures, chipDetail, sync };
+      return { root, body, chairs, shade, agent, dealer, markChair, figures, chipDetail, sync };
     });
   };
   BL.blackjackFloor = { FELT_Y, seats, layout, blocks, build, wayfinder };

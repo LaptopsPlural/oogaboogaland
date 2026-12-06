@@ -3250,7 +3250,7 @@
     chipsBoard = BL.pokerChipsBoard.create(hud, () => session.live?.refreshBank?.());
     den = BL.pokerDen.create({ action, hud, room: presented, resize: k => seatedUi.size(k), view: seatedView, recolor: geometry => renderer.releaseGeometry(geometry) });
     den.seated(seatedUi.shown);
-    blackjack = BL.blackjackTable.create({ dealerStep, tableAudio:panel, models: room.blackjack, avatar, pilot, hud, camera, saved: savedChips, save: setChips,
+    blackjack = BL.blackjackTable.create({ takeInvite: ctx.takeChairInvite, dealerStep, tableAudio:panel, models: room.blackjack, avatar, pilot, hud, camera, saved: savedChips, save: setChips,
       won: (i, name, amount, own) => {
         if (own) audio.win();
         if (amount < 100) return;
@@ -3262,9 +3262,9 @@
       },
       balanceChanged: showChipTotal, cashReturned: () => session.live?.refreshBank?.(),
       sound: kind => panel.tableSound(kind, 1), seatedAudio: on => audio.setSeated(on), calm: () => calm,
-      allowed: () => {
-        if (seatTable >= 0 || claim >= 0 || quickWait >= 0 || pendingStand || panel.focused || watching) { hud.toast("Walk away from your poker table first."); return false; }
-        if (salon >= 0 || exterior || promenade || leaving || liftRide || upperView() || carry.phase !== IDLE || photo.active || telescope.active || avatar.camp.seat) { hud.toast("Return to the gaming floor to play blackjack."); return false; }
+      allowed: (quiet = false) => {
+        if (seatTable >= 0 || claim >= 0 || quickWait >= 0 || pendingStand || panel.focused || watching) { if (!quiet) hud.toast("Walk away from your poker table first."); return false; }
+        if (salon >= 0 || exterior || promenade || leaving || liftRide || upperView() || carry.phase !== IDLE || photo.active || telescope.active || avatar.camp.seat) { if (!quiet) hud.toast("Return to the gaming floor to play blackjack."); return false; }
         return true;
       } });
     Themes.light(renderOpts, renderer.kind);

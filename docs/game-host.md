@@ -378,6 +378,10 @@ The seven `blackjack-1` through `blackjack-7` venues each run a server-owned gam
 `worker/src/games/blackjack.js`. The host checks bets and moves against the shared blackjack rules.
 Players buy in and cash out through poker’s D1 play-chip balance. Signed-out players can practice locally.
 
+A seated player can invite an online Ooga from Options when either neighbouring chair is open. The room sends the invitation
+to that player only. They can inspect the chair and current table minimum before sitting. The table checks the chair and
+the inviter’s sitting ID again when they accept, so a later occupant cannot inherit the invitation.
+
 The first person to sit hosts the table, as at a poker table. They choose the minimum and maximum bet, starting stack,
 time to act, time between hands and computer players (`setup`, from the choices in `blackjack-rules.js`), and nothing is
 bet and no chips drawn until they have. A host who keeps someone waiting a minute, or leaves, hands the table to whoever
@@ -390,9 +394,7 @@ Cards come from a shoe of six decks that carries over from hand to hand, its fir
 dealt until the dealer's shuffle has played. Pages hear only the shoe's number, how many cards it holds and whether its cut
 card is out. A shoe played to its last card finishes the hand from the cards already played.
 
-Players can split pairs up to four hands, surrender their first two cards for half their bet, and take insurance (even
-money on a blackjack of their own), which all players are offered at once in an `insurance` phase before the dealer looks
-under an ace. Two side bets, Perfect Pairs and 21+3, are each the table's minimum, settled with the round; a bet message's
+Players can split pairs up to four hands and surrender their first two cards for half their bet. The dealer peeks under an ace or a ten before play, without offering insurance or even money. Two side bets, Perfect Pairs and 21+3, are each the table's minimum, settled with the round; a bet message's
 `sides` gives them (`[0, 0]` when left out, so older pages still bet).
 
 Voice works as at the poker tables: the room numbers the blackjack tables after them (8 to 14), so a seated player hears
