@@ -3983,7 +3983,9 @@ if (!process.env.UNIT_CHILD) writeCharacters();
 const CHARACTER_FILES = readdirSync(join(root, "src", "characters")).filter((f) => f.endsWith(".js"));
 const identityContext = { window: {} };
 runInNewContext(readFileSync(join(root, "src", "js", "contributor-identities.js"), "utf8"), identityContext);
-const CAST = CHARACTER_FILES.filter((f) => !identityContext.window.BL.contributorIdentities.invited(f.slice(0, -3))).length;
+// An invited guest is known by the file's GitHub login, which can differ from its handle (joecarlasare is jcarlasare2186).
+const ownerLogin = (f) => readFileSync(join(root, "src", "characters", f), "utf8").match(/\bgithub:\s*"([^"]+)"/)?.[1] || f.slice(0, -3);
+const CAST = CHARACTER_FILES.filter((f) => !identityContext.window.BL.contributorIdentities.invited(ownerLogin(f))).length;
 // HTTP media acceptance needs a real same-origin server, never a relaxed file security flag.
 const testOrigin = process.env.TEST_ORIGIN ? new URL(process.env.TEST_ORIGIN) : null;
 if (testOrigin && (testOrigin.protocol !== "http:" || !["127.0.0.1", "localhost", "[::1]"].includes(testOrigin.hostname) || testOrigin.username || testOrigin.password || testOrigin.pathname !== "/" || testOrigin.search || testOrigin.hash)) throw new Error("TEST_ORIGIN must be a loopback HTTP origin");

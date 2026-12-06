@@ -110,7 +110,7 @@
   // keeps them off the contributor roster: their Ooga joins only as its owner's own avatar (contributors.js
   // `addInvited`), with no NPC copy, bed or work of its own. Only the maintainer adds a login here; a character file
   // cannot mark itself invited.
-  const INVITED = Object.freeze(new Set(["callebtc", "mononaut", "moonsettler", "reardencode", "rot13maxi"]));
+  const INVITED = Object.freeze(new Set(["callebtc", "jcarlasare2186", "mononaut", "moonsettler", "reardencode", "rot13maxi"]));
   const invited = (login) => typeof login === "string" && INVITED.has(login.toLowerCase());
   BL.contributorIdentities = { OWNERS, ownerOf, normalizeStats, INVITED, invited };
   // Verified with GitHub /user/185141343 on 2026-11-04. Keep the authored handle;
