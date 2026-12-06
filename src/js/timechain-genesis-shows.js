@@ -216,10 +216,12 @@
   // and the one a visitor starts with, the choice kept under `who` and changed by the button beside the toggle), one
   // MP3 a line under `at`, named by its show and its caption's hash (`clipOf`), so a caption changed since it was
   // recorded names a clip that is not there (src/media/genesis-voice/README.md says how they are made). Only the
-  // line being said and the one after it are fetched, and only while reading aloud is on. A show plays every line
-  // through one `<audio>` element, its `src` changed a line, which the press that turned reading aloud on (or, with
-  // it on already, the press that started the show) has played once, muted: a phone's browser lets an element
-  // sound by itself only after that. A second element fetches the next line ahead and never plays. The voice has
+  // line being said and the one after it are fetched, and only while reading aloud is on, each whole into memory and
+  // played from there (`fetched`), since the site will not answer a clip's byte ranges and iPhone's Safari plays no
+  // media from a server that will not. A show plays every line through one `<audio>` element, its `src` changed a
+  // line, which the press that turned reading aloud on (or, with it on already, the press that started the show)
+  // has played once, muted, on a moment of silence made in the page: a phone's browser lets an element sound by
+  // itself only after that, and the line's own clip may still be on its way. The voice has
   // its own row in the sound panel (`channel`, BL.sound's), held while a show plays. A clip that will not load or
   // play gives its line to the browser's own speech where the device has an English voice of its own
   // (speechSynthesis, `localService`: nothing fetched); where it has none the line is shown and not said. `found`
@@ -231,7 +233,19 @@
   const VOICE = {
     key: "oogaboogaland.genesis-read-aloud", who: "oogaboogaland.genesis-voice", voices: ["george", "heart"], channel: "genesis", lead: 0.05, hold: 12, found: null,
     // Beside the page: the sources' own folder opened as src/index.html, the repository's from the single file, the site's /media/.
-    at: `${location.pathname.endsWith("/src/index.html") ? "" : location.protocol === "file:" ? "src/" : "/"}media/genesis-voice/`
+    at: `${location.pathname.endsWith("/src/index.html") ? "" : location.protocol === "file:" ? "src/" : "/"}media/genesis-voice/`,
+    // Whether a clip is fetched and played from memory (`play`'s `fetched`): everywhere but a page opened from disk.
+    fetched: location.protocol !== "file:"
+  };
+  // A tenth of a second of silence (an 8 kHz, 8-bit WAV), made in the page so a press can play it at once (`unlock`).
+  // Made once a page and kept on purpose, never revoked: every show's press plays it, and it is under a kilobyte.
+  let still = "";
+  const silence = () => {
+    if (still) return still;
+    const n = 800, b = new Uint8Array(44 + n).fill(128), v = new DataView(b.buffer), tag = (at, s) => { for (let i = 0; i < 4; i++) b[at + i] = s.charCodeAt(i); };
+    tag(0, "RIFF"); v.setUint32(4, 36 + n, true); tag(8, "WAVE"); tag(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); tag(36, "data"); v.setUint32(40, n, true);
+    return (still = URL.createObjectURL(new Blob([b], { type: "audio/wav" })));
   };
   // A caption's clip in a voice: FNV-1a (32 bits) of the caption as it is written, in hex.
   const clipOf = (voice, key, text) => { let h = 0x811c9dc5; for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); } return `${VOICE.at}${voice}/${key}-${(h >>> 0).toString(16).padStart(8, "0")}.mp3`; };
@@ -429,14 +443,17 @@
     // The caption strip: the show's name, its current line and the STOP button.
     const ui = o.ui, gone = new AbortController();
     let line = -1, t = 0, stopping = -1, ended = false;
-    // Reading aloud (`VOICE`). `voice` the element every line plays through and `ahead` the one that fetches the
-    // next (made when first wanted), `speaking` the line being said (`voice`, or the browser's utterance) and
-    // `saying` its clip's address, `held` how long it has held the clock, `who` the voice, `bad` the clips that
-    // failed, `level` the voice's row in the sound panel.
+    // Reading aloud (`VOICE`). `voice` the element every line plays through (made when first wanted), `speaking` the
+    // line being said (`voice`, its clip on its way or playing, or the browser's utterance) and `saying` its clip's
+    // address, `shown` the clip `voice` holds ("" while it holds the silence that unlocks it), `held` how long it has
+    // held the clock, `who` the voice, `bad` the clips that failed, `level` the voice's row in the sound panel.
+    // Each clip is fetched whole and played from memory (`got`: a clip's address to its object address, empty while
+    // its fetch is on its way; `pull` gives those fetches up): the site answers a clip's byte ranges with the whole
+    // file, and iPhone's Safari refuses media from a server that will not answer a range, but serves a blob's itself.
     const synth = ui && ui.voice && window.speechSynthesis && typeof window.SpeechSynthesisUtterance === "function" ? window.speechSynthesis : null;
-    const recorded = !!(ui && ui.voice && typeof window.Audio === "function"), bad = new Set();
+    const recorded = !!(ui && ui.voice && typeof window.Audio === "function"), bad = new Set(), got = new Map();
     const level = o.sound && o.sound.channel && (synth || recorded) ? o.sound.channel(VOICE.channel) : null;
-    let aloud = false, speaking = null, saying = "", held = 0, who = VOICE.voices[0], voice = null, ahead = null, unlocked = false;
+    let aloud = false, speaking = null, saying = "", shown = "", held = 0, who = VOICE.voices[0], voice = null, unlocked = false, pull = new AbortController();
     // Only this show's own voice is stopped: its clip, or the utterance it gave the browser.
     const hush = () => {
       if (speaking && speaking === voice) voice.pause();
@@ -456,60 +473,91 @@
     // button wider or narrower, placed again).
     const named = () => { ui.who.textContent = `VOICE: ${who.toUpperCase()}`; ui.who.hidden = !aloud || VOICE.found === false; place(); };
     const clips = () => recorded && VOICE.found !== false;
-    // A clip failed: before any has sounded on this page, the page has none (the voice's button goes, the browser's
-    // speech reads from here on); after, that line alone is the browser's.
-    const failed = (a) => {
-      const url = a.getAttribute("src");
+    // A clip failed (its fetch, or the element playing it): before any has sounded on this page, the page has none
+    // (the voice's button goes, the browser's speech reads from here on); after, that line alone is the browser's.
+    const failed = (url) => {
       if (!url) return;
       bad.add(url);
       if (VOICE.found === null) { VOICE.found = false; if (ui.who) named(); }
-      if (a === voice && speaking === voice && saying === url) { speaking = null; saying = ""; if (line >= 0) speak(script.captions[line][1]); }
+      if (speaking === voice && saying === url) { speaking = null; saying = ""; if (line >= 0) speak(script.captions[line][1]); }
     };
-    const element = (plays) => {
+    // The silence's events are not a line's.
+    const element = () => {
       const a = new window.Audio();
       a.preload = "auto";
-      a.addEventListener("error", () => failed(a), { signal: gone.signal });
-      if (!plays) return a;
-      a.addEventListener("playing", () => { VOICE.found = true; }, { signal: gone.signal });
-      a.addEventListener("ended", () => { VOICE.found = true; if (speaking === a) { speaking = null; saying = ""; } }, { signal: gone.signal });
+      a.addEventListener("error", () => failed(shown), { signal: gone.signal });
+      a.addEventListener("playing", () => { if (shown) VOICE.found = true; }, { signal: gone.signal });
+      a.addEventListener("ended", () => { if (!shown) return; VOICE.found = true; if (speaking === a && saying === shown) { speaking = null; saying = ""; } }, { signal: gone.signal });
       return a;
     };
-    const load = (a, url) => { if (a.getAttribute("src") !== url) { a.setAttribute("src", url); a.load(); } };
+    // A line's clip in hand: it plays, if that line is still the one being said (a clip that comes late for a line
+    // passed, hushed or stopped never sounds). Refused (not for being hushed before it began): the browser's speech
+    // takes the line.
+    const start = (url, src) => {
+      if (!voice || speaking !== voice || saying !== url) return;
+      if (shown !== url || voice.getAttribute("src") !== src) { shown = url; voice.setAttribute("src", src); voice.load(); }
+      else if (voice.currentTime) voice.currentTime = 0;
+      voice.muted = false; voice.volume = level ? level.gain : 1;
+      const played = voice.play();
+      if (played) played.catch((error) => { if (error && error.name === "AbortError" || speaking !== voice || saying !== url) return; speaking = null; saying = ""; if (line >= 0) speak(script.captions[line][1]); });
+    };
+    // A clip's object address, if it is in hand; else "" and its fetch begun (once), its line started when it comes.
+    // A fetch that fails, or answers anything but OK, is a failed clip. The blob is typed as the MP3 it is, whatever
+    // type the server named (Safari refuses a blob whose type it cannot play). The page opened from disk cannot fetch
+    // its own files, so there the element is given the clip's address.
+    const fetched = (url) => {
+      let k = got.get(url);
+      if (k) return k.src;
+      k = { src: VOICE.fetched ? "" : url };
+      got.set(url, k);
+      if (k.src) return k.src;
+      const signal = pull.signal;
+      fetch(url, { signal }).then((r) => { if (!r.ok) throw new Error(`clip ${r.status}`); return r.arrayBuffer(); }).then((bytes) => {
+        if (signal.aborted) return;
+        k.src = URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" }));
+        start(url, k.src);
+      }, () => { if (signal.aborted) return; got.delete(url); failed(url); });
+      return "";
+    };
+    // Every fetch on its way given up (reading aloud turned off), its clip to be asked for again if wanted.
+    const cancel = () => { pull.abort(); pull = new AbortController(); for (const [url, k] of got) if (!k.src) got.delete(url); };
+    // Every clip let go and every fetch on its way given up: the show over, or the voice changed.
+    const drop = () => {
+      cancel();
+      for (const k of got.values()) if (k.src.startsWith("blob:")) URL.revokeObjectURL(k.src);
+      got.clear(); shown = "";
+    };
     const say = (text) => {
       if (!aloud) return;
       hush();
       if (!text || o.sound && o.sound.muted) return;
       const url = clipOf(who, key, text);
       if (!clips() || bad.has(url)) { speak(text); return; }
-      if (!voice) voice = element(true);
-      load(voice, url);
+      if (!voice) voice = element();
       speaking = voice; saying = url;
-      voice.muted = false; voice.volume = level ? level.gain : 1;
-      if (voice.currentTime) voice.currentTime = 0;
-      // Refused (not for being hushed before it began): the browser's speech takes the line.
-      const played = voice.play();
-      if (played) played.catch((error) => { if (error && error.name === "AbortError" || speaking !== voice || saying !== url) return; speaking = null; saying = ""; speak(text); });
-      // The next line's clip, fetched ahead by the element that never plays.
+      const src = fetched(url);
+      if (src) start(url, src);
+      // The next line's clip, fetched ahead.
       const next = line + 1 < script.captions.length ? clipOf(who, key, script.captions[line + 1][1]) : "";
-      if (next && !bad.has(next)) { if (!ahead) ahead = element(false); load(ahead, next); }
+      if (next && !bad.has(next)) fetched(next);
     };
-    // Inside the press that turns reading aloud on, or that starts a show with it on: the element plays once, muted
-    // (the line that is showing, or the first), and the browser's speech says nothing once, so both may sound later
-    // without a press of their own (a phone's browser asks for that).
+    // Inside the press that turns reading aloud on, or that starts a show with it on: unless that press has just
+    // played its line's clip, the element plays the silence once, muted, and the browser's speech says nothing once,
+    // so both may sound later without a press of their own (a phone's browser asks for that, and the clip may still
+    // be on its way). The line that is showing, or the first, is fetched now.
     const unlock = () => {
       if (unlocked || !aloud) return;
       unlocked = true;
       const by = synth ? voiceOf(synth) : null;
       if (by && !synth.speaking && !synth.pending) { const u = new window.SpeechSynthesisUtterance(""); u.voice = by; u.lang = by.lang; u.volume = 0; synth.speak(u); }
-      if (!clips() || voice && speaking === voice) return;
+      if (!clips()) return;
       const url = clipOf(who, key, script.captions[Math.max(0, line)][1]);
-      if (bad.has(url)) return;
-      if (!voice) voice = element(true);
-      const a = voice;
-      load(a, url);
-      a.muted = true;
-      const played = a.play();
-      if (played) played.then(() => { if (speaking !== a) a.pause(); }, () => {});
+      if (!bad.has(url)) fetched(url);
+      if (voice && speaking === voice && shown === saying) return;
+      if (!voice) voice = element();
+      shown = ""; voice.setAttribute("src", silence()); voice.load(); voice.muted = true;
+      const played = voice.play();
+      if (played) played.catch(() => {});
     };
     const quiet = o.sound && (synth || recorded) ? o.sound.subscribe((muted) => { if (muted) hush(); }) : null;
     // The voice's level moved in the sound panel: the line being said takes it at once.
@@ -537,6 +585,7 @@
             try { localStorage.setItem(VOICE.key, aloud ? "on" : "off"); } catch {}
             if (ui.who && recorded) named();
             again();
+            if (!aloud) cancel();
             unlock();
           }, { signal: gone.signal });
           // The voice's button, while reading aloud: the next voice, the line being said begun again in it.
@@ -547,6 +596,8 @@
               who = VOICE.voices[(VOICE.voices.indexOf(who) + 1) % VOICE.voices.length]; ui.who.blur();
               try { localStorage.setItem(VOICE.who, who); } catch {}
               named();
+              // The other voice's clips are fetched afresh; this one's let go.
+              hush(); drop();
               again();
             }, { signal: gone.signal });
           }
@@ -575,9 +626,10 @@
       geos.length = 0; labels.length = 0;
       hush();
       gone.abort();
-      // The two elements let go, a clip still on its way given up; the voice's row leaves the sound panel.
-      for (const a of [voice, ahead]) if (a) { a.removeAttribute("src"); a.load(); }
-      voice = ahead = null;
+      // The element let go, then every clip it was given and every fetch still on its way; the voice's row leaves the
+      // sound panel.
+      if (voice) { voice.removeAttribute("src"); voice.load(); }
+      voice = null; drop();
       if (quiet) quiet();
       if (level) level.release();
       if (ui && ui.who) ui.who.hidden = true;
@@ -653,7 +705,7 @@
       stop,
       // Gone at once, the lights back (the room left mid-show).
       end,
-      get stats() { return { key, t, running: !ended, power, nodes: parts.children.length, scale, foot, wide: Z.w, aim: { ...aim }, labels: labels.filter((l) => l.alpha > 0.01).length, aloud, voice: who, saying: !speaking ? "" : speaking === voice ? saying : "speech", elements: (voice ? 1 : 0) + (ahead ? 1 : 0) }; }
+      get stats() { return { key, t, running: !ended, power, nodes: parts.children.length, scale, foot, wide: Z.w, aim: { ...aim }, labels: labels.filter((l) => l.alpha > 0.01).length, aloud, voice: who, saying: !speaking ? "" : speaking === voice ? saying : "speech", elements: voice ? 1 : 0, clips: got.size }; }
     };
     return self;
   };
