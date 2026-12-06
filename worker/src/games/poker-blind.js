@@ -174,7 +174,8 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = 
     const snap = rules.snapshot(null), dealt = hand.plan.board.slice(0, snap.board.length);
     for (const seat of holders()) for (const p of dealt) if (!hand.bs.get(seat)?.has(p)) need.get(seat).b.push(p);
     if (snap.phase === "reveal") for (const seat of contenders()) for (const p of hand.plan.holes.get(seat)) {
-      if (!rules.known(p) && !hand.xs.get(seat)?.has(p) && need.has(seat)) need.get(seat).own.push(p);
+      // Knowing an NPC card privately is not its public opening proof at showdown.
+      if ((hand.npcs.has(seat) || !rules.known(p)) && !hand.xs.get(seat)?.has(p) && need.has(seat)) need.get(seat).own.push(p);
     }
     return need;
   };

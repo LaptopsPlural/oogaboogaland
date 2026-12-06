@@ -38337,7 +38337,8 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         t.act(t.snapshot().seats[j1].id, "fold"); sync(); B.advance(0.1, 1 / 30);
         const foldMid = { kind: P.tells.kind[I * 9 + j1], arms: look(actor(j1)), from: view.deal.foldSeat, cards: view.deal.foldCards, left: view.backs[j1].visible, toss: !!view.toss && view.toss.visible,
           others: view.actors.every((a, j) => !a || j === j1 || JSON.stringify(look(a)) === base[j]) };
-        B.advance(0.65, 1 / 30);
+        // Restart the opponents' beat while this tell runs, so a second bot cannot fold into the measurement.
+        B.advance(0.3, 1 / 30); sync(); B.advance(0.35, 1 / 30);
         const foldEnd = { arms: look(actor(j1)), flying: view.deal.foldCards, left: view.backs[j1].visible, toss: !!view.toss && view.toss.visible };
         out.fold = { j1, foldMid, foldEnd, ok: foldMid.kind === TELL.TOSS && !sitting(foldMid.arms) && foldMid.from === j1 && foldMid.cards === 2 && !foldMid.left && !foldMid.toss && foldMid.others
           && sitting(foldEnd.arms) && foldEnd.flying === 0 && !foldEnd.left && !foldEnd.toss };
@@ -38354,7 +38355,7 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         let hand = null;
         for (let attempt = 0; attempt < 4 && !hand; attempt++) {
           if (attempt) {
-            for (const p of t.snapshot().seats) if (p && p.stack === 0) t.refill(p.id);
+            for (const p of t.snapshot().seats) if (p && p.stack < BL.pokerRules.BUY_IN) t.refill(p.id);
             P.action("start"); sync();
             const id = t.snapshot().seats[turn()].id; t.act(id, "raise", t.snapshot(id).legal.max);
           }
@@ -38448,8 +38449,8 @@ const pokerTellsStep = { name: "poker tells", why: "rule: every seated figure sh
         // seat to the burn pile.
         out.emote = { ok: false };
         if (toMyTurn()) {
-          // Let a preceding bot's folded cards land too, so the only ones in flight are the visitor's.
-          for (let g = 0; g < 600 && (view.deal.dealing || view.deal.foldCards); g++) B.advance(1 / 30, 1 / 30);
+          // Drain queued folds as well as cards already in flight before isolating the visitor's toss.
+          for (let g = 0; g < 600 && (view.deal.dealing || view.deal.foldCards || view.deal.events().length); g++) B.advance(1 / 30, 1 / 30);
           P.action("fold"); B.advance(0.15, 1 / 30);
           const tossing = { kind: P.tells.kind[k], arms: look(cave), from: view.deal.foldSeat, cards: view.deal.foldCards };
           P.react(0, "👏"); B.advance(0.2, 1 / 30);
@@ -38575,6 +38576,7 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const liftNext = (at = 4) => {
       P.select(T); B.advance(1 / 30, 1 / 30);
       const deal = document.querySelector('[data-poker-action="start"]');
+      until(() => table.playing || !deal.disabled, 60);
       if (!table.playing && !deal.disabled) { deal.click(); B.advance(1 / 30, 1 / 30); }
       const seat = table.snapshot().seats.findIndex(p => p?.bot), mid = table.playing;
       seatNode(seat).querySelector("button").click(); B.advance(1 / 30, 1 / 30);
@@ -38786,6 +38788,8 @@ scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor a
     const t = P.session.tables[0], privateCards = t.snapshot().seats.every(s => !s || s.cards.every(c => c === null));
     // The bots think at a human pace (#959 part 12), so the hand is played out in coarse frames: one call a beat.
     let guard = 0; while (t.playing && guard++ < 30 * (BL.pokerRules.ACT_TIME + BL.pokerTells.DIP_MAX) / 0.81) { if (t.snapshot("local-player").legal) click("call"); B.advance(0.81, 0.27); }
+    // The rules settle before the dealer finishes the runout. Read the public result only after it reaches the felt.
+    for (let g = 0; g < 1200 && P.room.tables[0].deal.beforeResult; g++) B.advance(1 / 30, 1 / 30);
     const done = t.snapshot(), total = done.seats.reduce((n, s) => n + (s ? s.stack : 0), 0), shown = document.querySelector('[data-poker="street"]').textContent, hands = P.audio.stats.hands - handsBefore;
     // The gesture's timeout runs on real time (advance drives the scene's clock, never a timeout): wait out what is left of
     // 750 ms since the deal, and never under 20 ms, since a zero-delay timer can run ahead of an overdue delayed one. The
@@ -40000,6 +40004,8 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
     for (const p of t.snapshot().seats) if (p?.bot && p.stack < BL.pokerRules.BUY_IN) t.refill(p.id);
     frame(); const heroStack = t.snapshot().seats.find(p => p?.id === HERO).stack, broke = heroStack === 0;
     if (broke) { click("refill"); frame(); } else if (heroStack < BL.pokerRules.BUY_IN) { t.refill(HERO); frame(); }
+    // The preceding size's hand must finish its collect and shuffle before the Deal button is enabled again.
+    for (let g = 0; g < 1800 && !P.room.tables[T].deal.ready; g++) frame();
     look("waiting", false);
     // The deal re-renders the panel at once (the action's refresh), so it is read before any frame lets an opponent act.
     click("start"); look("deal", true);
@@ -40027,7 +40033,7 @@ const pokerSteadyPanel = { name: "poker steady panel", why: "rule: within a scre
       else if (t.playing) B.advance(0.2, 1 / 30);
     }
     // The opponents' last moves were made on the table directly, so the panel shows the result at its next refresh.
-    P.action("auto", false); frame(); for (let g = 0; t.snapshot().result && el.dataset.handComplete !== "true" && g < 60; g++) frame();
+    P.action("auto", false); frame(); for (let g = 0; t.snapshot().result && el.dataset.handComplete !== "true" && g < 1200; g++) frame();
     const result = !!t.snapshot().result; if (result) look("result", true);
     const shown = t.snapshot(HERO), handLabels = shown.seats.map((p, i) => ({
       expected: p?.inHand && !p.folded ? BL.pokerRules.evaluate(p.cards.concat(shown.board)).name : "",

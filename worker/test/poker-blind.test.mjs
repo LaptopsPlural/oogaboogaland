@@ -77,7 +77,14 @@ test("a blind hand: the table never sees a person's hole cards, each opens their
   assert.equal(chips(), before);
   const rec = g.keptWrites().map(([, r]) => r).find(r => r.kind === "blind");
   assert.ok(rec, "a public blind record is retained");
-  assert.equal((await SeatClient.verify(rec)).ok, true);
+  const verified = await SeatClient.verify(rec);
+  assert.equal(verified.ok, true, JSON.stringify(verified));
+  const npc = rec.state.seats.findIndex(s => s && s.bot && s.inHand && !s.folded);
+  if (npc >= 0) {
+    const missing = structuredClone(rec);
+    missing.events = missing.events.filter(e => e.k !== "own" || e.seat !== npc);
+    assert.equal((await SeatClient.verify(missing)).ok, false, "an NPC showdown needs its own public opening proofs");
+  }
   const bad = structuredClone(rec);
   if (bad.state.board.length) {
     bad.state.board[0] = (bad.state.board[0] + 1) % 52;
