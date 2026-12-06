@@ -289,7 +289,7 @@ test("an account's chips are kept: a reload keeps the seat, a restart keeps the 
   let a = (await h.player(1)).ws;
   await h.send(a, { t: "sit", seat: 3 });
   await h.settle();
-  assert.deepEqual(stored.get("account:1"), { stack: RULES.BUY_IN, at: h.clock.now }, "kept as the player sits, stamped for the sweep");
+  assert.deepEqual(stored.get("account:1"), { stack: RULES.BUY_IN, seedMisses: 0, seedPause: 0, at: h.clock.now }, "kept as the player sits, stamped for the sweep");
   h.run(5 * 60000, autoplay(h, [a]));
   // A reload: the newer socket replaces the older, and the seat stays.
   a = (await h.player(1)).ws;
