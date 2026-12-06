@@ -13,7 +13,7 @@ Each hosted table is a Durable Object that shuffles and deals by itself (#962). 
 
 ## When it runs
 
-- **Proved:** only a hand **two or more people** are dealt into. The table counts people who are seated with chips on the felt, not standing and not sitting out.
+- **Proved:** only a hand **two or more people** are dealt into. Pending seats and departures are applied first. The table uses the same `dealIn` result as `rules.start`, including big-blind waiters, and restarts the proof if the button or dealt identities change before the deal.
 - **Not proved:** a hand with one person and NPCs, or NPCs only. These are dealt by the table as before, and the panel says "Dealt by the table".
 
 ## Encodings
@@ -81,7 +81,7 @@ An opening is `{ slot, position, card, salt }`. It checks if `position` equals `
 - **The record opens:**
   - the board cards as they are dealt
   - every hand shown at a showdown
-- **Your own private state opens:** your own two hole cards. Your page keeps those openings in `localStorage` (`ooga-poker-mine`) for its last 50 hands, so your copy of a record opens them too.
+- **Your own private state opens:** your own two hole cards. Your page keeps the first displayed cards and their openings in `localStorage` (`ooga-poker-mine`) for its last 50 hands, so your copy of a record opens them too. A public showdown opening for the same slot must match that first private opening; it never replaces it unchecked.
 - **Never opened:** burns, folds, mucked hands and undealt cards.
 
 ## 5. Misdeals and void hands
@@ -93,10 +93,11 @@ A hand is thrown away only for one of `REASONS`:
 | `reveal-missing` | a committed seed was never revealed | before the deal |
 | `reveal-invalid` | a revealed seed doesn't match its commitment | before the deal |
 | `no-seeds` | someone was asked and no commitment came at all | before the deal |
+| `roster-changed` | the button or dealt identities changed during setup | before the deal |
 | `restored-stale` | the table restarted with a hand record older than its 10-minute resume limit | after the deal |
 | `save-failed`, `deploy` | reserved for a server fault that ends a hand | after the deal |
 
-- **Before the deal:** nobody, the server included, knows yet how the hand would run. The table lays out a fresh deck at once. Each seat blamed has its seed paused for 3 hands, doubling with every repeat (at most 96), and is still dealt in meanwhile. A commitment that arrives late is simply left out (`late`).
+- **Before all reveals arrive:** the server cannot know the final deal while an honest seed remains secret. Once it sees the last reveal, it knows the deal and could falsely claim a missing reveal to reroll it. The page keeps its sent seed and reveal status and reports that contradiction; this makes rerolls visible, not impossible. The table lays out a fresh deck at once. Each seat blamed has its seed paused for 3 hands, doubling with every repeat (at most 96), and is still dealt in meanwhile. Pauses and misses are kept in the account record, including after standing or reconnecting. A commitment that arrives late is simply left out (`late`).
 - **After the deal:** the table already knew the order, so the log entry opens all 52 cards. Anyone can then see what the voided hand would have been.
 
 The table shows a misdeal before the deal as "Misdeal · redealing", and one after it as "Hand void · chips returned".
@@ -111,7 +112,7 @@ The table shows a misdeal before the deal as "Misdeal · redealing", and one aft
   - the seats: people by seat number only, NPCs by name, with starting stacks
   - every action in order, the openings, and the result
 
-  It's kept 24 hours, at most 500 per table, and read at `GET /api/games/poker/table-N/hands/<at>-<nonce>`. A finished record never changes, so it's cached for a day.
+  It's kept 24 hours, at most 500 per table, and read at `GET /api/games/poker/table-N/hands/<at>-<nonce>`. A finished record never changes. Its cache lifetime is capped by the remaining retention time, with `must-revalidate`; even an edge hit is refused after expiry. Limits are enforced from stored key ranges, independently of whether the game is still in memory. The host keeps its bound name so an idle wake can sweep the records.
 - **The misdeal log** keeps 30 days, at most 1,000 entries per table, read newest first at `GET /api/games/poker/table-N/misdeals` (cached 15 s). Each entry has the time, the hand, the stage, the reason and the seats blamed. A void hand's entry also opens its whole deck.
 - **Neither** ever holds a name or an account id.
 
@@ -120,9 +121,11 @@ The table shows a misdeal before the deal as "Misdeal · redealing", and one aft
 `BL.pokerProof.verify(record)` does all of this. To check a record by hand:
 
 1. Recompute `deck` from the 52 fingerprints.
-2. Check each revealed seed against its commitment.
+2. Check unique seats 0–8. A `revealed` entry needs a matching seed and commitment; `passed`, `late`, `paused` and `away` require both to be null. Reject all other states.
 3. Recompute `mix` from the revealed seeds and π from `mix`.
 4. For every opening, check `position = π[slot]` and that its fingerprint recomputes.
+
+The page keeps `{nonce, seat, deck, commitment, seed, revealSent}` with its local hand evidence until the record arrives, subject to the same 50-hand cap, and checks the record automatically. An excluded seed is reported with its reason. If a sent reveal is blamed as missing, the page says “Your reveal was sent; the table says it didn’t arrive”. Storage failure is reported.
 
 The table panel's **Verify hand** button runs this on the last hand. **Download record** saves your page's copy, including your own openings. **Check a saved record** runs it on a file.
 

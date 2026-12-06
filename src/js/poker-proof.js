@@ -165,12 +165,17 @@
     if (!Number.isInteger(table) || table < 0 || table > 255 || !isHex(nonce, NONCE)) return fail("The record's table or nonce is unreadable");
     if (!Array.isArray(fingerprints) || fingerprints.length !== CARDS || !fingerprints.every((f) => isHex(f, HASH))) return fail("The record does not hold 52 fingerprints");
     if (deckHash(table, nonce, fingerprints) !== deck) return fail("The fingerprints do not match the deck's hash");
-    const seeds = [];
-    for (const s of Array.isArray(record.seeds) ? record.seeds : []) {
-      if (!s || !Number.isInteger(s.seat) || !isHex(s.commitment, HASH)) { problems.push("A seed entry is unreadable"); continue; }
-      if (s.seed === null || s.seed === undefined) continue;
-      if (!isHex(s.seed, SEED) || seedCommit(table, nonce, deck, s.seat, s.seed) !== s.commitment) { problems.push(`Seat ${s.seat + 1}'s seed does not match its commitment`); continue; }
-      if (!s.excluded) seeds.push([s.seat, s.seed]);
+    const seeds = [], seats = new Set();
+    if (!Array.isArray(record.seeds) || record.seeds.length > 9) return fail("The seed list is unreadable");
+    for (const s of record.seeds) {
+      if (!s || !Number.isInteger(s.seat) || s.seat < 0 || s.seat > 8 || seats.has(s.seat)) { problems.push("A seed seat is invalid or repeated"); continue; }
+      seats.add(s.seat);
+      if (["passed", "late", "paused", "away"].includes(s.state)) {
+        if (s.commitment !== null || s.seed !== null) problems.push("An unused seed must have no commitment or reveal");
+        continue;
+      }
+      if (s.state !== "revealed" || !isHex(s.commitment, HASH) || !isHex(s.seed, SEED) || seedCommit(table, nonce, deck, s.seat, s.seed) !== s.commitment) { problems.push(`Seat ${s.seat + 1}'s seed does not match its commitment`); continue; }
+      seeds.push([s.seat, s.seed]);
     }
     let perm;
     try { perm = permutation(mix(table, nonce, deck, seeds)); } catch (e) { return fail(e.message); }

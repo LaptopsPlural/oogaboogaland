@@ -136,6 +136,25 @@
     }
     return { awards, pots };
   };
+  // Who the next hand deals in, from each seat's `state`, `plan` and `stack` and the button before it, exactly as `start`
+  // decides it (it uses this): the new button, the blinds and who is in. Pure, so a page at a blind table works out the
+  // deal's positions itself before any card is dealt (poker-blind-seat.js), never trusting the table's word for them.
+  const dealIn = (list, dealerBefore) => {
+    const st = list.map(s => s && { state: s.state === "waiting" ? s.plan === "wait" ? "waitBB" : "postBB" : s.state, stack: s.stack });
+    let funded = 0;
+    for (const s of st) if (s && s.state === "playing" && s.stack > 0) funded++;
+    if (funded < 2) for (const s of st) if (s && s.stack > 0 && (s.state === "postBB" || s.state === "waitBB")) s.state = "playing";
+    const nextOf = (from, ok) => { for (let n = 1; n <= SEATS; n++) { const i = (from + n + SEATS) % SEATS; if (st[i] && ok(i)) return i; } return -1; };
+    const regular = i => st[i].state === "playing" && st[i].stack > 0;
+    const dealer = nextOf(dealerBefore, regular);
+    const first = nextOf(dealer, regular), span = (first - dealer + SEATS) % SEATS || SEATS;
+    const inHand = st.map((s, i) => !!s && (regular(i) || s.state === "postBB" && s.stack > 0 && !((i - dealer + SEATS) % SEATS < span && i !== dealer)));
+    let sb = nextOf(dealer, i => inHand[i]), bb = nextOf(sb, i => inHand[i] || st[i].state === "waitBB" && st[i].stack > 0);
+    if (bb >= 0) inHand[bb] = true;
+    const count = inHand.filter(Boolean).length;
+    if (count === 2) { sb = dealer; bb = nextOf(dealer, i => inHand[i]); }
+    return { dealer, inHand, sb, bb, count, states: st.map(s => s && s.state) };
+  };
   const create = (sealed = false, initial = null, racks = false) => {
     const seats = new Array(SEATS).fill(null);
     let deck = [], cursor = 0, board = [], phase = "waiting", turn = -1, dealer = -1;
@@ -319,22 +338,13 @@
       before = seats.map(s => s?.stack ?? null); beforeDealer = dealer; known = new Map();
       deck = fresh; cursor = 0; board = []; sequence = []; result = null; lastPot = 0; hand++; phase = "preflop";
       currentBet = BIG; lastRaise = BIG;
-      for (const s of seats) if (s) {
-        s.cards = []; s.inHand = false; s.folded = false; s.roundBet = s.totalBet = 0; s.acted = false; s.lastActedBet = 0; s.lastAction = "";
-        if (s.state === "waiting") s.state = planned(s);
-      }
-      // Fewer than two playing: the game is starting again, and everyone waiting plays with no post.
-      if (playingFunded() < 2) for (const s of seats) if (s && s.stack > 0 && (s.state === "postBB" || s.state === "waitBB")) s.state = "playing";
-      const regular = s => s.state === "playing" && s.stack > 0;
-      dealer = next(dealer, regular);
-      // The button rule: a seat posting in, between the button and the first player after it, waits for the button.
-      const first = next(dealer, regular), span = (first - dealer + SEATS) % SEATS || SEATS;
-      seats.forEach((s, i) => { if (s) s.inHand = regular(s) || s.state === "postBB" && s.stack > 0 && !((i - dealer + SEATS) % SEATS < span && i !== dealer); });
-      let count = contenders().length;
-      // Positions as at three or more; a seat waiting for the big blind is dealt in on the hand its seat is the big blind.
-      let sb = next(dealer, s => s.inHand), bb = next(sb, s => s.inHand || s.state === "waitBB" && s.stack > 0);
-      if (!seats[bb].inHand) { seats[bb].inHand = true; count++; }
-      if (count === 2) { sb = dealer; bb = next(dealer, s => s.inHand); }
+      // Who is dealt in (`dealIn`): a waiting seat takes its plan; fewer than two playing, everyone waiting plays with no
+      // post; the button rule (a seat posting in between the button and the first player after it waits for the
+      // button); a seat waiting for the big blind is dealt in on the hand its seat is the big blind; heads-up blinds.
+      const d = dealIn(seats, dealer);
+      seats.forEach((s, i) => { if (!s) return; s.cards = []; s.folded = false; s.roundBet = s.totalBet = 0; s.acted = false; s.lastActedBet = 0; s.lastAction = ""; s.state = d.states[i]; s.inHand = d.inHand[i]; });
+      dealer = d.dealer;
+      const count = d.count, sb = d.sb, bb = d.bb;
       let at = dealer;
       for (let round = 0; round < 2; round++) for (let n = 0; n < count; n++) { at = next(at, s => s.inHand); seats[at].cards.push(deck[cursor++]); sequence.push(PLAY.HOLE, at, round); }
       pay(seats[sb], SMALL); pay(seats[bb], BIG);
@@ -445,6 +455,6 @@
     return { action: l.check ? "check" : "call", amount: undefined };
   };
   const botAction = (table, id) => { const d = botDecide(table, id); if (d) table.act(id, d.action, d.amount); };
-  BL.pokerRules = { TABLES, SEATS, PLAY, DEAL, BUY_IN, TABLE_MAX, SMALL, BIG, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
+  BL.pokerRules = { dealIn, TABLES, SEATS, PLAY, DEAL, BUY_IN, TABLE_MAX, SMALL, BIG, STYLES, chipStyle, ACT_TIME, BANK_MAX, BANK_REFILL, REFILL_HANDS, TIMEOUTS_OUT, randomInt, shuffledDeck, evaluate, settle,
     create: ({ racks = false } = {}) => create(false, null, racks), createSealed: initial => create(true, initial), botDecide, botAction, cardName };
 })();

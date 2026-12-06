@@ -75,6 +75,8 @@ export class GameHost extends DurableObject {
         if (!a || !Number.isSafeInteger(a.id) || !this.bind(a.name)) continue;
         this.sockets.set(a.id, this.record(ws, a));
       }
+      const meta = await ctx.storage.get("meta");
+      if (meta) this.bind(meta.name);
       const saved = await ctx.storage.get("game");
       this.stored = !!saved;
       const alarmAt = await ctx.storage.getAlarm();
@@ -88,6 +90,7 @@ export class GameHost extends DurableObject {
         }
         await ctx.storage.delete("game");
       }
+      if (!meta && this.kind && this.kind.kept) await ctx.storage.put("meta", { name: this.name });
       // The sockets that slept with the object join its game again, so a kind that counts who follows it (a poker
       // table, the island's world) runs for them, each account with its record.
       for (const p of this.sockets.values()) {
@@ -125,7 +128,7 @@ export class GameHost extends DurableObject {
     }
     // Kept records past their time, read by key range alone; then the oldest left sets the next sweep.
     for (const [prefix, ms] of Object.entries((this.kind && this.kind.kept) || {})) {
-      const old = await this.ctx.storage.list({ prefix, end: prefix + String(Math.max(0, now - ms)).padStart(15, "0") });
+      const old = await this.ctx.storage.list({ prefix, end: prefix + String(Math.max(0, now - ms + 1)).padStart(15, "0") });
       if (old.size) await deleteAll(this.ctx.storage, [...old.keys()]);
       for (const key of (await this.ctx.storage.list({ prefix, limit: 1 })).keys()) next = Math.min(next, keptAt(key, prefix) + ms);
     }
@@ -340,26 +343,47 @@ export class GameHost extends DurableObject {
   // The kept records the game handed over: written or deleted, each swept when its time is up. Its own put, for when
   // nothing else is being saved (a void hand found as the object starts).
   async putKept(now) {
-    const put = {}, gone = [];
-    this.takeKept(now, put, gone);
+    const put = this.kind.kept ? { meta: { name: this.name } } : {}, gone = [];
+    const prefixes = this.takeKept(now, put, gone);
     if (Object.keys(put).length) await this.ctx.storage.put(put);
     if (gone.length) await deleteAll(this.ctx.storage, gone);
+    await this.trimKept(prefixes);
+  }
+
+  // Limits survive an empty table and never ride in the game's frequently written state.
+  async trimKept(prefixes) {
+    for (const prefix of prefixes || []) {
+      const limit = this.kind.keptLimits && this.kind.keptLimits[prefix];
+      if (!limit) continue;
+      const newest = await this.ctx.storage.list({ prefix, reverse: true, limit });
+      if (newest.size < limit) continue;
+      const end = [...newest.keys()].pop();
+      for (;;) {
+        const old = await this.ctx.storage.list({ prefix, end, limit: 128 });
+        if (!old.size) break;
+        await deleteAll(this.ctx.storage, [...old.keys()]);
+      }
+    }
   }
 
   takeKept(now, put, gone) {
-    if (!this.game || !this.game.keptWrites) return;
+    const prefixes = new Set();
+    if (!this.game || !this.game.keptWrites) return prefixes;
     for (const [key, value] of this.game.keptWrites()) {
       const prefix = this.keptPrefix(key);
       if (!prefix) continue;
       if (value === null) { gone.push(key); delete put[key]; continue; }
-      put[key] = value;
+      put[key] = value; prefixes.add(prefix);
       this.sweep(keptAt(key, prefix) + this.kind.kept[prefix]);
     }
+    return prefixes;
   }
 
   // Called by the Worker (game-summaries.js): one kept record by its key, or null.
   async keptRead(name, key) {
     if (!this.bind(name) || !this.keptPrefix(key)) return null;
+    const prefix = this.keptPrefix(key);
+    if (Date.now() - keptAt(key, prefix) >= this.kind.kept[prefix]) return null;
     return (await this.ctx.storage.get(key)) ?? null;
   }
 
@@ -367,7 +391,7 @@ export class GameHost extends DurableObject {
   async keptRecent(name, prefix, limit = 50) {
     if (!this.bind(name) || !this.kind.kept || !Object.hasOwn(this.kind.kept, prefix)) return [];
     const n = Math.min(50, Math.max(1, Number.isInteger(limit) ? limit : 50));
-    return [...(await this.ctx.storage.list({ prefix, reverse: true, limit: n })).values()];
+    return [...(await this.ctx.storage.list({ prefix, reverse: true, limit: n }))].filter(([key]) => Date.now() - keptAt(key, prefix) < this.kind.kept[prefix]).map(([, value]) => value);
   }
 
   // Called by the Worker for the lobby (game-summaries.js): the game's short public summary, or null.
@@ -420,7 +444,7 @@ export class GameHost extends DurableObject {
   // it, for the alarm (which fails, so the runtime tries it again) and an account's deletion (which the Worker retries).
   save(now, writes = this.kind.durable && this.game.accountWrites ? this.game.accountWrites() : []) {
     this.savedAt = now;
-    const data = this.game.save(), put = {}, gone = [];
+    const data = this.game.save(), put = this.kind.kept ? { meta: { name: this.name } } : {}, gone = [];
     for (const [id, kept] of writes) {
       if (kept === null) gone.push(ACCOUNT + id);
       else { put[ACCOUNT + id] = { ...kept, at: now }; this.sweep(now + ACCOUNT_KEEP_MS); }
@@ -429,7 +453,7 @@ export class GameHost extends DurableObject {
     else if (this.stored) gone.push("game");
     this.stored = data !== null;
     const kept = {};
-    this.takeKept(now, this.kind.durable ? put : kept, gone);
+    const prefixes = this.takeKept(now, this.kind.durable ? put : kept, gone);
     const jobs = [];
     if (this.kind.durable) { if (Object.keys(put).length) jobs.push(this.ctx.storage.put(put)); }
     else {
@@ -438,7 +462,7 @@ export class GameHost extends DurableObject {
     }
     if (gone.length) jobs.push(this.ctx.storage.delete(gone.length === 1 ? gone[0] : gone));
     if (data !== null) this.sweep(now + RESUME_MS);
-    return Promise.all(jobs).then(() => true, (error) => {
+    return Promise.all(jobs).then(() => this.trimKept(prefixes)).then(() => true).catch((error) => {
       if (!this.kind.durable) return false;
       this.inspect.event("save failed", null, { error: String((error && error.message) || error || "") });
       this.ctx.abort("The game's record was not saved");

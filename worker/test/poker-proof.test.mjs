@@ -1,6 +1,8 @@
 // Verifiable dealing (#962, src/js/poker-proof.js, docs/poker-verifiable-deal.md): the algorithms against Node's own
 // SHA-256 and fixed vectors, and the hosted table's commit and reveal windows, misdeals, pauses, records and void hands.
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import { createHash, webcrypto } from "node:crypto";
 import { poker, COMMIT_MS, REVEAL_MS, PROOF_LEAD, PAUSE_HANDS, REASONS, HAND_GAP_MS, FIRST_DEAL_MS } from "../src/games/poker.js";
@@ -130,7 +132,10 @@ test("a reveal that never comes, or does not match, is a misdeal: nothing is dea
   now += REVEAL_MS;
   g.step(now);
   let st = proofOf(g, a);
-  assert.deepEqual(st.misdeal, { at: now, reason: "reveal-missing" });
+  assert.equal(st.misdeal.at, now);
+  assert.equal(st.misdeal.reason, "reveal-missing");
+  assert.deepEqual(st.misdeal.seats, [7]);
+  assert.equal(st.misdeal.nonce, g.keptWrites()[0][1].nonce);
   assert.equal(g.debug.rules.playing, false, "nothing was dealt");
   assert.equal(st.next.phase, "commit", "a fresh layout is asked for at once");
   assert.deepEqual(st.next.seats.find((x) => x.seat === 7), { seat: 7, state: "paused" });
@@ -197,7 +202,7 @@ test("one person with NPCs, or NPCs alone, deal at once with no proof", () => {
 
 test("a misdeal is only ever one of the listed reasons, each kept in the log", () => {
   const { g } = table();
-  assert.deepEqual([...REASONS], ["reveal-missing", "reveal-invalid", "no-seeds", "restored-stale", "save-failed", "deploy"]);
+  assert.deepEqual([...REASONS], ["reveal-missing", "reveal-invalid", "no-seeds", "restored-stale", "save-failed", "deploy", "roster-changed"]);
   assert.throws(() => g.debug.misdeal(1, "felt-like-it", "after-deal", []), /No such misdeal/);
 });
 
@@ -214,6 +219,7 @@ test("a hand found too old to resume is void, and its log entry opens the whole 
   const [[key, entry]] = fresh.keptWrites();
   assert.ok(key.startsWith("misdeal:") && entry.reason === "restored-stale" && entry.stage === "after-deal" && entry.hand === saved.record.hand && entry.nonce === saved.record.nonce);
   assert.equal(entry.openings.length, 52);
+  assert.equal(P.verify(entry).ok, true, "the full void record can be verified without the private saved state");
   assert.ok(entry.openings.every((o) => P.opens(0, saved.record.nonce, saved.record.fingerprints, o.position, o.card, o.salt)), "every card checks against the fingerprints published");
   // A restored table carries on the same hand, its proof intact.
   const back = poker.create(now, {}, TABLE);
@@ -222,21 +228,24 @@ test("a hand found too old to resume is void, and its log entry opens the whole 
 });
 
 test("the Worker serves a kept hand record by its id and the misdeal log, cached at the edge", async () => {
-  const calls = [], record = { v: 1, hand: 3 }, entries = [{ reason: "no-seeds" }];
+  const at = Date.now() - 3600000, calls = [], record = { v: 1, hand: 3 }, entries = [{ reason: "no-seeds" }];
   const stub = { keptRead: async (name, key) => { calls.push(["read", name, key]); return key.endsWith(":" + "ab".repeat(16)) ? record : null; }, keptRecent: async (name, prefix) => { calls.push(["recent", name, prefix]); return entries; } };
   const cache = new Map(), store = { match: async (r) => cache.get(r.url), put: async (r, res) => { cache.set(r.url, res); } };
   const env = { GAMES: { idFromName: (n) => n, get: () => stub } }, ctx = { waitUntil: () => {} };
   const handle = createGameSummaries(() => store);
   const get = (path) => handle(new Request("https://oogabooga.land" + path), env, new URL("https://oogabooga.land" + path), ctx);
-  const ok = await get(`/api/games/poker/table-1/hands/1700000000000-${"ab".repeat(16)}`);
+  const ok = await get(`/api/games/poker/table-1/hands/${at}-${"ab".repeat(16)}`);
   assert.equal(ok.status, 200);
   assert.deepEqual(await ok.json(), record);
-  assert.match(ok.headers.get("cache-control"), /immutable/);
-  assert.deepEqual(calls[0], ["read", TABLE, `hand:001700000000000:${"ab".repeat(16)}`]);
+  assert.match(ok.headers.get("cache-control"), /must-revalidate/);
+  assert.ok(Number(/max-age=(\d+)/.exec(ok.headers.get("cache-control"))[1]) <= 23 * 3600);
+  assert.deepEqual(calls[0], ["read", TABLE, `hand:${String(at).padStart(15, "0")}:${"ab".repeat(16)}`]);
   assert.equal((await get(`/api/games/poker/table-1/hands/1-${"cd".repeat(16)}`)).status, 404);
   assert.equal((await get("/api/games/poker/table-1/hands/nope")).status, 404);
   assert.equal((await get("/api/games/poker/table-99/misdeals")).status, 404);
   assert.equal((await get("/api/games/ghost-hunt/arena/misdeals")).status, 404, "only a kind that keeps records");
+  cache.set(`https://oogabooga.land/api/games/poker/table-1/hands/1-${"ab".repeat(16)}`, new Response("cached"));
+  assert.equal((await get(`/api/games/poker/table-1/hands/1-${"ab".repeat(16)}`)).status, 404, "an expired record cannot be revived from the edge cache");
   const log = await get("/api/games/poker/table-1/misdeals");
   assert.deepEqual(await log.json(), { entries });
   assert.match(log.headers.get("cache-control"), /max-age=15/);
@@ -246,4 +255,69 @@ test("the proof's windows set the table's next tick, so a page's commitment or a
   const { g, now } = table();
   assert.ok(g.nextTickIn(now) <= COMMIT_MS);
   assert.ok(PROOF_LEAD === COMMIT_MS + REVEAL_MS && HAND_GAP_MS >= PROOF_LEAD, "both windows fit in the gap between hands");
+});
+
+
+test("unused seeds check, while malformed, repeated and out-of-range seed seats fail without throwing", () => {
+  const l = P.lay(0), base = { v: 1, table: 0, nonce: l.nonce, deck: l.deck, fingerprints: l.fingerprints, mix: null, openings: [] };
+  for (const state of ["passed", "late", "paused", "away"]) {
+    const seed = { seat: 2, state, commitment: null, seed: null };
+    assert.equal(P.verify({ ...base, seeds: [seed] }).ok, true, state);
+    assert.equal(P.verify({ ...base, seeds: [{ ...seed, commitment: "ab".repeat(32) }] }).ok, false);
+  }
+  for (const seat of [-1, 9, 300, 1.5]) assert.equal(P.verify({ ...base, seeds: [{ seat, state: "revealed", commitment: "ab".repeat(32), seed: "cd".repeat(32) }] }).ok, false);
+  const seed = { seat: 2, state: "away", commitment: null, seed: null };
+  assert.equal(P.verify({ ...base, seeds: [seed, seed] }).ok, false);
+  assert.equal(P.verify({ ...base, seeds: [{ ...seed, state: "committed" }] }).ok, false);
+});
+
+test("a pending sitter is included before deciding to prove, and a changed ready roster starts a fresh proof", () => {
+  const now = 1.7e12, g = poker.create(now, {}, TABLE), a = { id: 1, login: "a" }, b = { id: 2, login: "b" };
+  g.join(a, now); g.join(b, now); g.message(a, { t: "sit", seat: 2 }, now); g.step(now + FIRST_DEAL_MS);
+  g.message(b, { t: "sit", seat: 7 }, now + FIRST_DEAL_MS);
+  let at = now + FIRST_DEAL_MS;
+  for (let i = 0; i < 100 && g.debug.rules.playing; i++) { at += 60000; g.step(at); }
+  // Once the solo hand ends, pending seats must already be included in the next proof.
+  assert.ok(g.debug.proof && g.debug.proof.asked.some(e => e.id === b.id));
+  const t = table(), pa = page(t.g, t.a, t.now), pb = page(t.g, t.b, t.now);
+  pa.commit(); pb.commit(); pa.reveal(); pb.reveal();
+  const nonce = t.g.debug.proof.lay.nonce;
+  const c = { id: 3, login: "c" };
+  t.g.join(c, t.now); t.g.message(c, { t: "sit", seat: 5 }, t.now); t.g.step(t.now);
+  assert.equal(t.g.debug.rules.playing, false);
+  assert.notEqual(t.g.debug.proof.lay.nonce, nonce);
+  assert.ok(t.g.debug.proof.asked.some(e => e.id === c.id));
+});
+
+test("a seed penalty survives standing, disconnecting and a new table instance", () => {
+  const { g, a, b, now } = table(), pa = page(g, a, now), pb = page(g, b, now);
+  pa.commit(); pb.commit(); pa.reveal(); g.step(now + REVEAL_MS);
+  const kept = new Map(g.accountWrites()).get(b.id);
+  assert.equal(kept.seedPause, PAUSE_HANDS);
+  g.message(b, { t: "stand" }, now + REVEAL_MS); g.leave(b, now + REVEAL_MS);
+  const fresh = poker.create(now, {}, TABLE);
+  fresh.join(b, now, kept);
+  assert.equal(fresh.debug.people.get(b.id).seedPause, PAUSE_HANDS);
+  assert.equal(fresh.debug.people.get(b.id).seedMisses, 1);
+});
+
+
+test("the page compares kept hole openings even when the public showdown already opens those slots", async () => {
+  const l = P.lay(0), opening = { slot: 0, position: 0, card: l.cards[0], salt: l.salts[0] };
+  const record = { v: 1, table: 0, nonce: l.nonce, deck: l.deck, fingerprints: l.fingerprints, mix: null, seeds: [], openings: [opening] };
+  const saved = new Map([["ooga-poker-mine", JSON.stringify([{ table: 0, nonce: l.nonce, mine: [{ ...opening, card: (opening.card + 1) % 52 }] }])]]);
+  const notices = [], BL = { pokerProof: P, pokerRules: globalThis.BL.pokerRules, pokerCarry: { npcSeats: [[]] } };
+  runInNewContext(readFileSync(new URL("../../src/js/poker-live.js", import.meta.url), "utf8"), {
+    window: { BL }, localStorage: { getItem: k => saved.get(k), setItem: (k, v) => saved.set(k, v) },
+    setTimeout, clearTimeout, setInterval, clearInterval
+  });
+  const page = BL.pokerLive.createHosted(() => {}, message => notices.push(message));
+  page.action("verify", record);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(notices.at(-1), /disagrees with your hole cards/);
+  saved.set("ooga-poker-mine", JSON.stringify([{ table: 0, nonce: l.nonce, mine: [opening] }]));
+  page.action("verify", record);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(notices.at(-1), /Hand checked/);
+  page.dispose();
 });
