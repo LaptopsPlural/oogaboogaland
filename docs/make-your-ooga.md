@@ -191,6 +191,9 @@ comments you need kept (the bundle rewrites the file from its data).
   - true or false: `bald`, `hairless`, `cleanShaven`, `noBrow`, `wideEyes`, `noPupils`;
   - `portrait` (`min` and `max` corners), which only frames the face icon.
 - `voice` is `poke` and 1 to 24 `idle` lines, plain text, 160 characters at most.
+  These are words, not a recording. To give your Ooga your real voice, use Voice Studio
+  (see [voice-opt-in.md](voice-opt-in.md)). Never build a voice from someone's interviews or
+  podcasts: only from a recording they gave for it.
 
 `cigarette`, `gasMask`, `stoneAxe`, `skater` and `pumpkin` are also accepted as true or
 false, but each only switches on behaviour for a part that custom code builds (a board to
