@@ -1318,7 +1318,9 @@
   //   headgear(k)  nodes on the head              extras(k)    nodes on the root, last
   //   hat(k, v), hatNodes(k)  removable authored headwear, apart from hair, faces and anatomy
   //   tint(k, palette)  a second colourway: return an alternate palette and every
-  //                     voxel part is baked again under it, paired in `tint`
+  //                     voxel part is baked again under it, paired in `tint`; a body of
+  //                     its own (`model`) is dressed again in it, and a mesh a hook
+  //                     built pairs with the twin it names as `tinted`
   //   refine(k, part, v, side)  paints a part's fine map before it bakes (see FINE)
   // `look` flags read here: slim, bald, cleanShaven, wideEyes, hairless, noBrow, noPupils,
   // face ("nose" | "smirk" | "beard" | "none"), eyeColor, eyeGlow.
@@ -2054,7 +2056,11 @@
       let wore = null;
       // A copy of what it was handed: a model may merge its own parts into that very object.
       if (STYLE === "R" && dress.model) wearing = () => { const body = BL.heroBody.wear(k, { ...authored, palette, P, loin: k.loin, strap: !traits.slim }); wore = { ...body }; return body; };
+      // One with a second colourway is dressed again in it the same way, its own model hook handed the body worn in
+      // that palette, so its parts pair one for one (see tint).
+      if (STYLE === "R" && dress.model && dress.tint) rewear = (colours) => BL.heroBody.dressed(traits, () => dress.model(k, () => BL.heroBody.wear(k, { ...authored, palette: colours, P, loin: k.loin, strap: !traits.slim })));
       const model = STYLE !== "R" ? null : dress.model ? BL.heroBody.dressed(traits, () => dress.model(k, wearing)) : worn = rewear(palette);
+      if (model && dress.model && rewear) worn = model;
       // What its model added to the limbs it was handed (midy-machete's boots and shorts' legs) was drawn for its own
       // build's limbs: it is fitted to the worn build's (`heroBody.refit`).
       // What a male model merged onto the legs it was handed below the knee (Heimdall's toe caps) goes down the longer
@@ -2242,6 +2248,8 @@
         const twin = voxelGeometry(bake.v, { unit: bake.unit, palette: alt, origin: bake.origin, emissive: bake.emissive, rects: bake.rects });
         tint.set(bake.geo, twin).set(twin, bake.geo);
       }
+      // A mesh a hook built itself pairs with the twin it names as `tinted` (a pocket in the second colourway's cloth).
+      for (const g of live) if (g.tinted && !tint.has(g)) tint.set(g, g.tinted).set(g.tinted, g);
       // A modelled body is no bake: it is dressed again from the second palette, and its parts paired one for one.
       if (worn) {
         const again = rewear(alt);
