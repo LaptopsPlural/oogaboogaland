@@ -1188,8 +1188,9 @@
         else if (o.data && o.data.say) hud.toast(o.data.say);
       },
       ...pilot.hooks,
-      // A key pressed twice quickly is pressed twice (a PIN may repeat a digit), never a double tap.
-      onDoubleTap: (hit, p) => { if (hit && (hit.owner.kind === "lockkey" || motion && motion.interactive)) hooks.onTap(hit, p); else pilot.hooks.onDoubleTap(hit, p); },
+      // A key pressed twice quickly is pressed twice (a PIN may repeat a digit), never a double tap; so is the Genesis
+      // Museum's PLAY sign, pressed again just after a show stopped.
+      onDoubleTap: (hit, p) => { if (hit && (hit.owner.kind === "lockkey" || hit.owner.kind === "genesis-play" || motion && motion.interactive)) hooks.onTap(hit, p); else pilot.hooks.onDoubleTap(hit, p); },
       onZoom: (factor, gesture, px, py) => { if (!guide.stage) pilot.hooks.onZoom(factor, gesture, px, py); }
     });
     // The jetpack on or off the visitor's Ooga where the room allows it; elsewhere in the Sphere a word that it doesn't.
