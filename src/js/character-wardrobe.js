@@ -3,8 +3,8 @@
 // as data (models.js `templateFor`, keyed by what is worn; the character's own hooks run as ever, and nobody else's),
 // and each of the body's nodes takes the geometry of the same node in that build, so its nodes, poses, gear, controls
 // and companions keep their identities. A mask is a node of its own on the head, as a hat is (character-equipment.js),
-// whose hat is lifted off while the body changes and put back on it. Unsupported pieces (a head of the character's
-// own, a body it models itself) leave that part alone.
+// whose hat is lifted off while the body or the mask changes and put back on it. Unsupported pieces (a head of the
+// character's own, a body it models itself) leave that part alone.
 (() => {
   "use strict";
   const BL = window.BL, W = BL.equipmentWardrobe, { createNode, addChild, removeChild } = BL.scene;
@@ -218,24 +218,29 @@
     if (!state && !r.key && !r.maskKey && !r.pet) return true;
     if (state && state.key === r.key && state.maskKey === r.maskKey && state.pet === r.pet) return true;
     if (!state) worn.set(cave, state = { base: cave.template, current: cave.template, key: "", maskKey: "", mask: null, nativeVisible: null, axe: cave.traits.stoneAxe, pet: 0, petScale: null });
+    let target = null;
     if (state.key !== r.key) {
-      let target = state.base;
+      target = state.base;
       if (r.key) {
         // The roster's, or the cast's where a page has no roster (Ooga Chat's island view).
         const fresh = (BL.contributors || BL.characters).traitsFor(cave.traits.name);
         if (fresh.height !== state.base.traits.height || !!fresh.slim !== !!state.base.traits.slim) return false;
         target = BL.models.templateFor({ ...fresh, ...(r.body || null), wardrobe: r.traits, wardrobeKey: r.key, ...(r.axe === undefined ? null : { stoneAxe: r.axe }) });
       }
-      const hat = BL.characterEquipment.detach(cave);
+    }
+    // The hat is fitted to the head under it and to the headgear left showing, which a mask hides: it comes off while
+    // either changes and goes back on once both have.
+    const hat = target || state.maskKey !== r.maskKey ? BL.characterEquipment.detach(cave) : null;
+    if (target) {
       const done = swap(cave, state, target);
       if (done) {
         state.current = target; state.key = r.key;
         cave.traits.stoneAxe = r.axe === undefined ? state.axe : r.axe;
       }
-      if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size);
-      if (!done) return false;
+      if (!done) { if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size); return false; }
     }
     if (state.maskKey !== r.maskKey) { setMask(cave, state, r.mask); state.maskKey = r.maskKey; }
+    if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size);
     if (state.pet !== r.pet) { setPet(cave, state, r.pet); state.pet = r.pet; }
     BL.crew?.refreshBody(cave);
     return true;

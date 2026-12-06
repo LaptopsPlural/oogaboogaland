@@ -49,7 +49,7 @@ const fixture = (options = {}) => {
   const script = (name) => vm.runInContext(read(`src/js/${name}.js`), context);
   for (const name of ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters"]) script(name);
   for (const [, , handle] of HAT_SOURCES) vm.runInContext(options.reviewedHeads ? reviewedHeads.sources[handle] : read(`src/characters/${handle}.js`), context);
-  for (const handle of ["natalievarty", "MrHodlX", "w-s-bitcoin"]) vm.runInContext(read(`src/characters/${handle}.js`), context);
+  for (const handle of ["natalievarty", "MrHodlX", "RandyMcMillan", "moonsettler", "mononaut", "w-s-bitcoin"]) vm.runInContext(read(`src/characters/${handle}.js`), context);
   vm.runInContext("BL.characters.add({handle:'Normal',joined:1,lastCommit:1}); BL.characters.add({handle:'Slim',joined:1,lastCommit:1,look:{build:'slim'}})", context);
   for (const name of ["roster-panel", "contributors", "equipment-hats"]) script(name);
   if (options.registry) {
@@ -58,6 +58,7 @@ const fixture = (options = {}) => {
   } else script("equipment-hats.gen");
   script("character-equipment");
   if (options.seed !== false) script("equipment-hat-data.gen");
+  if (options.wardrobe) for (const name of ["equipment-wardrobe", "equipment-wardrobe.gen", "equipment-wardrobe-data.gen", "character-wardrobe"]) script(name);
   if (options.pets) {
     vm.runInContext("BL.pilot = { WALK: { speed: 7.75, gravity: 9.8 } }", context);
     for (const name of ["sign-glyphs", "hub-models", "crew"]) script(name);
@@ -213,15 +214,68 @@ test("no hat and borrowed hats remove native headwear and restore exact authored
   }
 });
 
-test("unreviewed custom heads and unknown versions leave the existing appearance untouched", () => {
+test("gas masks and unknown versions leave the existing appearance untouched", () => {
   const f = fixture(), render = f.BL.characterEquipment, selected = { item: catalog.items[0].id, version: catalog.items[0].current };
-  for (const name of ["natalievarty", "MrHodlX"]) {
+  for (const name of ["MrHodlX"]) {
     const a = f.cave(name), before = JSON.stringify(headTree(a.parts.head));
     assert.equal(render.supports(a), false); assert.equal(render.apply(a, selected), false);
     assert.equal(render.apply(a, { item: "none", version: null }), false); assert.equal(JSON.stringify(headTree(a.parts.head)), before);
   }
   const normal = f.cave("Normal"); assert.equal(render.apply(normal, { item: "unknown", version: "a".repeat(64) }), false);
   assert.equal(f.BL.equipmentHats.has("none", undefined), false); assert.equal(normal.equipmentHatNode, undefined);
+});
+
+test("unreviewed custom heads wear every hat seated on their measured crown, over any headgear, and take it off exactly", () => {
+  const f = fixture(), render = f.BL.characterEquipment;
+  for (const name of ["natalievarty", "RandyMcMillan", "moonsettler"]) {
+    const a = f.cave(name), head = a.parts.head, open = a.headOpen, closed = a.headClosed, unit = a.traits.height / 16;
+    const before = headGolden(head), crown = bounds(points(open, unit)), count = head.children.length;
+    const gear = a.parts.nativeHeadgear.some((node) => node.visible);
+    assert.equal(render.supports(a), true, name);
+    for (const row of catalog.items) {
+      assert.equal(render.apply(a, { item: row.id, version: row.current }), true, name + " " + row.id);
+      const node = a.equipmentHatNode, scale = node.scale.x / a.traits.height;
+      between(scale, 0.85, 1.25, name + " " + row.id + " scale");
+      assert.equal(node.scale.y, node.scale.x); assert.equal(node.scale.z, node.scale.x);
+      // The hat's crown (seven cells up its own grid, less a straw hat's two-cell seat) lands on the head: never above its
+      // top, nor under its middle.
+      between(node.position.y / unit + 7 * scale, crown.max[1] / 2 - 2, crown.max[1] + (gear ? 3 : 0), name + " " + row.id + " seat");
+      // Headgear stood on the head (moonsettler's space helmet) stays on, so the hat goes over it, not inside it.
+      // Three hats are authored to sit lower than the crown (character-equipment.js `SEAT`); take that back off.
+      const lowered = { straw: -2, "ruby-crown": -1, "top-hat": -0.5 }[f.BL.equipmentHats.get(row.id, row.current).profile] || 0;
+      if (gear) assert.ok(node.position.y / unit + (7 - lowered) * scale >= crown.max[1] + 1, name + " " + row.id + " sits on its headgear");
+      for (const percent of [80, 120, 100]) assert.equal(render.apply(a, { item: row.id, version: row.current }, percent), true);
+      if (row.id !== "hodldee-hood") { assert.equal(a.headOpen, open); assert.equal(a.headClosed, closed); }
+    }
+    assert.equal(render.apply(a, null), true);
+    assert.equal(head.children.length, count); assert.equal(a.headOpen, open); assert.equal(a.headClosed, closed);
+    assert.equal(headGolden(head), before, name);
+  }
+});
+
+test("a mask hiding a head's headgear refits the hat it wears, in either order", () => {
+  const f = fixture({ wardrobe: true }), render = f.BL.characterEquipment, wardrobe = f.BL.characterWardrobe;
+  const row = catalog.items.find((item) => item.id === "rules-without-rulers-top-hat"), selected = { item: row.id, version: row.current };
+  const masked = { mask: { item: "none", version: null, size: 100 } }, pose = (a) => ({ ...a.equipmentHatNode.position });
+  // mononaut's helmet is `headgear`: shown bare, hidden under any mask, "No mask" too.
+  const helmet = f.cave("mononaut"), bare = f.cave("mononaut");
+  assert.ok(helmet.parts.nativeHeadgear.some((node) => node.visible));
+  assert.equal(render.apply(helmet, selected), true);
+  assert.equal(wardrobe.apply(bare, masked), true); assert.ok(bare.parts.nativeHeadgear.every((node) => !node.visible));
+  assert.equal(render.apply(bare, selected), true);
+  const over = pose(helmet), under = pose(bare);
+  assert.ok(over.y > under.y, "a hat over the helmet sits higher than one on the bare head");
+  // Hat first, then the mask: the hat comes down onto the head the helmet left.
+  const a = f.cave("mononaut");
+  assert.equal(render.apply(a, selected, 110), true); assert.equal(wardrobe.apply(a, masked), true);
+  assert.equal(JSON.stringify(render.selection(a)), JSON.stringify(selected)); assert.equal(render.size(a), 110);
+  assert.equal(render.apply(a, selected), true); assert.deepEqual(pose(a), under);
+  // Mask first, then the hat, then the mask off: the helmet comes back and the hat goes back over it.
+  const b = f.cave("mononaut");
+  assert.equal(wardrobe.apply(b, masked), true); assert.equal(render.apply(b, selected), true); assert.deepEqual(pose(b), under);
+  assert.equal(wardrobe.apply(b, null), true); assert.ok(b.parts.nativeHeadgear.some((node) => node.visible));
+  assert.equal(JSON.stringify(render.selection(b)), JSON.stringify(selected)); assert.deepEqual(pose(b), over);
+  assert.equal(b.parts.head.children.filter((node) => node === b.equipmentHatNode).length, 1);
 });
 
 test("closed apple hats cover the stalk and leaf while open crowns and removal restore the exact authored head", () => {

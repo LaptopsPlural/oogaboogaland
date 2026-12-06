@@ -545,7 +545,7 @@ For an explicitly scoped browser check that must not rerun the global tier, `nod
 | `npm test -- <scene> …` | the global tier plus those scenes | about 5–15 s a scene, in parallel |
 | `npm test -- changed` | the global tier plus the scenes the branch's changes can reach | as the scenes it picks |
 | `npm run test:perf` | the frame-rate floor alone; close other Chrome windows first | one serial session |
-| `npm run test:full` | every scene and the perf floor | about 30 minutes on a 16-core Mac (3 lanes), 36 on 2 |
+| `npm run test:full` | every scene and the perf floor | about 21 minutes on a 16-core Mac (3 lanes) |
 
 What each scene proves:
 
@@ -588,7 +588,7 @@ A new check must not repeat an existing one: extend that check or leave it. No p
 - When the same check fails a second run in a row, the runner prints `STOP`. Do not try again: report the ledger entry to the maintainer and move on. A handover saying checks fail is not a request to run them.
 - A step marked `open` is a known, unfixed bug: it prints `OPEN` with the reason and does not fail the run. Fixing the bug removes the `open`.
 
-**Lanes and order.** Browser sessions run in `LANES` Chromes side by side: three on a machine of twelve cores or more, two otherwise (four lost the GPU context). The longest sessions start first, by their last run's wall time in `untracked/test-times.json`, which every run rewrites; a session not timed yet counts as longest. When browser scenes run, the global tier runs beside the lanes in a child process and must finish before the sessions marked `exclusive` (strict frame delivery or Canvas 2D playthroughs), which then run one at a time with nothing else on the machine. The run ends with each phase's time (`perf`, `lanes`, `exclusive`, `unit`); in a full run the exclusive sessions are the largest serial part, so mark a session `exclusive` only when it fails without it.
+**Lanes and order.** Browser sessions run in `LANES` Chromes side by side: three on a machine of twelve cores or more, two otherwise (four lost the GPU context). The longest sessions start first, by their last run's wall time in `untracked/test-times.json`, which every run rewrites; a session not timed yet counts as longest. When browser scenes run, the global tier runs beside the lanes in a child process and must finish before any session marked `exclusive`, which runs alone afterwards with nothing else on the machine. Three are marked now: `hub camera modes`, whose native pointer-lock needs sole focus (sharing it with another lane once ran out its 120-second watchdog), and `timechain genesis shows` and `timechain genesis show places` until #1091 lands. The rest that were (the lifecycle soaks, the other Genesis Museum sessions, the arcade hall, the gorilla sessions, the Canvas 2D doorway and DSB's three shared sessions) pass in the lanes, which took the full run from about 27 min to about 21. Mark a session `exclusive` only when it fails in the lanes and passes alone, and say why beside it. The run ends with each phase's time (`perf`, `lanes`, `exclusive`, `unit`).
 
 **Files.** `test/` is two files: `run.mjs` holds every check and probe, `browser.mjs` is the Chrome driver. Do not add a third. Every page opens with `?debug=1&nosim=1&hour=12&day=80`. A page build costs far more than a check, so make the suite faster with fewer page builds, not faster checks. Never return a scene node or a pick hit from an evaluate, only the fields a check reads.
 
