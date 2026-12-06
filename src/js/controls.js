@@ -17,6 +17,7 @@
   const resets = new Set();
   const resetAll = () => { for (const reset of resets) reset(); };
   const KNOB = 18;
+  const TOUCH_EVENTS = ["touchstart", "touchmove", "touchend", "touchcancel"];
   // How long after a press's pointer lifts its own click may still arrive (a phone sends it a beat later).
   const CLICK_GRACE = 1000;
   const SHIFT_KEYS = ["ShiftLeft", "ShiftRight", "Shift"];
@@ -25,9 +26,17 @@
     && (e.target.closest("input, textarea, select, [role='dialog'], dialog, .sheet")
       || (e.key === "Tab" || e.key === "Enter" || e.key === " ") && e.target.closest("button, a[href], summary, [role='button']")));
   // Joystick state x/y track the pointer normalized to -1..1.
+  // A stick must let go on every way a press can end, or the Ooga walks on with no finger down. iOS Safari ends a
+  // touch without its pointerup when a system gesture (Control Centre, the notification swipe, the home bar) or the
+  // toolbar under the sticks takes it, and a press lifted while the page is backgrounded or its input is held through
+  // a change of scene never reports its end at all. So beyond up, cancel and lost capture, a stick lets go when the
+  // page loses focus or is hidden, and when a touch event shows its finger is no longer on the screen; and a fresh
+  // press on the stick always takes it over, so tapping the stick again stops a walk whose end went missing.
   const joystick = (el) => {
     const knob = el.firstElementChild;
-    const s = { x: 0, y: 0, id: null };
+    // `touch`: the identifier of the finger on the stick, from its touchstart, which `touches` names on every later
+    // touch event while that finger is down (pointer ids and touch identifiers are unrelated numbers).
+    const s = { x: 0, y: 0, id: null, touch: null };
     const onMove = (e) => {
       if (e.pointerId !== s.id) return;
       const r = el.getBoundingClientRect();
@@ -42,46 +51,67 @@
       s.x = dx / max;
       s.y = -dy / max;
     };
+    const release = () => {
+      s.id = s.touch = null;
+      s.x = s.y = 0;
+      knob.style.transform = "";
+      el.classList.remove("live");
+    };
     const onDown = (e) => {
-      if (s.id !== null) return;
+      // One finger per stick: a new press while the stick still holds one means the old one ended unseen (a lift the
+      // page never heard), so the new press takes over instead of being refused, which would leave the stale push
+      // walking with no way to stop it. The cost is that a second finger landing on the same stick takes it from the
+      // first, which only a thumb shuffle on one stick does; the first finger's later events no longer match `s.id`.
       e.preventDefault();
+      if (e.pointerType !== "touch") s.touch = null;
       s.id = e.pointerId;
       el.setPointerCapture(e.pointerId);
       el.classList.add("live");
       onMove(e);
     };
     const onUp = (e) => {
-      if (e.pointerId !== s.id) return;
-      s.id = null;
-      s.x = s.y = 0;
-      knob.style.transform = "";
-      el.classList.remove("live");
+      if (e.pointerId === s.id) release();
+    };
+    // Every touch event lists every finger still down: when the stick's finger is not among them, its end was lost.
+    // A touchstart on the stick only updates which finger it follows, so it holds whichever of its pointerdown and
+    // touchstart the browser sends first.
+    const onTouch = (e) => {
+      if (e.type === "touchstart") for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.target instanceof Node && el.contains(t.target)) s.touch = t.identifier;
+      }
+      if (s.id === null || s.touch === null) return;
+      for (let i = 0; i < e.touches.length; i++) if (e.touches[i].identifier === s.touch) return;
+      release();
+    };
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") release();
+    };
+    const listen = (on) => {
+      const method = on ? "addEventListener" : "removeEventListener";
+      el[method]("pointerdown", onDown);
+      el[method]("pointermove", onMove);
+      el[method]("pointerup", onUp);
+      el[method]("pointercancel", onUp);
+      el[method]("lostpointercapture", onUp);
+      for (const type of TOUCH_EVENTS) window[method](type, onTouch, { capture: true, passive: true });
+      window[method]("blur", release);
+      window[method]("pagehide", release);
+      document[method]("visibilitychange", onHidden);
     };
     let listening = true;
-    el.addEventListener("pointerdown", onDown);
-    el.addEventListener("pointermove", onMove);
-    el.addEventListener("pointerup", onUp);
-    el.addEventListener("pointercancel", onUp);
-    el.addEventListener("lostpointercapture", onUp);
-    s.reset = () => onUp({ pointerId: s.id });
+    listen(true);
+    s.reset = release;
     s.resume = () => {
       if (listening) return;
       listening = true;
-      el.addEventListener("pointerdown", onDown);
-      el.addEventListener("pointermove", onMove);
-      el.addEventListener("pointerup", onUp);
-      el.addEventListener("pointercancel", onUp);
-      el.addEventListener("lostpointercapture", onUp);
+      listen(true);
     };
     s.dispose = () => {
       if (!listening) return;
       listening = false;
-      el.removeEventListener("pointerdown", onDown);
-      el.removeEventListener("pointermove", onMove);
-      el.removeEventListener("pointerup", onUp);
-      el.removeEventListener("pointercancel", onUp);
-      el.removeEventListener("lostpointercapture", onUp);
-      onUp({ pointerId: s.id });
+      listen(false);
+      release();
     };
     return s;
   };

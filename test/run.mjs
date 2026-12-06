@@ -42613,7 +42613,100 @@ scene("hub", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("hub", { required
   record("hub home screen: the installed name is OogaBoogaLand, with a same-origin icon; the manifest link is added only for the hosted site", meta.title === "OogaBoogaLand" && meta.capable === "yes" && meta.icon === "apple-touch-icon.png" && !meta.manifestLink && meta.manifestSrc && manifest.short_name === "OogaBoogaLand" && manifest.display === "standalone" && staged, JSON.stringify({ meta, short: manifest.short_name, staged }));
 } }] });
 scene("lab", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("lab", { required: ["#joy-move", "#joy-look", "#leave-hud"] })] });
-scene("studio", { query: `pos=0&character=${STUDIO_OOGA}`, opts: PHONE_SIZE, steps: [phone("studio", { required: ["#joy-move", "#joy-look", "#act"] })] });
+// On a phone the move stick (controls.js, the same in every scene with the sticks) lets go however a press ends, not
+// only on a clean lift: iOS Safari hands a touch to a system gesture or to the toolbar under the sticks with a cancel,
+// a hidden or cached page never hears the lift, and two thumbs (walk and look, or walk and JUMP!) end in either order.
+// Each case walks the Ooga through the real touch path, ends the press its own way, then measures it standing still.
+// Installed before any of the page's scripts, so its window listeners run ahead of the sticks' own and can stand in for
+// a lift the page never hears: `__eat` "pointer" drops the pointer ends, "all" the touch ends too.
+const touchEndEater = () => {
+  window.__eat = null;
+  const pointer = ["pointerup", "pointercancel", "lostpointercapture"], touch = ["touchend", "touchcancel"];
+  for (const type of [...pointer, ...touch]) window.addEventListener(type, (e) => {
+    if (window.__eat === "all" || window.__eat === "pointer" && pointer.includes(type)) e.stopImmediatePropagation();
+  }, true);
+};
+const touchRelease = { name: "touch release", why: "regression: on iPhone Safari the walk stick stayed engaged after the finger lifted, so the Ooga walked on with no finger down", run: async (b) => {
+  const touch = (type, touchPoints = []) => b.send("Input.dispatchTouchEvent", { type, touchPoints });
+  // Clears whatever fingers a case left down; a cancel with none down is refused, which is fine here.
+  const lift = () => touch("touchCancel").catch(() => {});
+  const at = await b.evaluate(`(() => { document.getElementById("joy-move").addEventListener("pointerdown", (e) => { window.__stickPointer = e.pointerId; });
+    const B = __ooga, a = B.cavemen.get("${STUDIO_OOGA}"); ${DRIVEN_OF} if (!drivenOf(B, a)) B.pilot.possess(a); B.advance(0.3, 1 / 60);
+    const c = (q) => { const r = document.querySelector(q).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, h: r.height, shown: r.width > 0 }; };
+    return { move: c("#joy-move"), look: c("#joy-look"), act: c("#act"), bottom: innerHeight - 2 }; })()`);
+  // How far the Ooga walks in a quarter second, on the ground plane; `live` is the move stick's own engaged look.
+  const walk = () => b.evaluate(`(() => { const B = __ooga, r = B.pilot.player.root.position, x = r.x, z = r.z; B.advance(0.25, 1 / 60);
+    return { d: +Math.hypot(r.x - x, r.z - z).toFixed(3), live: document.getElementById("joy-move").classList.contains("live") }; })()`);
+  // Ends dropped ahead of the page (touchEndEater): "pointer" as iOS Safari drops them when it hands a touch elsewhere,
+  // the touch events still arriving without the stick's finger; "all" as a hidden page or held input hears no lift.
+  const drop = (what) => b.evaluate(`window.__eat = "${what}"`);
+  const undrop = () => b.evaluate(`window.__eat = null`);
+  let flip = 1;
+  const push = () => ({ x: at.move.x, y: at.move.y - flip * at.move.h * 0.3, id: 1 });
+  // Each case starts on the pad with room ahead (pushed up walks towards the back wall and its chair, down away from
+  // them), so no wall or seat stops a walk that should go on.
+  const begin = async () => {
+    flip = -flip;
+    await b.evaluate(`(() => { const B = __ooga; B.pilot.navigate({ position: { x: 0, y: 0, z: ${flip > 0 ? 3 : -2.5} }, yaw: 0, pitch: 0.4, dist: 10 }); B.advance(0.2, 1 / 60); })()`);
+    const from = { x: at.move.x, y: at.move.y, id: 1 };
+    await touch("touchStart", [from]);
+    await touch("touchMove", [{ ...from, y: (from.y + push().y) / 2 }]);
+    await touch("touchMove", [push()]);
+    return walk();
+  };
+  // Two thumbs first, from a clean stick: lifting one never ends the other, whichever lifts first, and a cancel of both
+  // ends both. Then the single-thumb ends, the lost pointer end last, since on a stick that misses one every later
+  // press used to be refused.
+  const thumbs = [];
+  for (const order of ["walk first", "look first", "cancel both", "JUMP! while walking"]) {
+    await begin();
+    const other = order === "JUMP! while walking" ? { x: at.act.x, y: at.act.y, id: 3 } : { x: at.look.x, y: at.look.y, id: 2 };
+    await touch("touchStart", [push(), other]);
+    await touch("touchMove", [push(), { ...other, x: other.x + 6 }]);
+    const both = await walk(), row = { order, both };
+    // A touchEnd naming one finger lifts that finger alone.
+    if (order === "walk first") {
+      await touch("touchEnd", [push()]);
+      row.afterWalk = { ...await walk(), look: await b.evaluate(`document.getElementById("joy-look").classList.contains("live")`) };
+    } else if (order === "cancel both") {
+      await touch("touchCancel");
+      row.afterWalk = { ...await walk(), look: await b.evaluate(`document.getElementById("joy-look").classList.contains("live")`) };
+    } else {
+      await touch("touchEnd", [{ ...other, x: other.x + 6 }]);
+      row.afterOther = await walk();
+      await touch("touchEnd", [push()]);
+      row.afterWalk = await walk();
+    }
+    await lift();
+    thumbs.push(row);
+  }
+  const rows = [];
+  const run = async (name, end) => {
+    const walking = await begin();
+    let after;
+    try { await end(); after = await walk(); } finally { await undrop(); await lift(); }
+    rows.push({ name, walking, after });
+  };
+  await run("slide onto the toolbar, then cancel", async () => { await touch("touchMove", [{ ...push(), y: at.bottom }]); await touch("touchCancel"); });
+  // Chrome sends a touch no lostpointercapture after releasePointerCapture, so the loss is dispatched as the event.
+  await run("lost capture", async () => { await b.evaluate(`document.getElementById("joy-move").dispatchEvent(new PointerEvent("lostpointercapture", { pointerId: window.__stickPointer, bubbles: true }))`); await touch("touchMove", [{ ...push(), x: at.move.x + 25 }]); });
+  await run("blur", async () => { await b.evaluate(`window.dispatchEvent(new Event("blur"))`); await touch("touchMove", [push()]); });
+  await run("hidden", async () => { await b.evaluate(`(() => { Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" }); document.dispatchEvent(new Event("visibilitychange")); delete document.visibilityState; })()`); await touch("touchMove", [push()]); });
+  // Kept in the back-forward cache (persisted), the page comes back as it was, so the stick must have let go.
+  await run("pagehide into the back-forward cache", async () => { await b.evaluate(`window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))`); await touch("touchMove", [push()]); });
+  await run("lift whose pointer end is lost", async () => { await drop("pointer"); await touch("touchEnd"); });
+  // Neither end heard: the Ooga walks on with no finger down until a fresh press on the stick takes it over and lifts.
+  let unheard = null;
+  await run("lift never heard, then a press on the stick", async () => { await drop("all"); await touch("touchEnd"); await undrop();
+    unheard = await walk(); await touch("touchStart", [{ x: at.move.x, y: at.move.y, id: 2 }]); await touch("touchEnd"); });
+  const stopped = (w) => w.d < 0.02 && !w.live;
+  record("touch release: the move stick lets go on a slide onto the toolbar and a cancel, lost capture, blur, a hidden page, pagehide, a lift whose pointer end never arrives, and, when no end of the lift arrives at all, on the next press of the stick",
+    at.move.shown && at.look.shown && rows.length === 7 && rows.every(r => r.walking.d > 0.3 && r.walking.live && stopped(r.after)) && unheard.d > 0.3 && unheard.live, JSON.stringify({ rows, unheard }));
+  record("touch release: with two thumbs down (walk and look, or walk and JUMP!), lifting the other keeps walking, lifting the walk thumb stops it in either order, and a cancel stops both",
+    at.act.shown && thumbs.length === 4 && thumbs.every(t => t.both.d > 0.3 && t.both.live && stopped(t.afterWalk) && (!t.afterOther || t.afterOther.d > 0.3 && t.afterOther.live))
+      && thumbs[0].afterWalk.look && !thumbs[2].afterWalk.look, JSON.stringify(thumbs));
+} };
+scene("studio", { query: `pos=0&character=${STUDIO_OOGA}`, opts: !ONLY || onlyMatches(touchRelease.name) ? { ...PHONE_SIZE, initScript: `(${touchEndEater.toString()})()` } : PHONE_SIZE, steps: [phone("studio", { required: ["#joy-move", "#joy-look", "#act"] }), touchRelease] });
 scene("race", { query: "pos=0&rain=0&draw=0", opts: PHONE_SIZE, steps: [phone("race", { card: '[data-intro="race"]', play: "window.__ooga.race.startRace()", required: ["#joy-move", "#act", "#item-btn", "#race-garage-btn", "#leave-hud"] })] });
 scene("drop", { query: "pos=0", opts: PHONE_SIZE, steps: [phone("drop", { card: '[data-intro="drop"]', play: "window.__ooga.drop.start()", required: ["#joy-move", "#joy-look", "#act", "#leave-hud"] })] });
 scene("block", { label: "block phone", opts: PHONE_SIZE, steps: [phone("block", { card: '[data-intro="block"]', play: "__ooga.block.start()", required: ["#joy-move", "#joy-look", "#act", "#block-paint", "#block-tools [data-tool=paint]"] }), {
