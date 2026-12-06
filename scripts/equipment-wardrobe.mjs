@@ -121,7 +121,7 @@ const EXTRACT = `(() => {
 const readDesigns = (base) => {
   const context = sandbox(base, true), files = readdirSync(join(base, "src/characters")).filter((f) => f.endsWith(".js")).sort();
   for (const file of files) vm.runInContext(read(join(base, "src/characters", file)), context, { timeout: 5000, filename: file });
-  for (const name of ["activity-repos", "roster-panel", "contributors"]) vm.runInContext(read(join(base, "src/js", name + ".js")), context, { timeout: 5000, filename: name + ".js" });
+  for (const name of ["contributor-identities", "activity-repos", "roster-panel", "contributors"]) vm.runInContext(read(join(base, "src/js", name + ".js")), context, { timeout: 5000, filename: name + ".js" });
   const handles = vm.runInContext("JSON.stringify(BL.characters.all().map((c) => c.handle))", context);
   const names = [["zz-wardrobe-stock", false], ["zz-wardrobe-stock", true], ...JSON.parse(handles).map((h) => [h, undefined])];
   context.names = names;
