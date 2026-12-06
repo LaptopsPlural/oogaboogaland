@@ -591,7 +591,7 @@
     let holdingsDirty = true;
     // The kind's own targets (its furniture and exhibits) and the doorway's.
     for (const t of built.targets) {
-      const owner = target(t.node, { kind: t.kind, tip: t.tip, index: t.index, data: t.data }, t.radius);
+      const owner = target(t.node, { kind: t.kind, tip: t.tip, index: t.index, data: t.data, priority: t.priority || 0 }, t.radius);
       if (!t.pick) continue;
       for (const name of t.pick === true ? [""] : t.pick) sharp.add(name ? built.nodes[name] : t.node, owner);
       owner.pickRay = sharp.pickRay(owner);
@@ -1162,8 +1162,8 @@
       if (owner) hud.tooltip.hide();
     };
     Object.assign(hooks, {
-      onHover: (hit, p) => { if (hit && !guide.stage && !lock.on && !(motion && motion.question)) hud.tooltip.show(tipFor(hit), p.x, p.y); else hud.tooltip.hide(); },
-      onHoverMove: (hit, p) => { if (!guide.stage && !lock.on && !(motion && motion.question)) hud.tooltip.show(tipFor(hit), p.x, p.y); },
+      onHover: (hit, p) => { if (hit && !guide.stage && !lock.on && !(motion && (motion.question || motion.noTips))) hud.tooltip.show(tipFor(hit), p.x, p.y); else hud.tooltip.hide(); },
+      onHoverMove: (hit, p) => { if (!guide.stage && !lock.on && !(motion && (motion.question || motion.noTips))) hud.tooltip.show(tipFor(hit), p.x, p.y); },
       onTap: (hit, p, ray = null) => {
         if (!hit || guide.stage) return;
         const o = hit.owner;

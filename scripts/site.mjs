@@ -9,6 +9,7 @@
 // `data-defer` move out of the pages into js/<group>-<hash>.js (scripts/distribution-modules.mjs), fetched when needed.
 // The keyboard noise filter's worklet goes out as js/mic-filter-<hash>.js (scripts/distribution-mic.mjs), and the hidden
 // page's clock as js/hidden-clock-<hash>.js (scripts/distribution-clock.mjs).
+// The Genesis Museum shows' read-aloud clips (src/media/genesis-voice/) are staged as they stand under media/genesis-voice/.
 // `--audio-assets` and `--image-assets` write the DSB entrance recordings and the pictures in PICTURE_MODULES (the DSB
 // rooms', Cloud Hopper's art, the herald's views) as same-origin files under audio/ and art/; `npm run build:site` and `npm run serve` pass both, and the portable page stays whole.
 // `--page-assets`, last, moves the page's own script and stylesheet out of every route page into js/main-<hash>.js and
@@ -56,6 +57,12 @@ for (const source of mediaContext.BL.studioMedia.sources) for (const path of [so
   mediaFiles.add(path.slice(7));
 }
 for (const file of mediaFiles) copyFileSync(join(root, "src/media", file), join(out, "media", file));
+// The Genesis Museum shows' read-aloud clips (src/media/genesis-voice/README.md): each voice's folder, its clips alone.
+for (const voice of readdirSync(join(root, "src/media/genesis-voice"), { withFileTypes: true })) {
+  if (!voice.isDirectory() || !/^[a-z]+$/.test(voice.name)) continue;
+  mkdirSync(join(out, "media/genesis-voice", voice.name), { recursive: true });
+  for (const clip of readdirSync(join(root, "src/media/genesis-voice", voice.name))) if (/^[a-z0-9]+-[0-9a-f]{8}\.mp3$/.test(clip)) copyFileSync(join(root, "src/media/genesis-voice", voice.name, clip), join(out, "media/genesis-voice", voice.name, clip));
+}
 // Lecture recordings are never staged: the Worker serves /media/lectures/* from R2 (worker/src/lecture-audio.js), and
 // `npm run serve` answers them itself (scripts/serve.mjs).
 

@@ -16430,6 +16430,66 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
   .genesis-portal { right: 8px; left: 8px; top: auto; bottom: 96px; width: auto; max-height: 46vh; overflow: auto; }
 }
 
+/* The Genesis room's show (timechain-genesis-shows.js): its name and its caption in a strip at the foot of the screen,
+   just under the hologram (the show sets `--gs-bottom`), on the room's dark panel, and beside them a read-aloud
+   toggle, the voice's button while it reads, and a STOP button, none smaller than a fingertip (44 px);
+   the full width, over the touch controls, on a phone, the buttons under the caption where the screen is narrow. */
+.genesis-show {
+  position: fixed; left: 50%; bottom: var(--gs-bottom, 18px); transform: translateX(-50%); z-index: 40; width: min(980px, calc(100vw - 32px)); box-sizing: border-box;
+  display: flex; align-items: center; gap: 14px;
+  padding: 8px 12px 10px 14px; border-radius: 12px; background: var(--gn-panel); color: var(--gn-text); font-family: var(--mono);
+  border: 1px solid var(--gn-line); box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45); backdrop-filter: blur(4px); pointer-events: auto;
+  --gn-text: #efe6d2; --gn-gold: #ffd66b; --gn-teal-text: #9be4ef;
+  --gn-panel: color-mix(in srgb, var(--bg) 78%, transparent); --gn-line: color-mix(in srgb, var(--fg) 18%, transparent);
+}
+.genesis-show[hidden] { display: none; }
+.genesis-show .gs-words { flex: 1; min-width: 0; }
+.genesis-show .gs-kicker { display: block; font-size: 12px; letter-spacing: 0.12em; color: var(--gn-teal-text); }
+.genesis-show .gs-stop {
+  flex: none; display: inline-flex; align-items: center; gap: 9px; min-width: 104px; min-height: 48px; padding: 0 16px; box-sizing: border-box;
+  border: 2px solid #14110e; border-radius: 10px; background: var(--gn-gold); color: #14110e; font: inherit; font-size: 17px; font-weight: 700;
+  letter-spacing: 0.1em; cursor: pointer; box-shadow: 0 0 0 1px var(--gn-gold), 0 2px 10px rgba(0, 0, 0, 0.4);
+}
+.genesis-show .gs-stop i { width: 13px; height: 13px; background: #14110e; border-radius: 2px; }
+.genesis-show .gs-stop:hover, .genesis-show .gs-stop:focus-visible { background: #fff0b8; outline: none; }
+/* Its read-aloud toggle: an outline while off (a crossed speaker), filled while on (a sounding one), and then the
+   voice's button before it (so the toggle stays under the finger that pressed it), an outline naming the voice that
+   reads (a press changes it); on a narrow or a low screen the toggle is its icon alone while on, so the three
+   buttons keep one row. */
+.genesis-show .gs-voice, .genesis-show .gs-who {
+  flex: none; display: inline-flex; align-items: center; gap: 8px; min-height: 48px; min-width: 48px; padding: 0 12px; box-sizing: border-box;
+  border: 2px solid var(--gn-teal-text); border-radius: 10px; background: transparent; color: var(--gn-teal-text); font: inherit; font-size: 13px; font-weight: 700;
+  letter-spacing: 0.08em; cursor: pointer;
+}
+.genesis-show .gs-voice[hidden], .genesis-show .gs-who[hidden] { display: none; }
+.genesis-show .gs-who { white-space: nowrap; }
+.genesis-show .gs-voice[aria-pressed="true"] { background: var(--gn-teal-text); color: #14110e; }
+.genesis-show .gs-voice:hover, .genesis-show .gs-voice:focus-visible, .genesis-show .gs-who:hover, .genesis-show .gs-who:focus-visible { box-shadow: 0 0 0 2px color-mix(in srgb, var(--gn-teal-text) 45%, transparent); outline: none; }
+.genesis-show .gs-voice[aria-pressed="true"] .gs-cross, .genesis-show .gs-voice[aria-pressed="true"] .gs-voice-off,
+.genesis-show .gs-voice[aria-pressed="false"] .gs-waves, .genesis-show .gs-voice[aria-pressed="false"] .gs-voice-on { display: none; }
+.genesis-show .gs-caption { margin: 2px 0 0; font-size: 22px; line-height: 1.35; min-height: 2.7em; }
+@media (max-height: 500px) {
+  .genesis-show { bottom: var(--gs-bottom, 6px); padding: 4px 10px 6px; width: min(980px, calc(100vw - 220px)); gap: 10px; }
+  .genesis-show .gs-kicker { font-size: 10px; }
+  .genesis-show .gs-caption { font-size: 18px; line-height: 1.25; min-height: 0; }
+  .genesis-show .gs-stop { min-height: 44px; min-width: 96px; font-size: 15px; padding: 0 12px; }
+  .genesis-show .gs-voice, .genesis-show .gs-who { min-height: 44px; min-width: 44px; padding: 0 10px; font-size: 12px; }
+  .genesis-show .gs-voice[aria-pressed="true"] .gs-voice-on { display: none; }
+}
+@media (max-width: 720px) {
+  .genesis-show { bottom: var(--gs-bottom, 8px); width: calc(100vw - 16px); padding: 6px 8px 8px 10px; gap: 6px 8px; }
+  .genesis-show .gs-kicker { font-size: 10px; }
+  .genesis-show .gs-caption { font-size: 19px; line-height: 1.3; min-height: 2.6em; }
+  .genesis-show .gs-stop { min-height: 44px; min-width: 88px; font-size: 15px; padding: 0 10px; gap: 7px; }
+  .genesis-show .gs-voice, .genesis-show .gs-who { min-height: 44px; min-width: 44px; padding: 0 10px; font-size: 12px; }
+  .genesis-show .gs-voice, .genesis-show .gs-who { margin-left: auto; }
+  .genesis-show .gs-who:not([hidden]) + .gs-voice { margin-left: 0; }
+  .genesis-show .gs-voice[aria-pressed="true"] .gs-voice-on { display: none; }
+  /* A narrow screen: the caption the strip's full width, the buttons in a row under it. */
+  .genesis-show { flex-wrap: wrap; }
+  .genesis-show .gs-words { flex: 1 1 100%; }
+}
+
 /* The whitepaper's large reader (the Genesis room): the nine pages as one strip filling the height, scrolled smoothly,
    a page indicator, zoom, the bitcoin.org link; adapted from stacktoshi's monolith reader (#354, removed in #539). At
    the phone's width the page fills the width. */

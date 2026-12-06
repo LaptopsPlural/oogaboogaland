@@ -35,6 +35,10 @@ The Ember Den's lounge playlist (`src/js/lounge-track-*.js`), played in the poke
 
 The downloadable page includes mono AAC encodings of the same four lounge recordings.
 
+## Genesis Museum voices
+
+The Genesis Museum shows' read-aloud clips (`src/media/genesis-voice/`) are spoken by [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), an open-weight text-to-speech model by hexgrad released under [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), in two of its own voices: `bm_george` (George) and `af_heart` (Heart). They were made by `scripts/genesis-voice.mjs` with the [ONNX export](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) through [kokoro-js](https://github.com/hexgrad/kokoro/tree/main/kokoro.js) (Apache-2.0), trimmed and encoded as 32 kbps mono MP3. The folder's README has the recipe and the spoken forms.
+
 ## Code
 
 - LifeHash v2 (`src/js/lifehash.js`), adapted from Blockchain Commons' bc-lifehash. Copyright 2019 Blockchain Commons, LLC. BSD-2-Clause-Patent; the full notice is in the file's header.

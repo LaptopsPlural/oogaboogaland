@@ -33223,6 +33223,67 @@ const partyRadioChecks = async () => {
     warmed.one && warmed.silent && warmed.hidden && warmed.taken && warmed.in && warmed.in[0] === "ramp" && Math.abs(warmed.in[2] - (audio.currentTime + 1)) < 1e-9 && warmed.cooled, JSON.stringify(warmed));
 };
 
+// Rule: every caption of every Genesis Museum show has its recorded clip in each voice, named as the engine names it
+// (`clipOf`: the show's key and the caption's hash), an MP3 of a sane length; no clip is left that no caption names.
+const genesisVoiceChecks = async () => {
+  const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : any), apply: () => any });
+  const BL = { scene: any, models: any, math: any }, context = { window: { BL }, location: { pathname: "/", protocol: "https:" } };
+  for (const file of ["timechain-genesis-shows.js", "timechain-genesis-shows-keys.js", "timechain-genesis-shows-cash.js", "timechain-genesis-shows-chain.js"]) runInNewContext(await readFile(join(root, "src/js", file), "utf8"), context);
+  const { SHOWS, VOICE, clipOf } = BL.timechainGenesisShows, folder = join(root, "src/media/genesis-voice"), missing = [], odd = [], stray = [], sizes = {};
+  // What a caption's editor does about a failure here.
+  const fix = "record them: node scripts/genesis-voice.mjs --tools <a folder outside the repository with kokoro-js and @breezystack/lamejs installed> (src/media/genesis-voice/README.md), then commit the new clips and the deletions";
+  let lines = 0;
+  for (const voice of VOICE.voices) {
+    const want = new Set();
+    sizes[voice] = 0;
+    for (const [key, script] of Object.entries(SHOWS)) for (const [, text] of script.captions) {
+      const url = clipOf(voice, key, text), name = url.slice(`/media/genesis-voice/${voice}/`.length);
+      if (!url.startsWith(`/media/genesis-voice/${voice}/${key}-`) || !/^[a-z0-9]+-[0-9a-f]{8}\.mp3$/.test(name)) { odd.push(url); continue; }
+      want.add(name); lines++;
+      let bytes = null;
+      try { bytes = readFileSync(join(folder, voice, name)); } catch (_) { missing.push(`${voice}/${name}`); continue; }
+      sizes[voice] += bytes.length;
+      // MPEG audio's frame sync, and 32 kbps (4000 bytes a second): between 1 and 30 seconds, and no faster than 30 letters a second.
+      const seconds = bytes.length / 4000;
+      if (bytes[0] !== 0xff || (bytes[1] & 0xe0) !== 0xe0 || seconds < 1 || seconds > 30 || text.length / seconds > 30) odd.push(`${voice}/${name} ${seconds.toFixed(1)}s for ${text.length} letters`);
+    }
+    for (const name of readdirSync(join(folder, voice))) if (!want.has(name)) stray.push(`${voice}/${name}`);
+  }
+  record("genesis voice: every caption of every show has its clip in each voice under the name the engine asks for, each an MP3 of 1 to 30 seconds no faster than speech, no clip left over, and no voice over 12 MB",
+    VOICE.voices.join() === "george,heart" && lines === 2 * Object.values(SHOWS).reduce((n, script) => n + script.captions.length, 0) && lines > 400 && !missing.length && !odd.length && !stray.length && Object.values(sizes).every((n) => n > 1e6 && n < 12e6),
+    JSON.stringify({ ...(missing.length || stray.length ? { fix } : null), lines, sizes, missing: missing.slice(0, 8), odd: odd.slice(0, 8), stray: stray.slice(0, 8) }));
+};
+
+// Rule: every exhibit of the Genesis Museum has its show, and every show plays to its end by its own clock alone: the
+// real engine and scripts on the real scene, models and hash modules, with no page (so no strip, no voice and no
+// hologram glass), stepped a quarter second at a time.
+const genesisShowChecks = async () => {
+  const context = { window: { BL: {} }, TextEncoder, AbortController, location: { pathname: "/", protocol: "https:" } };
+  for (const file of ["math.js", "scene.js", "models.js", "lifehash.js", "timechain-genesis-shows.js", "timechain-genesis-shows-keys.js", "timechain-genesis-shows-cash.js", "timechain-genesis-shows-chain.js"]) runInNewContext(await readFile(join(root, "src/js", file), "utf8"), context, { filename: file });
+  const BL = context.window.BL, G = BL.timechainGenesisShows, room = await readFile(join(root, "src/js/timechain-room-genesis.js"), "utf8");
+  // The museum's entries, by the keys of its `EXHIBITS` table as written.
+  const keys = [...room.slice(room.indexOf("const EXHIBITS = ["), room.indexOf("EXHIBITS.forEach")).matchAll(/\{ key: "([a-z0-9]+)"/g)].map((m) => m[1]);
+  const without = keys.filter((key) => !G.has(key)), extra = Object.keys(G.SHOWS).filter((key) => !keys.includes(key)), unordered = [];
+  for (const [key, script] of Object.entries(G.SHOWS)) if (!script.title || !script.captions.length || script.captions.some(([at, text], i) => !text || at >= script.length - 2.5 || i && at <= script.captions[i - 1][0])) unordered.push(key);
+  record("genesis shows: every entry of the museum has a show and every show an entry, each with its name and its captions in order, the last before the show's end",
+    keys.length >= 32 && new Set(keys).size === keys.length && !without.length && !extra.length && !unordered.length, JSON.stringify({ entries: keys.length, without, extra, unordered }));
+  const wrong = [], look = (L) => JSON.stringify([Array.from(L.lights), Array.from(L.sky), Array.from(L.ground), L.ambientFloor, L.directStrength, L.bloomStrength]);
+  for (const [key, script] of Object.entries(G.SHOWS)) {
+    const stage = BL.scene.createNode(), L = { lights: Float32Array.from({ length: 16 }, (_, i) => 0.2 + i / 20), lightCount: 2, sky: new Float32Array([0.2, 0.3, 0.4]), ground: new Float32Array([0.1, 0.12, 0.14]), ambientFloor: 0.3, directStrength: 1, bloomStrength: 0.4 };
+    const before = look(L), sky = L.sky, ground = L.ground;
+    let done = 0, steps = 0, dimmed = false, parts = 0, words = 0, error = "";
+    try {
+      const show = G.play(key, { root: stage, az: 30, eye: { x: 0, y: 1.6, z: 14 }, from: { x: 0, z: 14 }, fov: 58, aspect: 1.6, holo: false, lights: L, done: () => done++ });
+      parts = show.stats.nodes;
+      while (show.running && steps < 2000) { show.update(0.25, 0, 14); steps++; if (L.directStrength < 0.5) dimmed = true; if (show.running) words = Math.max(words, show.stats.labels); }
+    } catch (thrown) { error = String(thrown && thrown.message || thrown); }
+    const ok = !error && done === 1 && steps * 0.25 >= script.length && steps * 0.25 < script.length + 2 && dimmed && parts > 3 && words > 1 && !stage.children.length && look(L) === before && L.sky === sky && L.ground === ground;
+    if (!ok) wrong.push({ key, error, done, seconds: steps * 0.25, length: script.length, dimmed, parts, words, left: stage.children.length, lights: look(L) === before });
+  }
+  record("genesis shows: every show builds its parts and its words, plays to its own end once, dims the lights while it plays and gives them back exactly, and leaves nothing on the stage",
+    Object.keys(G.SHOWS).length >= 32 && !wrong.length, JSON.stringify(wrong.slice(0, 4)));
+};
+
 // Rule: a room id is validated at every boundary, and the three sizes are one design whose doorway, arrival, button and
 // chairs keep human size while the architecture scales and the table grows to seat 4, 8 and 12.
 const timechainRoomChecks = async () => {
@@ -34361,6 +34422,243 @@ const timechainMarkLink = { name: "timechain mark link", why: "rule: a press on 
   record("timechain mark link: a press on the ₿ over the crown opens mempool.space in a new tab with noopener and noreferrer, and its tip offers it",
     r.opened.length === 1 && r.opened[0][0] === "https://mempool.space" && r.opened[0][1] === "_blank" && /noopener/.test(r.opened[0][2]) && /noreferrer/.test(r.opened[0][2]) && /mempool\.space/.test(at.tip), JSON.stringify({ at, ...r }));
 } };
+// A show read aloud (timechain-genesis-shows.js `VOICE`), with the page's Audio and speech stood in for: every line
+// plays through the show's one element, first played muted inside the press that started the show, the next line's
+// clip fetched ahead by a second that never plays; an unfinished line holds the clock (no longer than `hold`), the
+// voice's button changes the voice and is remembered, the voice has its own row in the sound panel, muting and STOP
+// silence it at once, and a clip that fails gives its line to the device's own English voice, where there is one.
+// One real clip is loaded too, to show the path and the policy let it.
+const timechainShowVoice = { name: "timechain show voice", why: "rule: a show read aloud plays each caption's recorded clip in the chosen voice through one element a press has unlocked, at its own level in the sound panel, holds its clock for an unfinished line, and falls back to the device's own voice when a clip fails", run: async (b) => {
+  await b.evaluate(genesisGo);
+  const r = await b.evaluate(`(async () => {
+    const B = window.__ooga, G = BL.timechainGenesis, S = BL.timechainGenesisShows, V = S.VOICE, C = S.SHOWS.merkle.captions, RealAudio = window.Audio, RealUtterance = window.SpeechSynthesisUtterance, made = [], spoken = [];
+    const kept = { aloud: localStorage.getItem(V.key), who: localStorage.getItem(V.who), muted: BL.sound.muted, found: V.found }, who = document.getElementById("genesis-show-who"), toggle = document.getElementById("genesis-show-voice");
+    let sets = 0, cancels = 0, voices = [{ localService: true, default: true, lang: "en-GB", name: "the device's" }];
+    class Clip extends EventTarget {
+      constructor() { super(); this.plays = []; this.pauses = 0; this.currentTime = 0; this.volume = -1; this.muted = false; this.on = false; this.url = ""; made.push(this); }
+      getAttribute() { return this.url || null; } setAttribute(name, url) { this.url = url; sets++; } removeAttribute() { this.url = ""; this.released = true; } load() { this.on = false; }
+      play() { this.plays.push(this.muted); this.on = true; return Promise.resolve(); } pause() { this.pauses++; this.on = false; }
+    }
+    window.Audio = Clip; window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    speechSynthesis.speak = (u) => { spoken.push(u); }; speechSynthesis.cancel = () => { cancels++; }; speechSynthesis.getVoices = () => voices;
+    localStorage.setItem(V.key, "on"); localStorage.removeItem(V.who); BL.sound.setMuted(false); V.found = null;
+    const show = () => G.showing(), tail = (url) => url.slice(url.indexOf("media/genesis-voice/") + 20), of = (voice, i) => tail(S.clipOf(voice, "merkle", C[i][1])), playing = () => made.filter((a) => a.on && !a.muted).map((a) => tail(a.url));
+    const finish = () => { for (const a of made) if (a.on) { a.on = false; a.dispatchEvent(new Event("ended")); } }, said = () => spoken.filter((u) => u.text).map((u) => u.text), row = () => BL.sound.channels().filter((c) => c.id === V.channel).map((c) => c.label).join();
+    const out = {};
+    try {
+      G.watch("merkle");
+      // Inside the press: the element has played once, muted, and the browser's speech has said nothing once.
+      out.unlock = { made: made.length, plays: made[0] && [...made[0].plays], clip: made[0] && tail(made[0].url), want: of("george", 0), speech: spoken.map((u) => u.text + "|" + u.volume) };
+      B.advance(0.5, 1 / 30);
+      out.button = { shown: !who.hidden && !toggle.hidden, text: who.textContent, pressed: toggle.getAttribute("aria-pressed") };
+      out.first = { playing: playing(), want: of("george", 0), ahead: made.map((a) => tail(a.url)), next: of("george", 1), plays: [...made[0].plays], aheadPlays: made[1] && made[1].plays.length, volume: made[0].volume, master: BL.sound.master, named: /^george\\/merkle-[0-9a-f]{8}\\.mp3$/.test(of("george", 0)) };
+      // Its row in the sound panel: turned down mid-line, the line takes the level at once.
+      const level = BL.sound.channels().find((c) => c.id === V.channel);
+      BL.sound.setLevel(V.channel, 0.5); out.level = { row: row(), volume: made[0].volume, master: BL.sound.master }; BL.sound.setLevel(V.channel, level ? level.level : 1);
+      // The line unfinished: the clock waits just short of the next caption.
+      B.advance(6, 1 / 30);
+      out.held = { t: show().t, next: C[1][0], line: document.getElementById("genesis-show-caption").textContent === C[0][1] };
+      finish(); B.advance(0.5, 1 / 30);
+      out.second = { playing: playing(), want: of("george", 1), t: show().t, ahead: tail(made[1].url), next: of("george", 2), found: V.found };
+      // The other voice: the line begun again in it, and kept.
+      const paused = made[0].pauses; who.click(); B.advance(0.1, 1 / 30);
+      out.changed = { text: who.textContent, playing: playing(), want: of("heart", 1), stored: localStorage.getItem(V.who), stopped: made[0].pauses > paused };
+      // Muted: silent at once. Sound back, the next line plays.
+      BL.sound.setMuted(true); out.muted = playing().length; BL.sound.setMuted(false);
+      B.advance(C[2][0] - show().t + 0.3, 1 / 30);
+      out.third = { playing: playing(), want: of("heart", 2), elements: made.length, cancels };
+      // Its clip fails: the device's own voice says the line, as it is said.
+      made[0].on = false; made[0].dispatchEvent(new Event("error"));
+      out.fallback = { spoken: said(), by: spoken[spoken.length - 1].voice === voices[0], saying: show().stats.saying };
+      // And a line asked for again after its clip failed goes straight to speech; that one failure leaves the button.
+      const before = sets; toggle.click(); toggle.click();
+      out.again = { spoken: said().length, who: who.hidden, asked: sets - before, cancels };
+      spoken[spoken.length - 1].onend(); B.advance(C[3][0] - show().t + 0.3, 1 / 30);
+      out.fourth = { playing: playing(), want: of("heart", 3), saying: tail(show().stats.saying) };
+      // STOP: silent at once, the show folding after.
+      document.getElementById("genesis-show-close").click();
+      out.stopped = { playing: playing().length, running: show().running, saying: show().stats.saying };
+      B.advance(3, 1 / 30);
+      out.ended = { showing: !!show(), strip: document.getElementById("genesis-show").hidden, who: who.hidden, elements: made.length, released: made.every((a) => a.released), row: row() };
+      // Watched again: the voice kept is the voice that reads; a line that never ends holds the clock no longer than the limit.
+      const second = made.length; G.watch("merkle"); B.advance(0.5, 1 / 30);
+      out.kept = { text: who.textContent, playing: playing(), want: of("heart", 0) };
+      B.advance(V.hold + 4, 0.1);
+      out.limit = { t: show().t, next: C[1][0], first: made[second].pauses };
+      // Reading aloud off: nothing more is asked for, the button gone, and nobody else's speech is cancelled.
+      toggle.click(); const count = sets, cancelled = cancels; finish(); B.advance(C[3][0] - show().t + 0.3, 0.1);
+      out.off = { asked: sets - count, playing: playing().length, who: who.hidden, stored: localStorage.getItem(V.key), cancels: cancels - cancelled };
+      show().end();
+      // Stopped while a line holds the clock just short of the next caption: through the fold the clock runs on past
+      // that caption's time, and the caption up stays, no clip asked for and none played.
+      localStorage.setItem(V.key, "on"); const fourth = made.length; G.watch("merkle"); B.advance(0.5, 1 / 30); B.advance(6, 1 / 30);
+      const holding = { t: show().t, next: C[1][0], playing: playing(), want: of(who.textContent === "VOICE: HEART" ? "heart" : "george", 0) }, plays = () => made.reduce((n, a) => n + a.plays.length, 0), asked0 = sets, played0 = plays(), lines0 = said().length;
+      document.getElementById("genesis-show-close").click(); B.advance(0.5, 1 / 30);
+      out.stopHeld = { holding, t: show() ? show().t : -1, running: !!show() && show().running, asked: sets - asked0, played: plays() - played0, spoken: said().length - lines0, playing: playing().length, saying: show() ? show().stats.saying : "?", caption: document.getElementById("genesis-show-caption").textContent === C[0][1], elements: made.length - fourth };
+      B.advance(1, 1 / 30);
+      out.stopHeld.ended = !show(); out.stopHeld.after = { asked: sets - asked0, played: plays() - played0 };
+      localStorage.setItem(V.key, "off");
+      // A page without the clips (the single file): the first clip fails before any has sounded, so the voice's
+      // button goes, no more clips are asked for and the device's voice reads; with no English voice of its own
+      // on the device the lines are shown and not said, and nothing holds the clock.
+      V.found = null; localStorage.setItem(V.key, "on"); const third = made.length; G.watch("merkle"); B.advance(0.3, 1 / 30);
+      const shown = !who.hidden, lines = said().length; made[third].on = false; made[third].dispatchEvent(new Event("error"));
+      out.none = { shown, found: V.found, who: who.hidden, toggle: toggle.hidden, spoken: said().length - lines };
+      spoken[spoken.length - 1].onend(); const asked = sets; B.advance(C[1][0] - show().t + 0.3, 0.1);
+      out.none.next = { asked: sets - asked, spoken: said().length - lines, saying: show().stats.saying };
+      spoken[spoken.length - 1].onend(); voices = []; const quiet = said().length; B.advance(C[3][0] - show().t + 0.3, 0.1);
+      out.none.mute = { spoken: said().length - quiet, t: show().t, at: C[3][0], saying: show().stats.saying };
+      show().end();
+    } finally {
+      if (show()) show().end();
+      window.Audio = RealAudio; window.SpeechSynthesisUtterance = RealUtterance; delete speechSynthesis.speak; delete speechSynthesis.cancel; delete speechSynthesis.getVoices; BL.sound.setMuted(kept.muted); V.found = kept.found;
+      for (const [k, v] of [[V.key, kept.aloud], [V.who, kept.who]]) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); }
+    }
+    out.keys = [V.key, V.who];
+    // A real clip of each voice, through the page's own policy.
+    out.real = await Promise.all(V.voices.map((voice) => new Promise((done) => { const a = new RealAudio(); a.preload = "metadata"; a.onloadedmetadata = () => done(a.duration); a.onerror = () => done(-1); setTimeout(() => done(-2), 8000); a.src = S.clipOf(voice, "merkle", C[1][1]); })));
+    return out;
+  })()`);
+  record("timechain show voice: started with reading aloud on, the show's one element plays its first line's clip once muted inside that press and the browser's speech says nothing once; the line then plays in George's voice at the voice's level, the next line's clip fetched ahead by a second element that never plays, and the voice's button stands beside the toggle",
+    r.unlock.made === 1 && r.unlock.plays.join() === "true" && r.unlock.clip === r.unlock.want && r.unlock.speech.join() === "|0" && r.button.shown && r.button.text === "VOICE: GEORGE" && r.button.pressed === "true" && r.first.named && r.first.playing.join() === r.first.want && r.first.ahead.join() === `${r.first.want},${r.first.next}` && r.first.plays.join() === "true,false" && r.first.aheadPlays === 0 && r.first.volume === r.first.master, JSON.stringify({ unlock: r.unlock, button: r.button, first: r.first }));
+  record("timechain show voice: the voice has its own row in the sound panel while a show plays, a line being said takes a new level at once, and the row goes with the show; its choices are kept under the game's own names",
+    r.level.row === "Museum voice" && Math.abs(r.level.volume - 0.5 * r.level.master) < 1e-9 && r.ended.row === "" && r.keys.join() === "oogaboogaland.genesis-read-aloud,oogaboogaland.genesis-voice", JSON.stringify({ level: r.level, row: r.ended.row, keys: r.keys }));
+  record("timechain show voice: a line still being said holds the show's clock short of the next caption, the next line's clip playing through the same element once it ends; a line that never ends holds it no longer than the limit",
+    r.held.line && r.held.t < r.held.next && r.held.t > r.held.next - 0.2 && r.second.playing.join() === r.second.want && r.second.ahead === r.second.next && r.second.t >= r.held.next && r.second.found === true && r.third.elements === 2 && r.limit.t > r.limit.next && r.limit.first > 0, JSON.stringify({ held: r.held, second: r.second, third: r.third, limit: r.limit }));
+  record("timechain show voice: the voice's button changes George for Heart, the line begun again in her voice and George's stopped, and the choice is kept for the next show",
+    r.changed.text === "VOICE: HEART" && r.changed.playing.join() === r.changed.want && r.changed.stored === "heart" && r.changed.stopped && r.third.playing.join() === r.third.want && r.kept.text === "VOICE: HEART" && r.kept.playing.join() === r.kept.want, JSON.stringify({ changed: r.changed, third: r.third, kept: r.kept }));
+  record("timechain show voice: a clip that fails gives its line to the device's own English voice, asked for no second time and the button left, and the next line plays its clip again",
+    r.fallback.spoken.length === 1 && /shah|SHA-256/.test(r.fallback.spoken[0]) && r.fallback.by && r.fallback.saying === "speech" && r.again.spoken === 2 && r.again.asked === 0 && !r.again.who && r.fourth.playing.join() === r.fourth.want && r.fourth.saying === r.fourth.want, JSON.stringify({ fallback: r.fallback, again: r.again, fourth: r.fourth }));
+  record("timechain show voice: muting and STOP silence the voice at once, the show's end lets its two elements go, with reading aloud off no clip is asked for and the voice's button is gone, and only the show's own utterance is ever cancelled",
+    r.muted === 0 && r.stopped.playing === 0 && r.stopped.running && r.stopped.saying === "" && !r.ended.showing && r.ended.strip && r.ended.who && r.ended.elements === 2 && r.ended.released && r.off.asked === 0 && r.off.playing === 0 && r.off.who && r.off.stored === "off" && r.third.cancels === 0 && r.again.cancels === 1 && r.off.cancels === 0, JSON.stringify({ muted: r.muted, stopped: r.stopped, ended: r.ended, off: r.off, cancels: [r.third.cancels, r.again.cancels] }));
+  record("timechain show voice: STOP pressed while a line holds the clock just short of the next caption starts no new line: as the hologram folds the clock passes that caption's time, the caption up stays, and no clip is asked for, played or spoken",
+    r.stopHeld.holding.t < r.stopHeld.holding.next && r.stopHeld.holding.t > r.stopHeld.holding.next - 0.2 && r.stopHeld.holding.playing.join() === r.stopHeld.holding.want && r.stopHeld.running && r.stopHeld.t > r.stopHeld.holding.next && r.stopHeld.asked === 0 && r.stopHeld.played === 0 && r.stopHeld.spoken === 0 && r.stopHeld.playing === 0 && r.stopHeld.saying === "" && r.stopHeld.caption && r.stopHeld.ended && r.stopHeld.after.asked === 0 && r.stopHeld.after.played === 0, JSON.stringify(r.stopHeld));
+  record("timechain show voice: on a page without the clips the first failure takes the voice's button away and asks for no more, the device's own voice reading each line; with no English voice of its own there the lines are shown and not said and nothing holds the clock",
+    r.none.shown && r.none.found === false && r.none.who && !r.none.toggle && r.none.spoken === 1 && r.none.next.asked === 0 && r.none.next.spoken === 2 && r.none.next.saying === "speech" && r.none.mute.spoken === 0 && r.none.mute.t >= r.none.mute.at && r.none.mute.saying === "", JSON.stringify(r.none));
+  record("timechain show voice: a recorded clip of each voice loads from beside the page under its content policy, a few seconds long",
+    r.real.length === 2 && r.real.every((d) => d > 1 && d < 30), JSON.stringify(r.real));
+} };
+// A show from its sign to its end (timechain-genesis-shows.js, timechain-room-genesis.js), by the page's own presses
+// and keys: `__shows` stands the visitor at a plinth, reads what a show must give back (the lights, every plinth's
+// pieces, the strip) and finds a PLAY sign on screen.
+const showsKit = `window.__shows = (() => { const B = window.__ooga, G = BL.timechainGenesis, S = BL.timechainGenesisShows, N = () => B.timechain.built.nodes, L = () => BL.scenes.timechain.renderOpts;
+  const stand = (id, back = 2.5, pitch = -0.38) => { const i = G.PLINTHS.findIndex((p) => p.id === id), s = G.spotOf(i), len = Math.hypot(s.x, s.z); B.pilot.navigate({ position: { x: s.x - s.x / len * back, y: 0, z: s.z - s.z / len * back }, yaw: Math.atan2(-s.x, -s.z), pitch, dist: 0.6 }); B.pilot.enterClose(); B.advance(1.2, 1 / 30); return i; };
+  const middle = () => { B.pilot.navigate({ position: { x: 0, y: 0, z: 3.5 }, yaw: Math.PI, pitch: -0.3, dist: 0.6 }); B.pilot.enterClose(); B.advance(1.2, 1 / 30); };
+  const lights = () => JSON.stringify([Array.from(L().lights.slice(0, L().lightCount * 8)), Array.from(L().sky), Array.from(L().ground), L().ambientFloor, L().directStrength, L().bloomStrength]);
+  const strip = () => document.getElementById("genesis-show").hidden;
+  const state = () => ({ lights: lights(), plinths: B.genesis.plinthState(), strip: strip(), showing: G.showing() ? G.showing().key : "", direct: L().directStrength });
+  const sign = (name) => { const n = N()[name], m = n.world, p = B.renderer.project(m[12], m[13], m[14]); return { shown: n.visible && n.scale.x > 0.9, x: p ? p.x : -1, y: p ? p.y : -1 }; };
+  const tip = () => { const t = document.getElementById("tooltip"); return t && !t.hidden && getComputedStyle(t).display !== "none" && getComputedStyle(t).visibility !== "hidden" && +getComputedStyle(t).opacity > 0 ? document.getElementById("tooltip-text").textContent : ""; };
+  return { B, G, S, N, stand, middle, state, sign, strip, tip, play: (seconds, dt = 0.1) => B.advance(seconds, dt) }; })()`;
+const timechainShows = { name: "timechain shows", why: "rule: a plinth's PLAY sign starts that plinth's show, which plays to its end, and however it ends (its end, Esc, walking away, leaving the room) the lights, the plinths and the strip are as they were", run: async (b) => {
+  await b.evaluate(genesisGo);
+  await b.evaluate(showsKit);
+  // At a plinth: its PLAY sign on the wall behind it. A press on the sign starts that plinth's show.
+  const at = await b.evaluate(`(() => { const K = __shows; K.stand("hashcash"); return { before: K.state(), sign: K.sign("showPlay"), entry: K.G.play.ex && K.G.play.ex.key, mid: K.sign("showPlayPaper").shown || K.sign("showPlaySatoshi").shown, size: [innerWidth, innerHeight] }; })()`);
+  await b.click(at.sign.x, at.sign.y);
+  const started = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const s = K.G.showing(); return { key: s ? s.key : "", state: K.state(), sign: K.sign("showPlay").shown, kicker: document.getElementById("genesis-show-kicker").textContent, caption: document.getElementById("genesis-show-caption").textContent, first: K.S.SHOWS.hashcash.captions[0][1], title: K.S.SHOWS.hashcash.title, parts: s ? s.stats.nodes : 0, words: s ? s.stats.labels : 0 }; })()`);
+  record("timechain shows: standing at a plinth its PLAY sign shows on the wall behind it, and a press on the sign starts that plinth's show: the sign gone, the strip up with the show's name and first caption, the lights down and the plinth's own piece put away",
+    at.before.showing === "" && at.before.strip && at.sign.shown && at.entry === "hashcash" && !at.mid && started.key === "hashcash" && !started.sign && !started.state.strip && started.kicker.startsWith(started.title) && started.caption === started.first && started.parts > 3 && started.words > 0 && started.state.direct < at.before.direct * 0.5 && started.state.plinths !== at.before.plinths && / shutter1$/.test(started.state.plinths) && / shutter0$/.test(at.before.plinths),
+    JSON.stringify({ at: { ...at, before: { ...at.before, lights: 0, plinths: at.before.plinths.slice(-40) } }, started: { ...started, state: { ...started.state, lights: 0, plinths: started.state.plinths.slice(-40) } } }));
+  // While it plays: a press on a plinth opens nothing and no tip follows the pointer; then it plays to its end.
+  const plinth = await b.evaluate(`(() => { const K = __shows, i = K.G.PLINTHS.findIndex((p) => p.id === "hashcash"), n = K.N()["galleryBand" + i] || K.N()["galleryPiece" + i], s = K.G.spotOf(i), p = K.B.renderer.project(s.x, 1.3, s.z); return { x: p.x, y: p.y }; })()`);
+  await b.click(plinth.x, plinth.y);
+  const during = await b.evaluate(`(() => { const K = __shows; K.play(0.3); return { viewer: !!document.querySelector("dialog[open]") || BL.modelViewer.open === true, tip: K.tip(), key: K.G.showing() ? K.G.showing().key : "" }; })()`);
+  const ended = await b.evaluate(`(() => { const K = __shows, length = K.S.SHOWS.hashcash.length; K.play(length - K.G.showing().t - 3.5, 0.5); const late = { key: K.G.showing() ? K.G.showing().key : "", t: K.G.showing() ? K.G.showing().t : -1 }; K.play(6, 0.25); K.B.advance(1, 1 / 30); return { late, length, after: K.state(), sign: K.sign("showPlay").shown }; })()`);
+  record("timechain shows: while a show plays a press on a plinth opens nothing and the pointer raises no tip; the show plays to its own end, and then the lights are exactly as they were, every plinth shows what it showed, the strip is gone and the PLAY sign is back",
+    !during.viewer && during.tip === "" && during.key === "hashcash" && ended.late.key === "hashcash" && ended.late.t > ended.length - 5 && ended.after.showing === "" && ended.after.strip && ended.after.lights === at.before.lights && ended.after.plinths === at.before.plinths && ended.sign,
+    JSON.stringify({ during, late: ended.late, length: ended.length, same: [ended.after.lights === at.before.lights, ended.after.plinths === at.before.plinths], after: { ...ended.after, lights: 0, plinths: ended.after.plinths.slice(-40) }, sign: ended.sign }));
+  // Esc stops it, and stays in the room; walking more than six metres off stops it too.
+  await b.click(at.sign.x, at.sign.y);
+  const again = await b.evaluate(`(() => { const K = __shows; K.play(1.6); return { key: K.G.showing() ? K.G.showing().key : "" }; })()`);
+  await b.key("Escape");
+  const esc = await b.evaluate(`(() => { const K = __shows; K.play(2); K.B.advance(1, 1 / 30); return { state: K.state(), scene: K.B.scene, room: K.B.timechain.room.id, leaving: !!document.querySelector("dialog[open]") }; })()`);
+  await b.click(at.sign.x, at.sign.y);
+  const walk = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const key = K.G.showing() ? K.G.showing().key : ""; K.stand("hashcash", 7.5); const near = K.G.showing() ? K.G.showing().key : ""; K.stand("hashcash", 9.2); K.play(2); const far = K.state(); K.stand("hashcash"); return { key, near, far: far.showing, strip: far.strip, back: K.state() }; })()`);
+  record("timechain shows: Esc stops a show and leaves the visitor in the room; walking more than six metres from where it was started stops it too, five does not; either way the lights and the plinths are given back",
+    again.key === "hashcash" && esc.state.showing === "" && esc.state.strip && esc.scene === "timechain" && esc.room === 8 && !esc.leaving && esc.state.lights === at.before.lights && esc.state.plinths === at.before.plinths && walk.key === "hashcash" && walk.near === "hashcash" && walk.far === "" && walk.strip && walk.back.lights === at.before.lights && walk.back.plinths === at.before.plinths,
+    JSON.stringify({ again, esc: { ...esc, state: { ...esc.state, lights: 0, plinths: 0 } }, walk: { ...walk, back: 0 }, same: [esc.state.lights === at.before.lights, esc.state.plinths === at.before.plinths, walk.back.lights === at.before.lights, walk.back.plinths === at.before.plinths] }));
+  // The middle's two signs, each its own entry's: a press on Satoshi's plays Satoshi's show.
+  const mid = await b.evaluate(`(() => { const K = __shows; K.middle(); return { before: K.state(), ring: K.sign("showPlay").shown, paper: K.sign("showPlayPaper"), satoshi: K.sign("showPlaySatoshi") }; })()`);
+  await b.click(mid.satoshi.x, mid.satoshi.y);
+  const midShow = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const key = K.G.showing() ? K.G.showing().key : ""; return { key, signs: K.sign("showPlayPaper").shown || K.sign("showPlaySatoshi").shown, plinths: K.state().plinths }; })()`);
+  // Leaving mid-show: the room left with a show playing leaves nothing behind, here or on the way back in.
+  await b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now(); B.go("timechain", "0"); while ((B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== 0) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30); B.housekeep(); })()`);
+  const left = await b.evaluate(`({ strip: document.getElementById("genesis-show").hidden, caption: document.getElementById("genesis-show-caption").textContent, room: __ooga.timechain.room.id, gone: !BL.timechainGenesis.showing, row: BL.sound.channels().some((c) => c.id === "genesis") })`);
+  await b.evaluate(genesisGo);
+  await b.evaluate(showsKit);
+  const back = await b.evaluate(`(() => { const K = __shows; K.middle(); const mid = K.state(); K.stand("hashcash"); return { mid, ring: K.state(), sign: K.sign("showPlay").shown }; })()`);
+  record("timechain shows: at the middle the two signs show in place of the ring's, and a press on Satoshi's plays Satoshi's show with no plinth shuttered; the room left mid-show takes the strip and the voice's row with it, and the room entered again has its lights and every plinth as a first visit has them",
+    !mid.ring && mid.paper.shown && mid.satoshi.shown && midShow.key === "satoshi" && !midShow.signs && / shutter0$/.test(midShow.plinths) && left.strip && left.caption === "" && left.room === 0 && left.gone && !left.row && back.mid.showing === "" && back.mid.lights === mid.before.lights && back.mid.plinths === mid.before.plinths && back.ring.lights === at.before.lights && back.ring.plinths === at.before.plinths && back.ring.strip && back.sign,
+    JSON.stringify({ mid: { ...mid, before: 0 }, midShow: { ...midShow, plinths: midShow.plinths.slice(-30) }, left, same: [back.mid.lights === mid.before.lights, back.mid.plinths === mid.before.plinths, back.ring.lights === at.before.lights, back.ring.plinths === at.before.plinths], sign: back.sign }));
+  // A phone held upright (375 by 812): the strip, its caption and its buttons all on the screen, each a fingertip's size.
+  await b.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
+  try {
+    const phone = await b.evaluate(`(async () => { const K = __shows, V = K.S.VOICE, kept = localStorage.getItem(V.key), RealAudio = window.Audio, found = V.found;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      window.Audio = class extends EventTarget { getAttribute() { return null; } setAttribute() {} removeAttribute() {} load() {} play() { return Promise.resolve(); } pause() {} };
+      localStorage.setItem(V.key, "off"); K.stand("hashcash"); K.G.watch("hashcash", K.G.PLINTHS.findIndex((p) => p.id === "hashcash")); 
+      const C = K.S.SHOWS.hashcash.captions, longest = C.reduce((a, c) => (c[1].length > a[1].length ? c : a)); K.play(longest[0] + 0.5 - K.G.showing().t);
+      const box = (id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, hidden: e.hidden || getComputedStyle(e).display === "none", clipped: e.scrollWidth > e.clientWidth + 1 || e.scrollHeight > e.clientHeight + 1 }; };
+      const read = () => ({ strip: box("genesis-show"), caption: box("genesis-show-caption"), stop: box("genesis-show-close"), voice: box("genesis-show-voice"), who: box("genesis-show-who") });
+      const off = read(); document.getElementById("genesis-show-voice").click(); const on = read();
+      const out = { size: [innerWidth, innerHeight], off, on, text: document.getElementById("genesis-show-caption").textContent === longest[1], kicker: document.getElementById("genesis-show-kicker").textContent, foot: K.G.showing().stats.foot };
+      K.G.showing().end(); window.Audio = RealAudio; V.found = found; if (kept === null) localStorage.removeItem(V.key); else localStorage.setItem(V.key, kept);
+      return out; })()`);
+    const inside = (r) => !r.hidden && r.l >= 0 && r.r <= 375.5 && r.t >= 0 && r.b <= 812.5, finger = (r) => inside(r) && r.w >= 44 && r.h >= 44, apart = (a, c) => a.r <= c.l + 0.5 || c.r <= a.l + 0.5 || a.b <= c.t + 0.5 || c.b <= a.t + 0.5;
+    record("timechain shows: on a phone held upright the show's strip, its longest caption whole and its buttons are all on the screen, STOP and READ ALOUD a fingertip's size and apart, and with reading aloud on the voice's button joins them on the screen, none over another",
+      phone.size.join() === "375,812" && phone.text && /sideways/.test(phone.kicker) && inside(phone.off.strip) && inside(phone.off.caption) && !phone.off.caption.clipped && finger(phone.off.stop) && finger(phone.off.voice) && phone.off.who.hidden && apart(phone.off.stop, phone.off.voice) && apart(phone.off.caption, phone.off.stop)
+        && inside(phone.on.strip) && inside(phone.on.caption) && !phone.on.caption.clipped && finger(phone.on.stop) && finger(phone.on.voice) && finger(phone.on.who) && apart(phone.on.stop, phone.on.voice) && apart(phone.on.who, phone.on.voice) && apart(phone.on.who, phone.on.stop) && apart(phone.on.caption, phone.on.who),
+      JSON.stringify(phone));
+  } finally { await b.send("Emulation.clearDeviceMetricsOverride"); await b.evaluate(`delete window.__shows`); }
+} };
+// Every entry's show at its own plinth (timechain-room-genesis.js `plinthIndex`, `watch`): a shared plinth's entries
+// need not come one after another in the table (THE FAQ joins the cypherpunks' plinth after CyberCash's is made), so
+// each entry is tried both ways a visitor starts it, by the viewer's ▶ WATCH button and by a press on the PLAY sign
+// behind its plinth with the visitor at its card, and the hologram and the shutter are found by where they stand.
+const timechainShowPlaces = { name: "timechain show places", why: "regression: THE FAQ's show played behind CyberCash's plinth and shuttered CyberCash's plaques, its index taken from the plinth made last", run: async (b) => {
+  await b.evaluate(genesisGo);
+  await b.evaluate(showsKit);
+  await b.evaluate(`(() => { const K = __shows, G = K.G, DEG = Math.PI / 180;
+    // The plinth an entry is on, by the ring's own lists; and the plinth nearest a point, by its bearing from the middle.
+    K.ring = G.EXHIBITS.filter((ex) => G.PLINTHS.some((p) => p.entries.includes(ex))).map((ex) => ({ ex, own: G.PLINTHS.findIndex((p) => p.entries.includes(ex)) }));
+    K.nearest = (x, z) => { let best = -1, least = Infinity; for (let i = 0; i < G.PLINTHS.length; i++) { const s = G.spotOf(i), d = Math.abs(Math.atan2(Math.sin(Math.atan2(x, -z) - s.az * DEG), Math.cos(Math.atan2(x, -z) - s.az * DEG))); if (d < least) { least = d; best = i; } } return best; };
+    // Where a show stands: its hologram, the shutter, and whether its own plinth's pieces are put away.
+    K.place = (own) => { const s = G.showing(), sh = K.N().showShutter; return { key: s ? s.key : "", holo: s ? K.nearest(s.stats.aim.x, s.stats.aim.z) : -1, shutter: sh.visible ? K.nearest(sh.position.x, sh.position.z) : -1, hidden: K.B.genesis.plinthState().split(" ")[own][4] === "1" }; };
+    // The visitor at an entry's own card: on a shared plinth the cards stand side by side, a pitch apart.
+    K.card = (n) => { const { ex, own } = K.ring[n], p = G.PLINTHS[own], count = p.entries.length, pitch = count > 1 ? (G.widthOf(p) - 1.2 * G.BIG) / (count - 1) : 0, s = G.spotOf(own), a = s.az * DEG + (p.entries.indexOf(ex) - (count - 1) / 2) * pitch / G.RING, r = G.RING - 2.5, x = r * Math.sin(a), z = -r * Math.cos(a);
+      K.B.pilot.navigate({ position: { x, y: 0, z }, yaw: Math.atan2(x - s.x, z - s.z), pitch: -0.38, dist: 0.6 }); K.B.pilot.enterClose(); K.B.advance(1.2, 1 / 30);
+      return { at: G.play.at, entry: G.play.ex ? G.play.ex.key : "", sign: K.sign("showPlay") }; };
+  })()`);
+  // The viewer's ▶ WATCH button, every entry in one pass.
+  const watched = await b.evaluate(`(() => { const K = __shows, G = K.G, out = [];
+    for (const { ex, own } of K.ring) {
+      G.look(ex.index);
+      const button = [...document.querySelectorAll(".model-button")].find((el) => el.textContent === "▶ WATCH");
+      if (button) button.click();
+      K.play(0.2);
+      out.push({ key: ex.key, own, button: !!button, ...K.place(own), was: G.showing() ? G.showing().key : "" });
+      if (G.showing()) G.showing().end();
+      BL.modelViewer.close();
+    }
+    return { count: G.EXHIBITS.length, plinths: G.PLINTHS.length, shared: G.PLINTHS.filter((p) => p.entries.length > 1).map((p) => p.entries.map((ex) => ex.key).join("+")), index: K.ring.filter(({ ex, own }) => ex.plinthIndex !== own).map(({ ex }) => ex.key), out }; })()`);
+  const astray = (list) => list.filter((q) => q.was !== q.key || q.holo !== q.own || q.shutter !== q.own || !q.hidden);
+  record("timechain show places: every entry on the ring knows its own plinth, a shared plinth's entries too, and its ▶ WATCH button in the viewer plays its show at that plinth: the hologram behind it, its plaques the ones shuttered and its piece put away",
+    watched.out.length >= 30 && watched.out.length === watched.count - 2 && watched.shared.length >= 3 && watched.shared.some((keys) => /cyphernomicon/.test(keys)) && !watched.index.length && watched.out.every((q) => q.button) && !astray(watched.out).length,
+    JSON.stringify({ entries: watched.out.length, plinths: watched.plinths, shared: watched.shared, index: watched.index, astray: astray(watched.out).slice(0, 6) }));
+  // The PLAY sign, pressed on the page with the visitor at each entry's card in turn.
+  const pressed = [];
+  for (let n = 0; n < watched.out.length; n++) {
+    const at = await b.evaluate(`__shows.card(${n})`);
+    if (at.sign.shown) await b.click(at.sign.x, at.sign.y);
+    pressed.push({ ...at, ...(await b.evaluate(`(() => { const K = __shows, G = K.G, q = K.ring[${n}]; K.play(0.2); const out = { key: q.ex.key, own: q.own, ...K.place(q.own), was: G.showing() ? G.showing().key : "" }; if (G.showing()) G.showing().end(); K.play(0.2); return out; })()`)) });
+  }
+  const missed = pressed.filter((q) => !q.sign.shown || q.at !== q.own || q.entry !== q.key);
+  record("timechain show places: with the visitor at an entry's card the PLAY sign stands behind that entry's own plinth and is that entry's, and a press on it plays its show there: the hologram behind that plinth, its plaques the ones shuttered and its piece put away",
+    pressed.length === watched.out.length && !missed.length && !astray(pressed).length,
+    JSON.stringify({ entries: pressed.length, missed: missed.slice(0, 6).map((q) => ({ key: q.key, own: q.own, at: q.at, entry: q.entry, shown: q.sign.shown })), astray: astray(pressed).slice(0, 6).map((q) => ({ key: q.key, own: q.own, was: q.was, holo: q.holo, shutter: q.shutter, hidden: q.hidden })) }));
+  await b.evaluate(`delete window.__shows`);
+} };
 // Into the Genesis Museum, waiting across frames: its own code may still be on its way at a first arrival.
 const genesisGo = `(async () => { const B = window.__ooga, t0 = performance.now(); B.go("timechain", "8"); while ((B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== 8) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30); B.housekeep(); })()`;
 // The ceiling's block on the replay (the suite's pages run without feeds): the ₿ fills first and no bead shows until it
@@ -34422,13 +34720,27 @@ const timechainCanvas = { name: "timechain canvas2d", why: "rule: a room boots a
     return { kind: B.renderer.kind, room: B.timechain.room.id, sheen: !!N.glassSheen, shown, dome: !!N.discDome && N.discDome.visible, beads: beads.length, offCap: beads.filter((y) => Math.abs(y - capY - 0.08) > 1e-4).length }; })()`);
   record("timechain canvas2d: the Genesis Museum builds its glass floor's sheen and shows no reflector of it on Canvas 2D, and its ceiling keeps the flat cap with the beads on its plane",
     g.kind === "canvas2d" && g.room === 8 && g.sheen && g.shown.length === 0 && !g.dome && g.beads > 0 && g.offCap === 0, JSON.stringify(g));
+  // A show on Canvas 2D: its parts and words without the hologram's glass and light, played to its end.
+  const show = await b.evaluate(`(() => { const B = window.__ooga, G = BL.timechainGenesis, L = BL.scenes.timechain.renderOpts, i = G.PLINTHS.findIndex((p) => p.id === "merkle"), s = G.spotOf(i), len = Math.hypot(s.x, s.z);
+    const look = () => JSON.stringify([Array.from(L.lights.slice(0, L.lightCount * 8)), Array.from(L.sky), Array.from(L.ground), L.ambientFloor, L.directStrength, L.bloomStrength]);
+    B.pilot.navigate({ position: { x: s.x - s.x / len * 2.5, y: 0, z: s.z - s.z / len * 2.5 }, yaw: Math.atan2(-s.x, -s.z), pitch: -0.38, dist: 0.6 }); B.pilot.enterClose(); B.advance(1.5, 1 / 30);
+    const before = look(), plinths = B.genesis.plinthState(); G.watch("merkle", i); B.advance(30, 1);
+    const mid = { key: G.showing() ? G.showing().key : "", parts: G.showing() ? G.showing().stats.nodes : 0, words: G.showing() ? G.showing().stats.labels : 0, dimmed: look() !== before, strip: !document.getElementById("genesis-show").hidden };
+    B.advance(BL.timechainGenesisShows.SHOWS.merkle.length - 30 + 3, 1); B.advance(1, 1 / 30);
+    return { mid, showing: !!G.showing(), strip: document.getElementById("genesis-show").hidden, lights: look() === before, plinths: B.genesis.plinthState() === plinths }; })()`);
+  record("timechain canvas2d: a Genesis Museum show plays to its end on Canvas 2D, its parts and words drawn and the lights down, and gives the lights, the plinths and the strip back",
+    show.mid.key === "merkle" && show.mid.parts > 20 && show.mid.words > 5 && show.mid.dimmed && show.mid.strip && !show.showing && show.strip && show.lights && show.plinths, JSON.stringify(show));
 } };
 scene("timechain", { url: roomPage(0), steps: [timechainRoom, timechainRooms, timechainWallJump, timechainTrip] });
 // The Genesis Museum's own checks in a session of their own, run by itself: the rooms' session keeps its time, and
 // the mark is read on the room's wall clock.
-scene("timechain", { label: "genesis", exclusive: true, url: roomPage(0), steps: [timechainDisc, timechainMarkLink, timechainHologram, timechainGlass, timechainMined, timechainFirst] });
+scene("timechain", { label: "genesis", exclusive: true, url: roomPage(0), steps: [timechainDisc, timechainMarkLink, timechainHologram, timechainGlass, timechainMined, timechainFirst, timechainShowVoice] });
 // The door's own checks in a session of their own, so neither session nears its two minutes.
 scene("timechain", { label: "genesis door", exclusive: true, url: roomPage(0), steps: [timechainPass, timechainPortal] });
+// The shows' own session: one plays to its end, and three more are stopped.
+scene("timechain", { label: "genesis shows", exclusive: true, url: roomPage(0), steps: [timechainShows] });
+// Every entry's show at its own plinth, in a session of its own for the same reason.
+scene("timechain", { label: "genesis show places", exclusive: true, url: roomPage(0), steps: [timechainShowPlaces] });
 scene("timechain", { label: "canvas2d", url: roomPage(1, "canvas2d=1"), steps: [timechainCanvas] });
 const timechainLectureScreens = {
   name: "timechain lecture screens", why: "regression: projected answers, screen focus, gestures, scrub holds, background sync and live popups follow the same lecture clock", run: async b => {
@@ -57991,7 +58303,7 @@ const unitChecks = async () => {
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
   await unitPart("hopper", BL);
-  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
+  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await genesisVoiceChecks(); await genesisShowChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
 
   // Scene state built directly instead of booted; seed 1 matches scene-hub.js.
   // Sealed cave guides need the hub's seal nodes, so probes reading them stay in the browser tier.

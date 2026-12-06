@@ -484,61 +484,61 @@
     { key: "tcpip", year: 1974, when: "MAY 1974", title: "PACKETS", name: "TCP: packet network intercommunication", link: "context",
       line: "Cerf and Kahn's protocol let different networks pass packets to one another: the Internet's design.",
       gave: "A network any computer can join and talk over", missing: "Nothing you could own or pay with",
-      about: "Vinton Cerf and Robert Kahn's paper, \"A Protocol for Packet Network Intercommunication\", appeared in the IEEE Transactions on Communications in May 1974. It described a Transmission Control Program that let packets cross from one network to another through gateways, with the end hosts, not the network, responsible for getting every byte through. Split into TCP and IP in 1978 and switched on across the ARPANET on 1 January 1983, it is the network Bitcoin's nodes still gossip over, on port 8333.",
+      about: "Vinton Cerf and Robert Kahn's paper, \"A Protocol for Packet Network Intercommunication\", appeared in the IEEE Transactions on Communications in May 1974. It described a Transmission Control Program that let packets cross from one network to another through gateways, with the end hosts, not the network, responsible for getting every byte through. Split into TCP and IP in 1978 and switched on across the ARPANET on 1 January 1983, it is the open network Bitcoin's nodes still gossip over, on port 8333: anyone may join it, and no central server stands in it.",
       specs: [["Authors", "Vinton G. Cerf, Robert E. Kahn"], ["Published", "IEEE Trans. Communications, May 1974"], ["Became", "TCP and IP (1978); ARPANET cut over 1 Jan 1983"], ["In Bitcoin", "peer connections over TCP, port 8333"], ["Connection", "context: the network it runs on"]],
       note: "One message at the sender splits into four coloured packets. Each takes its own route through a mesh of chrome nodes, and they stack up again in order at the receiver. An original design.", sources: [SRC.tcp] },
     { key: "dh", year: 1976, when: "NOV 1976", title: "PUBLIC KEYS", name: "Diffie–Hellman key exchange", link: "context",
       line: "Two strangers agree a secret over an open line. Cryptography stops needing a courier.",
       gave: "Keys you can publish, and secrets without a meeting", missing: "A way to sign, and anything worth owning",
-      about: "Whitfield Diffie and Martin Hellman's \"New Directions in Cryptography\" (IEEE Transactions on Information Theory, November 1976) proposed public-key cryptography: a key you can publish paired with one you keep, and a way for two parties who have never met to settle on a shared secret while anyone listens. Ralph Merkle had reached the same idea independently. Bitcoin does not use the exchange itself, but every address and every signature rests on the public-key idea it opened.",
-      specs: [["Authors", "Whitfield Diffie, Martin E. Hellman"], ["Published", "IEEE Trans. Information Theory, Nov 1976"], ["Idea", "a public key and a private key; a shared secret over an open channel"], ["In Bitcoin", "ownership is a key pair"], ["Connection", "context"]],
-      note: "Two chrome pods each keep a private crystal under dark glass, steeped in liquid of its own colour, and send a public orb across the open arch. Each then raises the same violet key at its masthead, a key nobody watching the arch can make.", sources: [SRC.dh] },
+      about: "Whitfield Diffie and Martin Hellman's \"New Directions in Cryptography\" (IEEE Transactions on Information Theory, November 1976) proposed public-key cryptography: a key you can publish paired with one you keep, and a way for two parties who have never met to settle on a shared secret while anyone listens. Ralph Merkle had reached the same idea independently. Every Bitcoin address and signature rests on the public-key idea it opened, and since 2024 (BIP324, on by default from Bitcoin Core 27.0) nodes use the exchange itself, as ECDH on the curve secp256k1, to encrypt the links between them.",
+      specs: [["Authors", "Whitfield Diffie, Martin E. Hellman"], ["Published", "IEEE Trans. Information Theory, Nov 1976"], ["Idea", "a public key and a private key; a shared secret over an open channel"], ["In Bitcoin", "ownership is a key pair; nodes encrypt peer links with ECDH (BIP324, 2024)"], ["Connection", "context"]],
+      note: "Two chrome pods each keep a private crystal under dark glass, steeped in liquid of its own colour, and send a public orb across the open arch. Each then raises the same violet key at its masthead, a key nobody watching the arch can make.", sources: [SRC.dh, { href: "https://github.com/bitcoin/bips/blob/master/bip-0324.mediawiki", label: "BIP324 · version 2 P2P encrypted transport" }, { href: "https://bitcoincore.org/en/releases/27.0/", label: "Bitcoin Core 27.0 (April 2024): v2 transport on by default" }] },
     { key: "rsa", year: 1977.5, when: "1977-78", title: "SIGNATURES", name: "RSA: public-key cryptosystems and digital signatures", link: "context",
       line: "A lock anyone can shut and only one key opens, and the first practical digital signature.",
       gave: "Proof that the owner, and nobody else, agreed", missing: "Something to sign that is money",
       about: "Ron Rivest, Adi Shamir and Leonard Adleman found the first practical public-key cryptosystem at MIT in 1977; their memo, MIT/LCS/TM-82, is dated April 1977, Martin Gardner's Scientific American column carried it that August, and \"A Method for Obtaining Digital Signatures and Public-Key Cryptosystems\" appeared in Communications of the ACM in February 1978. It made digital signatures real: a message signed with a private key that anyone can check with the public one. Every Bitcoin spend is such a signature, though on an elliptic curve rather than RSA's large primes.",
-      specs: [["Authors", "Ronald Rivest, Adi Shamir, Leonard Adleman"], ["Memo", "MIT/LCS/TM-82, April 1977"], ["Published", "Communications of the ACM, Feb 1978"], ["Gave", "digital signatures anyone can verify"], ["In Bitcoin", "every spend is a signature (ECDSA, not RSA)"], ["Connection", "context"]],
+      specs: [["Authors", "Ronald Rivest, Adi Shamir, Leonard Adleman"], ["Memo", "MIT/LCS/TM-82, April 1977"], ["Published", "Communications of the ACM, Feb 1978"], ["Gave", "digital signatures anyone can verify"], ["In Bitcoin", "every spend is a signature (ECDSA or Schnorr, not RSA)"], ["Connection", "context"]],
       note: "A chrome lock stands on two secret prime crystals. One floating key fits it, and the same key's bow presses a seal of light onto a sheet: the signature.", sources: [SRC.rsa] },
     { key: "merkle", year: 1980, when: "APR 1980", title: "MERKLE TREES", name: "Merkle's tree authentication", link: "cite", ref: 7,
       line: "Hash the leaves in pairs up to one root, and one short value vouches for them all.",
       gave: "One hash that stands for a whole block of transactions", missing: "Who orders the leaves in time",
-      about: "Ralph Merkle's \"Protocols for Public Key Cryptosystems\", given at the IEEE Symposium on Security and Privacy in April 1980, described tree authentication: hash the items in pairs, hash the pairs, and so on up to one root, so a short path of hashes proves any one item belongs. The whitepaper cites it as reference 7. Every Bitcoin block header carries the Merkle root of its transactions, and a light wallet checks a payment with a Merkle branch alone.",
+      about: "Ralph Merkle's \"Protocols for Public Key Cryptosystems\", given at the IEEE Symposium on Security and Privacy in April 1980, described tree authentication: hash the items in pairs, hash the pairs, and so on up to one root, so a short path of hashes proves any one item belongs. The whitepaper cites it as reference 7. Every Bitcoin block header carries the Merkle root of its transactions, so the block's proof of work seals every transaction in it, and a light wallet checks a payment with the block headers and a Merkle branch.",
       specs: [["Author", "Ralph C. Merkle"], ["Published", "IEEE Symposium on Security and Privacy, Apr 1980"], ["Patent", "US 4,309,569, filed 1979, granted Jan 1982"], ["Whitepaper", "reference [7]; §7 Reclaiming Disk Space, §8 SPV"], ["In Bitcoin", "the Merkle root in every block header"]],
       note: "The sculpture is a true binary hash tree of eight leaves: glass leaves joined in pairs by rising branches to four, two and one root crystal, the light warming from the cool leaves to the orange root. Not to be confused with Merkle's puzzles (1974), his key-exchange idea.", sources: [SRC.merkle] },
     { key: "byzantine", year: 1982.5, when: "JUL 1982", title: "BYZANTINE GENERALS", name: "Lamport, Shostak & Pease: the Byzantine Generals Problem", link: "named",
       line: "Generals round a city must agree on one plan by messenger, though some of them lie.",
       gave: "The exact problem proof of work solves: agreement with traitors", missing: "A solution that needs no roll of known members",
       about: "Leslie Lamport, Robert Shostak and Marshall Pease published \"The Byzantine Generals Problem\" in ACM Transactions on Programming Languages and Systems in July 1982: how can generals camped round a city agree on a plan by messenger when some generals, or messengers, are traitors? On 13 November 2008 Satoshi wrote to the cryptography list that the proof-of-work chain is a solution to the Byzantine Generals' Problem, and told the story as generals brute-forcing a password together.",
-      specs: [["Authors", "Leslie Lamport, Robert Shostak, Marshall Pease"], ["Published", "ACM TOPLAS 4(3), July 1982"], ["Problem", "agreement among parties when some are faulty or lying"], ["Satoshi", "cryptography list, 13 Nov 2008"], ["In Bitcoin", "the longest proof-of-work chain is the agreement"]],
+      specs: [["Authors", "Leslie Lamport, Robert Shostak, Marshall Pease"], ["Published", "ACM TOPLAS 4(3), July 1982"], ["Problem", "agreement among parties when some are faulty or lying"], ["Satoshi", "cryptography list, 13 Nov 2008"], ["In Bitcoin", "the proof-of-work chain with the most work is the agreement"]],
       note: "Seven chrome generals ring a floating citadel and pass messengers round the ring. The five loyal ones (blue) agree and each aims one orange beam at the city. The two traitors (red) send lies.", sources: [SRC.lamport, SRC.byzantine] },
     { key: "chaum", year: 1982.6, when: "AUG 1982", title: "BLIND SIGNATURES", name: "Chaum: blind signatures for untraceable payments", link: "context",
       line: "A bank signs a note through a carbon-lined envelope and never sees the number inside.",
       gave: "Digital cash that keeps the payer private", missing: "The bank: a mint that can be shut",
-      about: "David Chaum presented \"Blind Signatures for Untraceable Payments\" at CRYPTO '82 in Santa Barbara in August 1982; the proceedings came out in 1983. His picture is a carbon-lined envelope: the bank signs the outside, the signature goes through onto the note inside, and the bank never sees which note it signed. It is the root of private digital cash. Every such scheme still needed the bank, which is what Bitcoin set out to remove.",
+      about: "David Chaum presented \"Blind Signatures for Untraceable Payments\" at CRYPTO '82 in Santa Barbara in August 1982; the proceedings came out in 1983. His picture is a carbon-lined envelope: the bank signs the outside, the signature goes through onto the note inside, and the bank never sees which note it signed. It is the root of private digital cash. Every such scheme still needed the bank, to sign the notes and to keep the list of numbers already spent, and the bank is what Bitcoin set out to remove. It did not keep the blinding: its payments are public, under keys that carry no names.",
       specs: [["Author", "David Chaum"], ["Presented", "CRYPTO '82, Aug 1982; proceedings 1983"], ["Idea", "a signature on a message the signer cannot read"], ["Led to", "ecash and DigiCash (about 1990)"], ["Connection", "context"]],
       note: "The bank's floating chrome press signs a coin through a sealed cover of dark glass it cannot see into. Beside it the cover lies open, and the coin still wears the same ring of signature light.", sources: [SRC.chaum] },
     { key: "ecc", year: 1985, when: "1985", title: "ELLIPTIC CURVES", name: "Elliptic-curve cryptography", link: "context",
       line: "Koblitz and Miller, separately, put public keys on a curve: same strength, far shorter keys.",
       gave: "The small, fast keys Bitcoin signs with", missing: "A use that was money",
-      about: "In 1985 Neal Koblitz and Victor Miller each, independently, proposed building public-key systems on the points of an elliptic curve, where adding points is easy and undoing it is hard. Keys a quarter the size of RSA's give the same strength. Bitcoin signs with ECDSA on the curve secp256k1, y² = x³ + 7 over a 256-bit prime field: a private key is a number, the public key that number of additions of the curve's base point.",
+      about: "In 1985 Neal Koblitz and Victor Miller each, independently, proposed building public-key systems on the points of an elliptic curve, where adding points is easy and undoing it is hard. A 256-bit curve key is as strong as a 3,072-bit RSA key, and small keys keep every transaction short. Bitcoin signs with ECDSA, and with Schnorr signatures since Taproot in 2021, on the curve secp256k1, y² = x³ + 7 over a 256-bit prime field: a private key is a number, the public key that number of additions of the curve's base point.",
       specs: [["Authors", "Neal Koblitz; Victor S. Miller (independently)"], ["Published", "Miller, CRYPTO '85; Koblitz, Math. Comp. 1987"], ["Bitcoin's curve", "secp256k1: y² = x³ + 7 over F_p, p = 2²⁵⁶ − 2³² − 977"], ["In Bitcoin", "ECDSA signatures, Schnorr since Taproot (2021)"], ["Connection", "context"]],
-      note: "The sculpture is the curve y² = x³ + 7 over the real numbers, for its shape, as a chrome rail with the group law drawn: a beam through P and Q strikes the curve at a third point and drops straight through to P + Q. The real curve lives over a prime field and looks like noise.", sources: [SRC.miller, SRC.koblitz, SRC.secp] },
+      note: "The sculpture is the curve y² = x³ + 7 over the real numbers, for its shape, as a chrome rail with the group law drawn: a beam through P and Q strikes the curve at a third point and drops straight through to P + Q. The real curve lives over a prime field and looks like noise.", sources: [SRC.miller, SRC.koblitz, SRC.secp, { href: "https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final", label: "NIST SP 800-57 Part 1, table 2 · comparable key strengths" }] },
     { key: "may88", year: 1988, when: "1988", title: "CRYPTO ANARCHY", name: "May: The Crypto Anarchist Manifesto", link: "context",
       line: "Tim May's leaflet: cryptography will let people trade and speak beyond any state's reach.",
       gave: "The idea that code, not law, could protect value", missing: "Any working money to trade in",
-      about: "Timothy C. May wrote \"The Crypto Anarchist Manifesto\" in 1988 (his own FAQ dates it to August 1988) and photocopied it for the Crypto '88 crowd; it opened the cypherpunks mailing list in 1992. Deliberately echoing an older manifesto, it argued that public-key cryptography and anonymous networks would let people deal with one another without governments able to watch or stop them. It is the political soil the later money ideas grew in.",
-      specs: [["Author", "Timothy C. May"], ["Written", "1988 (dated August 1988); handed out at Crypto '88"], ["Posted", "cypherpunks list, 1992"], ["Connection", "context: the culture"]],
+      about: "Timothy C. May wrote \"The Crypto Anarchist Manifesto\" in 1988 (his own FAQ dates it to August 1988) and handed it round at the Crypto '88 conference; he read it at the first cypherpunks meeting in September 1992, and posted it to the list that November. Deliberately echoing an older manifesto, it argued that public-key cryptography and anonymous networks would let people deal with one another without governments able to watch or stop them. It is the political soil the later money ideas grew in.",
+      specs: [["Author", "Timothy C. May"], ["Written", "1988 (dated August 1988); handed out at Crypto '88"], ["Read", "first cypherpunks meeting, Sept 1992"], ["Posted", "cypherpunks list, 22 Nov 1992"], ["Connection", "context: the culture"]],
       note: "One short text copied from hand to hand: the copies spiral up from a chrome beacon and out over the red fence of the state's reach.", sources: [SRC.may88] },
     { key: "digicash", year: 1989.7, when: "1989", title: "DIGICASH", name: "DigiCash and ecash", link: "context",
       line: "Chaum's company put blind signatures to work: ecash on a PC, trials from 1994, bankrupt in 1998.",
       gave: "Proof that private digital cash could run", missing: "It ran on one company's server",
-      about: "David Chaum founded DigiCash in Amsterdam to sell ecash, the blind-signature money of his papers; most accounts date the company to 1989, Wired's 1994 profile to 1990. Its CyberBucks trial ran from 1994 and Mark Twain Bank in St. Louis issued real-dollar ecash from 1995. Few merchants joined, the company went bankrupt in November 1998, and the lesson stuck: cash that depends on one issuer dies with it.",
+      about: "David Chaum founded DigiCash in Amsterdam to sell ecash, the blind-signature money of his papers; most accounts date the company to 1989, Wired's 1994 profile to 1990. Its CyberBucks trial ran from 1994 and Mark Twain Bank in St. Louis issued real-dollar ecash from 1995. Few merchants joined, the company went bankrupt in November 1998, and the lesson stuck: cash that depends on one issuer dies with it. In Bitcoin no company issues or clears the coins; every node keeps the record of what has been spent.",
       specs: [["Founder", "David Chaum"], ["Founded", "1989 or 1990 (sources differ); Amsterdam"], ["Product", "ecash: blind-signed coins on a PC"], ["Trials", "CyberBucks 1994; Mark Twain Bank, from 23 Oct 1995"], ["Ended", "bankrupt, Nov 1998"], ["Connection", "context"]],
       note: "Coins leave the bank's vault inside dark envelopes (blinded), rest in the wallet in the middle and are spent bare at the shop. The bank's red tracing beam breaks off without finding them. No logos: an original design.", sources: [SRC.digicash] },
     { key: "timestamp", year: 1990.6, when: "AUG 1990", title: "TIME-STAMPING", name: "Haber & Stornetta: how to time-stamp a digital document", link: "cite", ref: 3,
       line: "Each stamp holds the hash of the one before; the newest is printed in the newspaper for all.",
       gave: "The linked hash chain, with its root published where nobody can change it", missing: "Still one stamping service to trust",
-      about: "Stuart Haber and W. Scott Stornetta presented \"How to Time-Stamp a Digital Document\" at CRYPTO '90 in August 1990; it appeared in the Journal of Cryptology in 1991. Each certificate carries the hash of the one before it, so no record can be altered or backdated without breaking every later link; with Dave Bayer in 1993 they batched records into Merkle trees. Their company, Surety, printed the chain's latest hash in the New York Times' classified ads every week from 1995. The whitepaper cites them three times, as references 3, 4 and 5.",
+      about: "Stuart Haber and W. Scott Stornetta presented \"How to Time-Stamp a Digital Document\" at CRYPTO '90 in August 1990; it appeared in the Journal of Cryptology in 1991. Each certificate carries the hash of the one before it, so a record altered or backdated no longer matches the hash the next one holds, and hiding that means remaking every later certificate; with Dave Bayer in 1993 they batched records under one Merkle root, as every Bitcoin block does. Their company, Surety, printed the chain's latest hash in the New York Times' classified ads every week from 1995. The whitepaper's \"timestamp server\" (its section 3) is this idea, and it cites them three times, as references 3, 4 and 5.",
       specs: [["Authors", "Stuart Haber, W. Scott Stornetta"], ["Presented", "CRYPTO '90, Aug 1990; J. Cryptology 3(2), 1991"], ["Also cited", "Bayer, Haber & Stornetta 1993 [4]; Haber & Stornetta 1997 [5]"], ["Published root", "Surety's weekly hash in the New York Times, from 1995"], ["In Bitcoin", "every block header holds the previous block's hash"]],
       note: "Four certificates climb a chrome rail of time. Each one's own seal, the bright crystal on its right, is copied into the next one's left side and chained to it, so none can be slipped in earlier.", sources: [{ href: "https://doi.org/10.1007/BF00196791", label: "Haber & Stornetta · How to Time-Stamp a Digital Document (1991)" }, { href: "https://en.wikipedia.org/wiki/Stuart_Haber", label: "Surety and the New York Times hashes" }] },
     { key: "pgp", year: 1991.4, when: "JUN 1991", title: "PGP", name: "Pretty Good Privacy", link: "context",
@@ -550,43 +550,43 @@
     { key: "cypherpunks", year: 1992.7, when: "SEP 1992", title: "CYPHERPUNKS", name: "The cypherpunks mailing list", link: "context", plinth: "cypherpunks",
       line: "Hughes, May and Gilmore start the list where Hashcash and b-money were first posted.",
       gave: "The room where the pieces were argued out", missing: "The design that joined them",
-      about: "Eric Hughes, Timothy C. May and John Gilmore held the first meeting in September 1992 in the Bay Area; Jude Milhon named them cypherpunks. The mailing list that followed is where anonymous remailers, digital cash schemes, Hashcash (1997) and b-money (1998) were announced and picked apart. Satoshi later said of b-money that it had appeared \"on Cypherpunks\".",
+      about: "Eric Hughes, Timothy C. May and John Gilmore held the first meeting in September 1992 in the Bay Area; Jude Milhon named them cypherpunks. The mailing list that followed is where anonymous remailers, digital cash schemes, Hashcash (1997) and b-money (1998) were announced and picked apart. Satoshi later said of b-money that it had appeared \"on Cypherpunks\", though the whitepaper itself went to the Cryptography list. Hal Finney, on the cypherpunks list from its early days, ran Bitcoin from the start and received the first payment, in block 170, on 12 January 2009.",
       specs: [["Founders", "Eric Hughes, Timothy C. May, John Gilmore"], ["Started", "September 1992, San Francisco Bay Area"], ["Posted there", "Hashcash (1997), b-money (1998)"], ["Connection", "context"]],
       note: "Six chrome voices speak inward to one list, a twisting stack of posts and replies. Out of the top of the argument rises a coin of digital money.", sources: [SRC.hughes, SRC.satoshi2010] },
     { key: "hughes93", year: 1993.2, when: "9 MAR 1993", title: "THE MANIFESTO", name: "Hughes: A Cypherpunk's Manifesto", link: "context", plinth: "cypherpunks", part: "manifesto",
       line: "\"Cypherpunks write code.\" Privacy is built, not asked for.",
       gave: "The rule that the tools must exist, in the open", missing: "A money the tools could carry",
-      about: "Eric Hughes's \"A Cypherpunk's Manifesto\", dated 9 March 1993, set the list's rule: privacy in an open society needs anonymous transaction systems, and the people who want them have to write the software themselves and give it away. \"Cypherpunks write code.\" Fifteen years later the Bitcoin software was released the same way, free and open, with its author's name on nothing but the paper.",
+      about: "Eric Hughes's \"A Cypherpunk's Manifesto\", dated 9 March 1993, set the list's rule: privacy in an open society needs anonymous transaction systems, and the people who want them have to write the software themselves and give it away. \"Cypherpunks write code.\" In 2009 the Bitcoin software was released the same way, free and open, under a pen name, Satoshi Nakamoto, never tied to a real person. Its ledger is public: the privacy it gives comes from keys with no names on them.",
       specs: [["Author", "Eric Hughes"], ["Dated", "9 March 1993"], ["Line", "\"Cypherpunks write code.\""], ["Connection", "context"]],
       note: "A chrome tablet of code with a keyhole of light, and round it a wall of glass bricks going up course by course, the next brick on its way down: privacy is built, not asked for.", sources: [SRC.hughes] },
     { key: "cybercash", year: 1994.6, when: "AUG 1994", title: "CYBERCASH", name: "CyberCash and CyberCoin", link: "context",
       line: "Card payments over the new web, then CyberCoin micropayments. Bankrupt in 2001.",
       gave: "Proof people would pay online", missing: "It all went through one company's gateway",
-      about: "CyberCash was founded in Reston, Virginia, in August 1994 (William Melton, Daniel Lynch, Steve Crocker and Bruce Wilson) to move card payments across the Internet safely, with a wallet on the buyer's PC and a gateway to the banks. CyberCoin, its 1996 micropayment system, let people pay cents for a page. It filed for bankruptcy in 2001. Each payment still passed through a middleman.",
+      about: "CyberCash was founded in Reston, Virginia, in August 1994 (William Melton, Daniel Lynch, Steve Crocker and Bruce Wilson) to move card payments across the Internet safely, with a wallet on the buyer's PC that sealed the card details so only CyberCash's gateway to the banks could open them; the shop passed them on unread. CyberCoin, its 1996 micropayment system, let people pay cents for a page. It filed for bankruptcy in 2001. Each payment still passed through a middleman, and the whitepaper opens on that cost: mediation makes small, casual payments impractical.",
       specs: [["Founded", "August 1994, Reston, Virginia"], ["Products", "Secure Internet Payment Service; CyberCoin (1996)"], ["Ended", "bankrupt 2001; assets to VeriSign"], ["Connection", "context"]],
-      note: "A card of light rides an armoured glass tube from the buyer's pod, through the chrome gateway that checks it, to the shop, which sends a parcel out and a green light back. An original design, no marks.", sources: [SRC.cybercash] },
+      note: "A card of light rides an armoured glass tube from the buyer's pod, through the chrome gateway that checks it, to the shop, which sends a parcel out and a green light back. An original design, no marks.", sources: [SRC.cybercash, { href: "https://www.rfc-editor.org/rfc/rfc1898", label: "RFC 1898 · CyberCash credit card protocol version 0.8 (1996)" }] },
     { key: "cyphernomicon", year: 1994.7, when: "SEP 1994", title: "THE FAQ", name: "May: The Cyphernomicon", link: "context", plinth: "cypherpunks", part: "binder",
       line: "Tim May's book-length FAQ of the list: digital cash, reputations, remailers, all of it.",
-      gave: "The questions written down, years before the answer", missing: "The answer",
-      about: "In September 1994 Timothy C. May posted the Cyphernomicon, the cypherpunks' FAQ: hundreds of pages on anonymous remailers, digital cash, reputations and the politics round them, including the open problem of money without a bank. It is a record of what the list already knew it wanted when Bitcoin arrived.",
+      gave: "What the list wanted, written down years before the answer", missing: "Digital cash that needs no bank",
+      about: "In September 1994 Timothy C. May posted the Cyphernomicon, the cypherpunks' FAQ: hundreds of pages on anonymous remailers, digital cash, reputations and the politics round them. Its digital cash is still Chaum's kind: a bank issues the coins and catches double spending. It is a record of what the list already knew it wanted when Bitcoin arrived.",
       specs: [["Author", "Timothy C. May"], ["Posted", "version 0.666, 10 September 1994"], ["Form", "a FAQ, book length"], ["Connection", "context"]],
       note: "A book opened all the way round: twenty glass chapters fanned from a glowing spine between two chrome covers, their index tabs stepping down in a spiral.", sources: [SRC.cyphernomicon] },
     { key: "mint", year: 1996.4, when: "JUN 1996", title: "HOW TO MAKE A MINT", name: "The NSA's survey of anonymous electronic cash", link: "context",
-      line: "Three NSA cryptographers write up Chaum-style ecash: how it works and how it could be abused.",
+      line: "Three NSA researchers write up Chaum-style ecash: how it works and how it could be abused.",
       gave: "A clear public account of ecash, double spending and all", missing: "Any way round the mint",
-      about: "\"How to Make a Mint: The Cryptography of Anonymous Electronic Cash\", dated 18 June 1996, was written by Laurie Law, Susan Sabett and Jerry Solinas of the NSA's Cryptology Division and later printed in the American University Law Review. It explains blind signatures, withdrawal and payment, and the double-spending problem that makes every such scheme lean on its bank. A public, careful statement of exactly what Bitcoin would have to solve without one.",
+      about: "\"How to Make a Mint: The Cryptography of Anonymous Electronic Cash\", dated 18 June 1996, was written by Laurie Law, Susan Sabett and Jerry Solinas of the NSA's Cryptology Division and later printed in the American University Law Review. It explains blind signatures, withdrawal and payment, and the double-spending problem that makes every such scheme lean on its bank. A public, careful statement of exactly what Bitcoin would have to solve without one: the whitepaper names the same trap, \"a trusted central authority, or mint, that checks every transaction for double spending\", and removes it.",
       specs: [["Authors", "Laurie Law, Susan Sabett, Jerry Solinas (NSA)"], ["Dated", "18 June 1996"], ["Reprinted", "American University Law Review 46(4), 1997"], ["Subject", "Chaum-style ecash; double spending"], ["Connection", "context"]],
       note: "Electronic cash in three steps down a cascade: a chrome press, fed from a tank of molten metal, strikes a coin of light, the coin is hidden in a sphere of dark glass and liquid, and it is spent into a chrome till. The survey's page floats over it all.", sources: [SRC.mint] },
     { key: "egold", year: 1996.9, when: "1996", title: "E-GOLD", name: "e-gold: digital gold currency", link: "context",
-      line: "Grams of gold in a vault, moved between accounts online. Shut down by the US in 2008.",
-      gave: "Millions of people moving value online", missing: "The vault and the company could be seized",
-      about: "Douglas Jackson and Barry Downey launched e-gold in 1996: accounts denominated in grams of gold held in vaults, transferable to any other account on the web. By the mid-2000s it had millions of accounts. In 2007 the company and its founders were indicted for running an unlicensed money transmitter; they pleaded guilty in 2008 and the system was wound down. Value with a single operator ends when the operator does.",
-      specs: [["Founders", "Douglas Jackson, Barry Downey"], ["Launched", "1996, Melbourne, Florida"], ["Backing", "gold bullion in vaults; accounts in grams"], ["Ended", "indicted 2007; guilty pleas 2008"], ["Connection", "context"]],
+      line: "Grams of gold in a vault, moved between accounts online. Its founders pleaded guilty in 2008; transfers stopped in 2009.",
+      gave: "Over a million accounts moving value online", missing: "The vault and the company could be seized",
+      about: "Douglas Jackson and Barry Downey launched e-gold in 1996: accounts denominated in grams of gold held in vaults, transferable to any other account on the web. By 2004 it had over a million accounts. In 2007 the company and its founders were indicted for running an unlicensed money transmitter; they pleaded guilty in July 2008, and transfers were suspended in 2009. Value with a single operator ends when the operator does.",
+      specs: [["Founders", "Douglas Jackson, Barry Downey"], ["Launched", "1996, Melbourne, Florida"], ["Backing", "gold bullion in vaults; accounts in grams"], ["Ended", "indicted 2007; guilty pleas 2008; transfers stopped 2009"], ["Connection", "context"]],
       note: "The gold never moves. A chrome vault floats shut round a stack of bars standing in molten gold, seen through its glass waist, while over it grams pass as light from one account's pod to another's.", sources: [SRC.egold] },
     { key: "hashcash", year: 1997.2, when: "28 MAR 1997", title: "HASHCASH", name: "Back: Hashcash proof of work", link: "cite", ref: 6,
       line: "Burn a little CPU to mint a stamp: a hash with leading zeros that anyone can check in an instant.",
       gave: "Proof of work: cost that can be verified", missing: "Stamps could not be passed on or counted",
-      about: "Adam Back announced hash cash on the cypherpunks list on 28 March 1997 as postage against spam: the sender finds a header whose SHA-1 hash begins with twenty zero bits, which takes work, and the receiver checks it with one hash. His paper \"Hashcash – A Denial of Service Counter-Measure\" followed on 1 August 2002, and the whitepaper cites it as reference 6: Bitcoin's mining is a Hashcash-style proof of work on SHA-256, chained block to block.",
+      about: "Adam Back announced hash cash on the cypherpunks list on 28 March 1997 as postage against spam: the sender finds a header whose SHA-1 hash begins with twenty zero bits, which takes work, and the receiver checks it with one hash. His paper \"Hashcash – A Denial of Service Counter-Measure\" followed on 1 August 2002, and the whitepaper cites it as reference 6: Bitcoin's mining is a Hashcash-style proof of work on double SHA-256, chained block to block, so that changing an old block means redoing its work and all the work after it.",
       specs: [["Author", "Adam Back"], ["Announced", "cypherpunks list, 28 Mar 1997"], ["Paper", "1 Aug 2002"], ["Stamp (v1, 2002)", "ver:bits:date:resource:ext:rand:counter; SHA-1 with 20 leading zero bits (1997's v0: ver:date:resource:counter)"], ["Whitepaper", "reference [6]; §4 Proof-of-Work"]],
       note: "A finned chrome engine burns work, its coolant boiling in the tanks behind it, throwing off a spiral of dead tries, until one comes out a stamp whose hash starts with zeros. A small lens at its side checks it at once and shows green.", sources: [SRC.hashcash97, SRC.hashcash] },
     { key: "szabo97", year: 1997.7, when: "SEP 1997", title: "SMART CONTRACTS", name: "Szabo: Formalizing and Securing Relationships on Public Networks", link: "context",
@@ -598,19 +598,19 @@
     { key: "titles", year: 1998.5, when: "1998", title: "PROPERTY TITLES", name: "Szabo: Secure Property Titles with Owner Authority", link: "context",
       line: "A register of who owns what, replicated across a club of servers so no clerk can forge a transfer.",
       gave: "A replicated registry of signed transfers", missing: "A cost to joining the club",
-      about: "Nick Szabo's 1998 essay proposed a title registry kept not by one office but by a group of servers, each title a chain of transfers signed by its previous owner, and the group able to split from any member who cheats. It is the registry half of bit gold, and an early sketch of an ownership ledger with no single keeper.",
+      about: "Nick Szabo's 1998 essay proposed a title registry kept not by one office but by a group of servers, each title a chain of transfers signed by its previous owner. A server cannot forge a transfer, which needs the owner's signature; a cheat is outvoted by the honest servers, and if cheats ever won the vote the honest ones could leave and carry the true titles on. It is the registry half of bit gold, and an early sketch of an ownership ledger with no single keeper.",
       specs: [["Author", "Nick Szabo"], ["Published", "1998"], ["Idea", "a replicated title database; a chain of signed transfers"], ["Led to", "bit gold's registry"], ["Connection", "context"]],
       note: "One property held aloft by six keepers of the same register. Five copies agree and their beams carry the title. The sixth, a forgery, is red, cut off from the rest and carries nothing.", sources: [SRC.titles] },
     { key: "bmoney", year: 1998.8, when: "NOV 1998", title: "B-MONEY", name: "Dai: b-money", link: "cite", ref: 1,
       line: "Money created by solving computational problems, every participant keeping a copy of the accounts.",
       gave: "Proof of work as the mint; everyone holds the ledger", missing: "How everyone agrees which copy is right",
-      about: "Wei Dai circulated b-money in November 1998: a scheme in which money is created by publishing solutions to computational problems, every participant keeps a database of how much everyone owns, and transfers are signed and broadcast. It is the whitepaper's first reference, and in 2010 Satoshi wrote that Bitcoin is an implementation of Dai's proposal and Szabo's Bitgold. Dai's design assumed an unjammable broadcast channel; Bitcoin's chain of work is what replaced that assumption.",
+      about: "Wei Dai circulated b-money in November 1998: a scheme in which money is created by publishing solutions to computational problems, every participant keeps a database of how much everyone owns, and transfers are signed and broadcast. It is the whitepaper's first reference, and in 2010 Satoshi wrote that Bitcoin is an implementation of Dai's proposal and Szabo's Bitgold. Dai's design assumed a synchronous, unjammable broadcast channel; Bitcoin's chain of work is what replaced that assumption.",
       specs: [["Author", "Wei Dai"], ["Circulated", "November 1998, cypherpunks"], ["Whitepaper", "reference [1]"], ["Satoshi", "\"an implementation of Wei Dai's b-money proposal\" (2010)"], ["Open problem", "agreement without a synchronous broadcast"]],
       note: "At the centre a puzzle of chrome dials turned into line, and the coin it makes. Round it five participants each carry the same five accounts, every one linked to every other.", sources: [SRC.bmoney, SRC.satoshi2010] },
     { key: "keiser", year: 1999.7, when: "7 SEP 1999", title: "VIRTUAL SPECIALIST", name: "Keiser & Burns: a computer-implemented securities trading system", link: "context",
       line: "A patent for a market run by software, used by the Hollywood Stock Exchange. No link to Bitcoin.",
       gave: "A market made by a program rather than a floor", missing: "Any connection to Bitcoin's design that a source shows",
-      about: "US patent 5,950,176, \"Computer-implemented securities trading system with a virtual specialist function\", was granted to Timothy M. (Max) Keiser and Michael R. Burns on 7 September 1999 and ran the Hollywood Stock Exchange, a game market in film futures. It appears on the prehistory chart this gallery grew from. We found no primary source tying it to Bitcoin's design, so it stands here as context, as the chart's own era of software markets.",
+      about: "US patent 5,950,176, \"Computer-implemented securities trading system with a virtual specialist function\", was granted to Timothy M. (Max) Keiser and Michael R. Burns on 7 September 1999 and ran the Hollywood Stock Exchange, a play-money market in film stocks. It appears on the prehistory chart this gallery grew from. We found no primary source tying it to Bitcoin's design, so it stands here as context, as the chart's own era of software markets.",
       specs: [["Inventors", "Timothy M. (Max) Keiser, Michael R. Burns"], ["Patent", "US 5,950,176, granted 7 Sep 1999"], ["Used by", "Hollywood Stock Exchange"], ["Connection", "context; no documented link"]],
       note: "A program afloat in the gap of a price ladder: bids (blue) climb to it from below, offers (orange) step away above, and it always shows one price to buy at and one to sell at.", sources: [SRC.keiser] },
     { key: "dotcom", year: 2000, when: "1998-2001", title: "WEB POINTS", name: "Beenz and Flooz: dot-com web currencies", link: "context", plinth: "dotcom",
@@ -622,13 +622,13 @@
     { key: "games", year: 2001.4, when: "2001", title: "GAME GOLD", name: "Virtual-world currencies and their markets", link: "context", plinth: "dotcom", part: "chest",
       line: "Players traded game gold for real dollars; in 2001 an economist measured a game world's GDP.",
       gave: "Proof that digital tokens take real value when people agree", missing: "The tokens belonged to the game's company",
-      about: "By 2001 players of online worlds were selling game currency and items for dollars on auction sites, and Edward Castronova's December 2001 paper \"Virtual Worlds\" worked out one game's economy as if it were a country. The tokens had value because players agreed they did, and none because the publisher could print or confiscate them at will.",
+      about: "By 2001 players of online worlds were selling game currency and items for dollars on auction sites, and Edward Castronova's December 2001 paper \"Virtual Worlds\" worked out EverQuest's economy as if it were a country. The tokens had value because players agreed they did, but they were never safe: the publisher could print or confiscate them at will.",
       specs: [["Marker", "Castronova, \"Virtual Worlds\", Dec 2001"], ["Trade", "game gold and items for dollars, from the late 1990s"], ["Connection", "context: demand"]],
       note: "A small world sealed in glass inside a chrome ring. Its gold pours out on one side into a dish, and real dollars climb in from the dish on the other.", sources: [SRC.castronova] },
     { key: "bittorrent", year: 2001.5, when: "2 JUL 2001", title: "BITTORRENT", name: "Cohen: BitTorrent", link: "context", plinth: "p2p", part: "swarm",
       line: "A file in pieces from a swarm of peers, each trading pieces tit for tat.",
       gave: "Incentives built into a protocol", missing: "Nothing to settle who owned what",
-      about: "Bram Cohen released BitTorrent on 2 July 2001: a file is cut into pieces, every downloader uploads the pieces it has, and peers favour those who give back. It proved a peer-to-peer system could run on incentives written into the protocol itself, an idea the whitepaper leans on in its own section on incentive.",
+      about: "Bram Cohen released BitTorrent on 2 July 2001: a file is cut into pieces, every downloader uploads the pieces it has, and peers favour those who give back. It proved a peer-to-peer system could run on incentives written into the protocol itself, the same idea the whitepaper builds into its own section on incentive.",
       specs: [["Author", "Bram Cohen"], ["Released", "2 July 2001"], ["Idea", "swarming downloads; tit-for-tat choking"], ["Connection", "context"]],
       note: "The file as a chrome sphere cut into slices, and round it a swarm of peers each building its own copy slice by slice, passing a piece on for every piece it is given.", sources: [SRC.bittorrent] },
     { key: "dht", year: 2001.6, when: "AUG 2001", title: "HASH TABLES", name: "Distributed hash tables: Chord and its kin", link: "context", plinth: "p2p",
@@ -640,21 +640,21 @@
     { key: "rpow", year: 2004.6, when: "15 AUG 2004", title: "RPOW", name: "Finney: Reusable Proofs of Work", link: "context",
       line: "Hashcash tokens you can pass on, exchanged one for one by a server anyone can audit.",
       gave: "Proof of work as a transferable token", missing: "The one server, however honest",
-      about: "Hal Finney announced RPOW on 15 August 2004. A Hashcash stamp is spent once; RPOW let its owner trade it in for a fresh token at a server, and that server ran inside an IBM 4758 secure coprocessor whose code anyone could verify by remote attestation. Transferable proof of work with a trusted machine instead of a trusted person. Finney went on to run the second Bitcoin node and received the first transaction, in block 170, on 12 January 2009.",
+      about: "Hal Finney announced RPOW on 15 August 2004. A Hashcash stamp is spent once; RPOW let its owner trade it in for a fresh token at a server, and that server ran inside an IBM 4758 secure coprocessor whose code anyone could verify by remote attestation. Transferable proof of work with a trusted machine instead of a trusted person. Finney was among the first to run Bitcoin and received the first payment, in block 170, on 12 January 2009.",
       specs: [["Author", "Hal Finney"], ["Announced", "15 Aug 2004"], ["Hardware", "IBM 4758 secure coprocessor, remote attestation"], ["Idea", "one-for-one exchange of proof-of-work tokens"], ["Connection", "context"]],
       note: "A sealed chrome capsule with a glass waist that shows its chip, standing in its coolant, to anyone, and three lenses watching it. A spent grey token goes in at one port and a fresh lit one comes out of the other.", sources: [SRC.rpow] },
     { key: "bitgold", year: 2005.99, when: "DEC 2005", title: "BIT GOLD", name: "Szabo: bit gold", link: "named",
       line: "Solve a puzzle, timestamp the solution, register the owner, start the next puzzle from it.",
       gave: "Chained proof of work as a scarce, unforgeable thing", missing: "The bits were not fungible, and the registry still needed trust",
-      about: "Nick Szabo says he conceived bit gold in 1998; he posted it on his blog Unenumerated in December 2005 (the 27th or 29th, by source). A challenge string is hashed with work, the solution timestamped and entered in a distributed title registry as its finder's, and the next challenge grows from it: a chain of proofs of work that nobody can forge. Each bit was its own size, so he needed a second layer to make them into money. Satoshi named Bitgold beside b-money in 2010.",
+      about: "Nick Szabo says he conceived bit gold in 1998; he posted it on his blog Unenumerated in December 2005 (the 27th or 29th, by source). A challenge string is hashed with work, the solution timestamped and entered in a distributed title registry as its finder's, and the next challenge grows from it: a chain of proofs of work that nobody can forge. Each bit cost a different amount of work, as computers sped up, so the bits were not interchangeable and he needed a second layer to make them into money. Bitcoin's work secures the ledger instead, its difficulty adjusting to keep pace, so every bitcoin is alike. Satoshi named Bitgold beside b-money in 2010.",
       specs: [["Author", "Nick Szabo"], ["Conceived", "1998 (Szabo, 2011)"], ["Posted", "Unenumerated, Dec 2005"], ["Satoshi", "\"Nick Szabo's Bitgold proposal\" (2010)"], ["Left open", "fungibility; the registry's trust"]],
       note: "Nuggets climbing a chrome spire, each a solved puzzle ringed by its time-stamp and tied to the next. The topmost is still glass: the puzzle begun from the last solution.", sources: [SRC.bitgold, SRC.satoshi2010] },
     { key: "lr", year: 2006, when: "2006", title: "LIBERTY RESERVE", name: "Liberty Reserve: the last centralised e-currency", link: "context",
       line: "A Costa Rican e-currency with no questions asked. Seized by the United States in May 2013.",
       gave: "The counter-example: a central issuer ends in a courtroom", missing: "Everything Bitcoin is",
-      about: "Liberty Reserve opened in 2006 in Costa Rica, issuing LR dollars and euros moved between accounts with little or no identity checking. In May 2013 the United States shut it down and charged its founder with running a six-billion-dollar laundering operation; he was sentenced in 2016. It stands at the end of the ring as the last of the issuers, and the reason the one that came next had none.",
+      about: "Liberty Reserve opened in 2006 in Costa Rica, issuing LR dollars and euros moved between accounts with little or no identity checking. In May 2013 the United States shut it down and charged its founder with running a six-billion-dollar laundering operation; he was sentenced in 2016. It stands at the end of the ring as the last of the issuers, and a late proof of why Bitcoin has none: in February 2009 Satoshi wrote that it was \"only the centrally controlled nature of those systems that doomed them\".",
       specs: [["Founded", "2006, Costa Rica"], ["Units", "LR dollars, LR euros"], ["Ended", "seized May 2013; founder sentenced 2016"], ["Connection", "context: what Bitcoin is not"]],
-      note: "Every account hangs from one chrome hub. The hub is bound and crossed in red, its lights are out, and every coin under it has gone dark with it.", sources: [SRC.lr, { href: "https://krebsonsecurity.com/2013/05/u-s-government-seizes-libertyreserve-com/", label: "Krebs on Security · U.S. government seizes LibertyReserve.com (2013)" }] },
+      note: "Every account hangs from one chrome hub. The hub is bound and crossed in red, its lights are out, and every coin under it has gone dark with it.", sources: [SRC.lr, { href: "https://krebsonsecurity.com/2013/05/u-s-government-seizes-libertyreserve-com/", label: "Krebs on Security · U.S. government seizes LibertyReserve.com (2013)" }, { href: "https://satoshi.nakamotoinstitute.org/posts/p2pfoundation/threads/1/", label: "Satoshi · P2P Foundation, 11 Feb 2009" }] },
     { key: "satoshi", year: 2008.6, when: "2008 TO 2011", title: "SATOSHI NAKAMOTO", name: "Satoshi Nakamoto", link: "author", plinth: "centre",
       line: "The name on the whitepaper and on the first Bitcoin software. Who stood behind it is not known.",
       gave: "The paper, the first software, the first block", missing: "A face: the name is all there is",
@@ -663,18 +663,20 @@
       note: "The figure is the Temple's statue, the one this room's hologram is thrown from, here to turn by hand.", sources: [SRC.pdf, SRC.thread, SRC.block0, SRC.release, SRC.complete] },
     { key: "whitepaper", year: 2008.8, when: "31 OCT 2008", title: "THE WHITEPAPER", name: "Bitcoin: A Peer-to-Peer Electronic Cash System", link: "named", plinth: "centre",
       line: "Nine pages posted to the cryptography mailing list. Eight references, most of them in this room.",
-      gave: "The pieces joined: signatures, a timestamp chain of proof of work, the longest chain", missing: "The network, nine weeks away",
-      about: "Satoshi Nakamoto posted the paper to the cryptography mailing list on 31 October 2008: \"A purely peer-to-peer version of electronic cash\", in nine pages. Coins are chains of signatures; a network of nodes timestamps transactions into a chain of hash-based proof of work; the longest chain is the record, and honest nodes win while they hold most of the CPU power. Its references: b-money, Massias et al., Haber and Stornetta (three papers), Hashcash, Merkle, and Feller on probability.",
-      specs: [["Author", "Satoshi Nakamoto"], ["Posted", "cryptography list, 31 Oct 2008, 18:10 UTC"], ["Length", "9 pages, 8 references"], ["Cited here", "b-money [1], Hashcash [6], Merkle [7]"], ["Also cited", "Massias et al. [2]; Haber & Stornetta [3][4][5]; Feller [8]"], ["Software", "Bitcoin 0.1, released 9 Jan 2009"]],
+      gave: "The pieces joined: signatures, a timestamp chain of proof of work, the chain with the most work", missing: "The network, nine weeks away",
+      about: "Satoshi Nakamoto posted the paper to the cryptography mailing list on 31 October 2008: \"A purely peer-to-peer version of electronic cash\", in nine pages. Coins are chains of signatures; a network of nodes timestamps transactions into a chain of hash-based proof of work; the longest chain, the one with the most work, is the record, and honest nodes win while they hold most of the CPU power. Its references: b-money, Massias et al., Haber and Stornetta (three papers), Hashcash, Merkle, and Feller on probability.",
+      specs: [["Author", "Satoshi Nakamoto"], ["Posted", "cryptography list, 31 Oct 2008, 18:10 UTC"], ["Length", "9 pages, 8 references"], ["Cited here", "b-money [1], Hashcash [6], Merkle [7]"], ["Also cited", "Massias et al. [2]; Haber & Stornetta [3][4][5]; Feller [8]"], ["Software", "Bitcoin 0.1, announced 8 Jan 2009"]],
       note: "The real paper: its first page in this pop-up, all nine pages in the reader, reproduced unchanged from the PDF bitcoin.org serves under the MIT licence.", sources: [SRC.paper, SRC.announce, SRC.byzantine] },
     { key: "genesis", year: 2009.01, when: "3 JAN 2009", title: "BLOCK 0", name: "The genesis block", link: "named", part: "genesis",
       line: "18:15:05 UTC. One transaction, fifty unspendable bitcoin, and a headline from the day's paper.",
       gave: "The first link of the chain", missing: "Nothing. Block 1 followed on 9 January",
-      about: "The first block has height 0 and a header time of 3 January 2009, 18:15:05 UTC. Its one transaction pays fifty bitcoin to the address 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa, a reward the software never lets anyone spend, and its coinbase carries the text \"The Times 03/Jan/2009 Chancellor on brink of second bailout for banks\", a headline from that morning's paper that proves the block was not made earlier. The next block came six days later.",
+      about: "The first block has height 0 and a header time of 3 January 2009, 18:15:05 UTC. Its header, hashed twice with SHA-256, falls below the target, at the easiest difficulty there is: the proof of work. Its one transaction pays fifty bitcoin to the address 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa, a reward the software never lets anyone spend, and its coinbase carries the text \"The Times 03/Jan/2009 Chancellor on brink of second bailout for banks\", a headline from that morning's paper that proves the block was not made earlier. The next block came six days later.",
       specs: [["Height", "0"], ["Time", "2009-01-03 18:15:05 UTC"], ["Hash", "000000000019d668…60a8ce26f"], ["Nonce / bits", "2083236893 / 0x1d00ffff"], ["Reward", "50 BTC, unspendable"], ["Size", "285 bytes, 1 transaction"], ["Block 1", "9 Jan 2009"]],
       note: "A dark slab carrying the block's header and its coinbase, cradled between two chrome pylons banded in Bitcoin orange, a chain beginning along its crown. Every value is the block's own.", sources: [SRC.block0] }
   ];
   // The ring: one plinth per entry, or per shared plinth, in the order the entries come (the viewer pages them so).
+  // `plinthIndex` is the entry's own plinth, which is not always the one made last: a shared plinth's entries need not
+  // come one after another (THE FAQ joins the cypherpunks' plinth after CyberCash's is made).
   const PLINTHS = [];
   const byPlinth = new Map();
   EXHIBITS.forEach((ex, i) => {
@@ -683,7 +685,7 @@
     if (id === "centre") return;
     if (!byPlinth.has(id)) { const p = { id, model: id, entries: [] }; byPlinth.set(id, p); PLINTHS.push(p); }
     byPlinth.get(id).entries.push(ex);
-    ex.plinthIndex = PLINTHS.length - 1;
+    ex.plinthIndex = PLINTHS.indexOf(byPlinth.get(id));
   });
 
   // ---------- the room's measure ----------
@@ -1640,6 +1642,25 @@
     return noShadow(g);
   });
   const firstWord = own(() => noShadow(RM.helpers.litWord("FIRST VERSION", 0.0038, C.btc, 0.9)));
+  // The PLAY sign: a lit plate on the wall behind the plinth a visitor stands at, where its show (timechain-genesis-
+  // shows.js) will play, pressed to start it. `R` out from the middle (the hologram's own), its middle `y` up: over
+  // the plinth's piece and well under the dome's chips from anywhere within its reach (the first version's, FIRST).
+  // `w` by `h` metres, its words `proud` of the plate (far enough for Canvas 2D to sort them over it), `press` the radius a press on it is taken within, `time` its fade in and out, `pulse` how far
+  // it swells and the seconds of one swell. `mid`: the two for the middle's pieces, over the door where theirs play,
+  // `apart` metres to either side, larger for the distance, shown to a visitor within `reach` of the middle.
+  const PLAY = { R: 18.6, y: 4.6, w: 2.3, h: 0.8, proud: 0.1, press: 0.95, time: 0.35, pulse: 0.035, period: 2.4, mid: { y: 6.3, scale: 1.7, apart: 2.35, reach: 5.2 } };
+  // Its face is toward -z, as a lit word's is: a dark plate in a lit frame, a triangle, PLAY, and for the middle's a
+  // line under it saying whose.
+  const playSign = (under) => own(() => {
+    const { merge, moved, prism } = BL.models, w = PLAY.w, h = under ? PLAY.h + 0.3 : PLAY.h, up = under ? 0.14 : 0, parts = [box({ w, h, d: 0.04, color: "#0d1524", emissive: 0.35 })];
+    for (const sy of [-1, 1]) parts.push(box({ w, h: 0.035, d: 0.05, color: C.glow, emissive: 1, offset: { y: sy * (h - 0.035) / 2 } }));
+    for (const sx of [-1, 1]) parts.push(box({ w: 0.035, h, d: 0.05, color: C.glow, emissive: 1, offset: { x: sx * (w - 0.035) / 2 } }));
+    parts.push(moved(prism([[0.52, 0], [0.92, -0.23], [0.92, 0.23]], 0.03, C.glow, 1), 0, up, -0.03), moved(RM.helpers.litWord("PLAY", 0.05, C.white, 1, -PLAY.proud), -0.3, up, 0));
+    if (under) parts.push(moved(RM.helpers.litWord(under, 0.02, C.glow, 1, -PLAY.proud), 0, -0.34, 0));
+    return noShadow(merge(...parts));
+  });
+  const shutterFace = own(() => noShadow(box({ w: 1, h: CARD.h + 0.1, d: 0.016, color: C.concrete })));
+  const playRing = playSign(""), playPaper = playSign("THE WHITEPAPER"), playSatoshi = playSign("SATOSHI NAKAMOTO");
   const holoCone = own(() => {
     const g = RM.helpers.blank(), N = 28, H = HOLO.foot - 0.14, r0 = 0.9, r1 = 0.47 * HOLO.tall / 0.909;
     for (let i = 0; i < N; i++) {
@@ -2084,6 +2105,16 @@
       K.node(`firstShimmer${i}`, firstColumn(), x, TOP + RISE, z, { rz: HALF_PI, glow: true, scale: 0.001 });
       K.node(`firstTag${i}`, firstWord(), x - Math.sin(ry) * ((DEPTH + 0.04) / 2 + 0.003), TOP - 0.03, z - Math.cos(ry) * ((DEPTH + 0.04) / 2 + 0.003), { ry, glow: true, scale: 0.001 });
     });
+    // The shutter: a blank face of the plinth's own concrete stood a finger in front of its plaques while its show
+    // plays (one for the room, moved and stretched to the plinth), so the lit cards do not shine under the show.
+    K.node("showShutter", shutterFace(), 0, CARD.y, 0, { scale: 0.001 });
+    // The PLAY signs: one for the ring, stood behind whichever plinth the visitor is at, and the middle's two over
+    // the door. A press on one is its own (`priority`), though the plinth's piece stands in front of it.
+    K.node("showPlay", playRing(), 0, PLAY.y, -PLAY.R, { glow: true, scale: 0.001, target: { kind: "genesis-play", tip: "Play this plinth's show", radius: PLAY.press, priority: 1 } });
+    [["showPlayPaper", playPaper, "whitepaper", -1], ["showPlaySatoshi", playSatoshi, "satoshi", 1]].forEach(([name, sign, key, side]) => {
+      const x = side * PLAY.mid.apart;
+      K.node(name, sign(), x, PLAY.mid.y, PLAY.R, { ry: headingTo(x, PLAY.R, 0, 0), glow: true, scale: 0.001, target: { kind: "genesis-play", tip: "Play this show", radius: PLAY.press, priority: 1, index: EXHIBITS.findIndex((ex) => ex.key === key) } });
+    });
     // The words cut into the plinths, in INSC_GROUPS nodes round the ring (each shown only to a visitor near it).
     // The words are laid out as at the museum's size, on faces `WORDS` times smaller than these, and cut `WORDS` times as large.
     const inscribe = (g, p, w) => { for (const sx of [-1, 1]) engrave(g.group(sx * (w / 2 + 0.004), 0, 0, -sx * HALF_PI), p.id, DEPTH / WORDS, 0.77, sx < 0 ? "left side" : "right side"); engraveFacts(g.group(0, 0, FACE, Math.PI), p, w / WORDS, 0.77); };
@@ -2249,6 +2280,8 @@
     // way, then the first version, grown out of the plinth's top as the piece goes, under a column of light that is
     // brightest at the change, and the plaque's word once it stands there.
     const showPlinth = (q, near) => {
+      // A plinth cleared for a show (`veil`) shows nothing on its top until the show ends.
+      if (q.hidden) near = false;
       const k = smooth(q.level), piece = near && q.level < 0.5, first = near && q.level > 0, moving = q.level > 0 && q.level < 1;
       if (q.piece.visible !== piece) { q.piece.visible = q.glass.visible = piece; for (let j = 0; j < q.flows.length; j++) q.flows[j].node.visible = piece; for (let j = 0; j < q.blinks.length; j++) q.blinks[j].node.visible = piece; }
       q.first.visible = first; q.first.scale.x = q.first.scale.y = q.first.scale.z = Math.max(0.001, k);
@@ -2260,14 +2293,91 @@
     const insc = Array.from({ length: INSC_GROUPS }, (_, i) => ({ node: nodes[`inscGroup${i}`], spots: spots.filter((_, j) => Math.floor(j * INSC_GROUPS / PLINTHS.length) === i), on: true })).filter((q) => q.node);
     let px = 0, pz = 14;
     const carried = { x: 0, z: 0 };
+    const NO_BUTTONS = [];
     const show = (i) => BL.modelViewer.open({
       title: "Genesis Museum", theme: "genesis", count: EXHIBITS.length, index: i,
       help: matchMedia("(pointer: coarse)").matches ? "Drag to turn it · pinch to zoom · the arrows for the next piece" : "Drag to turn it · scroll to zoom · ← → for the next piece",
       item: (n) => {
         const ex = EXHIBITS[n], link = LINK[ex.link];
-        return { kicker: `${ex.when} · ${ex.title} · ${ex.link === "cite" ? `${link.word} [${ex.ref}]` : link.word}`, name: ex.name, text: ex.about, stats: ex.specs, note: ex.note, links: ex.sources, geometry: ex.key === "satoshi" ? soloFigure() : viewModel()[n], image: ex.key === "whitepaper" && BL.whitepaperPages && BL.whitepaperPages.pages[0] || null, ...(ex.key === "whitepaper" ? { onImage: () => readLarge(0), buttons: [{ label: "READ THE WHITEPAPER", run: () => readLarge(0) }] } : null) };
+        return { kicker: `${ex.when} · ${ex.title} · ${ex.link === "cite" ? `${link.word} [${ex.ref}]` : link.word}`, name: ex.name, text: ex.about, stats: ex.specs, note: ex.note, links: ex.sources, geometry: ex.key === "satoshi" ? soloFigure() : viewModel()[n], image: ex.key === "whitepaper" && BL.whitepaperPages && BL.whitepaperPages.pages[0] || null, ...(ex.key === "whitepaper" ? { onImage: () => readLarge(0) } : null), buttons: [...(ex.key === "whitepaper" ? [{ label: "READ THE WHITEPAPER", run: () => readLarge(0) }] : NO_BUTTONS), ...(SHOWS && SHOWS.has(ex.key) ? [{ label: "▶ WATCH", run: () => watch(ex.key, ex.plinthIndex) }] : NO_BUTTONS)] };
       }
     });
+    // A plinth's show (timechain-genesis-shows.js), where its pop-up offers WATCH: the pop-up closes and the show
+    // plays as a hologram before the wall behind that plinth, for this visitor alone, sized from where they stand and
+    // their view turned to it (`near` keeps where they stand); Esc, its STOP button or walking away ends it, the
+    // lights given back. While it plays no plinth offers its LOOK.
+    const SHOWS = BL.timechainGenesisShows || null;
+    let showing = null;
+    // The middle's pieces (the paper, Satoshi) have no wall behind them: theirs plays on the wall the lectern faces,
+    // over the door and between the timeline's two ends (`MID_SHOW`: from 8° over the eye, clear of the door's
+    // frame, to 29°, and never over 10.2 m, under the band's end discs, from wherever in the middle it is watched).
+    const MID_SHOW = { az: 180, window: { low: 8, high: 29, top: 10.2 } };
+    // While a show plays, what stands on its plinth (the piece, its first version, the column and FIRST VERSION word
+    // that go with it) is put away and its plaques are shuttered, so nothing of the plinth's own shows under the
+    // hologram; so is the piece of any other plinth that stands in the hologram's frame as the visitor sees it (within
+    // the hologram's half width and the piece's own, `VEIL.piece` metres). All by visibility alone, and all given back
+    // when the show ends, however it ends: `showPlinth` then puts each plinth back as its level has it.
+    const VEIL = { piece: 1.2 }, veiled = [], shutter = nodes.showShutter;
+    shutter.visible = false;
+    const veil = (own, stats) => {
+      const ax = stats.aim.x - px, az = stats.aim.z - pz, dist = Math.hypot(ax, az) || 1, half = Math.atan(stats.scale * stats.wide / 2 / dist);
+      for (let i = 0; i < plinths.length; i++) {
+        const q = plinths[i], dx = q.x - px, dz = q.z - pz, d = Math.hypot(dx, dz) || 1;
+        if (i !== own && Math.acos(Math.max(-1, Math.min(1, (dx * ax + dz * az) / (d * dist)))) > half + Math.atan(VEIL.piece / d)) continue;
+        q.hidden = true; veiled.push(q); showPlinth(q, sectors[q.sector].isNear);
+      }
+      if (own >= 0) {
+        const a = azOf(own) * DEG, r = RING - FACE - 0.02;
+        shutter.position.x = r * Math.sin(a); shutter.position.z = -r * Math.cos(a); shutter.rotation.y = headingTo(plinths[own].x, plinths[own].z, 0, 0);
+        shutter.scale.x = widthOf(PLINTHS[own]); shutter.scale.y = shutter.scale.z = 1; shutter.visible = true;
+      }
+    };
+    const unveil = () => { for (const q of veiled) { q.hidden = false; showPlinth(q, sectors[q.sector].isNear); } veiled.length = 0; shutter.visible = false; };
+    const watch = (key, plinth) => {
+      if (!SHOWS || !SHOWS.has(key)) return;
+      const mid = plinth === undefined || plinth < 0;
+      BL.modelViewer.close();
+      if (showing) showing.end();
+      unveil();
+      // The room's camera has a 58° vertical field (timechain-interior.js).
+      showing = SHOWS.play(key, {
+        root: built.root, az: mid ? MID_SHOW.az : azOf(plinth), window: mid ? MID_SHOW.window : null, eye: { x: px, y: 1.6, z: pz }, from: { x: px, z: pz }, turn: BL.pilot.turnToward,
+        fov: 58, aspect: innerWidth / Math.max(1, innerHeight), holo: drawnBy !== "canvas2d", lights: BL.scenes.timechain.renderOpts,
+        ui: { box: document.getElementById("genesis-show"), kicker: document.getElementById("genesis-show-kicker"), caption: document.getElementById("genesis-show-caption"), close: document.getElementById("genesis-show-close"), voice: document.getElementById("genesis-show-voice"), who: document.getElementById("genesis-show-who") },
+        sound: BL.sound,
+        done: () => { showing = null; unveil(); }
+      });
+      veil(mid ? -1 : plinth, showing.stats);
+    };
+    BL.timechainGenesis.watch = watch;
+    // The PLAY signs (`PLAY`): the ring's stands behind the nearest plinth within the first version's reach (the one
+    // it is at, until FIRST.far), for the entry whose card the visitor stands nearest; the middle's two show to a
+    // visitor at the middle with no plinth in reach. None while a show plays. `at` the plinth it stands behind (-1
+    // none), `level` how far it has faded in.
+    const play = { node: nodes.showPlay, mid: [nodes.showPlayPaper, nodes.showPlaySatoshi], at: -1, ex: null, level: 0, midLevel: 0 };
+    for (const n of [play.node, ...play.mid]) n.visible = false;
+    const playSize = (n, level, base, now) => { const k = smooth(level) * base * (1 + PLAY.pulse * Math.sin(TAU * now / PLAY.period)); n.visible = level > 0; n.scale.x = n.scale.y = n.scale.z = Math.max(0.001, k); };
+    const playUpdate = (dt, now) => {
+      let want = -1, best = Infinity;
+      if (SHOWS && !showing) for (let i = 0; i < plinths.length; i++) { const q = plinths[i], d = Math.hypot(q.x - px, q.z - pz); if (d < (i === play.at ? FIRST.far : FIRST.near) && d < best) { best = d; want = i; } }
+      const step = dt / PLAY.time, mid = SHOWS && !showing && want < 0 && Math.hypot(px, pz) < PLAY.mid.reach;
+      if (want !== play.at && play.level > 0) play.level = Math.max(0, play.level - step);
+      else if (want !== play.at) {
+        play.at = want;
+        if (want >= 0) { const a = azOf(want) * DEG, x = PLAY.R * Math.sin(a), z = -PLAY.R * Math.cos(a); play.node.position.x = x; play.node.position.z = z; play.node.rotation.y = headingTo(x, z, 0, 0); }
+      } else if (want >= 0) play.level = Math.min(1, play.level + step);
+      if (play.at >= 0) {
+        // The entry the sign plays: on a plinth with cards side by side, the one whose card is nearest.
+        const list = PLINTHS[play.at].entries, n = list.length, off = n > 1 ? (Math.atan2(px, -pz) / DEG - azOf(play.at)) * DEG * RING / CARD.pitch + (n - 1) / 2 : 0;
+        play.ex = list[Math.max(0, Math.min(n - 1, Math.round(off)))];
+      }
+      playSize(play.node, play.level, 1, now);
+      play.midLevel = mid ? Math.min(1, play.midLevel + step) : Math.max(0, play.midLevel - step);
+      for (let i = 0; i < play.mid.length; i++) playSize(play.mid[i], play.midLevel, PLAY.mid.scale, now);
+    };
+    BL.timechainGenesis.play = play;
+    BL.timechainGenesis.showing = () => showing;
+    const SHOW_KEYS = ["Escape"], NO_KEYS = [], PLAY_FONT = '600 14px ui-monospace, "SF Mono", Menlo, Consolas, monospace';
     // The paper's piece shows its first page, a still beside its account, and the page or the button opens the
     // reader. The pages are cut from their strip as the room is entered (a second's work, so a first press is not
     // kept waiting for it). Until they are cut, a pop-up opened at the paper waits for them, and one opened elsewhere
@@ -2389,7 +2499,8 @@
     const dbg = window.__ooga || null;
     // A drop played this way carries the chain's own latest height where a feed has given one (or the one it is handed).
     const tipHeight = () => (BL.chain && BL.chain.snapshot && BL.chain.snapshot.height) || (BL.mempool && BL.mempool.state && BL.mempool.state.height) || 0;
-    if (dbg) dbg.genesis = { dropBlock: (height) => { const F = BL.timechainGenesis.floorPoc; if (F) F.drop(height || tipHeight()); } };
+    // For the suite: drop a block; and what every plinth shows (its piece, its first version, its word, whether a show has cleared it).
+    if (dbg) dbg.genesis = { dropBlock: (height) => { const F = BL.timechainGenesis.floorPoc; if (F) F.drop(height || tipHeight()); }, plinthState: () => plinths.map((q) => `${+q.piece.visible}${+q.glass.visible}${+q.first.visible}${+q.tag.visible}${+!!q.hidden}`).join(" ") + ` shutter${+shutter.visible}` };
     let dropnowAt = dbg && (new URLSearchParams(location.search)).get("dropnow") === "1" ? clock() + 5 : 0;
     acts.forEach((a, i) => { const run = a.run; a.run = (hud) => { if (!portal.hit(i)) run(hud); }; });
     const self = {
@@ -2497,6 +2608,22 @@
         portal.update(dt, px, pz, now);
         if (dropnowAt && now >= dropnowAt) { dropnowAt = 0; dbg.genesis.dropBlock(); }
         if (poc) poc.update();
+        if (showing) showing.update(dt, px, pz);
+        playUpdate(dt, now);
+      },
+      // While a show plays, Esc ends it before the room's own Esc (which asks to leave).
+      get claims() { return showing ? SHOW_KEYS : NO_KEYS; },
+      key(e) { if (showing && e.key === "Escape") { if (!e.repeat) showing.stop(); return true; } return false; },
+      // The show's words; or, under the ring's PLAY sign, which show it plays.
+      draw(ctx, project) {
+        if (showing) { showing.draw(ctx, project); return; }
+        if (play.level < 0.05 || !play.ex) return;
+        const n = play.node.position, p = project(n.x, n.y - PLAY.h * 0.5 - 0.3, n.z);
+        if (!p) return;
+        ctx.save();
+        ctx.globalAlpha = play.level; ctx.font = PLAY_FONT; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = C.glowText;
+        ctx.fillText(play.ex.title, p.x, p.y);
+        ctx.restore();
       },
       // In a loop's lane a standing body is carried at a stroll, the inner loop the walk's way, the outer one back;
       // the outer loop leaves the doorway clear (nobody is carried off as they arrive) and holds still in front of the
@@ -2509,6 +2636,7 @@
       },
       near(x, z, fx, fz) {
         px = x; pz = z;
+        if (showing) return null;
         act = null; best = Infinity;
         for (let i = 0; i < spots.length; i++) consider(acts[i], spots[i].x, spots[i].z, 2.4 * BIG, x, z, fx, fz);
         // The middle: the hologram, and through it the paper.
@@ -2517,17 +2645,24 @@
         if (pact) return pact;
         return act;
       },
-      tap(owner) {
+      // While a show plays nothing on the wall or a plinth has a tip.
+      get noTips() { return !!showing; },
+      tap(owner, hud) {
+        // While a show plays a press on a plinth or the hidden door does nothing: no LOOK, no riddle answered.
+        if (showing && (owner.kind === "genesis" || owner.kind === "genesis-portal")) return true;
         if (owner.kind === "genesis-portal") return portal.tapDoor();
         // The ₿ over the crown is the live feed's own picture: a press on it opens the feed's site in a new tab, as the
         // island's totems open theirs.
         if (owner.kind === "live" && owner.slot.spec.id === "mark") { window.open(MEMPOOL_URL, "_blank", "noopener,noreferrer"); return true; }
+        // A PLAY sign starts its show: the middle's by their own entry, the ring's by the entry it stands for; the
+        // sign goes, and its tip with it.
+        if (owner.kind === "genesis-play") { const ex = owner.index >= 0 ? EXHIBITS[owner.index] : play.ex; if (ex && !showing && SHOWS && SHOWS.has(ex.key)) { watch(ex.key, owner.index >= 0 ? ex.plinthIndex : play.at); play.level = play.midLevel = 0; play.node.visible = false; for (const n of play.mid) n.visible = false; if (hud && hud.tooltip) hud.tooltip.hide(); } return true; }
         if (owner.kind !== "genesis") return false;
         if (EXHIBITS[owner.index].plinth !== "centre" && portal.hit(EXHIBITS[owner.index].plinthIndex)) return true;
         look(owner.index);
         return true;
       },
-      dispose() { left = true; BL.modelViewer.close(); portal.dispose(); disc.dispose(); for (const k of ["portal", "portalSpot", "live", "disc", "floorPoc", "blockScreen", "readLarge", "readPaper", "readerClose", "readerTo", "look"]) delete BL.timechainGenesis[k]; if (dbg) delete dbg.genesis; if (poc && poc.dispose) poc.dispose(); gone.abort(); hud.closeReader(); hud.genesis.strip.removeAttribute("src"); readerEl = null; }
+      dispose() { left = true; if (showing) showing.end(); BL.modelViewer.close(); portal.dispose(); disc.dispose(); for (const k of ["portal", "portalSpot", "live", "disc", "floorPoc", "blockScreen", "readLarge", "readPaper", "readerClose", "readerTo", "look", "watch", "showing", "play"]) delete BL.timechainGenesis[k]; if (dbg) delete dbg.genesis; if (poc && poc.dispose) poc.dispose(); gone.abort(); hud.closeReader(); hud.genesis.strip.removeAttribute("src"); readerEl = null; }
     };
     portal.bind(self);
     return self;
