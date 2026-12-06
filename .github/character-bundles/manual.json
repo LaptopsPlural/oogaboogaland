@@ -1,16 +1,16 @@
 {
   "version": 1,
   "lane": "manual",
-  "openedOn": "2026-11-23",
-  "round": "7890535f95062629875a7536e317ae6c1183528c",
+  "openedOn": "2026-12-05",
+  "round": "ce479fcfab568b7d97e3fb500001d7de5b88cdeb",
   "entries": [
     {
-      "pr": 894,
-      "head": "44333c524a487b6ae9fafc3ab6de69fe9117ae31",
-      "author": "getfoxy",
-      "path": "src/characters/getfoxy.js",
-      "base": null,
-      "hash": "1d589db0b7831aa06a5bc043db7f82be4e40cb1ef9efe4f16a0128e502b90378",
+      "pr": 1078,
+      "head": "25d22ed2352d897f681de92640fb1f6771db8203",
+      "author": "Bitclank-Bill",
+      "path": "src/characters/Bitcoin-Bill.js",
+      "base": "a9b9a63d267074d852b9c48124cd7a7f539f5c1f",
+      "hash": "b2387fa36bea3823821da5f51d54f459aa3680f9f1035651c297340836c2c360",
       "lane": "manual"
     }
   ]
