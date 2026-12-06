@@ -18,7 +18,7 @@ The first course is Bitcoin from First Principles: fourteen lectures in four par
 | `scripts/lecture-check.mjs` | `npm run lecture:check -- <id> …` reads lecture files against the contract and prints their totals |
 | `scripts/lecture-script.mjs` | `npm run lecture:script -- <id> [file]` writes a lecture's script for a voice tool; `-- --import <folder>` takes its recording and timings back (Recording, below) |
 
-Only Lecture 1 is currently available. The catalogue’s `available` flag keeps unfinished lectures visible but disables starting them, including through the keyboard and the next-lecture shortcut. Available rows highlight in amber on hover; unavailable rows highlight gray and say SOON. Set a lecture’s flag when its script, recording and presentation are ready.
+Only Lecture 1 is currently available. The catalogue’s `available` flag keeps unfinished lectures visible but disables starting them, including through the keyboard and the next-lecture shortcut. Available rows highlight in amber on hover; unavailable rows highlight gray and say SOON. Set a lecture’s flag when its script, recording and presentation are ready: the unit tier fails while an available lecture has no timing file naming its recording, loaded in its own deferred group, and on the site the player refuses to open a lecture with no recording rather than read it in the browser’s voice.
 
 The playback speed (1×, 1.25×, 1.5× or 2×) is saved in this browser as `ooga-lecture-speed` and restored on later visits.
 

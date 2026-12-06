@@ -56829,6 +56829,26 @@ const lecturePlayerChecks = async () => {
     p.dispose(); failing.player.dispose(); refusing.player.dispose(); fast.player.dispose();
   });
 
+  check('every lecture the hall offers has a recording, loaded with its content; an unrecorded one is refused on the site', async () => {
+    const all = loadLectures(), html = readFileSync(join(root, 'src/index.html'), 'utf8');
+    for (const course of ['first-principles']) for (const l of all.L.courseOf(course).lectures) {
+      if (l.available === false) continue;
+      const lecture = all.L.get(l.id);
+      assert.ok(lecture, `${l.id} has content`);
+      assert.equal(all.L.compile(lecture).recorded, true, `${l.id} is offered but has no timing file naming its recording`);
+      assert.ok(html.includes(`<script src="js/lecture-${l.id}.timing.js" data-defer="${l.group}"></script>`), `${l.id}'s timing loads with its group`);
+    }
+    const unrecorded = loadLectures(['btc-02']).L.get('btc-02'), entry = { id: 'btc-02', group: 'lecture-btc-b' };
+    for (const site of [true, false]) {
+      const { player: p, L } = await fixture(site);
+      L.add(unrecorded);
+      assert.equal(await p.open(entry), site ? false : true);
+      assert.equal(p.recorded, false);
+      if (site) assert.equal(p.timeline, null); else assert.equal(p.entry, entry);
+      p.dispose();
+    }
+  });
+
   for (const { name, run } of cases) {
     try { await run(); record(`lecture player: ${name}`, true); }
     catch (error) { record(`lecture player: ${name}`, false, error.stack || String(error)); }

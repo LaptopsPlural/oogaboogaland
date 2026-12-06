@@ -226,7 +226,10 @@
         if (mine !== opening) return false;
         const lecture = LK.get(next.id);
         if (!lecture) throw new Error(`Lecture ${next.id} has no content`);
-        entry = next; timeline = LK.compile(lecture);
+        const compiled = LK.compile(lecture);
+        // Where a recording can be served (the site), a lecture with none is not given in the browser's voice instead.
+        if (!compiled.audio && BL.deferredScripts) return false;
+        entry = next; timeline = compiled;
         const left = progress[next.id];
         passed = left ? left.q || 0 : 0;
         t = left && !left.done && left.t < timeline.duration - 20 ? landing(Math.max(0, left.t - 4)) : 0;
