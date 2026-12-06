@@ -41170,12 +41170,32 @@ scene("poker", { label: "mobile split hands", query: "character=portlandhodl", o
         const box = panel.querySelector(".bj-decision"), actions = [...panel.querySelectorAll("[data-bj-moves] button")].filter(b => !b.hidden && !b.disabled);
         const third = box.innerText, visible = [...box.children, ...actions].every(accessible), at = scrollY;
         panel.querySelector('[data-bj="stand"]').click(); await frame();
-        return { third, fourth: box.innerText, played, visible, targets: actions.map(b => b.dataset.bj), scrolled: scrollY !== at };
+        const split = { third, fourth: box.innerText, played, visible, targets: actions.map(b => b.dataset.bj), scrolled: scrollY !== at };
+        table.close();
+        s.round++; s.turn = 3; s.part = 0; s.seats[3].hands = [{ cards: [12,4], bet: 10, done: false, paid: 0 }];
+        table.open(1); sendState(); await frame();
+        const ordinary = () => {
+          const cards = [...box.querySelector("[data-bj-active-cards]").children];
+          const buttons = [...panel.querySelectorAll("[data-bj-moves] button")].filter(b => b.getClientRects().length);
+          return box.innerText.includes("Your hand") && box.innerText.includes("Dealer 5♦") && box.innerText.includes("7 / 17") &&
+            cards.map(c => c.textContent).join(" ") === "A♣ 6♣" && cards.every(accessible) &&
+            buttons.map(b => b.dataset.bj).join(",") === "hit,stand,double,surrender" &&
+            buttons.every(b => !b.disabled && accessible(b) && b.getBoundingClientRect().height >= 44);
+        };
+        const closed = ordinary();
+        BL.sheet.selectTab("poker");
+        const drawer = document.querySelector('[data-panel="poker"]').closest(".sheet");
+        await frame(); await Promise.all(drawer.getAnimations().map(a => a.finished));
+        const openDrawer = drawer.dataset.open === "true" && ordinary();
+        panel.querySelector('[data-bj="surrender"]').click(); await frame();
+        return { ...split, closed, openDrawer, surrendered: played === "surrender" && s.seats[3].hands[0].gave };
       } finally { table.close(); BL.gameNet.open = open; net.me = oldMe; BL.gameNet.offers = offers; }
     })()`);
     record("blackjack: the third split hand, soft total, upcard and every legal move are reachable and stand advances to hand four",
       result.visible && !result.scrolled && result.played === "stand" && result.third.includes("Hand 3 of 4") && result.third.includes("7 / 17") &&
       result.third.includes("Dealer 5♦") && result.targets.join(",") === "hit,stand,double" && result.fourth.includes("Hand 4 of 4"), JSON.stringify(result));
+    record("blackjack: ordinary cards and legal 44px moves stay reachable with the drawer closed and open, including surrender",
+      result.closed && result.openDrawer && result.surrendered, JSON.stringify(result));
   }
 }] });
 

@@ -12932,7 +12932,7 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
 @media (max-width: 700px), (max-height: 520px) {
   #poker #blackjack-panel:has(.bj-decision:not([hidden])) > [data-rail],
   #poker #blackjack-panel:has(.bj-decision:not([hidden])) .poker-seated-plan p,
-  #poker #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] button:disabled:not([data-bj="hit"]):not([data-bj="stand"]) { display: none; }
+  #poker #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] button:not([data-legal]) { display: none; }
   #blackjack-panel .bj-decision:not([hidden]) { display: grid; grid-template-columns: 1fr auto; gap: 3px 6px; text-align: left; font-variant-numeric: tabular-nums; }
   #blackjack-panel .bj-decision strong { grid-area: 1 / 1; color: var(--pk-bright); }
   #blackjack-panel:has(.bj-invited-seat:not([hidden]) button:not([hidden])) [data-bj-seats] { display: none; }
@@ -12941,14 +12941,15 @@ body:has(#blackjack-panel:not([hidden])) :is(#act, #joy-look, #joy-move) { visib
   #poker #blackjack-panel:has(:is(.bj-decision, .bj-invited-seat):not([hidden])) { z-index: 14; }
   #poker #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] button { min-height: 44px; }
   #poker #blackjack-panel:has(:is(.bj-decision, .bj-invited-seat):not([hidden])) > .poker-seated-actions { background: #15211c; }
-  #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] > :is([data-bj="double"], [data-bj="split"]) { grid-column: span 3; }
-  #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves]:has([data-bj="split"]:disabled) > [data-bj="double"] { grid-column: 1 / -1; }
+  #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] { display: flex; flex-wrap: wrap; gap: 4px; }
+  #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] > button { flex: 1 1 0; min-width: 44px; }
+  #blackjack-panel:has(.bj-decision:not([hidden])) [data-bj-moves] > :is([data-bj="hit"], [data-bj="stand"]) { flex-basis: calc(50% - 2px); }
   #blackjack-panel .bj-decision-cards, #blackjack-panel .bj-decision [data-bj-other-hands] { grid-column: 1 / -1; }
   #blackjack-panel .bj-decision-cards, #blackjack-panel [data-bj-active-cards] { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-  #blackjack-panel [data-bj-active-cards] > span { border-radius: 4px; padding: 3px 5px; color: #19231f; background: #fff9ea; font: 750 18px/1.1 system-ui, sans-serif; }
+  #blackjack-panel [data-bj-active-cards] > span { border-radius: 4px; padding: 4px 6px; color: #19231f; background: #fff9ea; font: 750 22px/1.1 system-ui, sans-serif; }
   #blackjack-panel [data-bj-active-cards] > [data-red="true"] { color: #a11e2c; }
   #blackjack-panel [data-bj-active-total] { margin-left: 3px; }
-  #blackjack-panel .bj-decision b { font-size: 19px; line-height: 1.12; }
+  #blackjack-panel .bj-decision b { font-size: 22px; line-height: 1.12; }
   #blackjack-panel .bj-decision small { align-self: center; font-size: 12px; }
 }
 .den-table { border: 1px solid #ffffff14; border-radius: var(--ui-r-btn); background: #ffffff0a; }

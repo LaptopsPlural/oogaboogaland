@@ -197,27 +197,30 @@
     };
     const total = (cards, done) => { const up = cards.filter(c => c !== null); return !up.length ? "" : done ? String(R.score(up)) : R.totalLabel(up); };
     const boards = {}; for (const el of panel.querySelectorAll("[data-bj-hand]")) boards[el.dataset.bjHand] = { el, name: el.querySelector("span"), total: el.querySelector(".bj-total"), five: el.querySelector(".poker-players-five") };
-    const decision = panel.querySelector(".bj-decision"), splitTitle = decision.querySelector("[data-bj-active-hand]");
-    const splitCards = decision.querySelector("[data-bj-active-cards]"), splitOthers = decision.querySelector("[data-bj-other-hands]");
+    const decision = panel.querySelector(".bj-decision"), handTitle = decision.querySelector("[data-bj-active-hand]");
+    const handCards = decision.querySelector("[data-bj-active-cards]"), otherHands = decision.querySelector("[data-bj-other-hands]");
     const upcard = decision.querySelector("[data-bj-dealer-card]"), activeTotal = decision.querySelector("[data-bj-active-total]");
     const cardName = c => RANKS[c % 13] + SUITS[Math.floor(c / 13)];
     const showDecision = (s, p, dealer) => {
-      decision.hidden = !p || p.hands.length < 2 || s.turn !== mine || s.phase !== "players";
+      decision.hidden = !p || s.phase !== "players" || s.turn !== mine || !p.hands[s.part];
       if (decision.hidden) return;
       const k = s.part, h = p.hands[k], cards = dealer.shown(1 + mine * R.HANDS + k).filter(Number.isInteger);
       const house = dealer.shown(0)[0];
       text(upcard, "Dealer " + (Number.isInteger(house) ? cardName(house) : "…"));
-      text(splitTitle, "Hand " + (k + 1) + " of " + p.hands.length + " · " + say(h.bet) + " chips");
+      const title = p.hands.length === 1 ? "Your hand" : "Hand " + (k + 1) + " of " + p.hands.length;
+      text(handTitle, title + " · " + say(h.bet) + " chips");
       const key = cards.join(",");
-      if (splitCards.dataset.cards !== key) {
-        splitCards.dataset.cards = key;
-        splitCards.replaceChildren(...cards.map(c => {
+      if (handCards.dataset.cards !== key) {
+        handCards.dataset.cards = key;
+        handCards.replaceChildren(...cards.map(c => {
           const face = document.createElement("span"); face.textContent = cardName(c);
           face.dataset.red = String(c >= 13 && c < 39); face.setAttribute("aria-label", BL.pokerCards.label(c)); return face;
         }));
       }
       text(activeTotal, cards.length ? total(cards, h.done) : "Dealing");
-      text(splitOthers, p.hands.map((other, j) => {
+      otherHands.hidden = p.hands.length === 1;
+      if (otherHands.hidden) return;
+      text(otherHands, p.hands.map((other, j) => {
         if (j === k) return "";
         const shown = dealer.shown(1 + mine * R.HANDS + j).filter(Number.isInteger);
         return "H" + (j + 1) + " " + (shown.length ? total(shown, other.done) : "…") + (other.done ? " ✓" : "");
@@ -373,7 +376,9 @@
         const a = b.dataset.bj;
         b.hidden = (a === "bet") !== betting;
         if (a === "bet") continue;
-        b.disabled = locked || !may(a);
+        const legal = may(a);
+        b.toggleAttribute("data-legal", legal);
+        b.disabled = locked || !legal;
         if (a === "double") text(b, !b.disabled && p?.hands.length > 1 ? "Double +" + say(p.hands[s.part].bet) : "Double (D)");
         if (a === "split" || a === "double") b.setAttribute("aria-label", (a === "split" ? "Split" : "Double") + (b.disabled ? "" : " for " + p.hands[s.part].bet + " more chips"));
       }
@@ -385,11 +390,11 @@
       pick.hidden = !ready || !s || mine >= 0;
       text(panel.querySelector('[data-bj="leave"]'), p ? "Stand up" : "Walk away");
       paintChair(); if (optionsDialog.open) inviteOptions();
+      showDecision(s, ready && p, dealer);
       if (!ready || !s) { text(status, "Connecting"); text(note, link?.refused ? "Connection closed: " + link.refused : "Reaching the live table…"); return; }
       text(panel.querySelector("[data-bj-count]"), s.seats.filter(Boolean).length + " seated" + (listening ? " · " + listening + " listening" : ""));
       s.seats.forEach((seat, j) => { if (seatButtons[j].disabled !== !!seat) seatButtons[j].disabled = !!seat; });
       paintRows(s, dealer); marks.paint();
-      showDecision(s, p, dealer);
       showBoard(boards.house, dealer.shown(0), "Dealer", false, s.phase === "result");
       const hands = p ? Math.max(1, p.hands.length) : 0, split = hands > 1;
       [boards.own, boards.split, boards.third, boards.fourth].forEach((b, k) => {
