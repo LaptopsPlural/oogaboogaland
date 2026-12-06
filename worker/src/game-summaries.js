@@ -19,7 +19,7 @@ const stubOf = (env, name) => {
 // A venue's kept records (game-host.js `kept`): a poker table's hand record, which never changes once kept, and its
 // misdeal log, which changes as misdeals come.
 export const RECORD_MAX_AGE = 86400, LOG_MAX_AGE = 15;
-const RECORD_ID = /^(\d{1,15})-([0-9a-f]{32})$/;
+const RECORD_ID = /^(\d{1,15})-([0-9a-f]{32}|[0-9a-f]{64})$/;
 
 /** GET /api/games/<kind>/<venue>/hands/<at>-<nonce> and /api/games/<kind>/<venue>/misdeals: public, cached at the edge,
  * and an edge miss counted against the address (`GAME_WATCH_LIMITER`, the watchers' own). */
@@ -29,13 +29,19 @@ const keptRead = async (request, env, url, ctx, cache, [id, venue, what, which])
   let key = "", age = LOG_MAX_AGE;
   if (what === "hands" && which && RECORD_ID.test(which)) { const [, at, nonce] = RECORD_ID.exec(which); key = `hand:${at.padStart(15, "0")}:${nonce}`; age = RECORD_MAX_AGE; }
   else if (what !== "misdeals" || which !== undefined) return json({ error: "not found" }, 404);
+  // A cache read must not extend the record's retention beyond its original timestamp.
+  if (key) {
+    const at = Number(RECORD_ID.exec(which)[1]);
+    age = Math.min(age, Math.floor((at + kind.kept["hand:"] - Date.now()) / 1000));
+    if (age <= 0) return json({ error: "not found" }, 404);
+  }
   const cacheKey = new Request(url.origin + url.pathname), hit = cache ? await cache.match(cacheKey) : null;
   if (hit) return hit;
   if (env.GAME_WATCH_LIMITER && !(await allowed(env.GAME_WATCH_LIMITER, `ip:${clientIp(request)}`))) return json({ error: "too many requests" }, 429);
   const name = gameName(id, venue), stub = stubOf(env, name);
   const body = key ? await stub.keptRead(name, key) : { entries: await stub.keptRecent(name, "misdeal:", 50) };
   if (!body) return json({ error: "not found" }, 404);
-  const response = json(body, 200, { "cache-control": `public, max-age=${age}${key ? ", immutable" : ""}` });
+  const response = json(body, 200, { "cache-control": `public, max-age=${age}, must-revalidate` });
   if (cache) ctx.waitUntil(cache.put(cacheKey, response.clone()));
   return response;
 };

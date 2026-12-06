@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { poker, BLIND_TABLES, FIRST_DEAL_MS } from "../src/games/poker.js";
-import { KEY_MS, GONE_MS } from "../src/games/poker-blind.js";
+import { KEY_MS, GONE_MS, SHARE_MS, RESTORE_GRACE_MS } from "../src/games/poker-blind.js";
 import "../../src/js/poker-blind-seat.js";
 
 const TABLE = `poker:table-${BLIND_TABLES[0] + 1}:v1`;
@@ -47,6 +47,7 @@ const setup = ({ count = 2, now = 1.7e12, tamper = null } = {}) => {
       const s = rules.snapshot(null), who = s.seats[s.turn], x = who && pages.find((y) => `u${y.p.id}` === who.id);
       if (x && !x.left && !g.debug.blind.waiting) {
         const l = rules.snapshot(who.id).legal, pick = choose(x, l, s) || [l.check ? "check" : "call"];
+        x.client.action(pick[0], pick[1], x.seat, g.stateFor(x.p).game);
         g.message(x.p, { t: "act", a: pick[0], n: pick[1], h: s.hand, v: s.version }, clock.now);
       } else clock.now += 2000;
       await pump(() => false, 1);
@@ -60,7 +61,7 @@ const setup = ({ count = 2, now = 1.7e12, tamper = null } = {}) => {
 const dealt = (g) => g.debug.rules.playing;
 
 test("a blind hand: the table never sees a person's hole cards, each opens their own, and it settles with no chip lost", { timeout: 180000 }, async () => {
-  const { g, pages, clock, pump, playOut, chips, misdeals } = setup();
+  const { g, pages, clock, pump, playOut, chips } = setup();
   const rules = g.debug.rules, before = chips();
   clock.now += FIRST_DEAL_MS;
   await pump(() => dealt(g) && !g.debug.blind.waiting, 400);
@@ -74,7 +75,17 @@ test("a blind hand: the table never sees a person's hole cards, each opens their
   await playOut();
   assert.equal(rules.snapshot(null).phase, "showdown");
   assert.equal(chips(), before);
-  assert.deepEqual(misdeals(), []);
+  const rec = g.keptWrites().map(([, r]) => r).find(r => r.kind === "blind");
+  assert.ok(rec, "a public blind record is retained");
+  assert.equal((await SeatClient.verify(rec)).ok, true);
+  const bad = structuredClone(rec);
+  if (bad.state.board.length) {
+    bad.state.board[0] = (bad.state.board[0] + 1) % 52;
+    assert.equal((await SeatClient.verify(bad)).ok, false, "invented board card refused");
+  }
+  const x = pages[0], key = x.client.hand.keys.get(pages[1].seat);
+  x.client.heard({ t: "blind", n: x.client.hand.n, e: [{ ...key, e: globalThis.BL.pokerEscrow.encryptionKey().public }] });
+  await assert.rejects(x.client.act({ n: x.client.hand.n, phase: "play" }, x.seat, g.stateFor(x.p).game), /replaced/);
 });
 
 test("a person who leaves before the deal is dropped and the hand goes on without them: no misdeal", { timeout: 180000 }, async () => {
@@ -146,27 +157,27 @@ test("a shuffle whose proof fails is named by another page, checked by the table
   assert.deepEqual(misdeals(), []);
 });
 
-test("a junk escrow piece is opened by the table from the holder's proof, its dealer dropped, and no piece shown to anyone", { timeout: 240000 }, async () => {
+test("a junk escrow ciphertext is repaired by its dealer revealing only the requested piece", { timeout: 240000 }, async () => {
   const { g, pages, clock, pump, misdeals, seen } = setup({ count: 3, tamper: -2 });
   clock.now += FIRST_DEAL_MS;
   await pump(() => dealt(g) && !g.debug.blind.waiting, 600);
   assert.ok(dealt(g), "dealt to the others");
-  assert.equal(g.debug.rules.snapshot(null).seats[pages[1].seat].state, "sittingOut", "the dealer of the junk piece sits out");
+  assert.ok(g.debug.rules.snapshot(null).seats[pages[1].seat].inHand, "the dealer repaired its piece");
   assert.ok(pages.filter((x) => x !== pages[1]).every((x) => g.debug.rules.snapshot(null).seats[x.seat].inHand), "the honest complainer is dealt in");
-  assert.ok(!seen.has("piece"), "no piece shown in the clear");
+  assert.ok(seen.has("piece"), "only the requested piece is revealed");
   assert.deepEqual(misdeals(), []);
 });
 
-test("a false complaint about a good piece drops the complainer, not the dealer", { timeout: 240000 }, async () => {
+test("a complaint carries no shared encryption point and the dealer answers with its piece", { timeout: 240000 }, async () => {
   const { g, pages, clock, pump, misdeals } = setup({ count: 3 });
-  // Page 3 claims page 1's good piece fails: it proves the real shared secret, so the table finds the piece good.
+  // Page 3 names page 1. No holder ECDH point is sent, even for a false complaint.
   const real = pages[2].client.act;
   pages[2].client.act = async (view, seat, game) => {
     const h = pages[2].client.hand;
     if (view && view.phase === "check" && h && h.enc && !h.lied) {
       h.lied = true;
       const d = pages[0].seat;
-      g.message(pages[2].p, { t: "bl-check", n: h.n, bad: [[d, await globalThis.BL.pokerEscrow.ecdhProof(h.enc, h.keys.get(d).e, [h.context, "ecdh", d, seat])]] }, clock.now);
+      g.message(pages[2].p, { t: "bl-check", n: h.n, bad: [d] }, clock.now);
       return;
     }
     return real(view, seat, game);
@@ -174,7 +185,7 @@ test("a false complaint about a good piece drops the complainer, not the dealer"
   clock.now += FIRST_DEAL_MS;
   await pump(() => dealt(g) && !g.debug.blind.waiting, 600);
   assert.ok(dealt(g));
-  assert.equal(g.debug.rules.snapshot(null).seats[pages[2].seat].state, "sittingOut", "the false complainer sits out");
+  assert.ok(g.debug.rules.snapshot(null).seats[pages[2].seat].inHand, "the holder accepts the valid piece");
   assert.ok(g.debug.rules.snapshot(null).seats[pages[0].seat].inHand, "the honest dealer plays");
   assert.deepEqual(misdeals(), []);
 });
@@ -321,10 +332,10 @@ test("a player's keys are refused without their identity's signature, or signed 
   clock.now += FIRST_DEAL_MS;
   g.step(clock.now);
   const C = globalThis.BL.pokerCrypto, E = globalThis.BL.pokerEscrow, I = globalThis.BL.pokerIdentity, h = g.debug.blind.debug.hand, seat = pages[0].seat;
-  const x = C.player(), b = C.player(), e = E.encryptionKey(), px = await x.sign("hand-key", [h.context, seat, b.publicKey, e.public]), pb = await b.sign("board-key", [h.context, seat]);
+  const x = C.player(), b = C.player(), e = E.encryptionKey(), px = await x.sign("hand-key", [h.context, seat, b.publicKey, e.public]), pb = await b.sign("board-key", [h.context, seat]), pe = await e.player.sign("encryption-key", [h.context, seat]);
   const wrong = await I.load("not-p1"), ids = await I.sign(wrong, [h.context, seat, "not-p1", x.publicKey, b.publicKey, e.public]);
   assert.equal(poker.parse({ t: "bl-key", n: h.context.nonce, x: x.publicKey, b: b.publicKey, e: e.public, px, pb }), null, "no identity: unreadable");
-  g.message(pages[0].p, { t: "bl-key", n: h.context.nonce, x: x.publicKey, b: b.publicKey, e: e.public, px, pb, id: wrong.public, ids }, clock.now);
+  g.message(pages[0].p, { t: "bl-key", n: h.context.nonce, x: x.publicKey, b: b.publicKey, e: e.public, px, pb, pe, id: wrong.public, ids }, clock.now);
   await g.debug.blind.debug.settled();
   assert.equal(g.debug.blind.debug.hand.keys.has(seat), false, "signed for another login: refused");
 });
@@ -339,22 +350,25 @@ test("an identity this browser has not seen for a login, when it pinned another,
   assert.equal(I.status("carol", b.public), "known", "a device the player trusts is pinned beside the first");
 });
 
-test("a page shares only what its own reading of the table allows: never its own cards before a showdown, a burn or an undealt card", () => {
-  const seats = Array(9).fill(null);
-  for (const i of [1, 3, 6]) seats[i] = { inHand: true, folded: false };
-  const game = { dealer: 0, phase: "flop", board: [null, null, null], seats };
-  const { holes, board } = SeatClient.layout(game);
-  assert.deepEqual([...holes], [[1, [0, 3]], [3, [1, 4]], [6, [2, 5]]], "two rounds from the dealer's left");
-  assert.deepEqual(board, [7, 8, 9, 11, 13], "a burn before the flop, the turn and the river");
-  const ok = SeatClient.allowed(game, 3);
-  assert.ok(!ok.has(1) && !ok.has(4), "not its own cards");
-  assert.ok(ok.has(0) && ok.has(5), "other seats' hole cards");
-  assert.ok(ok.has(7) && ok.has(9) && !ok.has(11) && !ok.has(13), "the flop, not the turn or river yet");
-  assert.ok(!ok.has(6) && !ok.has(10) && !ok.has(20), "never a burn or an undealt card");
-  assert.ok(SeatClient.allowed({ ...game, phase: "reveal", board: [null, null, null, null, null] }, 3).has(4), "its own at a showdown it is in");
-  seats[3].folded = true;
-  assert.ok(!SeatClient.allowed({ ...game, phase: "reveal" }, 3).has(4), "never its own once folded");
+test("a forged showdown, fold or zero stack releases no private hand or future board shares", { timeout: 240000 }, async () => {
+  const { g, pages, clock, pump } = setup({ count: 3 });
+  clock.now += FIRST_DEAL_MS;
+  await pump(() => dealt(g) && !g.debug.blind.waiting, 600);
+  assert.ok(dealt(g));
+  for (let i = 0; i < pages.length; i++) {
+    const x = pages[i], st = g.stateFor(x.p), fake = structuredClone(st.game);
+    if (i === 0) fake.phase = "reveal";
+    if (i === 1) fake.seats[x.seat].folded = true;
+    if (i === 2) fake.seats[x.seat].stack = 0;
+    await x.client.act(st.blind, x.seat, fake);
+    assert.equal(x.client.hand.out.has("own"), false, "showdown alone is not authority to reveal");
+    assert.equal(x.client.hand.out.has("allin"), false, "zero stack alone is not a local all-in action");
+    assert.equal(x.client.hand.sent.b.size, 0, "a server-reported fold cannot release future streets");
+  }
+  const x = pages[1], st = g.stateFor(x.p);
+  await assert.rejects(x.client.act(st.blind, x.seat, st.game), /reversed/, "an unfold stops the page");
 });
+
 
 test("an outage's settlement: those still in get back what they put in and split what the gone and folded put in", () => {
   const R = globalThis.BL.pokerRules, r = R.create({ racks: true });
@@ -370,4 +384,27 @@ test("an outage's settlement: those still in get back what they put in and split
   assert.equal(s.seats.reduce((n, x) => n + (x ? x.stack : 0), 0), total, "no chip made or lost");
   assert.equal(s.result.awards[0], put[0] + put[3] + put[6], "the one still here takes back their own and the gone players'");
   assert.equal(s.result.revealed, false, "no card shown");
+});
+
+
+test("a restored hand gives the entire grace to share and escrow-partial holders", { timeout: 180000 }, async () => {
+  const { g, pages, clock, pump } = setup();
+  clock.now += FIRST_DEAL_MS;
+  await pump(() => dealt(g) && !g.debug.blind.waiting, 400);
+  const saved = g.save(), at = clock.now + 1000;
+  const back = poker.create(at, {}, TABLE, { changed: () => {} });
+  back.restore(saved, at);
+  const h = back.debug.blind.debug.hand;
+  h.waiting = true; h.until = at + SHARE_MS;
+  // Make a street owe shares on the restored table.
+  const r = back.debug.rules;
+  for (let i = 0; i < 20 && r.snapshot(null).phase === "preflop"; i++) {
+    const s = r.snapshot(null), who = s.seats[s.turn];
+    r.act(who.id, r.snapshot(who.id).legal.check ? "check" : "call");
+  }
+  back.debug.blind.step(at + SHARE_MS);
+  assert.equal(h.gone.size, 0);
+  back.debug.blind.step(at + RESTORE_GRACE_MS);
+  assert.ok(h.gone.size > 0);
+  void pages;
 });

@@ -23,28 +23,44 @@
       inHand: !!x.inHand, folded: !!x.folded, roundBet: Number(x.roundBet) || 0, totalBet: Number(x.totalBet) || 0, lastAction: "", cards: x.inHand ? [null, null] : [] } : null);
     return { ...snap, fairPhase: fairOf(snap.phase) };
   };
-  // Verifiable dealing (#962, poker-proof.js): before a hand two or more people are dealt into, the table publishes its
-  // deck's hash and asks each seated page for a seed. This page commits one while it is shown (a hidden tab passes, so the
-  // table never waits on it), keeps it in sessionStorage under the hand's nonce until it is revealed (a reload mid-window
-  // still reveals), and keeps its own two cards' openings in localStorage for its last MINE_KEPT hands, so its copy of a
-  // record opens them too. Verify fetches the last hand's public record and checks it here; Download saves this page's copy.
-  const SEED_KEY = "ooga-poker-seed:", MINE_KEY = "ooga-poker-mine", MINE_KEPT = 50, MISDEAL_SHOWN_MS = 4000;
+  // Keep the seed through the record, and the first cards actually displayed, across reloads. Bounded to the
+  // last 50 hands, including interrupted setups; storage refusal must not pretend this page kept evidence.
+  const MINE_KEY = "ooga-poker-mine", MINE_KEPT = 50, MISDEAL_SHOWN_MS = 4000;
   const stored = (store, key) => { try { return JSON.parse(store.getItem(key)); } catch { return null; } };
-  const storeSet = (store, key, value) => { try { if (value === null) store.removeItem(key); else store.setItem(key, JSON.stringify(value)); } catch { /* private mode */ } };
-  const keepMine = (table, hand) => {
-    if (!hand || !hand.mine || !hand.mine.length) return;
-    const list = (stored(localStorage, MINE_KEY) || []).filter(x => x && x.nonce !== hand.nonce);
-    list.push({ table, nonce: hand.nonce, mine: hand.mine });
-    storeSet(localStorage, MINE_KEY, list.slice(-MINE_KEPT));
+  const storeSet = (store, key, value) => { try { store.setItem(key, JSON.stringify(value)); return true; } catch { return false; } };
+  const mineList = () => { const x = stored(localStorage, MINE_KEY); return Array.isArray(x) ? x.filter(e => e && typeof e === "object") : []; };
+  const mineOf = (table, nonce) => mineList().find(x => x.table === table && x.nonce === nonce);
+  const keep = (table, nonce, fields) => {
+    const list = mineList(), old = list.find(x => x.table === table && x.nonce === nonce);
+    const value = { ...old, table, nonce, ...fields };
+    if (!storeSet(localStorage, MINE_KEY, [...list.filter(x => x !== old), value].slice(-MINE_KEPT))) throw new Error("This page could not save its hand evidence");
+    return value;
   };
-  // A record as this page holds it: the public one with this page's own openings added where it kept them.
+  const sameOpening = (a, b) => a.slot === b.slot && a.position === b.position && a.card === b.card && a.salt === b.salt;
+  const keepMine = (table, hand, cards) => {
+    if (!hand || !Array.isArray(hand.mine) || !hand.mine.length) return;
+    const old = mineOf(table, hand.nonce), mine = old && old.mine || hand.mine;
+    let problem = old && old.problem || "";
+    if (old && old.commitment && hand.you && old.seat !== hand.you.seat) problem = "The table changed your seed seat";
+    if (!Array.isArray(cards) || cards.length !== mine.length || mine.some((o, i) => cards[i] !== o.card || !sameOpening(o, hand.mine[i] || {}))) problem = "Your displayed hole cards changed or disagree with their openings";
+    keep(table, hand.nonce, { mine, problem, seat: old && Number.isInteger(old.seat) ? old.seat : hand.you && hand.you.seat });
+  };
+  // Never discard this page's opening just because the public showdown also opens the slot.
   const withMine = record => {
-    const kept = (stored(localStorage, MINE_KEY) || []).find(x => x && x.nonce === record.nonce);
+    const kept = record && mineOf(record.table, record.nonce);
     if (!kept) return record;
-    const have = new Set(record.openings.map(o => o.slot));
-    return { ...record, openings: record.openings.concat(kept.mine.filter(o => !have.has(o.slot))), you: kept.mine.map(o => o.slot) };
+    if (kept.problem) throw new Error(kept.problem);
+    const openings = Array.isArray(record.openings) ? record.openings : [], mine = kept.mine || [];
+    for (const o of mine) for (const shown of openings) if (o.slot === shown.slot && !sameOpening(o, shown)) throw new Error("The record disagrees with your hole cards");
+    const part = Array.isArray(record.seeds) && record.seeds.find(s => s.seat === kept.seat);
+    let seedNotice = "";
+    if (kept.commitment && part && part.state === "revealed") {
+      if (part.seed !== kept.seed || part.commitment !== kept.commitment || record.deck !== kept.deck) throw new Error("The record changed your seed or its commitment");
+    } else if (Number.isInteger(kept.seat)) seedNotice = `Your seed wasn't used this hand (${part ? part.state : "missing"})`;
+    const have = new Set(openings.map(o => o.slot));
+    return { ...record, openings: openings.concat(mine.filter(o => !have.has(o.slot))), you: mine.map(o => o.slot), seedNotice };
   };
-  const proofWords = check => check.ok ? `Hand checked · ${check.opened} cards match the deck committed before the deal${check.seeds ? ` · shuffled by ${check.seeds} player seed${check.seeds === 1 ? "" : "s"}` : " · dealt without player seeds"}` : `Hand record does not check: ${check.problems[0]}`;
+  const proofWords = check => check.ok && check.kind === "blind" ? `Blind record checked · ${check.opened} public cards match the agreed deck · betting and departures are table-reported` : check.ok ? `Hand checked · ${check.opened} cards match the deck committed before the deal${check.seeds ? ` · shuffled by ${check.seeds} player seed${check.seeds === 1 ? "" : "s"}` : " · dealt without player seeds"}` : `Hand record does not check: ${check.problems[0]}`;
   // One table followed at a time over its game-net.js socket (the one the visitor watches or sits at; `watch` moves it),
   // the rest from the lobby's summaries every SUMMARY_MS while shown. The server deals and keeps the clocks.
   const createHosted = (changed, notice) => {
@@ -54,11 +70,25 @@
     // The table version a move was sent at, until the server's state answers it (moved on, or `you.ack` refusing it).
     let link = null, selected = 0, last = null, failed = false, account = null, summaryTimer = 0, pending = -1;
     // At a blind table (#974, poker-blind-seat.js): this page's seat in the encrypted deck, whose key never leaves it.
-    let blindSeat = null, blindWork = false;
-    const blindAct = (s) => {
-      if (!blindSeat || !s.blind || !s.you || s.you.seat < 0 || blindWork) return;
+    let blindSeat = null, blindWork = false, blindAgain = false, blindTimer = 0;
+    const checkRecord = r => r && r.kind === "blind" ? BL.pokerBlindSeat.verify(r) : Promise.resolve(BL.pokerProof.verify(r));
+    const blindView = s => s && (s.blind || blindSeat?.hand?.observed?.hand === s.game.hand && { phase: "play", n: blindSeat.hand.n });
+    const stopBlind = e => { failed = true; if (link) link.close(); notice("Blind deal stopped: " + e.message); changed(); };
+    const blindAct = s => {
+      const view = blindView(s);
+      if (failed || !blindSeat || !view) return;
+      if (blindWork) { blindAgain = true; return; }
       blindWork = true;
-      blindSeat.act(s.blind, s.you.seat, s.game).catch(e => notice("Blind deal: " + e.message)).finally(() => { blindWork = false; warnIdentity(); if (last && last.blind) blindAct(last); });
+      const client = blindSeat;
+      client.act(view, s.you ? s.you.seat : -1, s.game).then(() => {
+        if (client !== blindSeat || !last) return;
+        snapshots[selected] = { ...ownCards(last), clock: null, fairPhase: fairOf(last.game.phase) }; revisions[selected]++; changed();
+      }).catch(stopBlind).finally(() => {
+        blindWork = false;
+        if (client !== blindSeat || failed) return;
+        warnIdentity();
+        if (blindAgain) { blindAgain = false; blindAct(last); }
+      });
     };
     // A player whose device identity this browser has not seen for them before, when it had pinned another: said once a
     // hand, with the code to compare by voice (poker-identity.js).
@@ -73,33 +103,57 @@
     };
     // This seat's own two cards, opened here, in place of the face-down pair the table sends.
     const ownCards = (s) => {
-      if (!blindSeat || !s.blind || s.blind.phase !== "play" || !s.you || s.you.seat < 0) return s.game;
+      if (!blindSeat || !blindView(s)) return s.game;
+      const visible = blindSeat.visible(s.game);
+      if (!s.you || s.you.seat < 0) return visible;
       const cards = blindSeat.cards(s.you.seat, s.game);
-      if (!cards || cards.some(c => c === null)) return s.game;
-      const seats = s.game.seats.slice(), own = seats[s.you.seat];
+      if (!cards || cards.some(c => c === null)) return visible;
+      const seats = visible.seats.slice(), own = seats[s.you.seat];
       if (own) seats[s.you.seat] = { ...own, cards };
-      return { ...s.game, seats };
+      return { ...visible, seats };
     };
     // This page's part in the next hand's proof: the nonces it has answered and revealed.
-    const answered = new Set(), revealed = new Set();
+    let answered = "", revealed = "", seedNotice = "", checkedId = "", checkingId = "";
     const takePart = (i, s) => {
       const p = s.proof, n = p && p.next;
-      if (p && p.hand) keepMine(i, p.hand);
+      if (p && p.hand) {
+        const own = s.you && s.game.seats[s.you.seat];
+        keepMine(i, p.hand, own && own.cards);
+        const part = p.hand.you;
+        seedNotice = part && part.state !== "revealed" ? `Your seed wasn't used this hand (${part.state})` : "";
+      }
+      if (p && p.misdeal && p.misdeal.nonce) {
+        const kept = mineOf(i, p.misdeal.nonce);
+        if (kept && kept.revealSent && p.misdeal.reason === "reveal-missing" && p.misdeal.seats.includes(kept.seat)) seedNotice = "Your reveal was sent; the table says it didn't arrive";
+      }
+      // Check the record as soon as it arrives, even when the player does not press Verify.
+      if (p && p.last && p.last !== checkedId && p.last !== checkingId) {
+        const id = p.last; checkingId = id;
+        record().then(async r => {
+          const check = await checkRecord(r);
+          if (selected !== i) return;
+          checkedId = id;
+          if (r.seedNotice) seedNotice = r.seedNotice;
+          if (!check.ok || r.seedNotice) notice(r.seedNotice || proofWords(check));
+          changed();
+        }).catch(e => { if (selected === i) { checkedId = id; notice(e.message); } }).finally(() => { if (checkingId === id) checkingId = ""; });
+      }
       if (!n || !n.you || !link) return;
-      if (n.phase === "commit" && n.you.state === "asked" && !answered.has(n.nonce)) {
-        answered.add(n.nonce);
-        if (document.hidden) { link.send({ t: "seed", n: n.nonce, c: null }); return; }
-        const part = BL.pokerProof.commit(i, n.nonce, n.deck, n.you.seat);
-        storeSet(sessionStorage, SEED_KEY + n.nonce, part.seed);
-        link.send({ t: "seed", n: n.nonce, c: part.commitment });
+      if (n.phase === "commit" && n.you.state === "asked" && answered !== n.nonce) {
+        let part = mineOf(i, n.nonce);
+        if (!part) part = keep(i, n.nonce, { seat: n.you.seat, deck: n.deck, ...(document.hidden ? { seed: null, commitment: null } : BL.pokerProof.commit(i, n.nonce, n.deck, n.you.seat)) });
+        if (part.deck !== n.deck || part.seat !== n.you.seat) throw new Error("The table changed your seed request");
+        if (link.send({ t: "seed", n: n.nonce, c: part.commitment })) answered = n.nonce;
       }
-      if (n.phase === "reveal" && n.you.state === "committed" && !revealed.has(n.nonce)) {
-        const seed = stored(sessionStorage, SEED_KEY + n.nonce);
-        if (typeof seed !== "string") return;
-        revealed.add(n.nonce);
-        link.send({ t: "reveal", n: n.nonce, s: seed });
+      if (n.phase === "reveal" && n.you.state === "committed" && revealed !== n.nonce) {
+        const part = mineOf(i, n.nonce);
+        if (!part || typeof part.seed !== "string") return;
+        if (part.deck !== n.deck || part.seat !== n.you.seat) throw new Error("The table changed your seed request");
+        if (link.send({ t: "reveal", n: n.nonce, s: part.seed })) {
+          revealed = n.nonce;
+          keep(i, n.nonce, { revealSent: true });
+        }
       }
-      if (n.phase !== "commit" && n.phase !== "reveal" || n.you.state === "revealed") storeSet(sessionStorage, SEED_KEY + n.nonce, null);
     };
     // The fairness line's phase (poker-hud.js `fairName`): proving the next deal, a misdeal just now, the hand in play
     // shuffled by seeds, without them or by the table alone (one person and NPCs), and a hand recorded.
@@ -118,21 +172,21 @@
       const r = await fetch(`/api/games/poker/table-${selected + 1}/hands/${id}`).catch(() => null);
       const body = r && r.ok ? await r.json().catch(() => null) : null;
       if (!body) throw new Error("The hand's record could not be read");
-      return withMine(body);
+      return body.kind === "blind" ? body : withMine(body);
     };
     const follow = i => {
       if (link) link.close();
-      selected = i; last = null; pending = -1;
+      selected = i; last = null; pending = -1; answered = revealed = seedNotice = checkedId = checkingId = "";
       if (blindSeat) blindSeat.dispose();
       blindSeat = BL.pokerBlindSeat ? BL.pokerBlindSeat.create({ table: i, send: m => link && link.send(m), login: BL.net.state.me ? BL.net.state.me.login : "" }) : null;
-      link = BL.gameNet.open("poker", `table-${i + 1}`, { other: msg => { if (msg.t === "blind" && blindSeat) { blindSeat.heard(msg); if (last) { blindAct(last); snapshots[i] = { ...ownCards(last), clock: null, fairPhase: fairOf(last.game.phase) }; revisions[i]++; changed(); } } }, state: msg => {
+      link = BL.gameNet.open("poker", `table-${i + 1}`, { other: msg => { if (msg.t === "blind" && blindSeat) { try { blindSeat.heard(msg); } catch (e) { stopBlind(e); return; } if (last) { blindAct(last); snapshots[i] = { ...ownCards(last), clock: null, fairPhase: fairOf(last.game.phase) }; revisions[i]++; changed(); } } }, state: msg => {
         const s = msg.s;
         if (!s || s.v !== 1 || s.table !== i) return;
         if (pending >= 0 && (s.game.version !== pending || s.you && s.you.ack === pending)) pending = -1;
         // The server keeps the turn's clocks itself (`s.clock`); the rules' own practice clock, which it never ticks, is
         // left out, so the panel draws no clock that stands still.
         last = s; snapshots[i] = { ...ownCards(s), clock: null, fairPhase: fairOf(s.game.phase) }; revisions[i]++;
-        takePart(i, s);
+        try { takePart(i, s); } catch (e) { notice(e.message); }
         blindAct(s);
         changed();
       } });
@@ -152,6 +206,7 @@
       if (pending >= 0) throw new Error("Your previous move is still being confirmed");
       const v = Number.isSafeInteger(expectedVersion) ? expectedVersion : snapshots[selected].version;
       send(a === "raise" ? { t: "act", a, n, h: hand(), v } : { t: "act", a, h: hand(), v });
+      if (blindSeat && last && last.you) blindSeat.action(a, n, last.you.seat, snapshots[selected]);
       pending = v; changed();
     };
     return { tables,
@@ -160,6 +215,7 @@
         follow(table);
         readSummaries();
         summaryTimer = setInterval(() => { if (!document.hidden) readSummaries(); }, SUMMARY_MS);
+        blindTimer = setInterval(() => { if (last) blindAct(last); }, 1000);
       },
       action(name, value, expectedVersion) {
         if (name === "watch") { if (Number.isInteger(value) && value >= 0 && value < count && value !== selected) follow(value); return; }
@@ -173,8 +229,7 @@
         else if (name === "call") { const l = snapshots[selected].legal; act(l && l.check ? "check" : "call", expectedVersion); }
         else if (name === "raise") act("raise", expectedVersion, value);
         else if (name === "verify") {
-          if (value) notice(proofWords(BL.pokerProof.verify(value)));
-          else record().then(r => notice(proofWords(BL.pokerProof.verify(r))), e => notice(e.message));
+          Promise.resolve().then(() => value ? value.kind === "blind" ? value : withMine(value) : record()).then(async r => notice(proofWords(await checkRecord(r)) + (r.seedNotice ? " · " + r.seedNotice : ""))).catch(e => notice(e.message));
         } else if (name === "export") record().then(r => {
           const url = URL.createObjectURL(new Blob([JSON.stringify(r, null, 1)], { type: "application/json" })), a = document.createElement("a");
           a.href = url; a.download = `ember-den-table-${selected + 1}-hand-${r.hand}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -187,7 +242,7 @@
       get fairness() {
         const p = last && last.proof, hand = p && (p.hand || p.next);
         const id = last && last.blind && blindSeat ? blindSeat.identity() : null;
-        return { phase: last ? fairPhase() : "idle", root: hand ? hand.deck : "", exportable: !!(p && p.last), code: id ? id.code : "", changed: id ? id.changed : [] };
+        return { phase: last ? fairPhase() : "idle", note: [seedNotice, last && (last.blind || blindView(last)) ? "Experimental · the table can still read hands by misreporting play" : ""].filter(Boolean).join(" · "), root: hand ? hand.deck : "", exportable: !!(p && p.last), code: id ? id.code : "", changed: id ? id.changed : [] };
       },
       get connection() { return failed || link && link.state === "refused" ? "failed" : link && link.state === "live" ? "live" : "connecting"; },
       // A move in flight; a dropped link lets it go, since the state after the reconnect answers for the table.
@@ -199,7 +254,7 @@
       // A seat may post or wait for the big blind here (the external tables take no such choice).
       plans: true,
       disconnect(message) { failed = true; if (link) link.close(); changed(); notice(message); },
-      dispose() { clearInterval(summaryTimer); if (blindSeat) blindSeat.dispose(); blindSeat = null; if (link) link.close(); link = null; } };
+      dispose() { clearInterval(summaryTimer); clearInterval(blindTimer); if (blindSeat) blindSeat.dispose(); blindSeat = null; if (link) link.close(); link = null; } };
   };
   const external = (changed, notice) => {
     let worker = null, identity = "", revision = 0, fairness = null, connected = false, failed = false;

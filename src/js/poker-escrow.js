@@ -96,8 +96,7 @@
   // Sealing a piece to its holder: ECDH between the dealer's and the holder's per-hand encryption keys (P-256 scalars of
   // their own, apart from the hand and board keys), the shared point's x through HKDF-SHA-256 into AES-GCM with a random
   // 96-bit IV, the whole binding (`info`: table, hand, dealer, holder and the commitments) as both HKDF info and AAD.
-  // The holder can prove the shared point (`ecdhProof`, a Chaum-Pedersen proof that it is their key times the dealer's)
-  // so a table settling a complaint opens the piece itself (`unsealWith`): nobody else ever sees it.
+  // The shared point stays local. A complaint asks the dealer to reveal only that holder's piece.
   const subtle = () => globalThis.crypto.subtle;
   const bytes = h => Uint8Array.from(h.match(/../g), x => parseInt(x, 16));
   const toHex = b => Array.from(new Uint8Array(b), x => x.toString(16).padStart(2, "0")).join("");
@@ -120,10 +119,7 @@
     return toHex(await subtle().decrypt({ name: "AES-GCM", iv: bytes(sealed[0]), additionalData: info }, key, bytes(sealed[1])));
   };
   const unseal = (enc, dealerPublic, binding, sealed) => unsealWith(shared(enc.secret, dealerPublic), binding, sealed);
-  /** The holder's proof of the point it shares with a dealer: D = e·E_dealer, proved against its own public key. */
-  const ecdhProof = (enc, dealerPublic, context) => enc.player.share([dealerPublic, dealerPublic], context);
-  const ecdhValid = (holderPublic, dealerPublic, context, proof) => C().shareValid(holderPublic, [dealerPublic, dealerPublic], context, proof);
 
-  BL.pokerEscrow = Object.freeze({ threshold, split, publicPiece, pieceValid, lagrange, combine, keys, diff, converted, encryptionKey, seal, unseal, unsealWith, ecdhProof, ecdhValid,
+  BL.pokerEscrow = Object.freeze({ threshold, split, publicPiece, pieceValid, lagrange, combine, keys, diff, converted, encryptionKey, seal, unseal,
     randomHex: () => hex(randomScalar()) });
 })();

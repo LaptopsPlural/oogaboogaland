@@ -1,36 +1,9 @@
-// Blind dealing at an opt-in hosted table (#974; docs/poker-blind-deal.md), so the table never sees a person's hidden
-// card, and a person who leaves never cancels the hand. The encrypted deck of src/js/poker-crypto.js with the board-key
-// escrow of src/js/poker-escrow.js, run by a table's Durable Object (worker/src/games/poker.js) as relay and as the player
-// for its NPC seats. Experimental and unaudited.
-//
-// Setting a hand up, before any card or chip moves. A person who stops answering, or is caught cheating, sits that hand
-// out and it starts again without them: nothing to refund, nothing learned. Seats are frozen meanwhile (poker.js), and
-// the deal is fixed when it begins.
-//   keys     each seat's hand key X, board key B and encryption key E, each with a proof of possession over the hand
-//            and seat, and all three signed by the person's device identity (`bl-key`; poker-identity.js); the table
-//            makes its NPCs' and proves them the same way. Every page checks every key's proofs and identity before it
-//            builds on them, so no key can be chosen to cancel the others out, and pins each player's identity.
-//   shuffle  each person in seat order re-encrypts and permutes the deck with a proof (`bl-shuffle`); NPCs never shuffle.
-//            The table derives each deck without checking its proofs (`applyShuffle`); a page that finds a switch that
-//            fails names it (`bl-bad`), and the table checks that one switch: whoever is wrong is dropped.
-//   ack      each page checks every shuffle and signs the deck's digest with the deal it worked out itself from the public
-//            table (`bl-ack`; poker-rules.js `dealIn`).
-//   escrow   once every page has signed the same deck and deal: each sends the commitments to its board key's split, the
-//            table's piece and each other person's piece sealed to them (`bl-escrow`).
-//   check    each page opens its pieces and checks them (`bl-check`), within the window. A piece that fails comes with
-//            the holder's proof of the secret it shares with the dealer, so the table opens it itself: a bad piece drops
-//            the dealer, a good one the complainer. No piece is ever shown to anyone else.
-//   bundle   each sends its share of every other seat's hole cards and its conversion of the five board cards to its
-//            board key (`bl-bundle`). The table checks them and holds them all until the deal, after the blinds are
-//            posted: nobody can see their own cards and then walk away from a hand for free.
-// Playing it: board cards open with every seat's board-key share (`bl-bshares`; a folded seat's all five at once). Nobody
-// acts while one is owed. A person who has gone (page closed past GONE_MS, or silent past a share's window: `gone`, said
-// publicly) is stood in for by the escrow: the table's piece and any `threshold` of the other people's (`bl-partials`).
-// A holder who withholds a partial past its window is gone too. At a showdown each contender's own cards (`bl-own`) are
-// held until every contender has shown or the window closes, so nobody sees the others' before showing their own; a gone
-// contender is shown through the escrow if they converted their hand when they went all in (`bl-allin`), else mucked.
-// Too few holders left, or a hand running past HAND_MAX_MS, and the cards can no longer be opened: never a refund while
-// anyone in the hand is still here (`rules.forfeit`), so leaving can never undo a losing hand.
+// Experimental encrypted dealing at two opt-in tables (#974; docs/poker-blind-deal.md). The table relays proved
+// per-hand keys, player shuffles, signed deck/deal acknowledgments and board-key escrow, and plays its NPCs.
+// A complaint asks the dealer for that one piece; the holder never publishes an ECDH point. During play, departures
+// use threshold partials; outage forfeits exclude NPC recipients. Public openings and outage state are retained.
+// Betting and gone markers remain table-reported: the page's interim release gates do not authenticate game state,
+// and a modified table can still induce card disclosure or choose an outage. This is not a malicious-server guarantee.
 import "../../../src/js/poker-crypto.js";
 import "../../../src/js/poker-escrow.js";
 import "../../../src/js/poker-rules.js";
@@ -38,7 +11,7 @@ import "../../../src/js/poker-proof.js";
 import "../../../src/js/poker-identity.js";
 
 const C = globalThis.BL.pokerCrypto, E = globalThis.BL.pokerEscrow, R = globalThis.BL.pokerRules, I = globalThis.BL.pokerIdentity;
-export const BLIND_PROTOCOL = "ooga-poker-hosted-blind-v4";
+export const BLIND_PROTOCOL = "ooga-poker-hosted-blind-v5";
 // Windows, ms: a page's keys, a page's shuffle (a phone takes many seconds), the checks of every shuffle (ACK_MS and
 // ACK_EACH_MS a shuffle), the escrow, the pieces' check, the bundle; a share during play before its holder counts as gone,
 // a closed page's grace, the grace after the table restarts, and the longest a hand may run once dealt.
@@ -53,8 +26,8 @@ const pairs = (list, ok) => Array.isArray(list) && list.length <= 64 && list.eve
 export const parseBlind = (m) => {
   if (!HEX64.test(m.n)) return null;
   const t = m.t;
-  if (t === "bl-key") return POINT.test(m.x) && POINT.test(m.b) && POINT.test(m.e) && isSig(m.px) && isSig(m.pb) && POINT.test(m.id) && /^[0-9a-f]{128}$/.test(m.ids)
-    ? { t, n: m.n, x: m.x, b: m.b, e: m.e, px: m.px, pb: m.pb, id: m.id, ids: m.ids } : null;
+  if (t === "bl-key") return POINT.test(m.x) && POINT.test(m.b) && POINT.test(m.e) && isSig(m.px) && isSig(m.pb) && isSig(m.pe) && POINT.test(m.id) && /^[0-9a-f]{128}$/.test(m.ids)
+    ? { t, n: m.n, x: m.x, b: m.b, e: m.e, px: m.px, pb: m.pb, pe: m.pe, id: m.id, ids: m.ids } : null;
   if (t === "bl-shuffle") return Array.isArray(m.gates) ? { t, n: m.n, gates: m.gates } : null;
   if (t === "bl-ack") return HEX64.test(m.root) && Number.isInteger(m.dealer) && Array.isArray(m.inHand) && m.inHand.length === R.SEATS && isSig(m.sig) ? { t, n: m.n, root: m.root, dealer: m.dealer, inHand: m.inHand.map(Boolean), sig: m.sig } : null;
   if (t === "bl-bad") return Number.isInteger(m.seat) && Number.isInteger(m.gate) ? { t, n: m.n, seat: m.seat, gate: m.gate } : null;
@@ -63,7 +36,8 @@ export const parseBlind = (m) => {
     if (!HEX64.test(m.server) || !POINT.test(m.serverPublic) || !Array.isArray(m.sealed) || m.sealed.length > 9 || !m.sealed.every((x) => Array.isArray(x) && x.length === 2 && Number.isInteger(x[0]) && Array.isArray(x[1]) && x[1].length === 2 && x[1].every((v) => typeof v === "string" && v.length <= 200))) return null;
     return { t, n: m.n, commitments: m.commitments, server: m.server, serverPublic: m.serverPublic, sealed: m.sealed };
   }
-  if (t === "bl-check") return Array.isArray(m.bad) && m.bad.length <= 8 && m.bad.every((x) => Array.isArray(x) && x.length === 2 && Number.isInteger(x[0]) && isProof(x[1])) ? { t, n: m.n, bad: m.bad } : null;
+  if (t === "bl-check") return Array.isArray(m.bad) && m.bad.length <= 1 && m.bad.every(s => Number.isInteger(s) && s >= 0 && s < R.SEATS) ? { t, n: m.n, bad: m.bad } : null;
+  if (t === "bl-piece") return Number.isInteger(m.holder) && m.holder >= 0 && m.holder < R.SEATS && HEX64.test(m.piece) ? { t, n: m.n, holder: m.holder, piece: m.piece } : null;
   if (t === "bl-bundle") return pairs(m.holes, isProof) && pairs(m.conv, isProof) ? { t, n: m.n, holes: m.holes, conv: m.conv } : null;
   if (t === "bl-bshares" || t === "bl-own" || t === "bl-allin") return pairs(m.shares, isProof) ? { t, n: m.n, shares: m.shares } : null;
   if (t === "bl-partials") return Array.isArray(m.partials) && m.partials.length <= 64 && m.partials.every((e) => Array.isArray(e) && e.length === 3 && Number.isInteger(e[0]) && Number.isInteger(e[1]) && isProof(e[2])) ? { t, n: m.n, partials: m.partials } : null;
@@ -76,7 +50,7 @@ export const parseBlind = (m) => {
  * out of the hand being set up; `away(seat)` says since when a person's page has been closed, or null; `who(seat)` is the
  * login of the person at a seat, as their own socket says.
  */
-export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = () => "" }) => {
+export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = () => "", finished = () => {} }) => {
   let hand = null, queue = Promise.resolve();
   const out = [];
   const people = () => hand.roster.filter(([, person]) => person).map(([seat]) => seat);
@@ -91,6 +65,26 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = 
   };
   const run = (job) => { queue = queue.then(job).catch(() => {}).then(() => changed()); return queue; };
 
+  // Only public state and proofs: no account ids, device identities, private key, table piece or hidden card.
+  const publicState = () => {
+    const s = rules.snapshot(null);
+    return { hand: s.hand, phase: s.phase, dealer: s.dealer, board: s.board, pot: s.pot,
+      seats: s.seats.map(x => x ? { bot: x.bot, inHand: x.inHand, folded: x.folded, stack: x.stack, roundBet: x.roundBet, totalBet: x.totalBet, cards: x.cards } : null),
+      result: s.result ? { awards: s.result.awards, pots: s.result.pots.map(p => ({ amount: p.amount, winners: p.winners })) } : null };
+  };
+  const finish = (at) => {
+    if (!hand) return;
+    const state = publicState(), events = hand.events.filter(e => e.k !== "shuffle").map(e => {
+      if (e.k !== "key") return e;
+      const { login, id, ids, ...key } = e;
+      return key;
+    });
+    const record = { v: 1, kind: "blind", table, nonce: hand.context.nonce, at: hand.dealtAt || at, endedAt: at, hand: state.hand,
+      context: hand.context, root: hand.root, deal: { dealer: hand.deal.dealer, inHand: hand.deal.inHand }, events, state };
+    hand = null;
+    finished(record);
+  };
+
   // Setting up again without `without` (sat out of this hand): nothing was dealt, so nothing is refunded or logged. Too
   // few people left, and the next hand is dealt as the table deals any other.
   const restart = (at, without) => {
@@ -104,11 +98,11 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = 
   // the hand is still here (`rules.forfeit`), so leaving together never undoes a losing hand. Nobody left, a refund.
   const outage = (at, seats) => {
     const snap = rules.snapshot(null), here = [];
-    snap.seats.forEach((s, seat) => { if (s && s.inHand && !s.folded && !hand.gone.has(seat)) here.push(s.id); });
-    emit({ k: "outage", seats });
+    snap.seats.forEach((s, seat) => { if (s && !s.bot && s.inHand && !s.folded && !hand.gone.has(seat)) here.push(s.id); });
+    emit({ k: "outage", at, seats, state: publicState() });
     if (here.length) rules.forfeit(here);
     else { misdeal(at, "blind-missing", "after-deal", seats); if (rules.playing) rules.abort(); }
-    hand = null;
+    finish(at);
   };
 
   // The deal the table will make, worked out from the public table as each page does (poker-rules.js `dealIn`).
@@ -123,7 +117,7 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = 
     const context = { protocol: BLIND_PROTOCOL, table, nonce, roster: roster.map(({ seat, person }) => [seat, person]) };
     hand = { context, roster: context.roster, phase: "keys", until: at + KEY_MS, keys: new Map(), npcs: new Map(), deck: null, initial: null,
       shufflers: [], shuffleAt: 0, root: "", acks: new Map(), deal: expectedDeal(), plan: null, bundles: new Set(), held: [], escrow: new Map(), server: new Map(),
-      checks: new Set(), xs: new Map(), conv: new Map(), bs: new Map(), partials: new Map(), since: new Map(), gone: new Set(), learned: new Set(), owns: [],
+      checks: new Set(), complaints: new Map(), xs: new Map(), conv: new Map(), bs: new Map(), partials: new Map(), since: new Map(), gone: new Set(), learned: new Set(), owns: [],
       waiting: false, dealtAt: 0, graceUntil: 0, revealUntil: 0, events: [] };
     emit({ k: "start", context });
     // The NPCs' keys, proved as a person's are, so no page has to take the table's word for them.
@@ -279,7 +273,7 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = 
       break;
     }
     if (hand !== h0 || !hand || hand.phase !== "play") return;
-    if (!rules.playing) { hand = null; return; }
+    if (!rules.playing) { finish(at); return; }
     // Too few holders for a gone dealer, or the hand has run too long: the cards cannot be opened.
     const short = escrowed().filter(([dealer]) => pieceHolders(dealer).length < E.threshold(people().length));
     if (short.length) { outage(at, [...new Set(short.map(([d]) => d))]); return; }
@@ -291,7 +285,7 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = 
   const waitingNow = () => [...owedNow()].some(([seat, n]) => !hand.gone.has(seat) && (n.b.length || n.own.length)) || escrowed().length > 0;
   // The commitments' constant term with the table's piece makes the board key.
   const sumOk = (es, B) => { try { const { add, decode, same } = C.math; return same(add(decode(es.commitments[0], true), decode(es.serverPublic, true)), decode(B, true)); } catch { return false; } };
-  const serverOk = (es) => { try { return C.math.encode(C.math.mul(C.math.G, BigInt("0x" + es.server))) === es.serverPublic; } catch { return false; } };
+  const serverOk = (es) => { try { const s = BigInt("0x" + es.server); return s > 0n && s < C.math.N && C.math.encode(C.math.mul(C.math.G, s)) === es.serverPublic; } catch { return false; } };
 
   const onMessage = async (seat, m, at) => {
     if (!hand || m.n !== hand.context.nonce || !isPerson(seat)) return;
@@ -300,13 +294,13 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = 
     const keys = hand.keys.get(seat);
     if (m.t === "bl-key") {
       if (hand.phase !== "keys" || keys) return;
-      if ([...hand.keys.values()].some((k) => k.x === m.x || k.b === m.b || k.e && k.e === m.e)) return;
+      if (new Set([m.x, m.b, m.e]).size !== 3 || [...hand.keys.values()].some(k => [k.x, k.b, k.e].some(p => p && [m.x, m.b, m.e].includes(p)))) return;
       const login = who(seat);
-      if (!await C.signatureValid(m.x, "hand-key", [hand.context, seat, m.b, m.e], m.px) || !await C.signatureValid(m.b, "board-key", [hand.context, seat], m.pb)) return;
+      if (!await C.signatureValid(m.x, "hand-key", [hand.context, seat, m.b, m.e], m.px) || !await C.signatureValid(m.b, "board-key", [hand.context, seat], m.pb) || !await C.signatureValid(m.e, "encryption-key", [hand.context, seat], m.pe)) return;
       if (!await I.verify(m.id, [hand.context, seat, login, m.x, m.b, m.e], m.ids)) return;
       if (!live() || hand.phase !== "keys" || hand.keys.has(seat)) return;
       hand.keys.set(seat, { x: m.x, b: m.b, e: m.e });
-      emit({ k: "key", seat, x: m.x, b: m.b, e: m.e, px: m.px, pb: m.pb, login, id: m.id, ids: m.ids });
+      emit({ k: "key", seat, x: m.x, b: m.b, e: m.e, px: m.px, pb: m.pb, pe: m.pe, login, id: m.id, ids: m.ids });
       if (hand.keys.size === hand.roster.length) keysDone(at);
       return;
     }
@@ -369,22 +363,27 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = 
     }
     if (m.t === "bl-check") {
       if (hand.phase !== "check" || hand.checks.has(seat) || at >= hand.until) return;
-      // A piece that will not open: the holder proves the secret it shares with the dealer, the table opens the piece
-      // itself and checks it. A bad piece drops the dealer; a good one, the holder who complained of it.
-      for (const [dealer, proof] of m.bad) {
-        const es = hand.escrow.get(dealer);
-        if (!es || dealer === seat || !isPerson(dealer)) continue;
-        const binding = { table, n: hand.context.nonce, dealer, holder: seat, commitments: es.commitments };
-        if (!await E.ecdhValid(keys.e, hand.keys.get(dealer).e, ctx("ecdh", dealer, seat), proof)) { if (live()) restart(at, [seat]); return; }
-        let piece = null;
-        try { piece = await E.unsealWith(proof[0], binding, new Map(es.sealed).get(seat)); } catch { piece = null; }
-        if (!live() || hand.phase !== "check") return;
-        restart(at, [piece && E.pieceValid(es.commitments, seat, piece, hand.keys.get(dealer).b, es.serverPublic) ? seat : dealer]);
+      // A complaint names only the dealer. Never publish the holder's ECDH point: the dealer answers
+      // with the particular piece, whose Feldman proof anyone can check, or is dropped at the deadline.
+      if (hand.complaints.has(seat)) return;
+      for (const dealer of m.bad) {
+        if (!hand.escrow.has(dealer) || dealer === seat || !isPerson(dealer)) return;
+        if (hand.events.some(e => e.k === "piece" && e.dealer === dealer && e.holder === seat)) { restart(at, [seat]); return; }
+        hand.complaints.set(seat, dealer);
+        emit({ k: "complaint", dealer, holder: seat });
         return;
       }
       if (!live() || hand.phase !== "check") return;
       hand.checks.add(seat);
       if (hand.checks.size === people().length) { hand.phase = "bundle"; hand.until = at + BUNDLE_MS; emit({ k: "bundles" }); }
+      return;
+    }
+    if (m.t === "bl-piece") {
+      if (hand.phase !== "check" || hand.complaints.get(m.holder) !== seat) return;
+      const es = hand.escrow.get(seat);
+      if (!E.pieceValid(es.commitments, m.holder, m.piece, keys.b, es.serverPublic)) { restart(at, [seat]); return; }
+      hand.complaints.delete(m.holder);
+      emit({ k: "piece", dealer: seat, holder: m.holder, piece: m.piece });
       return;
     }
     if (m.t === "bl-bundle") {
@@ -483,11 +482,11 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = 
     for (const [seat, need] of owedNow()) {
       if (!isPerson(seat) || hand.gone.has(seat) || !(need.b.length || need.own.length)) continue;
       const closed = away(seat);
-      if (closed !== null && at >= hand.graceUntil && at - closed >= GONE_MS || hand.waiting && at >= hand.until) gone(seat);
+      if (at >= hand.graceUntil && (closed !== null && at - closed >= GONE_MS || hand.waiting && at >= hand.until)) gone(seat);
     }
     for (const [dealer, p] of escrowed()) {
       const key = `${dealer}:${p}`, since = hand.since.get(key), got = hand.partials.get(key);
-      if (since === undefined || at - since < SHARE_MS) continue;
+      if (at < hand.graceUntil || since === undefined || at - since < SHARE_MS) continue;
       for (const holder of pieceHolders(dealer)) if (!got?.has(holder) && !hand.gone.has(holder)) gone(holder);
     }
     return any;
@@ -500,6 +499,7 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = 
     get waiting() { return !!hand && (hand.phase !== "play" || waitingNow()); },
     get phase() { return hand ? hand.phase : ""; },
     begin,
+    expire(at) { if (hand) { for (const seat of people()) { hand.gone.add(seat); emit({ k: "gone", seat }); } outage(at, people()); } },
     /** The rules have dealt the positions: they must be the ones every page signed for. */
     dealt(at) {
       if (!hand) return;
@@ -537,7 +537,7 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = 
       else if (hand.phase === "shuffle") late = [hand.shufflers[hand.shuffleAt]];
       else if (hand.phase === "ack") late = people().filter((s) => !hand.acks.has(s));
       else if (hand.phase === "escrow") late = people().filter((s) => !hand.escrow.has(s));
-      else if (hand.phase === "check") late = people().filter((s) => !hand.checks.has(s));
+      else if (hand.phase === "check") late = [...new Set([...hand.complaints.values(), ...people().filter(s => !hand.checks.has(s) && !hand.complaints.has(s))])];
       else if (hand.phase === "bundle") late = people().filter((s) => !hand.bundles.has(s));
       else return false;
       restart(at, late);
@@ -557,14 +557,14 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = 
     history: () => ({ t: "blind", n: hand ? hand.context.nonce : "", e: hand ? hand.events.slice() : [], full: true }),
     /** Messages for the host to send: [[seats], message]. */
     outbox: () => out.splice(0),
-    end() { hand = null; },
+    end(at = Date.now()) { if (hand && hand.phase === "play") finish(at); else hand = null; },
     // For a restart: a hand being set up is set up again with the pages that come back; one being played keeps what it
     // needs to carry on (the deck, keys, shares, conversions, the table's escrow pieces, the NPCs' keys), and gives every
     // page RESTORE_GRACE_MS to come back before a closed one counts as gone.
     dump() {
       if (!hand || hand.phase !== "play") return null;
       const m2 = (store) => [...store].map(([s, m]) => [s, [...m]]);
-      return { context: hand.context, keys: [...hand.keys], npcs: [...hand.npcs].map(([s, n]) => [s, n.xHex, n.bHex]), deck: hand.deck, deal: { dealer: hand.deal.dealer, inHand: hand.deal.inHand },
+      return { context: hand.context, root: hand.root, keys: [...hand.keys], npcs: [...hand.npcs].map(([s, n]) => [s, n.xHex, n.bHex]), deck: hand.deck, deal: { dealer: hand.deal.dealer, inHand: hand.deal.inHand },
         escrow: [...hand.escrow], server: [...hand.server], xs: m2(hand.xs), conv: m2(hand.conv), bs: m2(hand.bs), partials: m2(hand.partials), since: [...hand.since],
         gone: [...hand.gone], learned: [...hand.learned], owns: hand.owns, dealtAt: hand.dealtAt, revealUntil: hand.revealUntil, events: hand.events };
     },
@@ -572,12 +572,12 @@ export const createBlind = ({ table, rules, changed, misdeal, drop, away, who = 
       if (!d) { hand = null; return; }
       const m2 = (list) => new Map(list.map(([s, m]) => [s, new Map(m)]));
       const pos = R.dealPositions(d.deal.dealer, d.deal.inHand);
-      hand = { context: d.context, roster: d.context.roster, phase: "play", until: at + SHARE_MS, keys: new Map(d.keys),
+      hand = { context: d.context, root: d.root, roster: d.context.roster, phase: "play", until: at + SHARE_MS, keys: new Map(d.keys),
         npcs: new Map(d.npcs.map(([s, xh, bh]) => [s, { x: C.player(xh), b: C.player(bh), xHex: xh, bHex: bh }])), deck: d.deck, deal: { ...d.deal, holes: pos.holes, board: pos.board },
         plan: { holes: pos.holes, board: pos.board }, escrow: new Map(d.escrow), server: new Map(d.server), xs: m2(d.xs), conv: m2(d.conv), bs: m2(d.bs),
         partials: m2(d.partials), since: new Map((d.since || []).map(([k, v]) => [k, Math.max(v, at)])), gone: new Set(d.gone), learned: new Set(d.learned), owns: d.owns || [],
-        waiting: true, dealtAt: d.dealtAt || at, graceUntil: at + RESTORE_GRACE_MS, revealUntil: d.revealUntil ? Math.max(d.revealUntil, at + SHARE_MS) : 0,
-        events: d.events, acks: new Map(), bundles: new Set(), checks: new Set(), held: [] };
+        waiting: true, dealtAt: d.dealtAt || at, graceUntil: at + RESTORE_GRACE_MS, revealUntil: d.revealUntil ? Math.max(d.revealUntil, at + RESTORE_GRACE_MS) : 0,
+        events: d.events, acks: new Map(), bundles: new Set(), checks: new Set(), complaints: new Map(), held: [] };
     },
     debug: { get hand() { return hand; }, settled: () => queue }
   };

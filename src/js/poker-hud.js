@@ -4,7 +4,7 @@
   const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
   const chips = n => number.format(n);
   const streetName = { waiting: "Waiting for players", preflop: "Pre-flop", flop: "Flop", turn: "Turn", river: "River", reveal: "Opening showdown", showdown: "Hand complete" };
-  const fairName = { keys: "Preparing private keys", shuffle: "Shuffling & checking proofs", ack: "Agreeing on the deck", hole: "Dealing private cards", board: "Opening community cards", showdown: "Checking showdown", betting: "Shuffle checked · hand in play", seedless: "Dealt without player seeds · deck committed", server: "Dealt by the table · one player", misdeal: "Misdeal · redealing", void: "Hand void · chips returned", complete: "Completed hand record checked", aborted: "Hand canceled · chips refunded", idle: "Waiting for a shared hand", failed: "Verification stopped · actions disabled" };
+  const fairName = { keys: "Preparing private keys", shuffle: "Shuffling & checking proofs", ack: "Agreeing on the deck", hole: "Dealing private cards", board: "Opening community cards", showdown: "Checking showdown", betting: "Shuffle checked · hand in play", seedless: "Dealt without player seeds · deck committed", server: "Dealt by the table · one player", misdeal: "Misdeal · redealing", void: "Hand void · chips returned", complete: "Hand complete · record available", aborted: "Hand canceled · chips refunded", idle: "Waiting for a shared hand", failed: "Verification stopped · actions disabled" };
   // Pot sizing includes the call before calculating the raise, and returns a
   // street TOTAL. The rules remain the authority for short all-ins and reopening.
   const betAmount = (s, preset) => {
@@ -598,7 +598,7 @@
       el.querySelector('[data-poker-action="quick"]').hidden = !!live;
       if (live) {
         // A blind table's hand code (poker-identity.js): the same on every player's screen means everyone saw the same players.
-        by("fair-status").textContent = `${fairName[live.phase] || "Connecting"}${live.total ? ` · ${live.checked}/${live.total} shuffles checked` : ""}${live.code ? ` · Hand code ${live.code}${live.changed && live.changed.length ? " · new device: " + live.changed.join(", ") : " · compare by voice"}` : ""}`;
+        by("fair-status").textContent = `${fairName[live.phase] || "Connecting"}${live.note ? ` · ${live.note}` : ""}${live.total ? ` · ${live.checked}/${live.total} shuffles checked` : ""}${live.code ? ` · Hand code ${live.code}${live.changed && live.changed.length ? " · new device: " + live.changed.join(", ") : " · compare by voice"}` : ""}`;
         by("proof-root").textContent = live.root ? "Deck fingerprint: " + live.root : "";
         by("verify").disabled = by("export").disabled = !live.exportable || live.busy || connection !== "live";
       }

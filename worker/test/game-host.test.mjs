@@ -68,7 +68,15 @@ const harness = ({ stored = new Map(), env = {}, late = () => 0 } = {}) => {
   runInNewContext(source, context);
   let ready = null;
   const alarm = { at: null };
-  const storage = { list: async ({ prefix }) => new Map([...stored].filter(([k]) => k.startsWith(prefix))), get: async (k) => stored.get(k), put: async (k, v) => { stored.set(k, structuredClone(v)); }, delete: async (k) => { stored.delete(k); },
+  const storage = { list: async ({ prefix, end, reverse, limit }) => {
+      let rows = [...stored].filter(([k]) => k.startsWith(prefix) && (!end || k < end)).sort(([a], [b]) => a.localeCompare(b));
+      if (reverse) rows.reverse();
+      if (limit) rows = rows.slice(0, limit);
+      return new Map(rows);
+    }, get: async (k) => stored.get(k), put: async (k, v) => {
+      if (typeof k === "object") for (const [key, value] of Object.entries(k)) stored.set(key, structuredClone(value));
+      else stored.set(k, structuredClone(v));
+    }, delete: async (k) => { for (const key of Array.isArray(k) ? k : [k]) stored.delete(key); },
     getAlarm: async () => alarm.at, setAlarm: async (at) => { alarm.at = at; } };
   const ctx = { setWebSocketAutoResponse() {}, blockConcurrencyWhile: (fn) => (ready = fn()), acceptWebSocket: (ws) => accepted.push(ws),
     getWebSockets: () => accepted.filter((ws) => !ws.closed && ws.store), storage };
@@ -494,4 +502,27 @@ test("the island's pile comes from bananapayserver: one short socket for its pil
   game.step(at + 5 * 60000 + 1); await settle();
   assert.equal(sockets.length, 2, "and again after them");
   assert.equal(bananasAt({ bananas: 10, at, eatPerHour: 60 }, at + 3600e3), 0, "never below none");
+});
+
+
+test("kept records retain their kind and cap after an idle table wakes with no game or sockets", async () => {
+  const kind = { ...echo, id: "kept-test", kept: { "hand:": 1000 }, keptLimits: { "hand:": 2 }, durable: true,
+    create: () => ({ ...echo.create(), keptWrites: () => [] }) };
+  KINDS.set(kind.id, kind);
+  try {
+    const now = 1.7e12, name = "kept-test:here:v1", key = at => "hand:" + String(at).padStart(15, "0") + ":a";
+    const stored = new Map([["meta", { name }], [key(now - 1000), { old: true }], [key(now - 500), { old: false }]]);
+    const h = harness({ stored }); await h.ready();
+    assert.equal(h.host.name, name);
+    await h.host.alarm();
+    assert.equal(stored.has(key(now - 1000)), false, "expiry is inclusive");
+    assert.equal(stored.has(key(now - 500)), true);
+    assert.equal(h.alarm.at, now + 500);
+    h.host.game.keptWrites = () => [[key(now - 400), {}], [key(now - 300), {}]];
+    await h.host.save(now);
+    assert.equal(stored.has(key(now - 500)), false, "the cap includes records from the previous instance");
+    assert.equal([...stored.keys()].filter(k => k.startsWith("hand:")).length, 2);
+    h.clock.now += 1000;
+    assert.equal(await h.host.keptRead(name, key(now - 300)), null, "reads enforce expiry even before an alarm");
+  } finally { KINDS.delete(kind.id); }
 });
