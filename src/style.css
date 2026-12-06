@@ -4882,6 +4882,7 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 /* Stable playback controls: changing a label never shifts its neighbours. */
 .presets[data-scene="timechain"] { flex-wrap: wrap; }
 #lecture-toggle { width: 76px; min-width: 76px; flex: 0 0 76px; }
+#lecture-toggle:disabled { opacity: 0.6; cursor: progress; }
 #lecture-speed { width: 64px; min-width: 64px; flex: 0 0 64px; font-variant-numeric: tabular-nums; }
 
 /* The Lecture Hall's question: the lecture waits on one of its answers. */

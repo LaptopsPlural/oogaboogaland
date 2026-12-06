@@ -342,11 +342,11 @@
       const ck = `${T.id}|${st.sentence}|${player.playing}|${player.ended}`;
       if (ck !== seen.caption) { seen.caption = ck; const c = canvasOf("caption"); LS.caption(c.getContext("2d"), c.width, c.height, P, player.ended ? "" : T.sentences[st.sentence].text, !player.playing); bump("caption"); }
       const progress = player.scrubTime;
-      const ok = `${T.id}|${st.section}|${Math.floor(progress)}|${player.playing}|${player.ended}|${player.scrubbing}|${sectionHovered}`;
+      const ok = `${T.id}|${st.section}|${Math.floor(progress)}|${player.playing}|${player.ended}|${player.scrubbing}|${player.loading}|${sectionHovered}`;
       if (ok !== seen.outline) {
         seen.outline = ok;
         const c = canvasOf("outline"), entry = player.entry;
-        LS.outline(c.getContext("2d"), c.width, c.height, P, T, st, progress, { kicker: `LECTURE ${entry.n} OF ${course.lectures.length}`, title: entry.title, state: player.ended ? "THE END" : player.playing ? "" : "PAUSED", sectionRows, hover: sectionHovered });
+        LS.outline(c.getContext("2d"), c.width, c.height, P, T, st, progress, { kicker: `LECTURE ${entry.n} OF ${course.lectures.length}`, title: entry.title, state: player.ended ? "THE END" : player.playing ? "" : player.loading ? "LOADING" : "PAUSED", sectionRows, hover: sectionHovered });
         bump("outline");
       }
       // The board: at once when its strokes change, a dozen times a second while one is being drawn.
@@ -494,7 +494,11 @@
         buttons[5].hidden = on || !next;
         if (next) buttons[5].textContent = `${saved && !saved.done ? "Resume" : "Start"} lecture ${next.n}`;
       }
-      if (buttons[1]) buttons[1].textContent = player.playing ? "Pause" : player.ended ? "Replay" : "Resume";
+      // A lecture with a recording waits for it: no other voice stands in while it loads.
+      if (buttons[1]) {
+        buttons[1].textContent = player.loading ? "Loading…" : player.failed ? "Retry" : player.playing ? "Pause" : player.ended ? "Replay" : "Resume";
+        buttons[1].disabled = player.loading;
+      }
       if (buttons[4]) {
         buttons[4].textContent = `${player.speed}×`;
         buttons[4].setAttribute("aria-label", `Playback speed: ${player.speed}×. Change speed`);

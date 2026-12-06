@@ -6,6 +6,10 @@
 // read each sentence (`speech`, off on a test page), and the clock then waits for it. Everything a hall asks is a
 // function of that one time, so a room's shared clock can drive the same player later (`seek`, `time`). Where each
 // lecture was left, and which are finished, is this browser's own (localStorage `ooga-lectures`), checked on load.
+// A lecture with a recording never plays in another voice: the first play asks for the recording, `loading` stays
+// true until it can play through, and that play waits for it (it starts once the recording is ready). A load that
+// fails, at first or partway through, is tried once more, then `failed` until the next play asks again. A play the browser refuses leaves the
+// lecture paused with the recording kept, so the next press plays it.
 // A recording is heard from the direction the hall says (`hear(side, ahead)`: a smooth equal-power panner on the
 // page's sound graph), as loud from anywhere.
 // At a question (lecture-kit.js `quiz`) the lecture waits (`waiting`, `quiz`) until `answer(k)`, then plays what he
@@ -35,6 +39,7 @@
     let entry = null, timeline = null, t = 0, playing = false, audio = null, ended = false, sinceSave = 0, opening = 0, version = 0;
     let spoken = -1, speaking = false, utterance = null, speed = loadSpeed();
     let scrubbing = false, scrubTime = 0, scrubResume = false;
+    let loaded = false, fetching = false, failed = false, tries = 0, wanted = false;
     // The answers given on this run through, by question; the question being waited on; and the questions this browser
     // has answered before (a bit each), which may be skipped past.
     let answers = [], waiting = -1, passed = 0;
@@ -90,12 +95,13 @@
       if (!validSpeed(rate)) return false;
       speed = rate;
       try { localStorage.setItem(SPEED_KEY, String(rate)); } catch {}
-      if (audio) { audio.playbackRate = rate; audio.preservesPitch = true; }
+      if (audio) { audio.defaultPlaybackRate = audio.playbackRate = rate; audio.preservesPitch = true; }
       if (synth && speaking) hush();
       version++;
       return true;
     };
     const pause = () => {
+      if (wanted) { wanted = false; version++; }
       if (!playing) return;
       playing = false;
       if (audio) audio.pause();
@@ -103,14 +109,27 @@
       save();
       version++;
     };
+    // The browser refused to play (no gesture yet, or a play cut short): paused, the recording kept for the next press.
+    const refused = (recording) => () => {
+      if (audio !== recording || !playing || !recording.paused) return;
+      playing = false; save(); version++;
+    };
+    const resume = () => { if (audio.paused) audio.play().catch(refused(audio)); };
+    const fetchRecording = () => { loaded = false; failed = false; fetching = true; audio.preload = "auto"; audio.load(); version++; };
     const play = () => {
       if (!timeline || playing || scrubbing) return;
+      if (audio && !loaded) {
+        if (!wanted) { wanted = true; version++; }
+        if (!fetching || failed) { tries = 0; fetchRecording(); }
+        return;
+      }
+      wanted = false;
       if (ended) { t = 0; ended = false; answers = []; waiting = -1; }
       playing = true;
       if (audio) {
         wire();
         if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
-        audio.currentTime = t; audio.muted = BL.sound.muted; if (waiting < 0) audio.play().catch(() => { audio = null; });
+        audio.currentTime = t; audio.muted = BL.sound.muted; if (waiting < 0) resume();
       }
       sync();
     };
@@ -137,7 +156,7 @@
       }
       ended = false; waiting = -1;
       hush();
-      if (audio) { audio.currentTime = t; if (playing && audio.paused) audio.play().catch(() => { audio = null; }); }
+      if (audio) { audio.currentTime = t; if (playing) resume(); }
       sync();
     };
     const seek = (to) => seekTime(to);
@@ -186,7 +205,7 @@
       answers[q.i] = k; passed |= 1 << q.i; waiting = -1;
       t = q.branches[k].start;
       hush();
-      if (audio) { audio.currentTime = t; if (playing) audio.play().catch(() => { audio = null; }); }
+      if (audio) { audio.currentTime = t; if (playing) resume(); }
       sync(); save();
       return true;
     };
@@ -194,7 +213,7 @@
       pause();
       if (source) { source.disconnect(); source = null; }
       if (audio) { audio.removeAttribute("src"); audio.load(); audio = null; }
-      scrubbing = false; scrubResume = false;
+      scrubbing = false; scrubResume = false; loaded = false; fetching = false; failed = false; tries = 0; wanted = false;
       entry = null; timeline = null; t = 0; ended = false; answers = []; waiting = -1; passed = 0;
       version++;
     };
@@ -214,13 +233,26 @@
         // A recording is served by the site's Worker from R2 (worker/src/lecture-audio.js); the source tree and the
         // portable page have none to ask for, and play to the recording's times with captions.
         if (timeline.audio && BL.deferredScripts) {
-          audio = new Audio(); audio.preload = "none"; audio.playbackRate = speed; audio.preservesPitch = true; audio.volume = LEVEL * soundChannel.gain; audio.addEventListener("error", () => { audio = null; });
+          audio = new Audio(); audio.preload = "none"; audio.defaultPlaybackRate = audio.playbackRate = speed; audio.preservesPitch = true; audio.volume = LEVEL * soundChannel.gain;
           // Hidden tabs run no scene frames. Media events must advance the same cue state, gates and completion
           // as a frame, including the final event when the recording has already paused at its end.
           const recording = audio;
           const mediaTick = () => { if (audio === recording) update(0); };
           recording.addEventListener("timeupdate", mediaTick);
           recording.addEventListener("ended", mediaTick);
+          recording.addEventListener("canplaythrough", () => {
+            if (audio !== recording || loaded) return;
+            loaded = true; version++;
+            if (wanted) play();
+          });
+          // A recording that fails partway through pauses where it was and is asked for again, playing on from there
+          // once it can; a second failure without a fresh press offers Retry.
+          recording.addEventListener("error", () => {
+            if (audio !== recording) return;
+            if (loaded) { loaded = false; wanted = playing; if (playing) { playing = false; recording.pause(); save(); } }
+            if (++tries < 2) { fetchRecording(); return; }
+            failed = true; wanted = false; version++;
+          });
           // Selecting a lecture creates the element; only play() asks for the recording.
           recording.src = timeline.audio;
         }
@@ -279,7 +311,9 @@
       sentenceEnd: () => { if (!timeline) return 0; const s = timeline.sentences[state.sentence]; return s.start + s.length; },
       dispose: () => { opening++; close(); unmute(); soundChannel.release(); if (ctx) { ctx.close().catch(() => {}); ctx = null; } },
       get entry() { return entry; }, get timeline() { return timeline; }, get time() { return t; }, get playing() { return playing; }, get ended() { return ended; },
-      get recorded() { return !!audio; }, get version() { return version; }
+      get recorded() { return !!audio; },
+      // The recording was asked for and is still loading; nothing plays until it can play through.
+      get loading() { return fetching && !loaded && !failed; }, get failed() { return failed; }, get version() { return version; }
     };
   };
   BL.lecturePlayer = { create };
