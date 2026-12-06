@@ -59,8 +59,11 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     try {
       for (const context of [STATUS, BUNDLE_STATUS]) await status(pr.head.sha, context, "pending", "Checking whether character reconciliation is needed");
       const rock = await ref("rock"), diff = await gh.api(`compare/${rock}...${pr.head.sha}`);
-      if (!diff.merge_base_commit?.sha || !Array.isArray(diff.files) || diff.files.length >= 300) throw new Error("Incomplete character comparison");
-      if (diff.files.some(touchesCharacters)) return true;
+      if (!diff.merge_base_commit?.sha || !Array.isArray(diff.files)) throw new Error("Incomplete character comparison");
+      // A comparison lists at most 300 files; the PR's own list goes to 3,000,
+      // past which `list` refuses. A head that moves meanwhile is caught below.
+      const files = diff.files.length >= 300 ? await gh.list(`pulls/${number}/files`, 30) : diff.files;
+      if (files.some(touchesCharacters)) return true;
       const bundles = await openBundles();
       for (const bundle of bundles) {
         const head = await gh.api(`commits/${bundle.head.sha}`);

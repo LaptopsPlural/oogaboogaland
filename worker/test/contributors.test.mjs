@@ -1282,6 +1282,22 @@ test("regression: ordinary PR checks bypass the writer queue only with complete 
     assert.ok(f.calls.filter((row) => row.method !== "GET").every((row) => row.url.startsWith("statuses/")));
     assert.equal(f.writes.length + f.updates.length, 0);
   });
+  await t.test("a comparison capped at 300 files is checked against the PR's own full file list", async () => {
+    const capped = (extra) => {
+      const f = fixture(), api = f.gh.api, list = f.gh.list;
+      const files = Array.from({ length: 300 }, (_, i) => ({ filename: `src/media/clip-${i}.mp3`, status: "added" }));
+      f.gh.api = async (url, ...args) => url.startsWith("compare/") ? { merge_base_commit: { sha: f.rock }, files } : api(url, ...args);
+      f.gh.list = async (url, limit) => {
+        if (url === "pulls/700/files") { assert.equal(limit, 30); return [...files, ...Array.from({ length: 290 }, (_, i) => ({ filename: `src/media/more-${i}.mp3`, status: "added" })), ...extra]; }
+        return list(url, limit);
+      };
+      return f;
+    };
+    const plain = capped([]);
+    assert.equal(await plain.inspect(), false);
+    for (const context of ["Character intake", "Character bundle safety"]) assert.equal(plain.states().filter((row) => row.context === context).at(-1).state, "success");
+    assert.equal(await capped([{ filename: "src/characters/late.js", status: "added" }]).inspect(), true, "a character file past the first 300 still uses the writer");
+  });
   await t.test("new and renamed character paths, existing queued entries, bundles and overrides still use the writer", async () => {
     const f = fixture();
     f.ordinary.head.sha = f.commit([f.rock], { [f.char("new")]: f.custom("new") }, "maint", false);
@@ -1367,6 +1383,13 @@ test("regression: ordinary PR checks bypass the writer queue only with complete 
         }
         return api(url, ...args);
       };
+      if (fault === "truncated") {
+        const list = f.gh.list;
+        f.gh.list = async (url, ...args) => {
+          if (url === "pulls/700/files") throw new Error("GitHub list exceeded the automation limit; maintainer review required");
+          return list(url, ...args);
+        };
+      }
       if (fault === "missing") f.gh.file = async () => null;
       if (fault === "malformed") f.gh.file = async () => ({ source: "not JSON" });
       if (fault === "unsigned") f.commits.get(f.manual.head.sha).verified = false;
