@@ -179,7 +179,7 @@ test("normal and slim recipients share immutable hats, while live roots, poses a
   for (const row of catalog.items) {
     const selected = { item: row.id, version: row.current };
     assert.equal(render.apply(a, selected), true); assert.equal(render.apply(b, selected), true);
-    assert.equal(a.root, rootNode); assert.equal(a.parts.head, head); assert.equal(a.parts.face, face); assert.equal(a.headOpen === open, row.id !== "hodldee-hood", row.id + " leaves the head alone unless it is a hood");
+    assert.equal(a.root, rootNode); assert.equal(a.parts.head, head); assert.equal(a.parts.face, face); assert.equal(a.headOpen === open, f.BL.equipmentHats.get(row.id, row.current).profile !== "hood", row.id + " leaves the head alone unless it is a hood");
     assert.equal(a.root.position.x, 9); assert.equal(a.root.rotation.y, 1.2); assert.equal(a.parts.head.rotation.x, 0.2);
     assert.equal(a.health.value, 31); assert.equal(a.weapon.ammo, 7);
     assert.equal(a.equipmentHatNode.children[0].geometry, b.equipmentHatNode.children[0].geometry);
@@ -245,7 +245,7 @@ test("unreviewed custom heads wear every hat seated on their measured crown, ove
       const lowered = { straw: -2, "ruby-crown": -1, "top-hat": -0.5 }[f.BL.equipmentHats.get(row.id, row.current).profile] || 0;
       if (gear) assert.ok(node.position.y / unit + (7 - lowered) * scale >= crown.max[1] + 1, name + " " + row.id + " sits on its headgear");
       for (const percent of [80, 120, 100]) assert.equal(render.apply(a, { item: row.id, version: row.current }, percent), true);
-      if (row.id !== "hodldee-hood") { assert.equal(a.headOpen, open); assert.equal(a.headClosed, closed); }
+      if (f.BL.equipmentHats.get(row.id, row.current).profile !== "hood") { assert.equal(a.headOpen, open); assert.equal(a.headClosed, closed); }
     }
     assert.equal(render.apply(a, null), true);
     assert.equal(head.children.length, count); assert.equal(a.headOpen, open); assert.equal(a.headClosed, closed);
@@ -326,14 +326,14 @@ test("closed apple hats cover the stalk and leaf while open crowns and removal r
 
 test("apple fittings keep practical crown clearance and authored hat proportions", () => {
   const f = fixture(), a = f.cave("w-s-bitcoin"), normal = f.cave("Normal"), render = f.BL.characterEquipment;
-  const caps = new Set(["global-dsb-spiked-helmet", "bc1gui-green-beanie", "hotpixelgroup-flame-crown", "itsliran-taproot-cap", "timechainb-gold-crown"]);
+  const caps = new Set(["closed-cap", "open-cap"]), profileOf = (row) => f.BL.equipmentHats.get(row.id, row.current).profile;
   for (const row of catalog.items) {
     const selected = { item: row.id, version: row.current };
     assert.equal(render.apply(a, selected), true); assert.equal(render.apply(normal, selected), true);
     const nodes = fittedPoints(f, a), full = bounds(nodes.flat()), shell = bounds(nodes[0]);
     for (let i = 0; i < nodes.length; i++) assert.equal(a.equipmentHatNode.children[i].geometry, normal.equipmentHatNode.children[i].geometry,
       row.id + " keeps the original immutable mesh shared with ordinary recipients");
-    if (caps.has(row.id)) {
+    if (caps.has(profileOf(row))) {
       // The apple is nine cells wide and eight deep, centered at z=-0.5. Measure the shell near the crown;
       // the cap's projecting bill and the beanie's hanging tip are deliberately outside this region.
       const rim = bounds(nodes[0].filter((p) => p[1] >= 7 && p[1] <= 8.5 && p[2] < 4.5));
@@ -359,8 +359,12 @@ test("apple fittings keep practical crown clearance and authored hat proportions
       between(center[1], 3.75, 4.25, "space dome vertical center"); between(center[2], -0.75, -0.25, "space dome depth center");
       for (const p of points(a.headOpen, a.traits.height / 16).filter((p) => p[1] >= 6))
         assert.ok(Math.hypot(...p.map((n, i) => n - center[i])) < radius - 0.2, "apple crown clears the dome lining");
-    } else if (row.id === "hodldee-hood") {
+    } else if (profileOf(row) === "hood") {
       assert.ok(shell.min[0] < -4.7 && shell.max[0] > 4.7 && shell.min[2] < -5 && shell.max[1] > 9, "the hood closes round the apple's shell");
+    } else if (profileOf(row) === "standard") {
+      between(full.size[0], 10, 18, row.id + " brim covers the apple's width"); between(full.size[2], 9, 18, row.id + " brim covers the apple's depth");
+      between(full.min[1], 7.5, 8.5, row.id + " brim rests on the crown");
+      between((full.min[2] + full.max[2]) / 2, -0.75, -0.25, row.id + " is centered on the apple");
     } else assert.fail("Every reviewed apple hat requires a physical fitting check");
   }
 });
@@ -402,7 +406,7 @@ test("hat sizing preserves its fitting point and proportions without replacing n
         M.invert(inverse, node.world); M.transformPoint(local, inverse, ...anchor);
       }
       for (const percent of [80, 100, 120]) {
-        const expected = row.id === "hodldee-hood" || name === "w-s-bitcoin" && row.id === "johnstackton21m-helmet" ? Math.max(100, percent) : percent;
+        const expected = f.BL.equipmentHats.get(row.id, row.current).profile === "hood" || name === "w-s-bitcoin" && row.id === "johnstackton21m-helmet" ? Math.max(100, percent) : percent;
         assert.equal(render.apply(cave, selected, percent), true); assert.equal(render.size(cave), expected);
         assert.equal(cave.equipmentHatNode, node); assert.equal(render.selection(cave), selection);
         assert.equal(cave.root, rootNode); assert.equal(cave.parts.head, head);
@@ -429,7 +433,7 @@ test("the apple space helmet keeps its reviewed minimum for legacy sizes without
   const f = fixture(), render = f.BL.characterEquipment, hats = f.BL.equipmentHats;
   const row = catalog.items.find((item) => item.id === "johnstackton21m-helmet"), selected = { item: row.id, version: row.current };
   for (const name of ["w-s-bitcoin", "W-S-BITCOIN", "W-s-Bitcoin"]) {
-    for (const item of catalog.items) assert.equal(hats.minimumSize(name, item.id), item === row || item.id === "hodldee-hood" ? 100 : 80);
+    for (const item of catalog.items) assert.equal(hats.minimumSize(name, item.id), item === row || hats.get(item.id, item.current).profile === "hood" ? 100 : 80);
     assert.equal(hats.minimumSize(name, "none"), 80);
   }
   for (const name of ["Normal", "Slim", "Bitcoin-Bill", "midy-machete", "johnstackton21m", "w-s-bitcoin-other"])

@@ -99,6 +99,72 @@
         "kind": "character",
         "handle": "hodldee"
       }
+    },
+    {
+      "id": "callebtc-black-snapback",
+      "label": "Black snapback",
+      "creator": "callebtc",
+      "profile": "closed-cap",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "callebtc"
+      }
+    },
+    {
+      "id": "csuwildcat-white-snapback",
+      "label": "White snapback",
+      "creator": "csuwildcat",
+      "profile": "closed-cap",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "csuwildcat"
+      }
+    },
+    {
+      "id": "joecarlasare-red-trapper",
+      "label": "Red plaid trapper hat",
+      "creator": "joecarlasare",
+      "profile": "closed-cap",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "joecarlasare"
+      }
+    },
+    {
+      "id": "reardencode-black-hood",
+      "label": "Black hood",
+      "creator": "reardencode",
+      "profile": "hood",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "reardencode"
+      }
+    },
+    {
+      "id": "rob1ham-big-bitcoin-snapback",
+      "label": "Big Bitcoin snapback",
+      "creator": "rob1ham",
+      "profile": "closed-cap",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "rob1ham"
+      }
+    },
+    {
+      "id": "rot13maxi-wizard-hat",
+      "label": "Purple wizard hat",
+      "creator": "rot13maxi",
+      "profile": "standard",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "rot13maxi"
+      }
     }
   ]
 }

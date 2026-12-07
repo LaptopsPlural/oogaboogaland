@@ -100,6 +100,66 @@
       "versions": [
         "632137fe8ba3a9960ec4449b86a59c046789cb4f6c233518b72f30850e02e501"
       ]
+    },
+    {
+      "id": "callebtc-black-snapback",
+      "label": "Black snapback",
+      "creator": "callebtc",
+      "parent": null,
+      "current": "96100dd69a8ab5e26a3db0dff9b9934ef41d9179023920fd5c94b04a487c8862",
+      "versions": [
+        "96100dd69a8ab5e26a3db0dff9b9934ef41d9179023920fd5c94b04a487c8862"
+      ]
+    },
+    {
+      "id": "csuwildcat-white-snapback",
+      "label": "White snapback",
+      "creator": "csuwildcat",
+      "parent": null,
+      "current": "4d9ba3b55be0d8474a0287e7f6663faf514bbd8c04707342f60de8b28e364e1e",
+      "versions": [
+        "4d9ba3b55be0d8474a0287e7f6663faf514bbd8c04707342f60de8b28e364e1e"
+      ]
+    },
+    {
+      "id": "joecarlasare-red-trapper",
+      "label": "Red plaid trapper hat",
+      "creator": "joecarlasare",
+      "parent": null,
+      "current": "7c1a1abde8b7f6178fc1de5fe05235ebb0cd17a4df029bbb08cf62f40ba323c0",
+      "versions": [
+        "7c1a1abde8b7f6178fc1de5fe05235ebb0cd17a4df029bbb08cf62f40ba323c0"
+      ]
+    },
+    {
+      "id": "reardencode-black-hood",
+      "label": "Black hood",
+      "creator": "reardencode",
+      "parent": null,
+      "current": "6fc6ca3eaded52840ed88ce252dd1b480d7614479dfc3552bc2083ed5586cb9e",
+      "versions": [
+        "6fc6ca3eaded52840ed88ce252dd1b480d7614479dfc3552bc2083ed5586cb9e"
+      ]
+    },
+    {
+      "id": "rob1ham-big-bitcoin-snapback",
+      "label": "Big Bitcoin snapback",
+      "creator": "rob1ham",
+      "parent": null,
+      "current": "c8c7c005d0369a374101359630c33a07cfbdba80edc991dbf03501141ae14d4d",
+      "versions": [
+        "c8c7c005d0369a374101359630c33a07cfbdba80edc991dbf03501141ae14d4d"
+      ]
+    },
+    {
+      "id": "rot13maxi-wizard-hat",
+      "label": "Purple wizard hat",
+      "creator": "rot13maxi",
+      "parent": null,
+      "current": "d2b3397c8c0d7151a6eb1ebf9518b3646f29d72ff157d2ed00885dbca5e624a1",
+      "versions": [
+        "d2b3397c8c0d7151a6eb1ebf9518b3646f29d72ff157d2ed00885dbca5e624a1"
+      ]
     }
   ],
   "sources": {
@@ -112,6 +172,12 @@
     "midy-machete-crown": "e2b8aa8b0bd0c78f40622927ea65272c59736b575a8d29a8df733e13bd5f8622",
     "rules-without-rulers-top-hat": "cc734645b4e99d5796b477fcc87e8815ef9f6711677b7d955d75987fe900a348",
     "timechainb-gold-crown": "eb98c2270ea64e1569bfa991de385f19155e25be7e19577c90f4d2c948097d0a",
-    "hodldee-hood": "5dd43857e3a62f49cce613c18573ad0ef9d4167c5f07daf843ff29ce291d769c"
+    "hodldee-hood": "5dd43857e3a62f49cce613c18573ad0ef9d4167c5f07daf843ff29ce291d769c",
+    "callebtc-black-snapback": "c330ea816e65ec9fc5abeb8fcf13d23a0b2ff9ad33c80007c9e50977287cea49",
+    "csuwildcat-white-snapback": "3215c7ffecbb5719c08c5dde7597a81e1fe62716e6cd843d8bf05fa689506d4b",
+    "joecarlasare-red-trapper": "896919aa065f4fbd6da943449506ffe6f332a7ad8262ff8e19907d3b1f35c143",
+    "reardencode-black-hood": "1f94b06d8980ffe8bef2fc8da1da6885124ae3f868540c31f707584c785e1da7",
+    "rob1ham-big-bitcoin-snapback": "f59c6d63e7b3c54b68e9b15cf27f5ab8a240391006bdbd557029152a5e4e0b67",
+    "rot13maxi-wizard-hat": "7875d4e9e08c7b977b370b36fe3e17b2e29f9700b1e13dae275bfa6a4aa3234e"
   }
 }

@@ -218,6 +218,28 @@
     if (REVIEWED_HEADS.has(look.name.toLowerCase()) || stockHead(dress, look)) return true;
     return !look.gasMask && !!measure(cave.headOpen, look.height, cave.parts.nativeHeadgear || []);
   };
+  // A cap on the apple stretches its rim, the band just over the apple's crown short of a bill, to the apple's 9 x 8 shell
+  // with a little clearance round it: measured once a hat, in its own cells.
+  const appleRims = new Map(), APPLE_RIM = [9.46, 8.4];
+  const appleRim = (content) => {
+    let found = appleRims.get(content);
+    if (found) return found;
+    const source = contents.get(content).nodes[0], node = createNode({
+      position: { x: source.position[0], y: source.position[1], z: source.position[2] }, rotation: { x: source.rotation[0], y: source.rotation[1], z: source.rotation[2] },
+      scale: { x: source.scale[0], y: source.scale[1], z: source.scale[2] } });
+    BL.scene.updateLocal(node);
+    const m = node.local, v = source.geometry.verts;
+    let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+    for (let i = 0; i < v.length; i += 3) {
+      const x = (m[0] * v[i] + m[4] * v[i + 1] + m[8] * v[i + 2] + m[12]) * 16, y = (m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13]) * 16;
+      const z = (m[2] * v[i] + m[6] * v[i + 1] + m[10] * v[i + 2] + m[14]) * 16;
+      if (y < 6 || y > 7.5 || z >= 5) continue;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
+    }
+    found = x1 > x0 && z1 > z0 ? [APPLE_RIM[0] / (x1 - x0), APPLE_RIM[1] / (z1 - z0)] : [1.05, 1.05];
+    appleRims.set(content, found);
+    return found;
+  };
   const meshes = (content) => {
     let found = geometry.get(content);
     if (!found) {
@@ -298,9 +320,9 @@
         node.scale.x *= 0.85; node.scale.y *= 0.85; node.scale.z *= 0.85; node.position.y = -(0.85 - 0.7) * h / 16;
       }
       if (apple) {
-        // These caps already span the apple's 9 x 8 shell; leave only a little clearance around its sides.
+        // Caps are stretched to span the apple's 9 x 8 shell, leaving only a little clearance around its sides.
         // The straw crown, hollow ruby crown and top-hat brim fit at their authored width and depth.
-        if (APPLE_CAPS.has(profile)) { node.scale.x *= 1.05; node.scale.z *= 1.05; }
+        if (APPLE_CAPS.has(profile)) { const [sx, sz] = appleRim(content); node.scale.x *= sx; node.scale.z *= sz; }
         node.position.y = h / 16; node.position.z = -0.5 * h / 16;
         if (profile === "ruby-crown") { node.position.y = 0.5 * h / 16; node.position.z = -0.25 * h / 16; }
         if (profile === "space-helmet") {
