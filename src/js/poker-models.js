@@ -52,8 +52,26 @@
   const CHAIR_TUCK = 0.22, CHAIR_SEATED = 0.52, CHAIR_OUT = 0.7, HIP_FWD = 0.1;
   // A seated Ooga sits back on the cushion, its hip as near the chair's back as lets its shins hang clear of the seat's
   // front (SEAT_FRONT ahead of the chair's centre, SEAT_HALF either side), with 1 cm to spare: the short-legged sit
-  // forward, the long-legged back. Measured once a figure, sitting, from its own legs.
-  const SEAT_FRONT = 0.27, SEAT_HALF = 0.39;
+  // forward, the long-legged back. A belly that would come within a centimetre of the stone top (its underside
+  // STONE_UNDER, by the lathe's radius) at any seat takes that spare back a millimetre at a time. Measured once a
+  // figure, sitting, from its own legs and body.
+  const SEAT_FRONT = 0.27, SEAT_HALF = 0.39, STONE_UNDER = [[0, 0.52], [0.8, 0.52], [0.9, 0.7], [1, 0.7]];
+  const undersideAt = r => {
+    for (let k = 1; k < STONE_UNDER.length; k++) if (r <= STONE_UNDER[k][0]) { const a = STONE_UNDER[k - 1], b = STONE_UNDER[k]; return a[1] + (b[1] - a[1]) * (r - a[0]) / (b[0] - a[0]); }
+    return Infinity;
+  };
+  const bellyHits = (pts, fwd) => {
+    for (const s of SEATS) {
+      const cy = Math.cos(s.yaw), sy = Math.sin(s.yaw), hx = s.x - s.nx * fwd, hz = s.z - s.nz * fwd;
+      for (let i = 0; i < pts.length; i += 3) {
+        const y = pts[i + 1];
+        if (y >= FELT_Y - 0.01) continue;
+        const x = hx + pts[i] * cy + pts[i + 2] * sy, z = hz - pts[i] * sy + pts[i + 2] * cy, r = Math.hypot(x / TOP_A, z / TOP_B);
+        if (r < 1 && y > undersideAt(r) + 0.01) return true;
+      }
+    }
+    return false;
+  };
   const seatFwd = cave => {
     if (cave.seatFwd !== undefined) return cave.seatFwd;
     // Measured in the sitting pose at the origin, whatever the figure is doing, and put back as it was.
@@ -63,6 +81,14 @@
     r.position.x = r.position.z = 0; r.position.y = sitY(cave.traits.height); r.rotation.y = 0; r.quaternion = null;
     S.updateWorld(r, null);
     let back = Infinity;
+    const body = [], skip = new Set(limbs);
+    S.traverseVisible(r, n => {
+      const v = n.geometry && (n.geometry.verts || BL.compactGeometry?.storageOf(n.geometry)?.verts);
+      if (!v) return;
+      for (let q = n; q; q = q.parent) if (skip.has(q)) return;
+      const m = n.world;
+      for (let i = 0; i < v.length; i += 3) body.push(m[0] * v[i] + m[4] * v[i + 1] + m[8] * v[i + 2] + m[12], m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13], m[2] * v[i] + m[6] * v[i + 1] + m[10] * v[i + 2] + m[14]);
+    });
     for (const leg of legs) S.traverseVisible(leg, n => {
       const v = n.geometry && (n.geometry.verts || BL.compactGeometry?.storageOf(n.geometry)?.verts);
       if (!v) return;
@@ -75,7 +101,10 @@
     r.position.x = x; r.position.y = y; r.position.z = z; r.rotation.y = yaw; r.quaternion = q;
     limbs.forEach((l, k) => { l.geometry = held[k][0]; l.rotation.x = held[k][1]; });
     S.updateWorld(r, null);
-    return cave.seatFwd = Math.min(0.2, Math.max(0.02, SEAT_FRONT - back + 0.01));
+    const least = SEAT_FRONT - back;
+    let fwd = Math.min(0.2, Math.max(0.02, least + 0.01));
+    while (fwd - 0.001 >= least && bellyHits(body, fwd)) fwd -= 0.001;
+    return cave.seatFwd = fwd;
   };
   // A seat's chair: `x`, `z` and the hip `hipX`, `hipZ` where it stands seated, `tuckX`, `tuckZ` pushed in, `outX`,
   // `outZ` drawn out, `edgeX`, `edgeZ` the rail's edge it moves square to and `nx`, `nz` its outward normal there.
@@ -593,7 +622,7 @@
   };
   // The stone top under the felt, 0.52 thick in the middle; its underside bevels up from 0.8 of its radius to a thin lip
   // at 0.7 from 0.9 out, so a seated Ooga's knees and shins, in under the table's edge, pass below it.
-  const stoneTop = (color=T.stone[5],innerCap=0) => M.lathe({ segments: 48, profile: [[0, 0.52], [0.8, 0.52], [0.9, 0.7], [1, 0.7], [1, FELT_Y - 0.06], [innerCap, FELT_Y - 0.06]], color });
+  const stoneTop = (color=T.stone[5],innerCap=0) => M.lathe({ segments: 48, profile: [...STONE_UNDER, [1, FELT_Y - 0.06], [innerCap, FELT_Y - 0.06]], color });
   // A walnut chair with turned legs, an oxblood cushion, a stepped crest and brass finials.
   // Its back stands at -z and the front piping runs 0.27 m forward of the furniture centre.
   const ornateChair = () => {
