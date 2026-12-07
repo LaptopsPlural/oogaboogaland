@@ -785,6 +785,210 @@ test("rename migration preserves held custom submissions, revalidates provenance
   assert.equal(writes.length, 2);
 });
 
+// One owner's custom character queued from PR 6, and a newer version arriving in PR 7.
+const pacingFixture = ({ author = "owner", versions = { day: "2026-10-04", count: 1 }, queuedAt = "2026-10-04T08:00:00.000Z", queued = () => ({}), lane = "manual", records = () => ({}), none = false, merged = null } = {}) => {
+  const repo = "example/land", bot = "private-app[bot]", rock = "a".repeat(40), sourceHead = "b".repeat(40), oldHead = "d".repeat(40);
+  const path = "src/characters/cave-name.js", owner = { login: "owner", id: 42, type: "User" };
+  const base = lane === "daily" ? safeCharacterSource({ handle: "cave-name", github: "owner", joined: 1, lastCommit: 2 }) : renameBase;
+  const v1 = base.replace("lastCommit: 2", "lastCommit: 3"), v2 = base.replace("lastCommit: 2", "lastCommit: 4");
+  const old = { pr: 6, head: oldHead, author, path, base: rock, hash: digest(v1), lane, queuedAt, versions, ...queued({ v2 }) };
+  const files = new Map([[rock, new Map([[path, { source: base, sha: rock }]])], [sourceHead, new Map([[path, { source: v2, sha: sourceHead }]])]]);
+  const prs = LANES.filter((lane) => lane !== merged).map((lane) => {
+    const i = LANES.indexOf(lane);
+    const record = records({ v1, v2, rock })[lane], head = String(i + 1).repeat(40);
+    const state = { version: 1, lane, openedOn: "2026-10-04", entries: lane === old.lane && !none ? [old] : [], ...(record ? { withdrawn: { [path]: { path, author: "owner", base: rock, lane, ...record } } } : {}) };
+    files.set(head, new Map([[manifestPath(lane), { source: JSON.stringify(state) }], ...(lane === old.lane && !none ? [[path, { source: v1 }]] : [])]));
+    return { number: i + 1, state: "open", user: { login: bot }, head: { sha: head, ref: `automation/characters-${lane}-round`, repo: { full_name: repo } }, base: { ref: "rock", repo: { full_name: repo } } };
+  });
+  const sourcePr = { number: 7, state: "open", user: owner, head: { sha: sourceHead, ref: "ooga", repo: { full_name: "owner/land" } }, base: { ref: "rock", repo: { full_name: repo } } };
+  if (merged) {
+    const record = records({ v1, v2, rock })[merged];
+    files.get(rock).set(manifestPath(merged), { source: JSON.stringify({ version: 1, lane: merged, openedOn: "2026-10-03", entries: [],
+      withdrawn: { [path]: { path, author: "owner", base: rock, lane: merged, ...record } } }) });
+  }
+  const branches = new Map();
+  const writes = [], statuses = new Map(), comments = [], clock = { now: NOW };
+  let sequence = 10, reviews = [];
+  const gh = { repo,
+    tree: async () => files.get(rock),
+    file: async (sha, name) => files.get(sha)?.get(name) || null,
+    list: async (url) => url.startsWith("pulls?state=closed") ? [] : url.endsWith("/commits") ? [{ sha: sourceHead }] : url.endsWith("/reviews") ? reviews : url.endsWith("/comments") ? [] : prs,
+    commit: async (branch, expected, additions, deletions) => {
+      const pr = prs.find(row => row.head.ref === branch); assert.equal(pr ? pr.head.sha : branches.get(branch), expected);
+      const next = new Map(files.get(expected));
+      for (const file of additions) next.set(file.path, { source: file.source });
+      for (const name of deletions) next.delete(name);
+      const sha = String(sequence++).padStart(40, "0"); files.set(sha, next); if (pr) pr.head.sha = sha; else branches.set(branch, sha);
+      writes.push({ branch, additions, deletions }); return sha;
+    },
+    api: async (url, method, data) => {
+      if (url === "git/ref/heads/rock") return { object: { sha: rock } };
+      if (url.startsWith("git/ref/heads/")) { const sha = branches.get(decodeURIComponent(url.slice(14))); return sha ? { object: { sha } } : null; }
+      if (url === "git/refs" && method === "POST") { branches.set(data.ref.slice(11), data.sha); return { object: { sha: data.sha } }; }
+      if (url === "pulls" && method === "POST") { const pr = { ...data, number: 20 + prs.length, state: "open", user: { login: bot }, head: { sha: branches.get(data.head), ref: data.head, repo: { full_name: repo } }, base: { ref: "rock", repo: { full_name: repo } } }; prs.push(pr); return pr; }
+      if (url.startsWith("collaborators/")) return { permission: OPERATORS.some((op) => url.includes(op.login)) ? "admin" : "read" };
+      if (url.startsWith("statuses/")) { statuses.set(url.slice(9) + ":" + data.context, data); return {}; }
+      if (url.endsWith("/comments")) { comments.push({ number: Number(url.split("/")[1]), body: data.body }); return {}; }
+      if (/^pulls\/\d+$/.test(url)) { const pr = Number(url.split("/")[1]) === 7 ? sourcePr : prs.find(row => row.number === Number(url.split("/")[1])); if (method === "PATCH") Object.assign(pr, data); return pr; }
+      if (url === `commits/${sourceHead}?per_page=100`) return { author: owner, parents: [{ sha: rock }], files: [{ filename: path, status: "modified" }] };
+      if (url.startsWith("commits/")) return { author: { login: bot }, commit: { verification: { verified: true } } };
+      if (url.startsWith("compare/")) {
+        const sha = url.split("...")[1];
+        return { behind_by: 0, merge_base_commit: { sha: rock }, total_commits: 1, commits: [{ sha: sourceHead }],
+          files: [...files.get(sha)].filter(([name, file]) => file.source !== files.get(rock).get(name)?.source)
+            .map(([filename]) => ({ filename, status: filename === path ? "modified" : "added" })) };
+      }
+      throw new Error(`Unexpected request ${url}`);
+    }
+  };
+  const coordinator = createCoordinator(gh, bot, () => new Date(clock.now));
+  const bundle = () => prs.find((row) => row.head.ref.startsWith(`automation/characters-${lane}-`));
+  const manual = bundle();
+  return { coordinator, manual, bundle, sourcePr, sourceHead, path, v2, files, writes, statuses, comments, clock,
+    entries: () => JSON.parse(files.get(bundle().head.sha).get(manifestPath(lane)).source).entries,
+    intake: () => coordinator.intake({ pr: 7, head: sourceHead }),
+    review: (on) => { reviews = on ? [{ user: { ...OPERATORS[0], type: "User" }, state: "APPROVED", commit_id: manual.head.sha }] : []; },
+    gate: () => statuses.get(`${manual.head.sha}:Character bundle safety`),
+    intakeStatus: () => statuses.get(`${sourceHead}:Character intake`) };
+};
+
+test("an owner's newer submission replaces their own queued version and reports what it replaced", async () => {
+  const f = pacingFixture();
+  await f.intake();
+  assert.equal(f.writes.length, 1);
+  const [entry] = f.entries();
+  assert.deepEqual([entry.pr, entry.head, entry.hash, entry.queuedAt, entry.versions], [7, f.sourceHead, digest(f.v2), new Date(NOW).toISOString(), { day: "2026-10-04", count: 2 }]);
+  assert.deepEqual(entry.replaced, [digest(renameBase.replace("lastCommit: 2", "lastCommit: 3"))]);
+  assert.equal(f.files.get(f.manual.head.sha).get(f.path).source, f.v2);
+  assert.equal(f.sourcePr.state, "closed");
+  assert.ok(f.comments.some((c) => c.number === 7 && c.body.includes("replace your earlier version from #6") && c.body.includes("version 2 of 3")));
+  assert.ok(f.comments.some((c) => c.number === 6 && c.body.includes("#7")));
+});
+
+test("past three versions a day a submission waits open for the next UTC day, then replaces the queued one", async () => {
+  const f = pacingFixture({ versions: { day: "2026-10-04", count: 3 } });
+  await f.intake();
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.intakeStatus().state, "pending");
+  assert.match(f.intakeStatus().description, /Held until 00:00 UTC/);
+  assert.equal(f.sourcePr.state, "open");
+  assert.ok(f.comments.some((c) => c.number === 7 && c.body.includes("stays open")));
+  f.clock.now = Date.parse("2026-10-05T00:20:00Z");
+  await f.intake();
+  assert.equal(f.writes.length, 1);
+  assert.deepEqual(f.entries()[0].versions, { day: "2026-10-05", count: 1 });
+  assert.equal(f.sourcePr.state, "closed");
+});
+
+test("another account's queued version is never displaced, and the refusal is explained rather than thrown", async () => {
+  const f = pacingFixture({ author: OPERATORS[0].login });
+  await f.intake();
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.intakeStatus().state, "failure");
+  assert.equal(f.sourcePr.state, "open");
+  assert.ok(f.comments.some((c) => c.number === 7 && c.body.includes("maintainer has to decide")));
+  assert.equal(f.entries()[0].pr, 6);
+});
+
+test("a new push to the same PR withdraws its stale version but keeps the day's count on every sweep", async () => {
+  const f = pacingFixture({ versions: { day: "2026-10-04", count: 3 }, queued: () => ({ pr: 7 }) });
+  const manifest = () => JSON.parse(f.files.get(f.manual.head.sha).get(manifestPath("manual")).source);
+  for (const minutes of [0, 20, 40]) {
+    f.clock.now = NOW + minutes * 60000;
+    await f.intake();
+    assert.equal(f.intakeStatus().state, "pending");
+    assert.match(f.intakeStatus().description, /Held until 00:00 UTC/);
+    assert.deepEqual(f.entries(), [], "a queued entry whose PR moved on would fail bundle validation");
+    assert.deepEqual(manifest().withdrawn[f.path].versions, { day: "2026-10-04", count: 3 });
+  }
+  assert.equal(f.writes.length, 1, "withdrawn once, then held without further writes");
+  assert.equal(f.sourcePr.state, "open");
+  f.clock.now = Date.parse("2026-10-05T00:20:00Z");
+  await f.intake();
+  assert.deepEqual([f.entries()[0].head, f.entries()[0].versions], [f.sourceHead, { day: "2026-10-05", count: 1 }]);
+  assert.equal(manifest().withdrawn, undefined, "yesterday's record is pruned as the version lands");
+});
+
+test("a held daily push crosses midnight without blocking the daily bundle", async () => {
+  const f = pacingFixture({ lane: "daily", versions: { day: "2026-10-04", count: 3 }, queued: () => ({ pr: 7 }) });
+  await f.intake();
+  assert.match(f.intakeStatus().description, /Held until 00:00 UTC/);
+  assert.deepEqual(f.entries(), []);
+  f.clock.now = Date.parse("2026-10-05T00:20:00Z");
+  await f.intake();
+  assert.deepEqual([f.entries()[0].head, f.entries()[0].lane, f.entries()[0].versions], [f.sourceHead, "daily", { day: "2026-10-05", count: 1 }]);
+  assert.equal(f.sourcePr.state, "closed");
+});
+
+test("a withdrawn version's bytes sent again keep its settle time, even the next day", async () => {
+  const queuedAt = "2026-10-03T22:00:00.000Z";
+  const f = pacingFixture({ versions: { day: "2026-10-03", count: 2 }, queuedAt, queued: ({ v2 }) => ({ pr: 7, hash: digest(v2) }) });
+  await f.intake();
+  assert.deepEqual([f.entries()[0].queuedAt, f.entries()[0].versions], [queuedAt, { day: "2026-10-03", count: 2 }]);
+});
+
+test("the newest withdrawn record counts, whichever lane holds it", async () => {
+  const f = pacingFixture({ none: true, records: ({ v1 }) => ({
+    daily: { pr: 7, head: "e".repeat(40), hash: digest(v1), queuedAt: "2026-10-04T01:00:00.000Z", versions: { day: "2026-10-04", count: 1 } },
+    manual: { pr: 7, head: "f".repeat(40), hash: digest(v1), queuedAt: "2026-10-04T09:00:00.000Z", versions: { day: "2026-10-04", count: 3 } } }) });
+  await f.intake();
+  assert.match(f.intakeStatus().description, /Held until 00:00 UTC/);
+  assert.deepEqual(f.entries(), []);
+});
+
+test("withdrawn records carry into the next bundle after the one holding them merges", async () => {
+  const f = pacingFixture({ none: true, merged: "manual", records: ({ v1, v2 }) => ({
+    manual: { pr: 6, head: "e".repeat(40), hash: digest(v1), replaced: [digest(v2)], queuedAt: "2026-10-03T09:00:00.000Z", versions: { day: "2026-10-03", count: 3 } } }) });
+  await f.intake();
+  assert.equal(f.intakeStatus().state, "failure", "the replaced version is still refused from the merged bundle's record");
+  assert.ok(f.comments.some((c) => c.number === 7 && c.body.includes("replaced by your newer version from #6")));
+  const opened = JSON.parse(f.files.get(f.bundle().head.sha).get(manifestPath("manual")).source);
+  assert.deepEqual([opened.entries, opened.withdrawn[f.path].pr], [[], 6]);
+});
+
+test("a version replaced by a withdrawn one is still refused, after midnight too", async () => {
+  const f = pacingFixture({ none: true, records: ({ v1, v2 }) => ({
+    manual: { pr: 6, head: "e".repeat(40), hash: digest(v1), replaced: [digest(v2)], queuedAt: "2026-10-03T09:00:00.000Z", versions: { day: "2026-10-03", count: 3 } } }) });
+  await f.intake();
+  assert.equal(f.intakeStatus().state, "failure");
+  assert.deepEqual(f.entries(), []);
+  assert.equal(f.writes.length, 0);
+  assert.ok(f.comments.some((c) => c.number === 7 && c.body.includes("replaced by your newer version from #6")));
+});
+
+test("the same bytes sent again from a new head take no daily slot and keep their settle time", async () => {
+  const queuedAt = "2026-10-04T02:00:00.000Z";
+  const f = pacingFixture({ versions: { day: "2026-10-04", count: 3 }, queuedAt, queued: ({ v2 }) => ({ hash: digest(v2) }) });
+  await f.intake();
+  const [entry] = f.entries();
+  assert.deepEqual([entry.pr, entry.queuedAt, entry.versions, entry.replaced], [7, queuedAt, { day: "2026-10-04", count: 3 }, undefined]);
+});
+
+test("a version already replaced never comes back over its replacement, from any head", async () => {
+  const f = pacingFixture({ queued: ({ v2 }) => ({ replaced: [digest(v2)] }) });
+  await f.intake();
+  assert.equal(f.writes.length, 0);
+  assert.equal(f.intakeStatus().state, "failure");
+  assert.equal(f.entries()[0].pr, 6);
+  assert.ok(f.comments.some((c) => c.number === 7 && c.body.includes("replaced by your newer version from #6")));
+});
+
+test("a manual bundle asks for review only once every version has sat unchanged for a day", async () => {
+  const f = pacingFixture();
+  await f.intake();
+  f.review(true);
+  f.clock.now = NOW + 23 * 3600000;
+  await f.coordinator.intake({ pr: f.manual.number });
+  assert.equal(f.gate().state, "pending");
+  assert.match(f.gate().description, /Settling until 2026-10-05 12:00 UTC/);
+  f.clock.now = NOW + 24 * 3600000 + 1;
+  await f.coordinator.intake({ pr: f.manual.number });
+  assert.equal(f.gate().state, "success");
+  f.review(false);
+  await f.coordinator.intake({ pr: f.manual.number });
+  assert.equal(f.gate().state, "pending", "settling never stands in for approval");
+});
+
 test("queued custom identities reserve defaults without executing source and require trusted provenance", async () => {
   const repo = "example/land", bot = "private-app[bot]", head = "a".repeat(40), path = "src/characters/cave-name.js";
   const source = 'throw new Error("Never execute me"); BL.characters.add({ handle: "cave-name", github: "owner", dress: { eyes(k, v) {} } });';

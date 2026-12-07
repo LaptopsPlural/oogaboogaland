@@ -10,6 +10,13 @@ import { OVERRIDE_PREFIX, OVERRIDE_VERIFIED, isOverride, inspectOverride, overri
 
 const serializable = (entry) => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "source"));
 const manifestText = (state) => JSON.stringify(state, null, 2) + "\n";
+// Pacing for authors who send many versions: an author queues at most
+// DAILY_VERSIONS versions of one character a UTC day (later ones wait for the
+// next day, open), and custom code sits SETTLE_HOURS unchanged before review.
+export const DAILY_VERSIONS = 3, SETTLE_HOURS = 24, REPLACED_KEPT = 16;
+// When every queued version has sat unchanged long enough; entries from before
+// the pacing rules carry no arrival time and count as settled.
+export const settledAt = (state) => Math.max(0, ...state.entries.map((entry) => entry.queuedAt ? Date.parse(entry.queuedAt) + SETTLE_HOURS * 3600000 : 0));
 const STATUS = "Character intake";
 const BUNDLE_STATUS = "Character bundle safety";
 const IDENTITY_STATUS = "Character identity ownership";
@@ -145,6 +152,10 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
       readManifest(previous.source, lane);
     } else {
       const state = { version: 1, lane, openedOn: dayOf(now()), round: rock, entries: [] };
+      // rock holds the lane's last merged manifest: its withdrawn records still pace their authors.
+      let merged = null;
+      try { merged = previous ? readManifest(previous.source, lane) : null; } catch { merged = null; }
+      if (merged?.withdrawn && Object.keys(merged.withdrawn).length) state.withdrawn = merged.withdrawn;
       await gh.commit(branch, current, [{ path: manifestPath(lane), source: manifestText(state) }], [], `Open ${lane} character bundle`);
     }
     return gh.api("pulls", "POST", { head: branch, base: "rock", ...describe(lane, { entries: [] }) });
@@ -165,6 +176,10 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     await gh.api(`pulls/${pr.number}/update-branch`, "PUT", { expected_head_sha: pr.head.sha });
     return true; // New head needs fresh checks (and a new manual approval).
   };
+  // A PR's earlier entries leave as soon as it has a newer head (a queued entry
+  // whose PR moved on fails validation). The lane's manifest keeps each withdrawn
+  // entry under withdrawn until its path is queued again, so its day's count, its
+  // queuedAt for identical bytes and the versions it replaced all survive.
   const removeSuperseded = async (pr, rock) => {
     const diff = await gh.api(`compare/${rock}...${pr.head.sha}`);
     if (!diff.files || diff.files.length >= 300) throw new Error("Cannot reconcile a truncated submission diff");
@@ -180,7 +195,9 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         else deletions.push(entry.path);
       }
       const paths = new Set(removed.map((entry) => entry.path));
-      const next = { ...state, entries: state.entries.filter((entry) => !paths.has(entry.path)) };
+      const next = { ...state, entries: state.entries.filter((entry) => !paths.has(entry.path)), withdrawn: { ...state.withdrawn } };
+      for (const entry of removed) if (entry.versions) next.withdrawn[entry.path] = serializable(entry);
+      if (!Object.keys(next.withdrawn).length) delete next.withdrawn;
       additions.push({ path: manifestPath(lane), source: manifestText(next) });
       await gh.commit(bundle.head.ref, bundle.head.sha, additions, deletions, `Withdraw superseded character revisions from PR #${pr.number}`);
       await gh.api(`pulls/${bundle.number}`, "PATCH", describe(lane, next));
@@ -319,9 +336,13 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
         const review = await reviewDecision(gh, pr);
         await status(pr.head.sha, STATUS, "success", "System bundle: source ownership revalidated");
         await status(pr.head.sha, IDENTITY_STATUS, checked.entries.length ? "success" : "pending", checked.entries.length ? "Bundled identities and immutable sources verified" : "Empty placeholder; waiting for submissions");
-        const ready = checked.entries.length > 0 && !review.changesRequested && (checked.lane === "daily" || review.approved);
+        // Custom code is reviewed once its author has stopped changing it.
+        const settles = checked.lane === "manual" ? settledAt(checked.state) : 0, settling = settles > now().getTime();
+        const ready = checked.entries.length > 0 && !review.changesRequested && !settling && (checked.lane === "daily" || review.approved);
         await status(pr.head.sha, BUNDLE_STATUS, ready ? "success" : "pending", ready ? "Scanned provenance and review policy satisfied"
-          : !checked.entries.length ? "Empty bundle waiting for character submissions" : "Waiting for w-s-bitcoin or 2140data to approve this exact head");
+          : !checked.entries.length ? "Empty bundle waiting for character submissions"
+          : settling ? `Settling until ${new Date(settles).toISOString().slice(0, 16).replace("T", " ")} UTC: a version changed in the last ${SETTLE_HOURS} hours`
+          : "Waiting for w-s-bitcoin or 2140data to approve this exact head");
       } catch (error) {
         await status(pr.head.sha, BUNDLE_STATUS, "failure", "Bundle failed revalidation; inspect the workflow log");
         throw error;
@@ -361,23 +382,65 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     const bundles = [];
     for (const lane of LANES) bundles.push(await load(lane));
     const incomingPaths = new Set(inspected.entries.map((entry) => entry.path));
-    const migrations = new Set();
+    const migrations = new Set(), released = new Set(), previous = new Map();
     for (const { pr: bundle, state } of bundles) for (const entry of state.entries) {
       const incoming = inspected.entries.find((next) => next.path === entry.path);
+      if (!incoming) continue;
+      previous.set(entry.path, entry);
       // Reclassify an identical operator rename queued before this lane existed.
       // Do not take over another author's revision or release any other entry.
-      if (incoming?.lane === "rename" && entry.lane === "manual" && entry.author === incoming.author
+      if (incoming.lane === "rename" && entry.lane === "manual" && entry.author === incoming.author
         && entry.hash === incoming.hash && entry.base === incoming.base) {
         const file = await gh.file(bundle.head.sha, entry.path);
         if (!file || digest(file.source) !== incoming.hash) throw new Error("Queued rename differs from its verified source");
         migrations.add(entry.path); continue;
       }
-      if (incomingPaths.has(entry.path) && (entry.pr !== submission.pr || !entry.pr) && entry.head !== submission.head) throw new Error("A different submission already updates this character; resolve it before queueing another");
+      if ((entry.pr === submission.pr && entry.pr) || entry.head === submission.head) continue;
+      // The same author's newer submission replaces their own queued version, in
+      // whichever lane it lands. Another author's queued version is never displaced.
+      if (entry.author?.toLowerCase() !== inspected.author.toLowerCase() || entry.base !== incoming.base) {
+        await status(submission.head, STATUS, "failure", "Someone else's version of this character is queued; a maintainer must reconcile");
+        if (pr) await comment(pr.number, `competing-${submission.head}`, `\`${entry.path}\` already has a version waiting in #${bundle.number}${entry.pr ? ` (from #${entry.pr})` : ""}, sent by a different account or against an older copy of the file, so this one was not queued. An OBL maintainer has to decide between them. Nothing was executed, and this PR stays open meanwhile.`);
+        return;
+      }
+      if (incoming.lane !== state.lane) released.add(entry.path);
     }
-    // Prevent one file being represented in multiple lanes, except the
-    // byte-identical rename migration validated above.
+    // With nothing queued for a path, the newest withdrawn record of the author's stands in.
+    const recorded = new Set();
+    for (const { state } of bundles) for (const [path, old] of Object.entries(state.withdrawn || {})) {
+      if (!incomingPaths.has(path) || old.author?.toLowerCase() !== inspected.author.toLowerCase()) continue;
+      if (previous.has(path) && !(recorded.has(path) && (old.queuedAt || "") > (previous.get(path).queuedAt || ""))) continue;
+      previous.set(path, old); recorded.add(path);
+    }
+    // A version that was replaced never comes back from another PR, at any head.
+    for (const incoming of inspected.entries) {
+      const old = previous.get(incoming.path);
+      if (!old || old.pr === submission.pr || !old.replaced?.includes(incoming.hash)) continue;
+      await status(submission.head, STATUS, "failure", `A newer version of this character, from #${old.pr}, replaced this one`);
+      if (pr) await comment(pr.number, `superseded-${submission.head}`, `This version of \`${incoming.path}\` was already replaced by your newer version from #${old.pr}, so it is not queued again.${inspected.mixed ? " Remove the character changes from this PR (restore those paths to the PR base) before merging its other work." : ""} To change your Ooga again, send the finished version in a new PR.`);
+      return;
+    }
+    // Prevent one file being represented in multiple lanes, except the rename
+    // migration and the same author's replacements validated above.
     for (const { state } of bundles) for (const entry of state.entries) {
-      if (incomingPaths.has(entry.path) && !migrations.has(entry.path) && inspected.entries.find((next) => next.path === entry.path).lane !== state.lane) throw new Error("Character moved between review lanes; a maintainer must remove the previous queued version first");
+      if (incomingPaths.has(entry.path) && !migrations.has(entry.path) && !released.has(entry.path) && inspected.entries.find((next) => next.path === entry.path).lane !== state.lane) throw new Error("Character moved between review lanes; a maintainer must remove the previous queued version first");
+    }
+    // Each queued version records when it arrived and how many versions of the file
+    // its author queued that UTC day. Past DAILY_VERSIONS the rest wait for tomorrow.
+    const today = dayOf(now());
+    for (const entry of inspected.entries) {
+      const old = previous.get(entry.path);
+      if (old && old.hash !== entry.hash) entry.replaced = [old.hash, ...(old.replaced || []).filter((hash) => hash !== entry.hash)].slice(0, REPLACED_KEPT);
+      else if (old?.replaced) entry.replaced = old.replaced;
+      if (old && old.hash === entry.hash && old.base === entry.base && old.lane === entry.lane) { if (old.queuedAt) entry.queuedAt = old.queuedAt; if (old.versions) entry.versions = old.versions; continue; }
+      entry.queuedAt = now().toISOString();
+      entry.versions = { day: today, count: old?.versions?.day === today ? old.versions.count + 1 : 1 };
+    }
+    const over = inspected.entries.filter((entry) => entry.versions?.count > DAILY_VERSIONS);
+    if (over.length) {
+      await status(submission.head, STATUS, "pending", `Held until 00:00 UTC: ${DAILY_VERSIONS} versions of this character were already queued today`);
+      if (pr) await comment(pr.number, `held-${submission.head}-${today}`, `${over.map((entry) => `\`${entry.path}\``).join(", ")} already had ${DAILY_VERSIONS} versions queued today (UTC), so this one waits. It is not refused: this PR stays open, and the first check after 00:00 UTC queues it, replacing any earlier version still waiting.\n\nPlease finish changes on your own machine (\`npm run character:studio -- <handle>\` reloads as you save) and send one finished version. Every version you send resets the maintainers' review, so a day of small updates holds your Ooga back rather than speeding it up. docs/make-your-ooga.md explains the flow.`);
+      return;
     }
     const existing = [];
     for (const { pr: bundle, state } of bundles) for (const entry of state.entries) if (!incomingPaths.has(entry.path)) {
@@ -391,24 +454,28 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     const destinations = [];
     for (const { pr: bundle, state } of bundles) {
       const additions = inspected.entries.filter((entry) => entry.lane === state.lane);
-      const removed = state.entries.filter((entry) => state.lane === "manual" && migrations.has(entry.path));
+      const removed = state.entries.filter((entry) => (state.lane === "manual" && migrations.has(entry.path)) || released.has(entry.path));
       if (!additions.length && !removed.length) continue;
       const unchanged = !removed.length && additions.every((entry) => state.entries.some((old) => old.path === entry.path && old.head === entry.head && old.hash === entry.hash));
       if (!unchanged) {
-        const next = { ...state, entries: [...state.entries.filter((old) => !incomingPaths.has(old.path)), ...additions.map(serializable)] };
+        const next = { ...state, entries: [...state.entries.filter((old) => !incomingPaths.has(old.path)), ...additions.map(serializable)], withdrawn: { ...state.withdrawn } };
+        for (const path of incomingPaths) delete next.withdrawn[path];
+        if (!Object.keys(next.withdrawn).length) delete next.withdrawn;
         // An empty placeholder reused tomorrow starts its day on the first entry.
         if (!state.entries.length) next.openedOn = dayOf(now());
-        const restored = [];
+        // A version leaving this lane takes the file back to rock's copy, or out of
+        // the bundle altogether when it was a new character.
+        const restored = [], dropped = [];
         for (const entry of removed) {
           const original = await gh.file(rock, entry.path);
-          if (!original || original.sha !== entry.base) throw new Error("Queued rename base changed before migration");
-          restored.push({ path: entry.path, source: original.source });
+          if ((original?.sha || null) !== entry.base) throw new Error("Queued character's base changed before it could leave its lane");
+          if (original) restored.push({ path: entry.path, source: original.source }); else dropped.push(entry.path);
         }
         await gh.commit(bundle.head.ref, bundle.head.sha, [
           ...additions.map((entry) => ({ path: entry.path, source: entry.source })),
           ...restored,
           { path: manifestPath(state.lane), source: manifestText(next) }
-        ], [], `Bundle character changes from ${pr ? `PR #${pr.number}` : submission.head}`);
+        ], dropped, `Bundle character changes from ${pr ? `PR #${pr.number}` : submission.head}`);
         await gh.api(`pulls/${bundle.number}`, "PATCH", describe(state.lane, next));
       }
       if (additions.length) destinations.push(`#${bundle.number} (${state.lane === "daily" ? "daily automatic" : "manual review"})`);
@@ -419,10 +486,16 @@ export const createCoordinator = (gh, bot, now = () => new Date()) => {
     if (pr) {
       // What sent a file to manual review, so its author can bring it back to plain data if they meant it to be.
       const reasons = (inspected.reasons || []).map(({ path, why }) => `- \`${path}\`: ${why}`).join("\n");
-      await comment(pr.number, `moved-${submission.head}`, `Your character changes from ${submission.head} have been copied to ${destinations.join(" and ")}.\n\n${reasons ? `A maintainer reviews these, because the automatic lane takes only literal character data (docs/make-your-ooga.md lists it):\n${reasons}\n\n` : ""}${inspected.mixed
+      const replaced = [...previous.values()].filter((old) => old.pr !== pr.number && old.head !== submission.head && !migrations.has(old.path));
+      const sources = [...new Set(replaced.map((old) => old.pr).filter(Boolean))];
+      const manual = inspected.entries.some((entry) => entry.lane === "manual");
+      const count = Math.max(...inspected.entries.map((entry) => entry.versions?.count || 1));
+      await comment(pr.number, `moved-${submission.head}`, `Your character changes from ${submission.head} have been copied to ${destinations.join(" and ")}.${sources.length ? ` They replace your earlier version${sources.length > 1 ? "s" : ""} from ${sources.map((n) => `#${n}`).join(", ")}, which no longer waits.` : ""}\n\n${reasons ? `A maintainer reviews these, because the automatic lane takes only literal character data (docs/make-your-ooga.md lists it):\n${reasons}\n\n` : ""}${manual
+        ? `Custom code waits ${SETTLE_HOURS} hours unchanged before a maintainer is asked to review it, and a new version starts that wait again. This is version ${count} of ${DAILY_VERSIONS} that can be queued today (UTC). If you want more changes, make them all on your own machine first (\`npm run character:studio -- <handle>\`) and send them together.\n\n` : ""}${inspected.mixed
         ? "This PR remains open for the other work. Remove the copied character changes from this branch (restore those paths to the PR base); the Character intake check stays failing until they are removed. The bot does not rewrite your branch."
         : "This character-only PR is being closed because its changes are preserved in the bundle. Follow the linked bundle for review and merge progress."}`);
       if (!inspected.mixed && (await gh.api(`pulls/${pr.number}`)).head.sha === submission.head) await gh.api(`pulls/${pr.number}`, "PATCH", { state: "closed" });
+      for (const source of sources) await comment(source, `replaced-${submission.head}`, `This version no longer waits for review: #${pr.number}, from the same account, replaced it.`);
     }
     await status(submission.head, STATUS, inspected.mixed ? "failure" : "success", inspected.mixed ? "Character changes copied: remove them from this PR before merging other work" : "Character changes moved to their bundle PRs");
   };

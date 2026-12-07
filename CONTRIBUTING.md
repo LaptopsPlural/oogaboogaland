@@ -129,6 +129,12 @@ Update the PR you have instead of opening another for the same change. Keep it
 a draft until it is finished, as the [README](README.md#contributing) describes.
 The PR form and the **Proposal** issue form ask for what a maintainer needs.
 
+Your own Ooga is the same: finish it on your machine in the character studio and
+send it once. The bot closes a character PR when it takes the file, so a later
+change is a new PR, and it replaces your version still waiting. Each new version
+of a custom Ooga restarts a 24-hour wait before review, and at most three a day
+are taken ([make-your-ooga.md](docs/make-your-ooga.md), section 8).
+
 ## When a PR is closed
 
 A maintainer records the reason when closing. A closed proposal is a decision:

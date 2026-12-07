@@ -16,7 +16,7 @@ Tell the player at the start what it takes from them, and do the rest yourself:
 - make a GitHub account, if they have none, and approve one sign-in in their browser;
 - answer a few questions at a time, and send a picture or two if they have them;
 - look at their Ooga in the studio, a page on their own computer, and say what to change;
-- say yes before anything is sent;
+- say yes before anything is sent, once, when the Ooga is finished (section 8);
 - wait for it to go live: a plain Ooga is merged the next day and a custom one when a
   maintainer has read it, and the island shows it after its next deploy. Only then can they
   sign in (section 9). Until then they can visit [oogabooga.land](https://oogabooga.land)
@@ -357,6 +357,22 @@ minute or two. If it names the player's own handle under `characters:`, look at 
 `joined` and `lastCommit` first (section 4).
 
 ## 8. The PR, and what the bot does
+
+**Send it once, finished.** Every round of changes happens on the player's computer, in the
+studio, before anything is sent. Send the PR when the player says the Ooga is done, not after
+each round. This matters for them as much as for the maintainers:
+
+- every new version of a custom Ooga restarts its wait: a maintainer is asked to review it
+  only after it has sat unchanged for 24 hours;
+- the bot takes at most three versions of one character a day (UTC); a fourth PR waits,
+  open, until the next day;
+- a maintainer reads every version sent, so a day of small updates costs everyone and
+  holds the Ooga back rather than speeding it up.
+
+If the player thinks of something after it is sent, collect it and send it as one new PR
+once they are sure, or after their Ooga is live. A newer PR from the same account replaces
+their version still waiting, so they never need to close or chase the old one; the bot's
+comment says which version is waiting now.
 
 Ask the player before pushing: it puts their file on GitHub, in public. From their branch:
 

@@ -79,10 +79,48 @@ work and receive the same links. **Character intake** stays failing until the
 contributor restores the copied character paths to the PR base. The bot does not
 rewrite contributor branches, including forks. Preserve original commits when
 restoring those files; a force-push removing provenance requires requeueing.
-New edits supersede older queued versions of that source PR. Competing PRs for the
-same character require reconciliation instead of silently overwriting one another.
+New edits supersede older queued versions of that source PR. A newer submission
+from the account that queued a version (the same PR author, against the same base
+blob) replaces it in whichever lane the new one lands: a version leaving its lane
+takes the file back to `rock`'s copy there. The new PR's comment names the version
+it replaced, and the replaced PR is told. A version queued by any other account
+is never displaced: the newer PR gets a failing **Character intake** with a comment
+saying a maintainer must decide, and stays open; the run itself does not fail.
 A file enters one lane: any revision needing manual review sends the whole file
-there. Moving an already queued file between lanes requires maintainer repair.
+there.
+
+### Pacing
+
+Contributors are asked to finish their changes locally and send one version
+(docs/make-your-ooga.md, section 8). The coordinator enforces it for those who don't:
+
+- **Three versions a day.** Each manifest entry records `queuedAt` and
+  `versions: { day, count }`, the UTC day and how many versions of that file its
+  author has queued that day. A fourth is held, not refused: **Character intake**
+  stays pending, a comment explains, the PR stays open, and the first sweep after
+  00:00 UTC queues it in place of the waiting version. A new push to the same PR
+  counts too: its earlier entry is withdrawn at once (an entry whose PR moved on
+  fails validation), and the lane's manifest keeps it under `withdrawn` until its
+  path is queued again (the newest record across lanes counts), and a lane's next
+  bundle opens with the records from the last merged manifest on `rock`, so the
+  count holds on every sweep. The same bytes sent again, from any head, count nothing and keep their
+  `queuedAt`.
+- **Replaced stays replaced.** An entry's `replaced` lists the content hashes of
+  the versions it replaced (the last `REPLACED_KEPT`, 16), and a withdrawn record
+  keeps the list. A submission from another PR carrying
+  one of them, from any head, such as an open mixed PR swept again or pushed for
+  its other work, fails **Character intake** instead of putting it back.
+- **A day to settle.** **Character bundle safety** on the manual bundle stays pending,
+  saying when it settles, until every entry has gone `SETTLE_HOURS` (24) without a
+  new version, and then still needs the exact-head approval. Approving early is
+  allowed; the merge waits for both. Sweeps flip the status once it settles.
+  Entries queued before these rules have no `queuedAt` and count as settled.
+
+Both numbers are `DAILY_VERSIONS` and `SETTLE_HOURS` in
+`scripts/character-bundles.mjs`. The settle covers the whole bundle, so one
+author changing their character daily delays the others' review too. A maintainer
+can then land that character on its own through an override PR, whose merge takes
+its entry out of the bundle.
 
 An operator with Maintain/Admin permission can submit a cosmetic GitHub-name
 update independently of pending custom characters. Every revision must change
