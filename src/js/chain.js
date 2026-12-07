@@ -100,7 +100,7 @@
     // Fees
     nextFee: 0, fastestFee: 0, halfHourFee: 0, hourFee: 0, economyFee: 0, minimumFee: 0,
     // Chain
-    height: 0, tipHash: "", lastTxCount: 0, lastWeight: 0, lastSize: 0, lastBlockAt: 0, pace: TARGET_BLOCK,
+    headers: [], headerArrival:false, headerSeenAt:0, height: 0, tipHash: "", lastTxCount: 0, lastWeight: 0, lastSize: 0, lastBlockAt: 0, pace: TARGET_BLOCK,
     // Mining and market
     progressPercent: 0, difficultyChange: 0, remainingBlocks: 0, remainingTime: 0, avgBlockMs: 0,
     hashrate: 0, difficulty: 0, priceUsd: 0, priceOpenUsd: 0, priceSource: null,
@@ -259,9 +259,42 @@
     smoothPaying(Date.now());
     return true;
   };
+  // A short, linked record for the Genesis Vault. Keep header timestamps separate from
+  // the local socket receipt clock. A reconnect/gap supplies a baseline, never a join.
+  const hash64 = value => typeof value === "string" && /^[0-9a-f]{64}$/i.test(value);
+  const noteHeaders = (rows, source) => {
+    if (!Array.isArray(rows)) return;
+    const valid=rows.slice(0,16).filter(b=>b && Number.isSafeInteger(b.height) && b.height>=0 &&
+      hash64(b.id) && (b.height===0 || hash64(b.previousblockhash)) &&
+      Number.isSafeInteger(b.timestamp) && b.timestamp>0 && b.timestamp<1e11 &&
+      Number.isSafeInteger(b.tx_count) && b.tx_count>0).sort((a,b)=>b.height-a.height);
+    if (!valid.length) return;
+    const previous=snapshot.headers, head=valid[0], old=previous[0];
+    if (source==="rest" && BL.mempool?.state.connected && Date.now()-BL.mempool.state.lastAt<90000 &&
+        old && head.height<=old.height && old.id===BL.mempool.state.tipHash && head.id!==old.id) return;
+    const byId=new Map(previous.map(h=>[h.id,h]));
+    for (const b of valid) byId.set(b.id.toLowerCase(),{id:b.id.toLowerCase(),height:b.height,
+      parent:b.height ? b.previousblockhash.toLowerCase() : null,time:b.timestamp,txCount:b.tx_count});
+    const linked=[];
+    let h=byId.get(head.id.toLowerCase());
+    while (h && linked.length<5) {
+      linked.push(h);
+      const parent=byId.get(h.parent);
+      h=parent && parent.height===h.height-1 ? parent : null;
+    }
+    if (linked.length===previous.length && linked.every((b,i)=>b.id===previous[i].id)) return;
+    if (!old || linked[0].id!==old.id) {
+      snapshot.headerArrival=source!=="baseline" && !!old && linked[0].parent===old.id && linked[0].height===old.height+1;
+      snapshot.headerSeenAt=Date.now();
+    }
+    snapshot.headers=linked;
+  };
   // Block pace over the recent tip, which both providers can answer.
-  const readBlocks = (blocks) => {
+  const readBlocks = (blocks, startingHeaders=snapshot.headers) => {
     if (!Array.isArray(blocks) || !blocks.length) return false;
+    // A socket update may have overtaken this request. Accept matching history enrichment,
+    // but leave a newer tip alone until a request started after the event can reconcile it.
+    if(startingHeaders===snapshot.headers || blocks[0]?.id===snapshot.headers[0]?.id)noteHeaders(blocks,"rest");
     const tip = blocks[0];
     if (tip && tip.height > 0) {
       snapshot.heightAt = Number.isInteger(Number(tip.height)) ? Date.now() : 0;
@@ -399,7 +432,8 @@
   const pollBlocks = guard("blocks", async () => {
     await recover();
     try {
-      if (!readBlocks(await get("/blocks"))) throw new Error("no blocks in the response");
+      const startingHeaders=snapshot.headers;
+      if (!readBlocks(await get("/blocks"),startingHeaders)) throw new Error("no blocks in the response");
       succeeded();
       derive();
       emit();
@@ -665,7 +699,7 @@
 
   BL.chain = {
     MEMPOOL, ESPLORA, LADDER, TARGET_BLOCK, PAY_DRY, PAY_FULL, snapshot, start, setHidden, subscribe, dispose, derive,
-    paySoak, readBacklog, readBlocks, readFees, readEstimates, readDifficulty, readTicker,
+    paySoak, noteHeaders, readBacklog, readBlocks, readFees, readEstimates, readDifficulty, readTicker,
     get extended() { return extended(); }, get backoff() { return backoff; }, get base() { return base; }, recover,
     PRICE_SOURCES, pollPrice, ingest: onFeedEvent
   };

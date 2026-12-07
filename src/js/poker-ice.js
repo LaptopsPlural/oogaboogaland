@@ -59,6 +59,40 @@
     }
     return g;
   };
+  // A glacier sill connects the circular vault footing to the code intake below it.
+  // Cross sections run from buried ice to an overhang. The tears deepen in clusters.
+  const intakeRime = (lite, half) => {
+    const ledge=M.geometry(), parts=[ledge], random=BL.math.mulberry32(4186);
+    const section=[
+      [-1.08,.18],[-1,.32],[-.90,.23],[-.79,.37],[-.69,.25],[-.59,.11],
+      [-.43,.14],[-.31,.075],[-.21,.09],[-.12,.18],[.03,.12],[.18,.065],
+      [.30,.10],[.42,.25],[.49,.29],[.60,.17],[.73,.13],[.85,.33],[.96,.26],[1.08,.19]
+    ];
+    let previous;
+    for(const [u,drop] of section){
+      const x=u*half, tongue=.045+drop*.44+random()*.045;
+      const row=[
+        M.pushVert(ledge,x,.10+drop*.27,-.56),
+        M.pushVert(ledge,x+.03*random(),.022+drop*.11,.014+.018*random()),
+        M.pushVert(ledge,x,-drop*.48,tongue),
+        M.pushVert(ledge,x+.035*(random()-.5),-drop,tongue-.06-.035*random()),
+        M.pushVert(ledge,x,-drop*.55,-.16)
+      ];
+      if(previous) for(let j=0;j<4;j++){
+        const tone=[3,4,3,1][j], shade=rgb(palette[tone+(random()>.68?1:0)]);
+        M.face(ledge,[previous[j],previous[j+1],row[j+1]],shade,{emissive:.33});
+        M.face(ledge,[previous[j],row[j+1],row[j]],rgb(palette[tone]),{emissive:.31});
+      }
+      previous=row;
+    }
+    // The pendant tips grow from the underside and leave the packet lanes clear.
+    for(const [u,drop] of [[-.93,.32],[-.81,.27],[-.75,.19],[-.14,.19],[.43,.31],[.49,.23],[.86,.35]]){
+      parts.push(shard(half*u,-drop*.23,.052,.07+random()*.035,-drop,.07*(random()-.5),random));
+    }
+    const sill=ice(M.merge(...parts),lite);
+    sill.castShadow=false;
+    return sill;
+  };
   const door = lite => {
     const parts = [],
       n = lite ? 32 : 72,
@@ -746,5 +780,5 @@
     for (const f of bolts.faces) f.emissive = 1;
     return { shell, front: lite ? M.merge(...front) : null, coin, coinIce: block, padlock, bolts };
   };
-  BL.pokerIce = Object.freeze({ door, sign, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
+  BL.pokerIce = Object.freeze({ door, intakeRime, sign, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
 })();

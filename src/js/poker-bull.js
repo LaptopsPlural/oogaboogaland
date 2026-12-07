@@ -10,6 +10,11 @@
     POLISH = rgb("#ffa849"),
     CREASE = rgb("#74340f");
 
+  // Hoof centres, shared by the leg casting and its cloven toes. The near foreleg
+  // braces the chest while the opposite hind hoof stands forward under the belly.
+  const foreX = side => side > 0 ? .88 : .27;
+  const hindX = side => side > 0 ? -1.54 : -1.15;
+
   // Sculpt the barrel, brisket, bent legs and muscles as a single skin. Each ellipsoid touches only its
   // own grid bounds. The zero crossing of an edge is shared by its four neighbouring surface cells.
   const casting = lite => {
@@ -72,26 +77,31 @@
     clay(-1.36, 1.04, -0.1, 0.27, 0.38, 0.22, -0.24, 0.08);
     for (const side of [-1, 1]) {
       clay(-1.44 + side * 0.025, 0.70 + side * 0.034, -0.10 + side * 0.14, 0.285, 0.365, 0.19, -0.22, 0.034);
-      const f = side > 0 ? 0.2 : -0.37,
-        h = side > 0 ? -0.2 : 0.18;
       clay(0.82, 1.68, 0.07 + side * 0.46, 0.52, 0.15, 0.18, -0.63, 0.055);
       clay(-0.79, 1.62, -0.09 + side * 0.45, 0.49, 0.19, 0.14, 1.05, 0.065);
       clay(1.44, 1.01, 0.14 + side * 0.31, 0.28, 0.16, 0.14, -0.64, 0.06);
       clay(1.95, 0.76, 0.145 + side * 0.19, 0.223, 0.17, 0.161, -0.34, 0.04);
-      // Scapula, triceps, and the taut extensor above the split hoof.
-      clay(0.48, 1.7, 0.075 + side * 0.4, 0.74, 0.31, 0.29, -0.91);
-      clay(0.48, 1.14, side * 0.44, 0.52, 0.235, 0.215, 1.23);
-      const kneeX = 0.64 + f * 0.72, kneeY = side > 0 ? 0.53 : 0.59;
-      limb(0.42 + f * 0.18, 1.08, kneeX, kneeY, side * 0.48, 0.15, 0.143, 0.065);
-      clay(kneeX + 0.025, kneeY, side * 0.495, 0.153, 0.108, 0.136, 1.25, 0.045);
-      limb(kneeX, kneeY, 0.61 + f, 0.145, side * 0.515, 0.095, 0.103, 0.052);
-      // The stifle points forward, the hock back, and the cannon drops onto the planted hoof.
-      const stifleX = -0.85 + h * 0.55, hockX = -1.45 + h, rearZ = -0.1 + side * 0.44;
-      clay(-1.03, 1.52, -0.1 + side * 0.36, 0.69, 0.37, 0.3, 1.28);
-      limb(-1.12, 1.55, stifleX, 1.02, -0.1 + side * 0.39, 0.245, 0.215, 0.085);
-      limb(stifleX, 1.03, hockX, 0.52, rearZ, 0.152, 0.141, 0.064);
-      clay(hockX - 0.026, 0.54, rearZ, 0.146, 0.093, 0.118, -1.24, 0.046);
-      limb(hockX, 0.52, -1.42 + h, 0.14, -0.1 + side * 0.46, 0.091, 0.103, 0.047);
+      const foot = foreX(side), foreZ = side*.50, knee = side > 0 ? .78 : .39;
+      // Scapula buried in the barrel; a broad triceps runs into a narrower, braced forearm.
+      clay(.46,1.66,.06+side*.40,.77,.36,.33,-.94);
+      limb(.56,1.58,.37,1.08,foreZ,.30,.245,.11);
+      limb(.40,1.12,knee,.62,foreZ,.21,.185,.085);
+      clay(knee+.025,.62,foreZ,.173,.16,.165,1.22,.057);
+      limb(knee,.59,foot-.075,.235,foreZ,.126,.132,.05);
+      clay(foot-.075,.226,foreZ,.145,.137,.146,-.85,.043);
+      limb(foot-.075,.22,foot,.115,foreZ,.112,.129,.045);
+
+      // The broad haunch folds forward at the stifle and back to the point of the hock.
+      // Keep the cannon narrower below it so the joint reads in silhouette.
+      const hind = hindX(side), rearZ = -.10+side*.46;
+      const stifle = side > 0 ? -.91 : -.73, hock = hind-.10;
+      clay(-1.08,1.53,-.1+side*.37,.72,.44,.355,1.28);
+      limb(-1.19,1.57,stifle,1.02,rearZ,.31,.252,.10);
+      limb(stifle,1.03,hock,.55,rearZ,.212,.18,.075);
+      clay(hock-.032,.565,rearZ,.182,.13,.144,-1.20,.046);
+      limb(hock,.51,hind-.055,.216,rearZ,.119,.125,.05);
+      clay(hind-.058,.209,rearZ,.137,.127,.14,-.86,.044);
+      limb(hind-.055,.205,hind,.105,rearZ,.109,.122,.045);
       clay(1.51, 1.17, 0.13 + side * 0.3, 0.245, 0.116, 0.135, -0.44, 0.055);
       clay(2.12, 0.82, 0.145 + side * 0.17, 0.11, 0.069, 0.073, -0.43, 0.024, true);
     }
@@ -225,20 +235,27 @@
         [0, 1, 0]
       );
       paired([[1.76,0.745,0.256,0.006,0.005],[1.90,0.672,0.302,0.014,0.012],[2.038,0.647,0.269,0.014,0.011],[2.14,0.668,0.185,0.003,0.005]],CREASE,[0,1,0]);
-      // Cloven hooves: two separately cast toes, flattened at the bottom against the marble.
-      for (const [x, z] of [[0.64 + (side > 0 ? 0.2 : -0.37), side * 0.52], [-1.4 + (side > 0 ? -0.2 : 0.18), -0.1 + side * 0.46]]) {
-        for (const toe of [-1, 1]) {
-          const zz = z + toe * 0.058;
-          along(
-            [
-              [x - 0.08, 0.08, zz, 0.049, 0.063],
-              [x, 0.098, zz, 0.064, 0.097],
-              [x + 0.105, 0.078, zz + toe * 0.009, 0.064, 0.077],
-              [x + 0.17, 0.046, zz + toe * 0.011, 0.043, 0.045]
-            ],
-            COPPER,
-            [0, 0, 1]
-          );
+      // Each claw has a short heel, a sloping toe wall and a level bearing surface.
+      // The two toes meet at the coronet but separate toward the front of the hoof.
+      for (const [x,z] of [[foreX(side),side*.50],[hindX(side),-.10+side*.46]]) {
+        for (const toe of [-1,1]) {
+          const ring = (y,heel,tip,width,splay) => {
+            const outline = [[heel,.02],[heel+.023,width*.79],[.07,width],
+              [tip-.033,width*.91],[tip,width*.42],[tip-.017,.012],[.025,0]];
+            const row = outline.map(([dx,dz]) => M.pushVert(g,x+dx,y,z+toe*(dz+splay*Math.max(0,dx))));
+            return toe > 0 ? row : row.reverse();
+          };
+          const sole = ring(0,-.135,.235,.153,.14);
+          const wall = ring(.045,-.139,.238,.155,.14);
+          const crown = ring(.154,-.106,.128,.128,.07);
+          for (const [lo,hi,tone] of [[sole,wall,CREASE],[wall,crown,COPPER]]) {
+            for (let j=0;j<lo.length;j++) {
+              const k=(j+1)%lo.length;
+              M.face(g,[lo[j],lo[k],hi[k],hi[j]],tone);
+            }
+          }
+          M.face(g,sole.slice().reverse(),CREASE);
+          M.face(g,crown,COPPER);
         }
       }
     }

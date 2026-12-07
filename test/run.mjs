@@ -7940,6 +7940,23 @@ const chainSnapshotChecks = async () => {
   runInNewContext(math, context);
   runInNewContext(source, context);
   const chain = context.window.BL.chain, s = chain.snapshot;
+  // The vault must never animate a baseline, duplicate, or replacement as a new parent-linked tip.
+  {
+    const h=(height,n,parent)=>({height,id:n.toString(16).padStart(64,"0"),previousblockhash:parent.toString(16).padStart(64,"0"),timestamp:1700000000+height,tx_count:1});
+    const batch=Array.from({length:7},(_,i)=>h(106-i,16-i,15-i));
+    chain.noteHeaders(batch,"baseline");
+    const initial=s.headers, quiet=!s.headerArrival && initial.length===5;
+    chain.noteHeaders([h(107,17,16)],"socket");
+    const joined=s.headerArrival && s.headers[1].id===initial[0].id, fresh=s.headers;
+    chain.readBlocks(batch,initial);
+    const raced=s.headers===fresh;
+    chain.noteHeaders([h(107,17,16)],"socket");
+    const duplicate=s.headers===fresh;
+    chain.noteHeaders([h(107,18,16)],"socket");
+    const fork=!s.headerArrival && s.headers[0].id===h(107,18,16).id;
+    chain.noteHeaders([h(109,20,19)],"socket");
+    record("chain: the Genesis display seeds quietly, joins its parent once and reconciles gaps and replacement tips",quiet && joined && raced && duplicate && fork && !s.headerArrival && s.headers.length===1);
+  }
   // `/mempool` comes back byte-identical from mempool.space and from Esplora, so one reader serves both.
   const backlog = { count: 82783, vsize: 41199227, total_fee: 9242709, fee_histogram: [[6.042857, 50420], [4.227918, 53978], [2.0204725, 60149], [1.0109185, 57072], [0.3063063, 51000]] };
   chain.readBacklog(backlog);
@@ -40435,8 +40452,11 @@ const coldStorageDialogs = `(() => { const l = document.getElementById("htlc-loc
     return { lock: l.open, pay: c.open, wrong: w.hidden ? null : w.textContent, tablet: c.querySelector("[data-sign]").getAttribute("aria-label"), note: c.querySelector("#htlc-pay-note").textContent,
       button: c.querySelector("[data-htlc=pay]").textContent, solved: BL.scenes.poker.debug.poker.htlc.solved, ice: BL.scenes.poker.debug.poker.salons.frozen.coinIce.visible }; })()`;
 const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the frozen coin opens only for the right preimage, the payment is pretend and sends nothing, and the same Ooga arrives on the Lightning Factory floor", run: async b => {
-  // Opened from clear floor between the coin's chair and the room's front, room to walk every way.
-  const at = await b.evaluate(coldStorageAt(3.6, 2.2));
+  const at = await b.evaluate(coldStorageAt(2.45, .65));
+  const hint = () => b.evaluate('document.querySelector("#hint").textContent');
+  const signerHint = await hint();
+  await b.evaluate(coldStorageAt(3.2, 1.2, false));
+  const coinHint = await hint();
   const key = (k, code, vk, down) => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: k, code, windowsVirtualKeyCode: vk, text: k.length === 1 ? k : undefined } : { type: "keyUp", key: k, code, windowsVirtualKeyCode: vk });
   const press = async (k, code, vk) => { await key(k, code, vk, true); await key(k, code, vk, false); };
   const centre = sel => b.evaluate(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
@@ -40455,6 +40475,14 @@ const coldStorageExit = { name: "cold storage lightning exit", why: "rule: the f
   try {
     await press(" ", "Space", 32);
     await until(`document.getElementById("htlc-lock").open`);
+    record("cold storage: the signer names its inspection and the overlapping coin prompt opens the padlock",
+      signerHint==="Offline signer · Space: inspect" && coinHint==="Frozen coin · Space: try the padlock",JSON.stringify({signerHint,coinHint}));
+    await press("Escape", "Escape", 27);
+    await until('!document.getElementById("htlc-lock").open');
+    // The movement check below needs clear floor between the chair and the front of the room.
+    await b.evaluate(coldStorageAt(3.6, 2.2, false));
+    await press(" ", "Space", 32);
+    await until('document.getElementById("htlc-lock").open');
     await unlock("satoshi");
     await until(`!document.querySelector("#htlc-lock [data-htlc=wrong]").hidden`);
     wrong = await b.evaluate(coldStorageDialogs);
@@ -45014,17 +45042,21 @@ const pokerFloorChecks = (BL) => {
     // covers the whole polished floor, the two orange aisles and the two lounge panels (sampled on a grid inside each,
     // from the hall's own layout) as well as the stone round them, the border and the runner, and only the fountain's
     // basin is bare.
-    const sheetPolys = polys(sheet), shiny = (x, z) => sheetPolys.some(p => covers(p, x, z));
+    const sheetPolys = polys(sheet).map((p,i)=>({p,gain:g.faces[i].glossScale})).filter(({p})=>Math.abs(area(p))>1e-8);
+    const shiny = (x,z) => sheetPolys.some(({p,gain})=>gain===1 && covers(p,x,z));
+    const glassSheen = (x,z) => sheetPolys.some(({p,gain})=>gain>.2 && gain<.7 && covers(p,x,z)) && !shiny(x,z);
     const clothAt = [];
     for (const s of [-1, 1]) {
       for (let z = -25.9; z <= 25.9; z += 0.5) for (const x of [18.45, 19.7, 20.95]) clothAt.push([s * x, z]);
       for (let z = -33.35; z <= -28.65; z += 0.4) for (const x of [19.45, 21.3, 23.15]) clothAt.push([s * x, s * z]);
     }
-    const stoneAt = [[-35, 33], [-29, -24], [4.8, 10], [-4.8, -20], [3.5, 15], [10, 6], [-14, 18], [23.5, 0], [-23.5, 30], [0, 33], [0, -33], [0, 3.5], [4, 4], [17, -26.5], [12, 35], [21.6, 10], [18.2, -12],
-      [0, 16], [-2.9, 8], [2.9, -20], [1.5, -12]];
+    const stoneAt = [[-35, 33], [-29, -24], [4.8, 10], [-4.8, -20], [3.5, 15], [10, 6], [-14, 18], [23.5, 0], [-23.5, 30], [0, 33], [2.2, -33], [0, 3.5], [4, 4], [17, -26.5], [12, 35], [21.6, 10], [18.2, -12],
+      [1.1, 16], [-2.9, 8], [2.9, -20], [1.5, -12]];
     const wet = clothAt.filter(([x, z]) => !shiny(x, z)), dry = stoneAt.filter(([x, z]) => !shiny(x, z));
-    record("poker floor: the gloss sheet covers both orange aisles, both lounge panels and the polished stone round them, the runner included, and leaves the fountain's basin bare",
-      wet.length === 0 && dry.length === 0 && !shiny(F.X + 1, F.Z + 1), JSON.stringify({ bare: wet.slice(0, 6), dry }));
+    const glazing=[[0,29],[.5,27.9],[-3.2,0],[3.2,0],...[-35,-31,-28,-24,-15,8,18,26].map(z=>[.34,z])];
+    record("poker floor: stone and clear panes share a single reflection, weaker over the whole glazed route and absent under the plinth",
+      wet.length===0 && dry.length===0 && !sheetPolys.some(({p})=>covers(p,F.X+1,F.Z+1)) && glazing.every(([x,z])=>glassSheen(x,z)),
+      JSON.stringify({wet:wet.slice(0,6),dry,missing:glazing.filter(([x,z])=>!glassSheen(x,z))}));
     // Rule (owner, wave 3): no red or maroon anywhere on Banana Club's floor: no face of the built floor (full and lite)
     // or of the room's flat floor inlays (the high-roller table's) has a red hue, by hue and saturation, under which the
     // floor's orange passes and the old oxblood carpet fails.
@@ -45043,28 +45075,110 @@ const pokerFloorChecks = (BL) => {
       record("poker floor: no red or maroon face anywhere on Banana Club's floor or its flat inlays, the orange passing and the old oxblood failing the hue test",
         faces.length > 1000 && inlay > 0 && reds.length === 0 && !red(hex(Fl.ORANGE)) && red(hex("#5e1a20")) && red(hex("#7d2e2b")), JSON.stringify({ faces: faces.length, inlay, reds: reds.slice(0, 4) }));
     }
-    // Rule: three medallions, at the fountain, in the arrival band and before the bar; the fountain's reads past the basin;
-    // each lies on open floor (no table, walk block or wall within its rim beyond the basin it rings), and each is a
-    // whole inlay: its top faces tile its square block exactly, none upside down.
-    const want = [[0, 0], [0, 29], [0, -30]], open = { bodyRadius: 0.01 }, blocked = [];
+    // The side face of the stone runner ends on the exact shared pane boundary.
+    // Seen obliquely, even a shallow skirt bridging the opening reads as a bar across it.
+    for(const floor of [full,lite]){
+      const crosses=nodesOf(floor.root).filter(n=>n.geometry && n.position.x===0 && n.position.z===0)
+        .some(n=>polys(n).some(poly=>{
+          const x=poly.map(p=>p[0]), z=poly[0][2];
+          return [6,26].includes(Math.round(Math.abs(z))) && poly.every(p=>Math.abs(p[2]-z)<1e-6)
+            && Math.min(...x)<.20 && Math.max(...x)>.20 && poly.some(p=>p[1]>Fl.gallery.TRACK_Y+.1);
+        }));
+      record("poker floor: the glass remains open across the stone runner ends ("+(floor===lite?"Canvas":"WebGL")+")",!crosses);
+    }
+    // The bull and the entrance pool have medallions; the vault approach rejoins the tiled field.
+    const want = [[0, 0], [0, 29]], open = { bodyRadius: 0.01 }, blocked = [];
     Fl.MEDALLIONS.forEach((m, i) => {
       for (let r = m.x === F.X && m.z === F.Z ? F.RADIUS + 0.05 : 0; r <= m.r; r += 0.25) for (let k = 0; k < 48; k++) {
         const x = m.x + Math.sin(k * Math.PI / 24) * r, z = m.z + Math.cos(k * Math.PI / 24) * r;
         if (!P.walkable(x, z, x, z, 0, 2, open)) blocked.push([i, +x.toFixed(2), +z.toFixed(2)]);
       }
     });
+    const VEIN_COLOURS=new Set(["#bab3a8","#c6b28d"].map(c=>BL.math.hexToRgb(c).join()));
     const tiling = full.medallions.map((n, i) => {
-      const m = Fl.MEDALLIONS[i], [x0, z0, x1, z1] = m.block, tops = polys(n).filter(p => p.every(q => Math.abs(q[1] - Fl.TOP) < 1e-9));
+      const m = Fl.MEDALLIONS[i], [x0, z0, x1, z1] = m.block, tops = polys(n).filter((p,j) => {
+        const f=faceAt(n.geometry,j);
+        if(i===1 && Math.abs(f.emissive-.36)<.001)return true;
+        if(VEIN_COLOURS.has(f.color.join()))return false;
+        return p.every(q => Math.abs(q[1]-Fl.TOP)<1e-9 || Math.abs(q[1]-(Fl.gallery.TRACK_Y-.09))<1e-9);
+      });
       const sum = tops.reduce((s, p) => s + Math.abs(area(p)), 0), down = tops.filter(p => area(p) > 1e-12).length;
       return { sum: +sum.toFixed(4), block: (x1 - x0) * (z1 - z0), down };
     });
-    record("poker floor: three medallions at (0, 0), (0, 29) and (0, -30), the fountain's past its basin, each on open floor and a whole inlay tiling its block",
-      Fl.MEDALLIONS.length === 3 && Fl.MEDALLIONS.every((m, i) => m.x === want[i][0] && m.z === want[i][1]) && Fl.MEDALLIONS[0].r >= F.RADIUS + 2 &&
+    const lake=Fl.MEDALLIONS[1];
+    for(const [floor,sectors] of [[full,Fl.lakeSectors(false)],[lite,Fl.lakeSectors(true)]]){
+      const mesh=floor.medallions[1], surface=polys(mesh).filter((_,i)=>{
+        const f=faceAt(mesh.geometry,i), [r,g,b]=f.color;
+        return Math.abs(f.emissive-.36)<.001 && r>g && g>b;
+      });
+      const covered=surface.reduce((sum,poly)=>sum+Math.abs(area(poly)),0);
+      const depths=surface.flat().filter(p=>Math.hypot(p[0]-lake.x,p[2]-lake.z)<lake.ro*.60);
+      record("poker floor: the orange bed clears submerged cubes at their source ("+sectors+" sectors)",depths.length>0 && depths.every(p=>p[1]<Fl.gallery.TRACK_Y-.15));
+      const expected=.5*sectors*lake.ro**2*Math.sin(2*Math.PI/sectors);
+      const rim=surface.flat().filter(p=>Math.abs(Math.hypot(p[0]-lake.x,p[2]-lake.z)-lake.ro)<1e-5);
+      const angles=new Set(rim.map(p=>Math.round(Math.atan2(p[0]-lake.x,p[2]-lake.z)*sectors/(2*Math.PI)+sectors)%sectors));
+      record("poker floor: orange water fills the entrance pool’s circular brass rim at all "+sectors+" shoreline vertices",Math.abs(covered-expected)<1e-4 && angles.size===sectors && rim.every(p=>
+        Math.abs(p[1]-(p[2]<lake.z?Fl.gallery.outletBed(p[0]):Fl.TOP))<1e-6));
+    }
+    // The same packed wave record is consumed by the GPU and Canvas lake renderers.
+    const waves={data:new Float32Array([0,lake.z+.78,0,.21]),count:1,
+      surface:[0,lake.z,lake.ro,0],basin:[.2,0]};
+    const sample=new Float32Array(3), source=waves.data[1];
+    const height=z=>BL.poolWater.sampleWaves(sample,0,z,waves)[0];
+    const mound=height(source), ahead=height(source-1);
+    waves.data[2]=1;
+    const crest=height(source-1), behind=height(source);
+    waves.data[2]=source-(lake.z-lake.ro);
+    const shore=height(lake.z-lake.ro), slope=sample[2];
+    record("poker floor: the dealer lake lifts at the block, carries its crest outward and meets the brass with zero height and slope",
+      mound>.1 && ahead===0 && crest>.1 && behind===0 && Math.abs(shore)<1e-7 && Math.abs(slope)<1e-6);
+    waves.basin.push(.028);
+    waves.data[2]=0;waves.data[3]=10;
+    record("poker floor: even overlapping positive crests fit beneath the glass",
+      height(source)>0 && height(source)<waves.basin[2]);
+    for(const liteSet of [false,true]){
+      const hall=BL.pokerHall.build(liteSet);
+      S.updateWorld(hall.root,null);
+      const panes=nodesOf(hall.root).filter(n=>n.geometry?.glassOpacity && polys(n).some(p=>Math.abs(area(p))>1e-8 && p.every(v=>Math.abs(v[1]-Fl.TOP-.032)<1e-5)));
+      record("poker gallery: the channel, lake and vault panes draw in the reflective glass pass ("+(liteSet?"lite":"full")+")",
+        panes.length===3 && panes.every(n=>!n.geometry.glass && n.geometry.glassGrazing>0));
+      const glazing=panes.flatMap(n=>polys(n)).filter(p=>Math.abs(area(p))>1e-8 && p.every(v=>Math.abs(v[1]-Fl.TOP-.032)<1e-5));
+      const blocks=hall.root.children.filter(n=>n.geometry?.frostZ || (n.scale.x>=.12 && n.scale.x<.5 && n.scale.x===n.scale.y && n.scale.x===n.scale.z));
+      let maxError=0,missing=0,inside=0;
+      for(let t=0;t<120;t++){
+        hall.update(1,t);
+        for(const n of blocks){
+          const p=n.position,half=n.scale.y/2;
+          maxError=Math.max(maxError,Math.abs(p.y-half-Fl.gallery.TRACK_Y-.05));
+          if(p.z<=Fl.LOCK_WELL.far){inside++;continue;}
+          if(p.y+half>=Fl.TOP || !glazing.some(poly=>covers(poly,p.x,p.z)))missing++;
+        }
+      }
+      record("poker gallery: every block follows a level rail under continuous glass until it enters the vault ("+(liteSet?"lite":"full")+")",
+        blocks.length===(liteSet?24:72) && inside>0 && maxError<1e-7 && missing===0,JSON.stringify({count:blocks.length,inside,maxError,missing}));
+      hall.dispose();
+    }
+    const vaultTiles = (floor, lite) => {
+      const field = Fl.tiles(lite).field;
+      return [-4,0,4].every(x => [-32,-28].every(z => floor.root.children.some(n =>
+        n.position.x===x && n.position.z===z && field.includes(n.geometry)) === (x!==0)));
+    };
+    record("poker floor: the two medallions tile the bull and pool bays and four field tiles flank the glacier lock",
+      vaultTiles(full,false) && vaultTiles(lite,true) && Fl.MEDALLIONS.length === 2 && Fl.MEDALLIONS.every((m, i) => m.x === want[i][0] && m.z === want[i][1]) && Fl.MEDALLIONS[0].r > F.RADIUS && Fl.MEDALLIONS[0].r < 2.84 &&
       blocked.length === 0 && tiling.every(t => Math.abs(t.sum - t.block) < 1e-3 && t.down === 0), JSON.stringify({ blocked: blocked.slice(0, 6), tiling }));
     // Rule: the floor is flat: nothing it holds stands above the cloth's top or sinks below the slabs, so it blocks no walk.
-    let low = Infinity, high = -Infinity;
-    for (const n of nodesOf(full.root)) if (n.geometry) { const m = n.world, v = n.geometry.verts; for (let i = 0; i < v.length; i += 3) { const y = m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13]; low = Math.min(low, y); high = Math.max(high, y); } }
-    record("poker floor: everything lies flat, at or under the cloth's top and above the slabs' foot", high <= Fl.CLOTH + 1e-9 && high < Fl.Y && low >= -0.4, JSON.stringify({ low, high }));
+    let low=Infinity,high=-Infinity,bedLow=Infinity;
+    for(const n of nodesOf(full.root))if(n.geometry){
+      const m=n.world,v=n.geometry.verts;
+      for(let i=0;i<v.length;i+=3){
+        const y=m[1]*v[i]+m[5]*v[i+1]+m[9]*v[i+2]+m[13];
+        high=Math.max(high,y);
+        if(n===full.medallions[1] && Math.hypot(v[i]-lake.x,v[i+2]-lake.z)<=lake.ro+1e-8)bedLow=Math.min(bedLow,y);
+        else low=Math.min(low,y);
+      }
+    }
+    record("poker floor: the glazing recess and dealer lake extend beneath a flat walking surface",
+      high<=Fl.CLOTH+1e-9 && high<Fl.Y && low>=Fl.gallery.TRACK_Y-.11 && low<Fl.gallery.TRACK_Y && bedLow>=lake.bedY-.40 && bedLow<lake.bedY-.35,JSON.stringify({low,high,bedLow}));
     // Rule: repeated tiles are instances of shared geometry, and a second build shares every geometry, gloss sheet included.
     const geos = r => nodesOf(r.root).filter(n => n.geometry).map(n => n.geometry), a = geos(full), b = geos(again);
     const distinct = new Set(a).size;
@@ -45128,7 +45242,7 @@ const pokerFloorChecks = (BL) => {
     } finally { for (const t of [...room.tables, ...room.blackjack]) t.agent.dispose(); }
     // Rule: the lite set's floor drops the checker's decals and the runner's marks (its tiles carry the checker) and
     // coarsens the medallions, never the stone, cloth or lines.
-    record("poker floor: the lite floor keeps every part but the checker's decals and the runner's marks, each lighter or the same", lite.medallions.length === 3 &&
+    record("poker floor: the lite floor keeps every part but the checker's decals and the runner's marks, each lighter or the same", lite.medallions.length === 2 &&
       lite.medallions.every((n, i) => faces(n.geometry) < faces(full.medallions[i].geometry)) && nodesOf(lite.root).length < nodesOf(full.root).length,
       JSON.stringify({ full: nodesOf(full.root).length, lite: nodesOf(lite.root).length }));
   } finally { full.dispose(); lite.dispose(); again.dispose(); }
@@ -45660,7 +45774,7 @@ const pokerEveningChecks = (BL) => {
       const nero = hex("#13120f").join();
       const runner = nodes.find(n => n.geometry && colours(n.geometry).has(nero) && colours(n.geometry).has(hex("#463e31").join()) && !colours(n.geometry).has(orange));
       const all = new Set(); for (const n of nodes) if (n.geometry) for (const c of colours(n.geometry)) all.add(c);
-      const medals = full.medallions.every(n => colours(n.geometry).has(orange) && !colours(n.geometry).has(verde));
+      const medals = full.medallions.every((n,i) => colours(n.geometry).has(i === 0 ? orange : nero) && !colours(n.geometry).has(verde));
       const strip = !!runner && !all.has(green) && medals && Fl.ORANGE.toLowerCase() !== T.club.runner.toLowerCase();
       // The rosette: its mark middles (each mark is a moved, turned copy of the cached mark, faces in fixed order) turned
       // a quarter about the tile's middle give back the same set; every rosette node shares one geometry.
@@ -46197,7 +46311,8 @@ const pokerChecks = (BL) => {
   }
   // Banana Club's fountain fills the middle of the main aisle, so wide spectators walk round it on either side, and its
   // statues stand at the row aisles' ends.
-  const round = side => walk(0, 34, 0, 6, 0, 2, actor) && walk(0, 6, side * 3.6, 0, 0, 2, actor) && walk(side * 3.6, 0, 0, -6, 0, 2, actor) && walk(0, -6, 0, -34, 0, 2, actor);
+  const round = side => walk(0,34,0,29,0,2,actor) && walk(0,34,side*2,32.8,0,2,actor) &&
+    walk(side*2,32.8,side*2,28,0,2,actor) && walk(side*2,28,0,6,0,2,actor) && walk(0, 6, side * 3.6, 0, 0, 2, actor) && walk(side * 3.6, 0, 0, -6, 0, 2, actor) && walk(0, -6, 0, -34, 0, 2, actor);
   record("poker floor: wide spectators can traverse the main aisle round the fountain and the row aisles; the pool, table and chair sweeps collide", !walk(0, 34, 0, -34, 0, 2, actor) && round(1) && round(-1) && walk(-20.4, 18, 20.4, 18, 0, 2, actor) && !walk(-18, 24, -4, 24, 0, 2, actor) && walk(22, 0, 26, 0, 0, 2, actor) && !walk(22, 9, 26, 9, 0, 2, actor) && walk(28, 0, 34, 0, 0, 2, actor) && !walk(44, 2, BL.pokerTerrace.outer(2) + 1, 2, 0, 2, actor));
   {
     const P = BL.pokerModels, a = { bodyRadius: 0.65 }, out = { x: 0, z: 0 }, high = P.TABLES[P.HIGH_ROLLER];
@@ -47303,10 +47418,15 @@ const waterUploadProbe = (BL, W) => {
     getExtension:()=>null,getProgramParameter:()=>true,getParameter:()=>4,
     createBuffer:()=>{const b={id:++serial};buffers.set(b,{size:0,bytes:null,words:null});return b;},
     bindBuffer:(target,b)=>bindings.set(target,b),
-    bufferData:(target,data,usage)=>{
-      const size=typeof data==="number"?data:data.byteLength,storage={size,bytes:null,words:null};
-      // Instance storage needs real contents; static vertex buffers need only their byte-bound here.
-      if(usage===gl.DYNAMIC_DRAW||usage===gl.STREAM_DRAW){storage.bytes=new Uint8Array(size);storage.words=new Uint32Array(storage.bytes.buffer);if(typeof data!=="number")storage.bytes.set(new Uint8Array(data.buffer,data.byteOffset,data.byteLength));}
+    bufferData:(target,data,usage,start=0,length=0)=>{
+      // WebGL2 replaces the store with the supplied span, even when the CPU staging array is larger.
+      const offset=start*(data.BYTES_PER_ELEMENT||1);
+      const size=typeof data==="number"?data:length?length*data.BYTES_PER_ELEMENT:data.byteLength-offset;
+      const storage={size,bytes:null,words:null};
+      if(usage===gl.DYNAMIC_DRAW||usage===gl.STREAM_DRAW){
+        storage.bytes=new Uint8Array(size);storage.words=new Uint32Array(storage.bytes.buffer);
+        if(typeof data!=="number")storage.bytes.set(new Uint8Array(data.buffer,data.byteOffset+offset,size));
+      }
       buffers.set(bindings.get(target),storage);
     },
     bufferSubData:(target,offset,data,start=0,length=0)=>{
@@ -53592,7 +53712,8 @@ const raceRigChecks = async () => {
     // The Mempool lake's swells, re-baselined on purpose: taller swells and a third chop wave, with overlapping
     // impacts limited at 40 cm (pool-water.js WAVE_HEIGHT) instead of 18 (4184e76c to f52ddf00); only lake faces.
     // The soft flame shell transforms its normals under nonuniform scale for the grazing-angle fade.
-    "a45a44118bf18624b22df165c95f458d0ac0434729c77efb5ecd3a3219d45777",
+    // A covered lake fades waves at its shoreline and limits upward crests to its glass clearance.
+    "734590a15564f13f694744bb37e741e07fc99f57b77011e96a2dea99148926ce",
     // The fragment shader, re-baselined on purpose: 487d99ac909f added uObjectSlab2 for the Factory roof bore
     // (b82d02f4 to f5f71f79), ab4ebcd sampled retained canvas surfaces (to c98cc70d) and e32e91e sampled the
     // foliage LOD atlas (to fb12fd53). Removing those additions would not restore b82d02f4 alone.
@@ -53626,7 +53747,11 @@ const raceRigChecks = async () => {
     // The casino chandeliers add a round-beam path to the glass shader. Flat shafts keep the axial fade.
     // DSB harbor water finds up to eight tagged nightlife glints after frustum compaction;
     // vertex/shadow paths are unchanged (was 2372864b with the fixed-prefix light assumption).
-    "7889a889aad94552a6f68b1ff4331e517f9081dc270f6a8c6e9475b502fa2ebe",
+    // Only the gallery packets bind a positive uFrostZ range. Their material adds frost and a warm inclusion.
+    // The dealer basin shades displaced water and feathers the opacity at its viewing point.
+    // Gallery code samples the static glyph atlas with per-column offsets and world-space cooling.
+    // The amber outlet samples the fixed water-to-code wash from the same atlas.
+    "2b48bb748f3cbf19bc95dbaa49fd6c0a75a458bfca860d90403ab8aec0f67729",
     "37030f053de422aa157f017ceedef0812ed57a17c9e1b2af4aab017c0b645364"
   ];
   record("race rig strategy: ordinary mesh, fragment and shadow shader bytes retain the pre-rig fast path", ordinaryHashes.every((hash, i) => hash === expectedOrdinaryHashes[i]), JSON.stringify(ordinaryHashes));

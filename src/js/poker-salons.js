@@ -271,7 +271,7 @@
   };
   const origin = i => i < 0 ? { x: 0, y: 0, z: 0 } : ROOMS[i];
   const build = (lite, vaultDoor, den, onLoungeReady, prepare) => {
-    let glyph, figure, frozen, hearth, heirlooms, entry, wind, landscapes, exterior, canvasInterior;
+    let iceExhibit, glyph, figure, frozen, hearth, heirlooms, entry, wind, landscapes, exterior, canvasInterior;
     const glasswork={};
     const chairs=[],roofSeats=[],windowLight=S.createNode({visible:false});
     windowLight.lights=new Float32Array(2*BL.pokerCathedral.bayCount*8);
@@ -337,7 +337,7 @@
         rooms.push(add(root,null,r.x,r.y,r.z));solids.push([]);return;
       }
       const g = interior(i, lite), room = add(root, g.geometry, r.x, r.y, r.z);
-      rooms.push(room); solids.push(g.solids);
+      rooms.push(room); solids.push(i===1 ? g.solids.slice() : g.solids);
       if (i === 2) for (const seat of g.seats) {
         const n = add(room, seat.geometry, seat.x, 0, seat.z);
         n.rotation.y = seat.yaw;
@@ -348,6 +348,7 @@
 
       if (g.cavern) {
         add(room, g.cavern);
+        iceExhibit=BL.pokerIceChain.exhibit(room,solids[i]);
         add(room, g.tube, TUBE.x, 0, TUBE.z);
         glyph = add(room, g.glyph, 0, 2.22, 0);
         add(room, g.alcoves);
@@ -497,7 +498,7 @@
     const dispose=()=>{lighting.abort();lounge.reset();heirlooms?.dispose();};
     const exteriorView=()=>exterior ??= BL.pokerLoungeExterior.build(ROOMS[0],glasswork,entry,lite);
     return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, dispose, exteriorView, get hearth(){return hearth;}, get wind(){return wind;},
-      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, portalView, glyph, figure, frozen, shelf, roofScope, roofWins, sighting, refreshGate, show };
+      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, portalView, iceExhibit, glyph, figure, frozen, shelf, roofScope, roofWins, sighting, refreshGate, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.
   const clear = (set, r, ax, az, bx, bz, radius, bounds = true) => {

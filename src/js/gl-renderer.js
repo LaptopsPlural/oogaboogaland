@@ -241,6 +241,7 @@ uniform float uSwing;
 uniform int uLakeWaveCount;
 uniform vec4 uLakeWaves[32];
 uniform vec4 uLakeSurface;
+uniform vec3 uLakeBasin;
 uniform vec4 uLakeWaveEnd;
 uniform vec4 uLakeSuction;
 uniform vec4 uLakeFlowU;
@@ -338,6 +339,7 @@ void main() {
     float height = swell * envelope;
     vec2 slope = vec2(0.144 * cos(a) - 0.048 * cos(b) + 0.051 * cos(chop), 0.08 * cos(a) + 0.104 * cos(b) - 0.033 * cos(chop)) * envelope;
     slope -= swell * radial * (6.0 * edge * (1.0 - edge) / 0.8 / max(radialLength, 0.0001));
+    if (uLakeBasin.x > 0.0) { height *= uLakeBasin.y; slope *= uLakeBasin.y; }
     for (int i = 0; i < 32; i++) {
       if (i >= uLakeWaveCount) break;
       vec4 wave = uLakeWaves[i];
@@ -348,8 +350,15 @@ void main() {
       height += wave.w * c * e * e;
       slope += delta * (wave.w * (-3.14159265359 * sin(3.14159265359 * q) * e * e - 4.0 * q * c * e) / 0.32 / max(r, 0.0001));
     }
+    if (uLakeBasin.x > 0.0) {
+      float t = clamp((uLakeSurface.z - radialLength) / uLakeBasin.x, 0.0, 1.0);
+      float fade = t*t*(3.0-2.0*t);
+      slope = slope*fade - radial*(6.0*t*(1.0-t)*height/(uLakeBasin.x*max(radialLength,0.0001)));
+      height *= fade;
+    }
     // Smoothly limit overlapping impacts, including their derivative, to a 40 cm displacement (pool-water.js WAVE_HEIGHT).
     float limit = 1.0 + abs(height) / 0.4;
+    if (height > 0.0 && uLakeBasin.z > 0.0) limit += height / uLakeBasin.z;
     height /= limit;
     slope /= limit * limit;
     float endT = clamp(dot(uLakeWaveEnd, w), 0.0, 1.0), fade = endT * endT * (3.0 - 2.0 * endT);
@@ -501,6 +510,9 @@ uniform vec4 uCanvasRect;
 uniform vec3 uCanvasCurve;
 uniform vec3 uCanvasBackground;
 uniform vec2 uCanvasScale;
+uniform ivec4 uRainShifts[18];
+uniform vec4 uRainLayout;
+uniform vec4 uRainContact[2];
 uniform float uCanvasAtlas;
 uniform vec3 uCanvasAtlasMin;
 uniform vec3 uCanvasAtlasMax;
@@ -511,6 +523,33 @@ vec4 canvasColor() {
   vec2 local = vLocal.xy;
   if (uCanvasCurve.x > 0.0) local = vec2(atan(vLocal.x, uCanvasCurve.x - vLocal.z) * uCanvasCurve.x - uCanvasCurve.y, vLocal.y - uCanvasCurve.z);
   vec2 uv = (local - uCanvasRect.xy) / uCanvasRect.zw;
+  if(uCanvasCurve.x == -2.0){
+    ivec2 size=textureSize(uCanvasImage,0);
+    ivec2 p=clamp(ivec2(vec2(uv.x,1.0-uv.y)*vec2(float(size.x),uRainLayout.y)),
+      ivec2(0),ivec2(size.x-1,int(uRainLayout.y)-1));
+    vec2 pixel=vec2(p)+0.5;
+    int column=p.x/6;
+    p.y=(p.y+uRainShifts[column/4][column%4])%int(uRainLayout.x);
+    vec3 ink=texelFetch(uCanvasImage,p,0).rgb;
+    if(uRainLayout.w>0.0){
+      vec3 ice=texelFetch(uCanvasImage,p+ivec2(0,int(uRainLayout.x)),0).rgb;
+      ink=mix(ink,ice,clamp((uRainLayout.z-vWorld.z)*uRainLayout.w,0.0,1.0));
+      if(vWorld.z>uCanvasCurve.y && uCanvasCurve.z>0.0){
+        int band=2*int(uRainLayout.x), height=size.y-band;
+        float depth=clamp(1.0-(vWorld.z-uCanvasCurve.y)*uCanvasCurve.z,0.,1.);
+        vec4 wash=texelFetch(uCanvasImage,ivec2(p.x,band+min(int(depth*float(height)),height-1)),0);
+        ink=mix(ink,wash.rgb,wash.a);
+      }
+    }else for(int i=0;i<2;i++){
+      vec4 c=uRainContact[i];
+      float r=distance(pixel,c.xy)/max(c.z,0.001);
+      float outer=clamp((r-.45)/.55,0.,1.);
+      float inner=clamp(r/.45,0.,1.);
+      vec3 tint=mix(vec3(121,232,255),vec3(33,166,240),inner)/255.;
+      ink=mix(ink,tint,c.w*mix(.78,.36,inner)*(1.-outer));
+    }
+    return vec4(ink,1.);
+  }
   vec4 color = texture(uCanvasImage, vec2(uv.x, mix(1.0 - uv.y, uv.y, uCanvasFeed)) * uCanvasScale);
   if (uCanvasBlend > 0.0) color = mix(color, texture(uCanvasPrevious, uv * uCanvasScale), uCanvasBlend);
   color.rgb = mix(uCanvasBackground, color.rgb, color.a);
@@ -557,6 +596,8 @@ uniform vec4 uLakeFlowU;
 uniform vec4 uLakeFlowV;
 uniform vec4 uLakeCharge;
 uniform vec2 uLakeChargeCenter;
+uniform vec4 uLakeClear;
+uniform vec3 uLakeBasin;
 uniform vec4 uLakeOcclude;
 uniform vec2 uLightBeam;
 uniform float uMatrixCave;
@@ -582,6 +623,7 @@ uniform float uGlassOpacity;
 uniform float uGlassGrazing;
 // Polished interior metal: an analytic ceiling/wall/floor environment, no capture.
 uniform float uChrome;
+uniform vec2 uFrostZ;
 flat in vec4 vVoxel;
 uniform float uWindTime;
 #ifdef MATRIX_SAMPLE_INTERPOLATION
@@ -840,6 +882,34 @@ float vnoise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+// Frost grows from several cold corners. The warped crystal field is in model space so
+// a moving block carries its grain around bevels. Only its distance down the track changes.
+void frostSurface(inout vec3 base, inout float emission, float progress) {
+  vec3 p = vLocal;
+  vec2 q = vec2(p.x + .51*p.z, p.y - .68*p.z);
+  float coarse = vnoise(q*4.3 + vec2(7.4,3.1));
+  vec2 grain = q + .09*vec2(coarse, vnoise(q*5.1+13.7));
+  float ribs = abs(fract(dot(grain,vec2(4.2,7.3)))-.5);
+  float barbs = abs(fract(15.0*grain.x - 9.0*grain.y + 2.7*ribs)-.5);
+  float fine = 1.0-smoothstep(.20,.75,fwidth(grain.x)*15.0+fwidth(grain.y)*9.0);
+  float crystal = max(1.0-smoothstep(.015,.11,ribs),
+                      (1.0-smoothstep(.02,.14,barbs))*(1.0-smoothstep(.08,.42,ribs)))*fine;
+  float first = length((p-vec3(-.46,-.47,-.44))*vec3(.72,.94,.67));
+  float second = .12+length((p-vec3(.46,-.33,.41))*vec3(.82,1.0,.73));
+  float third = .35+length((p-vec3(.38,.47,-.40))*vec3(.92,.93,.72));
+  float depth = min(first,min(second,third)) + .29*(coarse-.5)
+              + .082*(vnoise(grain*15.0)-.5) - .054*crystal;
+  float age = mix(-.24,1.62,progress)-depth;
+  float cover = smoothstep(-.055,.14,age);
+  float haze = smoothstep(-.14,-.015,age)*(1.0-cover);
+  vec3 glass = mix(vec3(.26,.55,.70),vec3(.69,.87,.92),.24+.44*coarse+.27*max(vLocalNormal.y,0.0));
+  glass += (.085+.10*(1.0-smoothstep(.03,.32,age)))*crystal;
+  // A warm inclusion remains behind the frost, continuous across the bevels.
+  float ember = 1.0-smoothstep(.06,.24,length(q-vec2(.06,-.05))+.08*(coarse-.5));
+  glass=mix(glass,vec3(.98,.55,.16),.64*ember);
+  base = mix(mix(base,vec3(.80,.87,.87),.47*haze),glass,cover);
+  emission = mix(emission,.39+.07*crystal,cover);
+}
 // Water: level faces ripple under two drifting noise fields, steep faces fall in streaks; both reflect the sky
 // by Fresnel and glint in the sun, and the brightest crests reach the bloom.
 // Offshore swells catch the moon in a broken path. Filter slopes smaller than a pixel
@@ -927,6 +997,18 @@ ${BL.dsbWater.shader}
 // The pool uses the waterfall's luminous blue blocks and small square foam flecks.
 // World-space cells continue across the lake/stream join; wave geometry still changes their lighting.
 vec3 lakeShade(vec3 lit, out vec3 bright, out float alpha) {
+  if (uLakeBasin.x > 0.0) {
+    vec3 n = normalize(vNormal), eye = normalize(viewTowardEye(vWorld));
+    vec3 lamp = normalize(vec3(-0.46, 0.95, 0.64));
+    float light = dot(n, lamp);
+    float glint = pow(max(0.0, dot(n, normalize(lamp + eye))), 30.0);
+    float grazing = pow(1.0 - abs(dot(n, eye)), 2.0);
+    vec3 col = vColor.rgb * (0.52 + 0.52*max(0.0,light)) + vec3(1.0,0.84,0.58)*(0.62*glint + 0.16*grazing);
+    bright = vec3(0.24,0.17,0.09)*glint;
+    float opening = 1.0 - smoothstep(0.0,max(uLakeClear.z,0.001),distance(vWorld.xz,uLakeClear.xy));
+    alpha = uGlass - uLakeClear.w*opening;
+    return col;
+  }
   vec2 coord = uLakeFlowEnabled > 0.5 ? vec2(dot(uLakeFlowU, vec4(vWorld, 1.0)), dot(uLakeFlowV, vec4(vWorld, 1.0))) : vWorld.xz;
   if (uLakeFlowEnabled > 1.5) {
     vec2 delta = vWorld.xz - uLakeFlowU.xy;
@@ -1080,7 +1162,7 @@ void main() {
   float canvasAlpha = 1.0;
   if (uCanvasSurface > 0.5) {
     // Spherical lunar reflectance. Crater floors and rims share the same fixed sunlight as the rest of the globe.
-    if (uCanvasCurve.x < 0.0) {
+    if (uCanvasCurve.x == -1.0) {
       vec3 local = normalize(vLocal);
       vec2 uv = vec2(0.5 + atan(local.x, local.z) / 6.2831853, 0.5 - asin(clamp(local.y, -1.0, 1.0)) / 3.1415927);
       vec3 material = texture(uCanvasImage, uv).rgb;
@@ -1216,6 +1298,9 @@ void main() {
   vec3 heat = vec3(1.0, 0.12 + ember * 0.85, 0.01 + ember * ember * ember * 0.74) * detail;
   base = mix(base, heat, ember * 0.9);
   float emissive = max(clamp(vColor.a * max(0.0, vParams.x), 0.0, 1.0), ember * 0.9);
+  if (uFrostZ.y > 0.0 && vWorld.z < uFrostZ.x) {
+    frostSurface(base, emissive, clamp((uFrostZ.x-vWorld.z)*uFrostZ.y,0.0,1.0));
+  }
   base *= mix(voxelDetail(), 1.0, max(emissive, cloud));
   if (dot(vLocalNormal, vLocalNormal) > 20.0 && dot(vLocalNormal, vLocalNormal) < 30.0) base *= roadDetail();
   // A face that is all its own light shows none of the scene's (its lit colour is mixed away below), so it does not pay for
@@ -1359,7 +1444,7 @@ void main() {
   const ORDINARY_MESH_FS = derive(MESH_FS, ["flat in vec4 vVoxel;", "uniform vec4 uVoxel;"], [/\bvVoxel\b/g, "uVoxel"]);
   // The camera's depth pre-pass: the mesh shader's cuts and nothing else, the rest compiled away.
   const DEPTH_MESH_FS = ORDINARY_MESH_FS.slice(0, ORDINARY_MESH_FS.indexOf("void main() {")) + "void main() {\n  if (clipped()) discard;\n}";
-  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uChrome", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
+  const MESH_UNIFORMS = ["uRigCount", "uRigPass", "uRigMatrices", "uRigParams", "uRigVoxels", "uRigVisibility", "uViewProj", "uLightViewProj", "uEye", "uViewDirection", "uLightDir", "uSky", "uGround", "uSun", "uDirectStrength", "uAmbientFloor", "uRelit", "uRelitCount", "uRelitA", "uRelitTop", "uDiffuseFloor", "uShadowStrength", "uShadowFloor", "uShadowBias", "uShadow", "uShadowTexel", "uLights", "uLightCount", "uSpotLight", "uFog", "uFogRange", "uFogPierce", "uBlacklight", "uMatrixParams", "uMatrixOrigin", "uMatrixGlyph", "uMatrixCave", "uMatrixCaves", "uMatrixCaveBounds", "uMatrixCaveNear", "uMatrixPermanentCave", "uMatrixPermanentPlane", "uMatrixPermanentAperture", "uMatrixLivingGlobal", "uMatrixGlyphTex", "uMatrixSamples", "uClipMinY", "uClipMaxY", "uObjectClip", "uObjectSlab", "uObjectSlab2", "uProjective", "uMatrixGlyphOpacity", "uGlassOpacity", "uGlassGrazing", "uChrome", "uFrostZ", "uVoxel", "uWindTime", "uSway", "uSwing", "uGlass", "uLightBeam", "uLakeWaveCount", "uLakeWaves", "uLakeSurface", "uLakeBasin", "uLakeSuction", "uLakeFlowEnabled", "uLakeFlowU", "uLakeFlowV", "uLakeCharge", "uLakeChargeRise", "uLakeChargeCenter", "uLakeClear", "uLakeOcclude", "uLakeWaveEnd", "uLakeBodyShape", "uLakeBodyBend", "uDSBSurface", "uDSBDepth", "uDSBEnvironment", "uCanvasSurface", "uCanvasFeed", "uCanvasBlend", "uCanvasPrevious", "uCanvasImage", "uCanvasRect", "uCanvasCurve", "uCanvasBackground", "uCanvasScale", "uRainLayout", "uRainShifts", "uRainContact", "uCanvasAtlas", "uCanvasAtlasMin", "uCanvasAtlasMax"];
   const ORDINARY_SHADOW_VS = derive(SHADOW_VS, [RIG_GLSL, ""], ["rigMatrix(mat4(aM0, aM1, aM2, aM3))", "mat4(aM0, aM1, aM2, aM3)"],
     ["layout(location=6) in vec4 aM3;\n\n", "layout(location=6) in vec4 aM3;\n"]);
   const LINE_VS = `#version 300 es
@@ -1600,6 +1685,7 @@ layout(location=5) in vec4 aM2;
 layout(location=6) in vec4 aM3;
 layout(location=7) in vec4 aParams;
 layout(location=9) in vec3 aMirrorSource;
+layout(location=10) in float aGlossScale;
 uniform mat4 uViewProj;
 uniform mat4 uReflectionViewProj;
 uniform mat4 uMirrorWorld;
@@ -1613,6 +1699,7 @@ out vec2 vClipDepth;
 flat out vec4 vReflectionX;
 flat out vec4 vReflectionY;
 flat out float vOpacity;
+flat out float vGlossScale;
 flat out vec3 vMirrorNormal;
 void main() {
   mat4 model = mat4(aM0, aM1, aM2, aM3);
@@ -1626,6 +1713,7 @@ void main() {
   vMirrorLocal = local.xy;
   vPortalUv = vec2(local.x / 5.0 + 0.5, 1.0 - (local.y + 1.75) / 3.25);
   vOpacity = aParams.z < 0.0 ? -aParams.z - 1.0 : 1.0;
+  vGlossScale = aGlossScale;
   vMirrorNormal = normalize(model[2].xyz);
   gl_Position = uViewProj * world;
   vClipDepth = gl_Position.zw;
@@ -1646,6 +1734,7 @@ in vec2 vClipDepth;
 flat in vec4 vReflectionX;
 flat in vec4 vReflectionY;
 flat in float vOpacity;
+flat in float vGlossScale;
 flat in vec3 vMirrorNormal;
 uniform sampler2D uReflection;
 uniform vec2 uReflectionScale;
@@ -1763,7 +1852,7 @@ void main() {
       vec3 soft = (reflected * 2.0 + texture(uReflection, uv + vec2(texel.x, 0.0)).rgb + texture(uReflection, uv - vec2(texel.x, 0.0)).rgb
         + texture(uReflection, uv + vec2(0.0, texel.y)).rgb + texture(uReflection, uv - vec2(0.0, texel.y)).rgb) / 6.0;
       float facing = clamp(dot(normalize(uGloss.xyz - vWorld), vMirrorNormal), 0.0, 1.0);
-      oColor = vec4(soft * uGloss.w * (0.45 + 0.55 * pow(1.0 - facing, 4.0)), 1.0);
+      oColor = vec4(soft * vGlossScale * uGloss.w * (0.45 + 0.55 * pow(1.0 - facing, 4.0)), 1.0);
       oBright = vec4(0.0);
       return;
     }
@@ -2161,7 +2250,7 @@ void main() {
     const MIRROR_CLIP = new Float32Array(4);
     const MIRROR_RECT = new Float32Array(4);
     const curveView = mat4.create(), curveReflection = mat4.create();
-    const planarCorners = new Float64Array(16);
+    const planarCorners = new Float64Array(40), clippedCorners = new Float64Array(40);
     const curvePlanes = new Float64Array(20), curveA = new Float64Array(30), curveB = new Float64Array(30);
     const REFLECTOR_CENTER = new Float32Array(3), REFLECTOR_NORMAL = new Float32Array(3);
     const mirrorView = mat4.create();
@@ -2272,7 +2361,7 @@ void main() {
     // out (null in the eye's pass, which draws every reflector itself).
     // A single streamed upload per pose; a replacement store keeps in-flight draws alive
     // while stable offsets let the same VAOs read consecutive poses.
-    const instanceStream = { buffer: null, data: null, capacity: 0, bytes: 0, trimFrame: -1, trimSince: -1 };
+    const instanceStream = { buffer: null, data: null, capacity: 0, bytes: 0, end: 0, layout: 1, trimFrame: -1, trimSince: -1 };
     const reflectorNodes = [], reflectorTargets = new Map();
     let reflectorTurn = 0, reflectorPass = null, reflectorFrame = 0, glossClock = 0;
     let reducedCapture = false, cameraFeedCapture = false, cameraFeedRoom = false, cameraFeedSource = null, cameraFeedTurn = 0;
@@ -2780,7 +2869,8 @@ void main() {
     const destroyInstanceStream = () => {
       if (instanceStream.buffer) gl.deleteBuffer(instanceStream.buffer);
       instanceStream.buffer = instanceStream.data = null;
-      instanceStream.capacity = instanceStream.bytes = 0;
+      instanceStream.capacity = instanceStream.bytes = instanceStream.end = 0;
+      instanceStream.layout++;
       instanceStream.trimFrame = instanceStream.trimSince = -1;
     };
     const deleteRecord = (rec) => {
@@ -2833,14 +2923,15 @@ void main() {
       rec.instanceFirst = first;
     };
     const flushInstanceStream = () => {
-      let need = 0, total = 0;
+      const stream = instanceStream, minimum = INSTANCE_FLOATS * 256;
+      let need = 0, total = 0, extra = 0;
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
         if (!rec.streaming) continue;
         total += rec.count * INSTANCE_FLOATS;
+        if (rec.streamLayout !== stream.layout || rec.streamSlots < rec.count) extra += rec.count * INSTANCE_FLOATS;
         if (rec.streamFrame !== shadowFrame) need += rec.count * INSTANCE_FLOATS;
       }
-      const stream = instanceStream, minimum = INSTANCE_FLOATS * 256;
       let trim = false;
       if (stream.trimFrame !== shadowFrame) {
         stream.trimFrame = shadowFrame;
@@ -2853,28 +2944,40 @@ void main() {
         } else stream.trimSince = -1;
       }
       if (!need && !trim) return;
-      if (stream.capacity < total || trim) {
-        stream.capacity = trim ? Math.max(minimum, Math.ceil(total * 1.25 / INSTANCE_FLOATS) * INSTANCE_FLOATS) : Math.max(total, stream.capacity * 2, minimum);
+      // Keep a record's VAO pointing at its slot as neighbours appear, grow or settle.
+      // Repack once unused slots would cost more than a quarter of the live upload.
+      let span = stream.end + extra;
+      if (span > total * 1.25 || trim) {
+        stream.layout++;
+        stream.end = 0;
+        span = total;
+      }
+      if (stream.capacity < span || trim) {
+        stream.capacity = trim ? Math.max(minimum, Math.ceil(span * 1.25 / INSTANCE_FLOATS) * INSTANCE_FLOATS) : Math.max(span, stream.capacity * 2, minimum);
         stream.trimSince = -1;
         stream.data = new Float32Array(stream.capacity);
         if (!stream.buffer) stream.buffer = gl.createBuffer();
       }
-      let written = 0;
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
         if (!rec.streaming) continue;
         const count = rec.count * INSTANCE_FLOATS, source = rec.batch ? rec.batch.instanceData : rec.data;
+        if (rec.streamLayout !== stream.layout || rec.streamSlots < rec.count) {
+          rec.streamLayout = stream.layout;
+          rec.streamSlots = rec.count;
+          rec.streamFirst = stream.end / INSTANCE_FLOATS;
+          stream.end += count;
+        }
+        const offset = rec.streamFirst * INSTANCE_FLOATS;
         // Borrow batch storage only during this copy; no alias survives a frame or overwrites the caller's array.
         // Copy only live floats without allocating a subarray view for every record.
-        for (let k = 0; k < count; k++) stream.data[written + k] = source[k];
-        rec.streamFirst = written / INSTANCE_FLOATS;
-        written += count;
+        for (let k = 0; k < count; k++) stream.data[offset + k] = source[k];
       }
       gl.bindBuffer(gl.ARRAY_BUFFER, stream.buffer);
       // bufferData with a live source span replaces storage in one call. A second pose
       // includes unchanged streaming records too: their VAOs must see the complete new store.
-      gl.bufferData(gl.ARRAY_BUFFER, stream.data, gl.STREAM_DRAW, 0, written);
-      stream.bytes = written * 4;
+      gl.bufferData(gl.ARRAY_BUFFER, stream.data, gl.STREAM_DRAW, 0, span);
+      stream.bytes = span * 4;
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
         if (!rec.streaming) continue;
@@ -3034,7 +3137,9 @@ void main() {
         const e = f.matrixCave || f.matrixLocalGlyphSurface || f.matrixWorldGlyphSurface || f.matrixPermanentFallback ? -1 - (f.matrixCave || 0) * 2 - (f.matrixWorldGlyphSurface ? 32 : 0) - (f.matrixPermanentFallback ? 64 : 0) - emissive : emissive;
         if (f.i.length < 3) return;
         const first = o / stride;
-        for (const idx of f.i) put(idx, nx, ny, nz, f.color, e);
+        // The mirror program reads this material slot as a reflection weight on glossy sheets.
+        const material = geometry.gloss ? (f.glossScale ?? 1) : e;
+        for (const idx of f.i) put(idx, nx, ny, nz, f.color, material);
         for (let k = 1; k < f.i.length - 1; k++) {
           indices[n++] = first;
           indices[n++] = first + k;
@@ -3140,7 +3245,7 @@ void main() {
       let rec = records.get(geometry);
       if (!rec) {
         const ibo = gl.createBuffer();
-        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, capacity: 0, mesh: geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
+        rec = { geometry, ibo, instanceBuffer: ibo, instanceFirst: 0, instanceChanged: 0, instanceCount: 0, streaming: false, streamFirst: 0, streamFrame: -1, streamSlots: 0, streamLayout: 0, capacity: 0, mesh: geometry.meshRig ? buildRigPart(geometry.meshRig, ibo) : buildMeshPart(geometry, ibo), line: buildLinePart(geometry, ibo), nodes: [], spheres: new Float64Array(4), count: 0, viewCount: 0, drawCount: 0, cameraHiddenCount: 0, active: false, data: null, batch: null, batchVersion: -1, lightVisible: true, mirrorVisible: true, living: false, imageTexture: null, rippleBodyTexture: null, rippleBodyState: null, rippleBodyVersion: -1, shadowChanged: 0, shadowSettle: SHADOW_SETTLE, shadowCount: -1, shadowClip: NaN, shadowStatic: false, shadowBake: -1 };
         records.set(geometry, rec);
       }
       return rec;
@@ -3242,22 +3347,44 @@ void main() {
     };
     // A caster is static once its instances, count and clip have held for its settle time. True when the
     // static set differs from the one baked (a promotion, a demotion, or a baked record gone from the pass).
+    const casterPoses = new WeakMap();
+    let stableCasters=false;
     const markShadowStatic = () => {
       let baked = 0, changed = false;
       for (let i = 0; i < activeRecords.length; i++) {
         const rec = activeRecords[i];
         const n = rec.batch && rec.batch.drawInstanceCount !== undefined ? rec.drawCount : rec.viewCount, clip = rec.geometry.clipMinY ?? -1e6;
+        const known=rec.shadowCount>=0;
         if (n !== rec.shadowCount || clip !== rec.shadowClip) {
           rec.shadowCount = n;
           rec.shadowClip = clip;
           rec.shadowChanged = shadowFrame;
         }
-        rec.shadowStatic = shadowFrame - rec.shadowChanged >= rec.shadowSettle && n > 0 && !!rec.mesh && rec.lightVisible && rec.geometry.castShadow !== false && !rec.geometry.mirrorRippleOnly;
         const was = rec.shadowBake === shadowBake;
+        if(stableCasters && known && rec.shadowChanged===shadowFrame)rec.shadowMobile=true;
+        // Promote settled scenery together. A moved, clipped or removed caster still invalidates immediately.
+        const eligible=!stableCasters || (!rec.shadowMobile && (was || !shadowStaticValid || shadowFrame%120===0));
+        rec.shadowStatic = eligible && shadowFrame - rec.shadowChanged >= rec.shadowSettle && n > 0 && !!rec.mesh && rec.lightVisible && rec.geometry.castShadow !== false && !rec.geometry.mirrorRippleOnly;
         if (was) baked++;
         if (was !== rec.shadowStatic) changed = true;
       }
       return changed || baked !== shadowBakedCount;
+    };
+    // A long wall, flat floor or rail has a loose enclosing sphere. Project its three
+    // transformed half-axes onto each capture plane to bound the rigid mesh exactly.
+    const boxInMirror = (rec, index) => {
+      const b = boundsOf(rec.geometry), w = rec.nodes[index].world, planes = MIRROR_FRUSTUM;
+      const hx = (b.max[0] - b.min[0]) * .5, hy = (b.max[1] - b.min[1]) * .5, hz = (b.max[2] - b.min[2]) * .5;
+      const o = index * 4, x = rec.spheres[o], y = rec.spheres[o+1], z = rec.spheres[o+2];
+      for (let j = 0; j < 24; j += 4) {
+        const a = planes[j], b = planes[j+1], c = planes[j+2];
+        const d = a*x + b*y + c*z + planes[j+3];
+        if (d >= 0) continue;
+        const r = hx*Math.abs(a*w[0]+b*w[1]+c*w[2]) + hy*Math.abs(a*w[4]+b*w[5]+c*w[6])
+          + hz*Math.abs(a*w[8]+b*w[9]+c*w[10]);
+        if (d < -r-.002) return false;
+      }
+      return true;
     };
     const markMirrorVisible = (trimInstances) => {
       const captureRecords = cameraFeedSource?.captureRecords || activeRecords;
@@ -3266,13 +3393,21 @@ void main() {
         const count = cameraFeedCapture ? rec.count : rec.viewCount;
         const sphere = rec.batch && rec.batch.cullSphere;
         let visible = count > 0 && rec.batch ? !sphere || sphereInFrustum(sphere[0], sphere[1], sphere[2], sphere[3] + CULL_MARGIN, MIRROR_FRUSTUM) : false;
-        for (let k = 0; !rec.batch && !visible && k < count; k++) visible = slotInFrustum(rec.spheres, k * 4, MIRROR_FRUSTUM);
-        // The same conservative sphere test used for record rejection also bounds the last instance
-        // needed by a full-detail capture. Keep the original prefix and instance IDs for this pass.
+        const g = rec.geometry;
         let end = count;
-        if (trimInstances && visible && !rec.batch && !rec.geometry.meshRig && !rec.geometry.projective) {
-          while (end > 1 && !slotInFrustum(rec.spheres, (end - 1) * 4, MIRROR_FRUSTUM)) end--;
-        }
+        rec.trimMirror = trimInstances && !rec.batch && !g.meshRig && !g.projective && rec.mesh?.count >= 96;
+        if (rec.trimMirror) {
+          if (!rec.mirrorMask || rec.mirrorMask.length < count) rec.mirrorMask = new Uint8Array(Math.max(8,count*2));
+          const rigid = !g.sway && !g.swing && !g.lakeWaves && !g.lakeBody && !g.lakeChargeRise && !g.lines.length;
+          end = 0;
+          for (let k = 0; k < count; k++) {
+            const keep = slotInFrustum(rec.spheres,k*4,MIRROR_FRUSTUM)
+              && (!rigid || rec.nodes[k].matrixCloud || boxInMirror(rec,k));
+            rec.mirrorMask[k] = keep;
+            if (keep) end = k+1;
+          }
+          visible = end > 0;
+        } else for (let k = 0; !rec.batch && !visible && k < count; k++) visible = slotInFrustum(rec.spheres,k*4,MIRROR_FRUSTUM);
         rec.mirrorCount = end;
         rec.mirrorVisible = visible;
       }
@@ -3541,8 +3676,22 @@ void main() {
         const cloudOffset = n.matrixCloud ? Math.min(0, cutawayCloudY - w[13]) * cutawayCloudMix : 0;
         for (let j = 0; j < 16; j++) {
           const value = j === 13 && cloudOffset ? Math.fround(w[j] + cloudOffset) : w[j];
-          if (d[o + j] !== value) { d[o + j] = value; dirty = moved = true; }
+          if (d[o + j] !== value) { d[o + j] = value; dirty = true; }
         }
+        // The main view sorts visible instances to the front. This changes the upload order,
+        // but a fixed chair still casts exactly the same shadow when the visitor turns around.
+        if(stableCasters && !rec.shadowMobile && !rec.geometry.meshRig && rec.geometry.castShadow!==false){
+          let pose=casterPoses.get(n);
+          if(!pose){
+            pose={world:new Float32Array(w),frame:shadowFrame,slot:i};
+            casterPoses.set(n,pose);
+            if(rec.shadowCount>=0)moved=true;
+          }else{
+            if(pose.frame!==shadowFrame-1)moved=true;
+            if(dirty || pose.slot!==i)for(let j=0;j<16;j++)if(pose.world[j]!==w[j]){moved=true;break;}
+            pose.frame=shadowFrame;pose.slot=i;
+          }
+        }else if(dirty)moved=true;
         // Sign-encoded fire/smoke in the cached upload: negative glow = ember, negative highlight = scorch,
         // mode = -1 - smokeOpacity.
         const portal = !!rec.geometry.portalSurface;
@@ -3595,6 +3744,35 @@ void main() {
       for (let k = 0; k < 4; k++) {
         const x = k === 1 || k === 2 ? hi[0] : lo[0], y = k < 2 ? lo[1] : hi[1];
         for (let j = 0; j < 4; j++) q[k * 4 + j] = m[j] * x + m[4+j] * y + m[8+j] * lo[2] + m[12+j];
+      }
+      if (node.geometry.trimReflectionInstances) {
+        // A tilted floor can cross the near plane far outside the viewport. Clip its
+        // polygon in homogeneous space before taking a rectangle around the visible floor.
+        let src = q, dst = clippedCorners, count = 4;
+        for (let plane = 0; plane < 5; plane++) {
+          const axis = plane === 0 ? 2 : (plane - 1) >> 1, sign = plane === 2 || plane === 4 ? -1 : 1;
+          let next = 0, prev = (count - 1) * 4, a = src[prev+3] + sign * src[prev+axis];
+          for (let at = 0; at < count * 4; at += 4) {
+            const b = src[at+3] + sign * src[at+axis];
+            if ((a < 0) !== (b < 0)) {
+              const t = a / (a - b);
+              for (let j = 0; j < 4; j++) dst[next++] = src[prev+j] + (src[at+j] - src[prev+j]) * t;
+            }
+            if (b >= 0) for (let j = 0; j < 4; j++) dst[next++] = src[at+j];
+            prev = at; a = b;
+          }
+          if (!next) return false;
+          count = next / 4;
+          const swap = src; src = dst; dst = swap;
+        }
+        let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+        for (let at = 0; at < count * 4; at += 4) {
+          const x = src[at] / src[at+3], y = src[at+1] / src[at+3];
+          left = Math.min(left,x); right = Math.max(right,x);
+          bottom = Math.min(bottom,y); top = Math.max(top,y);
+        }
+        MIRROR_RECT[0] = left; MIRROR_RECT[1] = bottom; MIRROR_RECT[2] = right; MIRROR_RECT[3] = top;
+        return true;
       }
       let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
       for (let at = 0, prev = 12; at < 16; prev = at, at += 4) {
@@ -4100,12 +4278,21 @@ uniform float uDiffuseFloor;`)
           gl.uniform2f(program.u.uCanvasScale, (surface.width || canvas.width) / canvas.width, (surface.height || canvas.height) / canvas.height);
           const bg = surface.background;
           gl.uniform3f(program.u.uCanvasBackground, bg ? bg[0] / 255 : 0, bg ? bg[1] / 255 : 0, bg ? bg[2] / 255 : 0);
-          if (surface.lunar) gl.uniform3f(program.u.uCanvasCurve, -1, 0, 0);
+          if(surface.rain)gl.uniform3f(program.u.uCanvasCurve,-2,surface.rain.washStart||0,surface.rain.washScale||0);
+          else if (surface.lunar) gl.uniform3f(program.u.uCanvasCurve, -1, 0, 0);
           else if (surface.curve) gl.uniform3fv(program.u.uCanvasCurve, surface.curve);
           else gl.uniform3f(program.u.uCanvasCurve, 0, 0, 0);
         }
       }
       if (!canvas) return;
+      const rain=surface.rain;
+      if(rain && (program.rainId!==identity || program.rainRevision!==rain.revision)){
+        gl.uniform4iv(program.u.uRainShifts,rain.shifts);
+        gl.uniform4f(program.u.uRainLayout,rain.period,rain.rows,rain.start||0,rain.frost);
+        if(!rain.frost)gl.uniform4fv(program.u.uRainContact,rain.contacts);
+        program.rainId=identity;program.rainRevision=rain.revision;
+      }
+      if(surface.owner)rec=recordFor(surface.owner);
       gl.activeTexture(gl.TEXTURE6);
       if (feedReady) { gl.bindTexture(gl.TEXTURE_2D, feedTarget.tex); gl.activeTexture(gl.TEXTURE0); return; }
       // Tile UVs are independent, but the fallback and live textures belong to the feed alone.
@@ -4332,12 +4519,12 @@ uniform float uDiffuseFloor;`)
       return (radius >= minimum || rec.geometry.characterPart === true || cameraFeedCapture && rec.geometry.cameraFeedKeep
         || cameraFeedRoom && rec.geometry.architectRoom) && sphereInFrustum(x, y, z, radius + CULL_MARGIN, MIRROR_FRUSTUM);
     };
-    const drawCaptureRuns = (part, rec, first, count, instances) => {
+    const drawCaptureRuns = (part, rec, first, count, instances, fullDetail=false) => {
       let shifted = false;
       try {
         let start = -1;
         for (let i = 0; i <= instances; i++) {
-          const visible = i < instances && captureInstanceVisible(rec, i);
+          const visible = i < instances && (fullDetail ? rec.mirrorMask[i] : captureInstanceVisible(rec, i));
           if (visible && start < 0) start = i;
           if (!visible && start >= 0) {
             if (start) {
@@ -4465,6 +4652,11 @@ uniform float uDiffuseFloor;`)
             gl.uniform1f(mesh.u.uGlassGrazing, glassGrazing);
             mesh.glassGrazing = glassGrazing;
           }
+          const frost = g.frostZ || null;
+          if (frost !== mesh.frostZ) {
+            gl.uniform2f(mesh.u.uFrostZ, frost ? frost[0] : 0, frost ? frost[1] : 0);
+            mesh.frostZ = frost;
+          }
           const chrome = g.tintedMetal ? -g.tintedMetal : g.chrome || 0;
           if (chrome !== mesh.chrome) {
             gl.uniform1f(mesh.u.uChrome, chrome);
@@ -4533,6 +4725,14 @@ uniform float uDiffuseFloor;`)
               program.lakeWaveCount = waveCount;
             }
             if (waveCount) gl.uniform4fv(program.u.uLakeWaves, waves.data);
+            if (program.lakeClear !== g.lakeClear) {
+              if(g.lakeClear) gl.uniform4fv(program.u.uLakeClear,g.lakeClear);
+              else gl.uniform4f(program.u.uLakeClear,0,0,0,0);
+              program.lakeClear=g.lakeClear;
+            }
+            if (waves?.basin) gl.uniform3fv(program.u.uLakeBasin,waves.basin);
+            else if (program.basin) gl.uniform3f(program.u.uLakeBasin,0,0,0);
+            program.basin=!!waves?.basin;
             if (waves) {
               gl.uniform4fv(program.u.uLakeSurface, waves.surface);
               gl.uniform4fv(program.u.uLakeSuction, waves.suction);
@@ -4602,9 +4802,10 @@ uniform float uDiffuseFloor;`)
           gl.enable(gl.POLYGON_OFFSET_FILL);
           gl.polygonOffset(0, -4);
         }
-        if (reducedCapture) {
+        const trim = excludeMirror && !cull && rec.trimMirror && n > 1;
+        if (reducedCapture || trim) {
           gl.bindVertexArray(part.vao);
-          drawCaptureRuns(part, rec, first, count, n);
+          drawCaptureRuns(part, rec, first, count, n,!reducedCapture);
           if (offset) gl.disable(gl.POLYGON_OFFSET_FILL);
           continue;
         }
@@ -5191,6 +5392,7 @@ uniform float uDiffuseFloor;`)
       mirror.shards = mirrorDebug.shardsDrawn = 0;
       culled = drawn = suppressed = smallCulled = rippleSurfaces = rippleWaves = 0;
       shadowFrame++;
+      stableCasters=opts.stableShadowCasters===true;
       scopedView = !!opts.viewRoots;
       if (scopedView) {
         for (const node of opts.viewRoots) {

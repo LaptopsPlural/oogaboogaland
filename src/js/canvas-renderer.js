@@ -1080,11 +1080,39 @@
                   rec.canvasAddB = lerp(fogRgb[2], rec.canvasAddB, visibility);
                 }
               }
+              // Clear panes pick up the key light and become brighter toward a glancing view.
+              if (node.geometry.glassOpacity && node.geometry.glassGrazing) {
+                const dx=perspectiveWeight*(eye.x-centerX)+orthographicDepth*view[2];
+                const dy=perspectiveWeight*(eye.y-centerY)+orthographicDepth*view[6];
+                const dz=perspectiveWeight*(eye.z-centerZ)+orthographicDepth*view[10];
+                const inv=1/(Math.hypot(dx,dy,dz)||1), nv=(nx*dx+ny*dy+nz*dz)*inv;
+                const grazing=(1-Math.min(1,Math.abs(nv)))**3*node.geometry.glassGrazing;
+                const nl=nx*lightDir[0]+ny*lightDir[1]+nz*lightDir[2];
+                const glint=Math.max(0,2*nl*nv-(lightDir[0]*dx+lightDir[1]*dy+lightDir[2]*dz)*inv)**36;
+                const shine=.7*grazing+.35*glint;
+                red=lerp(red,224,shine); green=lerp(green,255,shine); blue=lerp(blue,250,shine);
+                const base=node.geometry.glassOpacity;
+                rec.smokeOpacity=faceOpacity/base*(base+(.72-base)*grazing+.12*glint);
+              }
               if (face.water === "moonlit") {
                 const range=Math.hypot(eye.x-centerX,eye.z-centerZ);
                 const swell=(.5+.5*Math.sin(centerX*.24-centerZ*.17+waterTime*.54)) / (1+range*.027);
                 red=25+17*swell; green=54+26*swell; blue=65+27*swell;
                 rec.smokeOpacity=Math.min(.98,opacity+.44*range/(range+8));
+              } else if (face.lake && node.geometry.lakeWaves?.basin) {
+                BL.poolWater.sampleWaves(waterWave,centerX,centerZ,node.geometry.lakeWaves);
+                const sx=-waterWave[1], sz=-waterWave[2], len=Math.hypot(sx,1,sz);
+                const light=Math.max(0,(-.46*sx+.95+.64*sz)/(1.234*len));
+                const ex=eye.x-centerX, ey=eye.y-centerY, ez=eye.z-centerZ, el=Math.hypot(ex,ey,ez)||1;
+                const hx=ex/el-.46/1.234, hy=ey/el+.95/1.234, hz=ez/el+.64/1.234;
+                const glint=Math.pow(Math.max(0,(sx*hx+hy+sz*hz)/(len*(Math.hypot(hx,hy,hz)||1))),30);
+                const grazing=(1-Math.min(1,Math.abs(sx*ex+ey+sz*ez)/(len*el)))**2;
+                const shine=255*(.62*glint+.16*grazing), shade=.52+.52*light;
+                red=lerp(c[colorStart]*shade+shine,fogRgb[0],fog);
+                green=lerp(c[colorStart+1]*shade+.84*shine,fogRgb[1],fog);
+                blue=lerp(c[colorStart+2]*shade+.58*shine,fogRgb[2],fog);
+                const clear=node.geometry.lakeClear;
+                rec.smokeOpacity=clear ? opacity-clear[3]*(1-smooth(Math.min(1,Math.hypot(centerX-clear[0],centerZ-clear[1])/clear[2]))) : opacity;
               } else if (face.lake) {
                 // Match the WebGL waterfall palette and rectangular cells, including displaced wave lighting.
                 const flow = node.geometry.lakeFlow, curve = node.geometry.lakeFlowCurve;

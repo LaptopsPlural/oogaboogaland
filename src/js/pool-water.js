@@ -79,6 +79,8 @@
     let height = swell * envelope;
     let sx = (0.144 * Math.cos(a) - 0.048 * Math.cos(b) + 0.051 * Math.cos(chop)) * envelope + swell * rim * dx;
     let sz = (0.08 * Math.cos(a) + 0.104 * Math.cos(b) - 0.033 * Math.cos(chop)) * envelope + swell * rim * dz;
+    const basin=waves.basin;
+    if(basin){height*=basin[1];sx*=basin[1];sz*=basin[1];}
     for (let i = 0; i < waves.count; i++) {
       const o = i * 4, dx = x - waves.data[o], dz = z - waves.data[o + 1], r = Math.hypot(dx, dz);
       const q = (r - waves.data[o + 2]) / WAVE_WIDTH;
@@ -88,7 +90,14 @@
       const slope = a * (-Math.PI * Math.sin(Math.PI * q) * e * e - 4 * q * c * e) / WAVE_WIDTH / Math.max(r, 0.0001);
       sx += slope * dx; sz += slope * dz;
     }
-    const limit = 1 + Math.abs(height) / WAVE_HEIGHT;
+    if(basin){
+      const t=clamp((surface[2]-r)/basin[0],0,1), fade=t*t*(3-2*t);
+      const gradient=-6*t*(1-t)*height/(basin[0]*Math.max(r,.0001));
+      sx=sx*fade+dx*gradient;sz=sz*fade+dz*gradient;height*=fade;
+    }
+    // In a covered basin crests approach the glass smoothly; troughs retain their depth.
+    let limit = 1 + Math.abs(height) / WAVE_HEIGHT;
+    if (height>0 && basin?.[2]>0) limit+=height/basin[2];
     out[0] = height / limit; out[1] = sx / (limit * limit); out[2] = sz / (limit * limit);
     if (end) {
       const t = clamp(x * end[0] + z * end[2] + end[3], 0, 1), fade = t * t * (3 - 2 * t), slope = 6 * t * (1 - t) * out[0];

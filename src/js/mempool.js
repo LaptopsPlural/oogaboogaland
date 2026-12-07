@@ -72,12 +72,13 @@
     state.lastKeys = Object.keys(data).join(", ");
     // The tip list arrives once per connection and only seeds the height; a later, taller one is news.
     if (Array.isArray(data.blocks)) {
+      BL.chain?.noteHeaders?.(data.blocks,"baseline");
       let top = null;
       for (const b of data.blocks) if (b && b.height > (top ? top.height : 0)) top = b;
       if (top && state.height === 0) { state.height = top.height; state.tipHash = hashOf(top); }
       else if (top) block(top);
     }
-    if (data.block) block(data.block);
+    if (data.block) { BL.chain?.noteHeaders?.([data.block],"socket"); block(data.block); }
     // The projection is the fee pressure: the next block's median sat/vB, zero for an empty mempool.
     const projected = data["mempool-blocks"];
     if (Array.isArray(projected)) {

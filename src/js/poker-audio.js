@@ -68,7 +68,7 @@
     // Its frozen coin: the ice block cracking apart, then the bolt's long rush as the coin carries the Ooga away.
     ice: [4300, 4, 0.04, 0.05, 0.34, 0.002], bolt: [900, 1, 0, 1.4, 0.26, 0.5] });
   // Which pool each cue plays on.
-  const CUE_KINDS = Object.freeze({ wood: "noise", chip: "noise", heel: "noise", glass: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise", tube: "noise", ice: "noise", bolt: "noise" });
+  const CUE_KINDS = Object.freeze({ wood: "noise", chip: "noise", heel: "noise", glass: "sine", seal: "sine", bird: "sine", rattle: "noise", drop: "noise", dice: "noise", roar: "noise", murmur: "noise", tube: "noise", ice: "noise", bolt: "noise" });
   // The room's own cues: a chip at a random table every `CHIP_MIN` to `CHIP_MAX` seconds, a glass at a random bar wing
   // every `GLASS_MIN` to `GLASS_MAX`.
   const CHIP_MIN = 1.5, CHIP_MAX = 4, GLASS_MIN = 6, GLASS_MAX = 14;
@@ -763,6 +763,11 @@
       if (game) {
         v.filter.frequency.setValueAtTime(game[0], now);
         taps(v, game[1], game[2], game[4], game[3], now, game[5]);
+      } else if (name === "seal") {
+        v.osc.frequency.setValueAtTime(330,now);
+        v.osc.frequency.exponentialRampToValueAtTime(294,now+.62);
+        v.filter.frequency.setValueAtTime(1700,now);
+        taps(v,1,0,.19,.65,now,.013);
       } else if (name === "bird") {
         const pitch=between(1920,2590),gap=between(.13,.18),dur=between(.074,.11);
         const count=Math.random()<.55?2:1;
