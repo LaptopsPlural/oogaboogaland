@@ -12,6 +12,10 @@ test("poses inside the bounds are accepted, rounded and their yaw wrapped", () =
     assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: BOUND_XZ, y, z: -BOUND_XZ, yaw: 0 })).y, y,
       "climbing and airborne companions use the existing body's full height bounds");
   }
+  // regression: the Ember Den's floating chapel island reaches z -333.4 (poker-crossing.js ISLE.cz - ISLE.b); a pose
+  // there was refused, freezing its walker at the old 160 m edge on other pages.
+  assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: -19.6, y: 0.6, z: -333.4, yaw: 0 })).z, -333.4,
+    "a walker on the chapel island's far rim is accepted");
   const g = parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, g: [127, 30, -2e6, 2, -2, 3] }));
   assert.deepEqual(g.g, [127, 20, -1e6, 1, -1, 1], "gorilla locomotion, including sleep, is bounded independently of position");
   const gx = (v) => parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 25, z: 0, yaw: 0, g: [4, 0, 1, 1, 0, 0], gx: v }));

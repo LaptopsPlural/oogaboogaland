@@ -142,7 +142,7 @@
   let castFixed = false;
   const POSE_MS = 1000 / 10;
   // Health in steps of the smallest hit, a few reports a second at most; the room's own bounds for poses.
-  const HP_MS = 250, HP_STEP = 4, BOUND_XZ = 160, BOUND_Y_MIN = -130, BOUND_Y_MAX = 100;
+  const HP_MS = 250, HP_STEP = 4, BOUND_XZ = 360, BOUND_Y_MIN = -130, BOUND_Y_MAX = 100;
   const PING_MS = 10000, PING_MISSES = 3;
   // A network change (below, `probe`): how long a pong may take, and how long a socket may sit opening on a dead network.
   const PROBE_MS = 3000, OPENING_MS = 4000;

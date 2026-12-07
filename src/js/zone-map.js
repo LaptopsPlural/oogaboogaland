@@ -83,7 +83,7 @@
   const arrange = (rows, mine) => rows.sort((a, b) => a.group === b.group
     ? (b.self ? 1 : 0) - (a.self ? 1 : 0) || (a.listener ? 1 : 0) - (b.listener ? 1 : 0) || COLLATE.compare(a.name, b.name) || a.id - b.id
     : a.group === mine ? -1 : b.group === mine ? 1 : COLLATE.compare(heading(a.group), heading(b.group)) || (a.group < b.group ? -1 : 1));
-  // Lands too big for the room's bounds on a position (±160 m about the middle, worker/src/protocol.js `BOUND_XZ`)
+  // Lands too big for the room's bounds on a position (±360 m about the middle, worker/src/protocol.js `BOUND_XZ`)
   // report each one from the middle of the area it is in, under that area's zone, and every page adds the area's
   // middle back (`originOf`). Valhodl's yard (scene-keep.js) is a grid of areas `FRAME_SPAN` across, its castle
   // island's the bare `byzantine-keep`; its halls (scene-keep-halls.js) are the keep's inside, each tower's inside

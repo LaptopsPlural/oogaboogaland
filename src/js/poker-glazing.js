@@ -112,8 +112,10 @@
   // An end wall's frame, built at +z (a node turned half about y stands it at -z): sill and coping between the long
   // sides', a marble head over the glass from the cornice out to the glass, posts under the lunette's mullions (the
   // corners are the long sides'), mullions, the transom and the head rail.
-  const BOOK_X = 19.58, BOOK_HALF = BL.pokerLoungeDoor.half; // local +x turns west on the bar end
-  const end = (lite, bookcase=false) => once("end:"+lite+":"+bookcase, () => {
+  // The bridge to the chapel leaves the bar end's walkway at x = -BRIDGE_X (local +x turns west on the bar end), through
+  // a gap in the balustrade as wide as the chapel's door (BRIDGE_HALF either side).
+  const BRIDGE_X = 19.58, BRIDGE_HALF = BL.pokerLoungeDoor.half;
+  const end = lite => once("end:" + lite, () => {
     const z0 = SILL.endInner, z1 = SILL.endOuter, d = z1 - z0, mid = (z0 + z1) / 2, span = SILL.inner * 2, tall = HEAD - SILL_TOP, ym = (SILL_TOP + HEAD) / 2;
     const parts = [M.merge(K.slab({ w: span, h: SILL.body, d, seed: 52, veins: 8, offset: { x: 0, y: SILL.body / 2, z: mid } })),
       box(span, 0.09, d + 0.04, SHADE, 0, 0.045, mid),
@@ -125,26 +127,12 @@
       // The head: the cornice's line carried out over the glass, its top a hair under the cornice's.
       box(SIDE_X * 2 + 0.06, V.FOOT - 0.02 - HEAD, END_Z + 0.08 - WALL_Z, WHITE, 0, (HEAD + V.FOOT - 0.02) / 2, (END_Z + 0.08 + WALL_Z) / 2),
       box(SIDE_X * 2 + 0.08, 0.1, 0.08, GOLD, 0, HEAD + 0.05, END_Z + 0.08)];
-    if(bookcase){
-      const sill=M.merge(...parts.splice(0,6));
-      for(const [lo,hi] of [[-span/2,BOOK_X-BOOK_HALF],[BOOK_X+BOOK_HALF,span/2]]){
-        const g=M.merge(sill);
-        for(let i=0;i<g.verts.length;i+=3) g.verts[i]=g.verts[i]*(hi-lo)/span+(hi+lo)/2;
-        parts.push(g);
-      }
-    }
-    const upright=(x,w,d)=>{
-      const bottom=bookcase && Math.abs(x-BOOK_X)<BOOK_HALF?BL.pokerLoungeDoor.crown(x-BOOK_X):SILL_TOP;
-      parts.push(box(w,HEAD-bottom,d,GOLD,x,(HEAD+bottom)/2,END_Z));
-    };
+    const upright=(x,w,d)=>parts.push(box(w,tall,d,GOLD,x,ym,END_Z));
     const posts = endPosts(lite);
     for (const x of posts.slice(1, -1)) upright(x,POST.w,POST.d);
     for (const [a, b] of bays(posts)) {
       if (!lite) for (const x of splits(a, b)) upright(x,MULLION.w,MULLION.d);
-      if(bookcase && a<BOOK_X+BOOK_HALF && b>BOOK_X-BOOK_HALF){
-        for(const [lo,hi] of [[a,BOOK_X-BOOK_HALF],[BOOK_X+BOOK_HALF,b]])
-          if(hi>lo)parts.push(box(hi-lo,TRANSOM.h,TRANSOM.d,GOLD,(lo+hi)/2,TRANSOM_Y,END_Z));
-      }else parts.push(box(b-a,TRANSOM.h,TRANSOM.d,GOLD,(a+b)/2,TRANSOM_Y,END_Z));
+      parts.push(box(b-a,TRANSOM.h,TRANSOM.d,GOLD,(a+b)/2,TRANSOM_Y,END_Z));
     }
     return noShadow(M.merge(...parts));
   });
@@ -184,17 +172,17 @@
     return noShadow(moonlit(M.merge(...parts)));
   });
   // What lies outside an end wall, built at +z, fitted between the long sides' pieces.
-  const terraceEnd = (lite,bookcase=false) => once("terrace-end:"+lite+":"+bookcase, () => {
+  const terraceEnd = (lite,bridge=false) => once("terrace-end:"+lite+":"+bridge, () => {
     const T = TERRACE, d = T.endOut - SILL.endOuter, pd = T.podiumEnd - (SILL.endInner - 0.1);
     const parts = [M.merge(K.slab({ w: SILL.outer * 2, h: T.top - T.under, d, seed: 62, veins: 10, on: "top", offset: { x: 0, y: (T.top + T.under) / 2, z: (SILL.endOuter + T.endOut) / 2 } })),
       box(T.out * 2 + 0.14, 0.1, 0.05, GOLD, 0, T.top - 0.05, T.endOut + 0.02),
       box(T.podiumIn * 2, T.under - T.podium, pd, SHADE, 0, (T.under + T.podium) / 2, T.podiumEnd - pd / 2),
       box(T.podiumIn * 2, 0.05, pd + 0.06, GOLD, 0, T.under - 0.12, T.podiumEnd - pd / 2 + 0.03)];
-    if(bookcase){
-      // Unbroken but for the bookcase's passage, whose rail line lies inside the lounge's doorway, a newel either side.
+    if(bridge){
+      // Unbroken but for the bridge head, a newel either side, where the crossing to the chapel leaves.
       const bay=2*RAIL.x/RAIL.endSegments;
-      for(const [from,to] of [[-RAIL.x,BOOK_X-BOOK_HALF],[BOOK_X+BOOK_HALF,RAIL.x]]) run(parts,lite,false,RAIL.z,from,to,Math.max(1,Math.round((to-from)/bay)),false);
-      for(const x of [BOOK_X-BOOK_HALF,BOOK_X+BOOK_HALF]) parts.push(...newel(x,T.top,RAIL.z));
+      for(const [from,to] of [[-RAIL.x,BRIDGE_X-BRIDGE_HALF],[BRIDGE_X+BRIDGE_HALF,RAIL.x]]) run(parts,lite,false,RAIL.z,from,to,Math.max(1,Math.round((to-from)/bay)),false);
+      for(const x of [BRIDGE_X-BRIDGE_HALF,BRIDGE_X+BRIDGE_HALF]) parts.push(...newel(x,T.top,RAIL.z));
     }else run(parts, lite, false, RAIL.z, -RAIL.x, RAIL.x, RAIL.endSegments, false);
     return noShadow(moonlit(M.merge(...parts)));
   });
@@ -304,7 +292,7 @@
     return { westFrame: noShadow(M.merge(...frame)), westApron: noShadow(moonlit(M.merge(...apron))) };
   });
   // Every geometry of one set, for the room's record and the checks.
-  const parts = (lite = false) => ({ ...waterfront(lite), pane: pane(), paneLow: paneLow(), side: side(lite), eastSide: side(lite, true), eastTerrace: terraceSide(lite, true), end: end(lite), bookEnd:end(lite,true), bookTerrace:terraceEnd(lite,true), terraceSide: terraceSide(lite), terraceEnd: terraceEnd(lite), abacus: abacus(),
+  const parts = (lite = false) => ({ ...waterfront(lite), pane: pane(), paneLow: paneLow(), side: side(lite), eastSide: side(lite, true), eastTerrace: terraceSide(lite, true), end: end(lite), bridgeTerrace:terraceEnd(lite,true), terraceSide: terraceSide(lite), terraceEnd: terraceEnd(lite), abacus: abacus(),
     sconce: lite ? null : sconce(), flame: lite ? null : flame(), cup: cup(), portal: portal(), shard: lite ? null : shard() });
   // The panes, one a bay and tier on every wall, in the order the glazing stands them (a pane's id is its place here):
   // the +x side's bays and tiers, the +z end's, then the -x side's and the -z end's. Each describes its glass for an
@@ -339,10 +327,7 @@
         for (const tier of [0, 1]) add(s > 0 ? "+z" : "-z", tier, s, s > 0 ? left : -right, s > 0 ? right : -left, false);
       }
       for (const [a, b] of bays(endPosts(lite))) for (const tier of [0, 1]){
-        if(s<0 && b>BOOK_X-BOOK_HALF && a<BOOK_X+BOOK_HALF){
-          if(a<BOOK_X-BOOK_HALF) add("-z",tier,s,a,BOOK_X-BOOK_HALF,false);
-          if(b>BOOK_X+BOOK_HALF) add("-z",tier,s,BOOK_X+BOOK_HALF,b,false);
-        }else add(s>0?"+z":"-z",tier,s,a,b,false);
+        add(s>0?"+z":"-z",tier,s,a,b,false);
       }
     }
     // Frozen only once all exist: by then every pane has the one map with its fields' final representations, so the
@@ -364,8 +349,7 @@
   const BLOCKERS = Object.freeze([
     ...[-1, 1].flatMap(s => COLUMN_Z.filter(z => s < 0 || z !== 0).map(z => cylinder(columnX(s,z), z, COLUMN_BASE, 0, HEAD))),
     slab(-OUTER - 0.3, OUTER + 0.3, 0, ARCH_TOP + 0.26, PORTAL_Z - BM.FRAME.courseFront - 0.15, SILL.endInner),
-    slab(barGlass.left,-BOOK_X-BOOK_HALF,0,HEAD,barGlass.z-.02,barGlass.z+.02),
-    slab(-BOOK_X+BOOK_HALF,barGlass.right,0,HEAD,barGlass.z-.02,barGlass.z+.02),
+    slab(barGlass.left,barGlass.right,0,HEAD,barGlass.z-.02,barGlass.z+.02),
     slab(-6.75, 6.75, 4.6, 8.2, -36.6, -36.1)].map(b => Object.freeze(b)));
   const blockers = () => BLOCKERS;
   const HEAL_AFTER = 3, HEAL_TIME = 2.5, SHARD_LIFE = 2.9, SHARDS_PER = 88, MAX_BROKEN = 2, SHARD_CAP = SHARDS_PER * MAX_BROKEN;
@@ -393,9 +377,9 @@
       const ry = s > 0 ? 0 : Math.PI;
       // The terrace's nodes glow, so its moonlit share shows.
       put(s > 0 ? p.eastSide : p.side, s < 0 ? -extension : 0, 0, 0, ry).glow = 1;
-      put(s<0?p.bookEnd:p.end, 0, 0, 0, ry).glow = 1;
+      put(p.end, 0, 0, 0, ry).glow = 1;
       put(s>0?p.eastTerrace:p.terraceSide, s < 0 ? -extension : 0, 0, 0, ry, walkway).glow = 1;
-      put(s<0?p.bookTerrace:p.terraceEnd, 0, 0, 0, ry, walkway).glow = 1;
+      put(s<0?p.bridgeTerrace:p.terraceEnd, 0, 0, 0, ry, walkway).glow = 1;
     }
     put(p.westFrame, 0, 0, 0);
     put(p.westApron, 0, 0, 0, 0, walkway).glow = 1;
@@ -517,6 +501,7 @@
     const dispose = () => { reset(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, walkway, glass, flames, shardNodes:shards, dispose, panes: () => list, blockers, shatter, update, intact, broken, shards: shardsOut, reset };
   };
-  BL.pokerGlazing = Object.freeze({ barGlass, OPEN, BOOK_X, BOOK_HALF, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
-    supportAt, HEAL_AFTER, HEAL_TIME, SHARD_LIFE, SHARDS_PER, SHARD_CAP, MAX_BROKEN, sidePosts, endPosts, parts, panes, blockers, build });
+  // `balustrade` (a run of the walkway's rail, newels and balusters) and `moonlit` dress the chapel's bridge in the same family.
+  BL.pokerGlazing = Object.freeze({ barGlass, OPEN, BRIDGE_X, BRIDGE_HALF, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
+    supportAt, HEAL_AFTER, HEAL_TIME, SHARD_LIFE, SHARDS_PER, SHARD_CAP, MAX_BROKEN, sidePosts, endPosts, parts, panes, blockers, build, balustrade: run, moonlit });
 })();

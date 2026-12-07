@@ -29,7 +29,7 @@
     node.visible = value > .002;
     node.smokeOpacity = value;
   };
-  const create = (room, shelf) => {
+  const create = room => {
     const fixtures = new Float32Array(3), tables = new Float32Array(room.tables.length);
     const surfaces = room.tables.map(table => ({
       felt: patch(table.root,0,P.FELT_Y+.006,0,1.85,.94),
@@ -38,7 +38,6 @@
       marble: patch(room.hall.root,table.root.position.x*.66,.035,table.root.position.z,2.7,5)
     }));
     const vault = patch(room.hall.vaultDoor,0,2.35,.76,1.15,3.65,false);
-    const sill = patch(shelf.target,0,.046,-2.35,.6,6.8);
     const originalChip = room.tables[0].chips[0].geometry, brightChip = chipEdge();
     let seed = 0, startTime = -Infinity, height = 0, hash = "", active = false;
     const start = (now, value) => { startTime = now; height = value; hash = ""; seed = value >>> 0; };
@@ -116,9 +115,6 @@
       const vaultLight=salon<0 ? ramp((age-(calm?0:2500))/(calm?1300:1000))*ramp((DURATION-age)/950) : 0;
       vault.position.x=calm ? 0 : ((seed&1)?1:-1)*(.75-1.5*ramp((age-11200)/3800));
       intensity(vault,.62*vaultLight);
-      const aperture=Math.min(1, Math.max(0, shelf.hinge.rotation.y/1.61));
-      sill.scale.x=.68*aperture; sill.position.x=(1-aperture)*-.75;
-      intensity(sill,salon<=0 ? .78*ramp(age/650)*settle*aperture : 0);
     };
     return { start, update, fixtures, tables };
   };

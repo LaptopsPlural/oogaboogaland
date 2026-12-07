@@ -1108,7 +1108,7 @@
     // The side aisles' last strolls toward the bar stop short of the lounges (`OUT_OF_LOUNGE`), so nobody stands among
     // the armchairs in front of the women.
     const aisle = (x, z) => {
-      // Reserve the west bookcase approach as well as the occupied seating bay.
+      // Keep strollers short of the west bar end as well as the occupied seating bay.
       if (x < 0 && z > 0) return -(OUT_OF_LOUNGE[-z] ?? -z);
       return x ? OUT_OF_LOUNGE[z] ?? z : z;
     };

@@ -43,11 +43,10 @@
     }));
     return wallImages.get(art);
   };
-  // The bar end from the floor to the vault, round the bookcase's arch: plain casino glass like every other wall. It
-  // closes the hall overhead and the slot between the arch and the hall's panes behind it.
-  const facade=(parent,bookX,lite)=>{
+  // The bar end from the floor to the vault: plain casino glass like every other wall, unbroken. It closes the hall overhead and the slot between the bar end and the hall's panes behind it.
+  const facade=(parent,lite)=>{
     const root=S.createNode();S.addChild(parent,root);
-    const vault=BL.pokerVault,door=BL.pokerLoungeDoor,{left,right,z}=BL.pokerGlazing.barGlass;
+    const vault=BL.pokerVault,{left,right,z}=BL.pokerGlazing.barGlass;
     const joins=vault.JOINS[lite?"lite":"full"].map(a=>[-vault.RADIUS*Math.sin(a),vault.CENTRE_Y+vault.RADIUS*Math.cos(a)-.18]);
     const top=x=>{
       for(let i=1;i<joins.length;i++){
@@ -57,14 +56,11 @@
       return joins[joins.length-1][1];
     };
     const cuts=[left,right,...joins.map(p=>p[0])];
-    for(let i=0;i<=door.course;i++)for(const side of [-1,1])cuts.push(bookX+door.point(side,i)[0]);
     const xs=cuts.filter(x=>x>=left && x<=right).sort((a,b)=>a-b);
     const wall=M.geometry(),tint=vault.GLAZE.color.match(/\w\w/g).map(h=>parseInt(h,16));
     for(let i=1;i<xs.length;i++){
       const a=xs[i-1],b=xs[i];if(b-a<.00001)continue;
-      const opening=Math.abs((a+b)/2-bookX)<door.half;
-      const base=x=>opening?door.crown(x-bookX):.015;
-      M.face(wall,[[a,base(a)],[b,base(b)],[b,top(b)],[a,top(a)]].map(([x,y])=>M.pushVert(wall,x,y,0)),tint);
+      M.face(wall,[[a,.015],[b,.015],[b,top(b)],[a,top(a)]].map(([x,y])=>M.pushVert(wall,x,y,0)),tint);
     }
     vault.glaze(wall,vault.GLAZE.wall);
     S.addChild(root,S.createNode({geometry:wall,position:{x:0,y:0,z}}));
@@ -394,6 +390,13 @@
     const node=S.createNode({geometry:g,position,rotation,sightHidden:true});
     S.addChild(parent,node);return node;
   };
+  // A quad w by h in local xy with a face either way, for a picture of lit air: the shafts here, and the beams and
+  // fog sheets of the chapel's bank (poker-crossing-models.js).
+  const hazePanel=(w,h)=>{
+    const g=M.panel({w,h,tilesX:1,tilesY:1,color:"#ffffff"});
+    M.face(g,g.faces[0].i.slice().reverse(),[255,255,255]);
+    return g;
+  };
   // A thin section of illuminated air through a real row of the glass. Local
   // horizontal runs along the wall. The tilt supplies the inward travel, and
   // shifting the coloured row along the sheet supplies the drift down the nave.
@@ -421,8 +424,7 @@
         c.globalAlpha=.19*(1-.66*t)*Math.min(1,(1-t)*12);
         c.drawImage(strip,(left-lo+drift*t)*pixels,row,width*pixels,1);
       }
-      const g=M.panel({w:span,h:reach,tilesX:1,tilesY:1,color:"#ffffff"});
-      M.face(g,g.faces[0].i.slice().reverse(),[255,255,255]);
+      const g=hazePanel(span,reach);
       receive(group,g,{x:p.x+dx*drop/2,y:top-drop/2,z:p.z+side*(lo+hi)/2},
         {x:Math.atan(side*dx),y:-side*Math.PI/2,z:0},[-span/2,-reach/2,span,reach],haze);
     }
@@ -520,5 +522,5 @@
       }};
     });
   };
-  BL.pokerTimelineGlass={install,facade};
+  BL.pokerTimelineGlass={install,facade,hazePanel};
 })();

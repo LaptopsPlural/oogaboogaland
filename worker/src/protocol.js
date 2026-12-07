@@ -196,8 +196,9 @@ export const SWEEP_MS = 60000;
 export const MEMBER_SWEEP_MS = 240000;
 // Voice cleanup the SFU keeps refusing is given up after an hour, so a room nobody is in stops waking for it.
 export const CLEANUP_MS = 3600000;
-// Generous bounds around the hub: jetpack flight reaches about 140 out and 72 up, falls end at -120.
-export const BOUND_XZ = 160;
+// Generous bounds around the hub: jetpack flight reaches about 140 out and 72 up, falls end at -120. Across the plane they
+// reach 360 because the Ember Den's floating chapel island stands out to about 333 m from the room's middle.
+export const BOUND_XZ = 360;
 export const BOUND_Y_MIN = -130;
 export const BOUND_Y_MAX = 100;
 export const BODY_NAME = /^(?:gorilla:)?[A-Za-z0-9_.-]{1,40}$/;

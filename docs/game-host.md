@@ -203,7 +203,7 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
   (scene-keep.js `BL.keepLink`): it stays open across the switch between them and both send `here`, so what has
   been opened is kept however long a visitor stays inside.
 - **What stays on the room.** Presence, poses and voice, as for every scene. The land is far bigger than the room's
-  ±160 m bound on a position, so each pose is sent from the middle of the area it is in, under that area's zone
+  ±360 m bound on a position, so each pose is sent from the middle of the area it is in, under that area's zone
   (zone-map.js `FRAME_SETS`).
 
 ## Ember Den's tables (poker)

@@ -3,21 +3,18 @@
   "use strict";
   const BL = window.BL, M = BL.models, S = BL.scene;
   const TOP=BL.pokerFloor.TOP, BED=TOP-26, G=BL.pokerGlazing;
-  const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=rear-90, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
-  const [lounge,vault]=BL.pokerSalons.ROOMS;
-  // The two dry rooms interrupt the inner shore. The first five edges face open space:
+  const rear=-G.END_Z, west=G.WEST_X, outerWest=west-1800, outerRear=BL.pokerCrossing.WATER_EDGE_Z, outerEast=G.SIDE_X+3*(82-G.SIDE_X);
+  const vault=BL.pokerSalons.ROOMS[1];
+  // Cold Storage interrupts the inner shore. The first five edges face open space:
   // terrace-side spillway, east end, rear cliff, waterfront cliff and the return at the far end of the hall.
   const innerShore=room=>{
     const half=room.w/2+.65;
     return [[room.x-half,rear],[room.x-half,room.z-room.d/2-.65],
       [room.x+half,room.z-room.d/2-.65],[room.x+half,rear]];
   };
-  const bookShore=innerShore(lounge),iceShore=innerShore(vault);
-  // The enlarged lounge extends behind the vault. Their overlapping dry areas
-  // form one stepped shoreline and share just one exterior water surface.
+  const iceShore=innerShore(vault);
   const outline=[[G.SIDE_X,rear],[outerEast,rear],[outerEast,outerRear],[outerWest,outerRear],
-    [outerWest,G.END_Z],[west,G.END_Z],[west,rear],...bookShore.slice(0,3),
-    [bookShore[2][0],iceShore[1][1]],iceShore[2],iceShore[3]];
+    [outerWest,G.END_Z],[west,G.END_Z],[west,rear],...iceShore];
   const spillX=54, spillWidth=12;
   const cache = M.scopedMap();
   const face = (g, pts, color, glow) => M.face(g, pts.map(p => M.pushVert(g,...p)), color.map(Math.round), {emissive:glow});
@@ -35,12 +32,12 @@
     const reef=M.geometry(), surface=M.geometry(), roomWater=M.geometry(), falls=M.geometry();
     const random=BL.math.mulberry32(60138);
     // Slice the concave footprint between successive shoreline corners. Each strip is wholly wet
-    // or dry, so the return has no diagonal crossing the hall, the bookcase passage or the ice cave.
-    const levels=[...new Set(outline.map(p=>p[1]))].sort((a,b)=>a-b), patches=[];
+    // or dry, so the return has no diagonal crossing the hall or the ice cave.
+    const rings=[outline], levels=[...new Set(rings.flat().map(p=>p[1]))].sort((a,b)=>a-b), patches=[];
     for(let k=1;k<levels.length;k++){
       const back=levels[k-1],front=levels[k],mid=(back+front)/2,cuts=[];
-      for(let i=0;i<outline.length;i++){
-        const a=outline[i],b=outline[(i+1)%outline.length];
+      for(const ring of rings)for(let i=0;i<ring.length;i++){
+        const a=ring[i],b=ring[(i+1)%ring.length];
         if((a[1]>mid)!==(b[1]>mid))cuts.push(a[0]);
       }
       cuts.sort((a,b)=>a-b);
@@ -58,11 +55,11 @@
         }
       }
     }
-    // The two rooms are staged behind these windows and have their own dry floors.
-    // From outside, water and a submerged bed continue over their projected footprints.
-    // This branch disappears with the aquarium when the visitor enters either room.
-    for(const shore of [bookShore,iceShore]){
-      const left=shore===iceShore?bookShore[2][0]:shore[0][0],right=shore[2][0],back=shore[1][1];
+    // Cold Storage is staged behind these windows and has its own dry floor.
+    // From outside, water and a submerged bed continue over its projected footprint.
+    // This branch disappears with the aquarium when the visitor enters the room.
+    {
+      const shore=iceShore,left=shore[0][0],right=shore[2][0],back=shore[1][1];
       for(let x=left;x<right;x+=4)for(let z=back;z<rear;z+=4){
         const xx=Math.min(right,x+4),zz=Math.min(rear,z+4);
         const quad=y=>[[x,y,z],[x,y,zz],[xx,y,zz],[xx,y,z]];
@@ -316,5 +313,5 @@
     };
     update(0,0,false);return {root,visit,update,residents,breach,get impactAge(){return clock<INTERVAL?Infinity:clock%INTERVAL-15;}};
   };
-  BL.pokerAquarium=Object.freeze({build});
+  BL.pokerAquarium=Object.freeze({build,BED});
 })();

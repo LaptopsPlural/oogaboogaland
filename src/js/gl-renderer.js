@@ -1567,6 +1567,11 @@ uniform bool uBlend;
 uniform float uBright;
 uniform float uDim;
 uniform float uClipMaxY;
+// The scene's distance fog over pictures, where it asks for it (pictureFog): rgb the fog's colour, a how much of it
+// this picture takes (0 none); the range and the eye it is measured from.
+uniform vec4 uPictureFog;
+uniform vec2 uPictureFogRange;
+uniform vec3 uPictureEye;
 #ifdef LEADED_GLASS
 in vec3 vGlassTangent;
 in vec3 vGlassDown;
@@ -1664,17 +1669,19 @@ void main() {
   texel=leadedGlass(texel);
 #endif
   // A blended picture (drawn after everything opaque, depth read but not written) is truly see-through.
+  float fog = uPictureFog.a > 0.0 ? uPictureFog.a * smoothstep(uPictureFogRange.x, uPictureFogRange.y, distance(vWorld, uPictureEye)) : 0.0;
   if (uBlend) {
     if (cutaway(vWorld)) discard;
     float alpha = texel.a * vOpacity;
-    oColor = vec4(texel.rgb * uDim, alpha);
-    oBright = vec4(texel.rgb * uBright * uDim, alpha);
+    // A see-through picture takes the fog's colour; light added to the view is passed black for its fog, so it fades.
+    oColor = vec4(mix(texel.rgb * uDim, uPictureFog.rgb, fog), alpha);
+    oBright = vec4(texel.rgb * uBright * uDim * (1.0 - fog), alpha);
     return;
   }
   if (uCutout && !uSoft && texel.a < 0.5) discard;
   if (cutaway(vWorld, uCutout ? (uSoft ? texel.a : 1.0) * vOpacity : 1.0)) discard;
-  oColor = vec4(texel.rgb * uDim, 1.0);
-  oBright = vec4(texel.rgb * uBright * uDim, 1.0);
+  oColor = vec4(mix(texel.rgb * uDim, uPictureFog.rgb, fog), 1.0);
+  oBright = vec4(texel.rgb * uBright * uDim * (1.0 - fog), 1.0);
 }`;
   const MIRROR_VS = `#version 300 es
 precision highp float;
@@ -1945,6 +1952,8 @@ uniform vec4 uSea;
 uniform vec2 uSeaEye;
 uniform vec2 uSeaFog;
 uniform vec3 uSeaFogColor;
+// The fog veil: rgb the fog's colour, a its share of everything the sky pass draws (0 leaves the sky as it was).
+uniform vec4 uFogVeil;
 layout(location=0) out vec4 oColor;
 layout(location=1) out vec4 oBright;
 float hash(vec2 p) {
@@ -2130,6 +2139,12 @@ void main() {
     float veil = 1.0 - smoothstep(0.0, 0.32, d.y);
     col = mix(col, uSeaFogColor, veil);
     sun *= 1.0 - veil; moon *= 1.0 - veil; moonBright *= 1.0 - veil; stars *= 1.0 - veil;
+  }
+  // A scene's fog veil takes the whole sky (gradient, sea, clouds, sun, moon and stars) into the fog's colour.
+  if (uFogVeil.a > 0.0) {
+    float keep = 1.0 - uFogVeil.a;
+    col = mix(col, uFogVeil.rgb, uFogVeil.a);
+    sun *= keep; moon *= keep; moonBright *= keep; stars *= keep; sunDisc *= keep;
   }
   oColor = vec4(col + (sun + moon + stars) * skyMask, 1.0);
   oBright = vec4((uSun * sunDisc * 0.6 + moonBright + stars * 0.35) * skyMask, 1.0);
@@ -2343,12 +2358,19 @@ void main() {
     let dsbGPU=null;
     // PROTOTYPE: a scene at sea level can switch off the hub's dropped haze horizon (`hazeDrop: 0`).
     let skyHaze=1;
+    // The frame's fog veil (`fogVeil`, 0 to 1, only with `fog`): the sky, the clear colour and every geometry's
+    // fogPierce (but a `fogKeep` one's) give up that share to the fog. `veiledClear` holds the clear colour it mixes.
+    let fogVeil = 0;
+    const veiledClear = new Float32Array(3);
     // The render's `relit` gain (1 when unused) and the upright cylinders it lights (`relitBodies`: x, z, radius,
     // bottom, top for each of `relitCount`, at most RELIT_MAX): what lies inside one has its light multiplied by it.
     let relitGain = 1, relitCount = 0;
     const relitA = new Float32Array(RELIT_MAX * 4), relitTop = new Float32Array(RELIT_MAX);
     const canvasSurfaces = new WeakMap();
     let pictureDim = 1, pictureEye = null, pictureTime = 0;
+    // The frame's fog over pictures (`pictureFog`, only with `fog`): its colour and range, which pictures otherwise do
+    // without. Each picture takes it as a mesh does, less its fogPierce (`fogKeep` and the veil as `uFogPierce` has them).
+    let pictureFog = false, pictureFogColor = null, pictureFogA = 0, pictureFogB = 1;
     let canvasSurfaceSerial = 0;
     const res = { programs: {}, fbo: null, shadow: null, bloom: null, quadVao: null, matrixTexture: null };
     const mirror = { node: null, record: null, geometry: null, program: null, programReady: false, fb: null, tex: null, depth: null, width: 0, height: 0, renderWidth: 0, renderHeight: 0, capturedWidth: 0, capturedHeight: 0, portal: false, reveal: 0, frontFacing: false, walkThrough: false, captureValid: false, readable: false, bodyTex: null, bodyState: null, bodyVersion: -1, shards: 0, query: null, queryPending: false, occluded: false, frame: 0, cadence: 1 };
@@ -2471,14 +2493,14 @@ void main() {
       const matrixSampling = gl.getExtension("OES_shader_multisample_interpolation");
       const meshFragment = matrixSampling ? ORDINARY_MESH_FS.replace("#version 300 es", "#version 300 es\n#extension GL_OES_shader_multisample_interpolation : require\n#define MATRIX_SAMPLE_INTERPOLATION") : ORDINARY_MESH_FS;
       res.programs = {
-        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uReady", "uCutout", "uSoft", "uBlend", "uBright", "uDim", "uClipMaxY"]),
+        image: compile(IMAGE_VS, IMAGE_FS, ["uViewProj", "uRect", "uImage", "uReady", "uCutout", "uSoft", "uBlend", "uBright", "uDim", "uClipMaxY", "uPictureFog", "uPictureFogRange", "uPictureEye"]),
         mesh: compile(ORDINARY_MESH_VS, meshFragment, MESH_UNIFORMS),
         depth: compile(ORDINARY_MESH_VS, DEPTH_MESH_FS, MESH_UNIFORMS),
         plain: compile(ORDINARY_MESH_VS, meshFragment.replace("#version 300 es", "#version 300 es\n#define PLAIN"), MESH_UNIFORMS),
         foliageShadow: compile(FOLIAGE_SHADOW_VS, FOLIAGE_SHADOW_FS, MESH_UNIFORMS),
         shadow: compile(ORDINARY_SHADOW_VS, SHADOW_FS, ["uRigCount", "uRigPass", "uRigMatrices", "uRigVisibility", "uLightViewProj", "uClipMinY", "uClipMaxY", "uObjectClip"]),
         line: compile(LINE_VS, LINE_FS, ["uViewProj", "uViewport", "uWidth", "uClipMaxY", "uObjectClip"]),
-        sky: compile(QUAD_VS, SKY_FS, ["uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor"]),
+        sky: compile(QUAD_VS, SKY_FS, ["uInvViewProj", "uHorizon", "uZenith", "uSun", "uSunDir", "uMoonDir", "uMoonSunDir", "uStarMatrix", "uStars", "uTime", "uHazeDrop", "uClouds", "uSea", "uSeaEye", "uSeaFog", "uSeaFogColor", "uFogVeil"]),
         blur: compile(QUAD_VS, BLUR_FS, ["uTex", "uDir"]),
         composite: compile(QUAD_VS, COMPOSITE_FS, ["uScene", "uBloom", "uBloomWide", "uBloomStrength", "uDepth", "uShaft", "uShaftColor"])
       };
@@ -4448,6 +4470,12 @@ uniform float uDiffuseFloor;`)
       gl.uniform1f(p.u.uBright, surface.bright || 0);
       // Pictures, all but light added to the view, as dim as the scene asks (`pictureDim`).
       gl.uniform1f(p.u.uDim, surface.blend === "add" ? 1 : pictureDim);
+      const g = rec.geometry, fogged = pictureFog ? 1 - (g.fogPierce || 0) * (g.fogKeep ? 1 : 1 - fogVeil) : 0;
+      if (fogged > 0) {
+        const eye = cameraPass ? pictureEye : mirrorEye, c = surface.blend === "add" ? NO_FOG : pictureFogColor;
+        gl.uniform4f(p.u.uPictureFog, c[0], c[1], c[2], fogged);
+        gl.uniform2f(p.u.uPictureFogRange, pictureFogA, pictureFogB); gl.uniform3f(p.u.uPictureEye, eye.x, eye.y, eye.z);
+      } else gl.uniform4f(p.u.uPictureFog, 0, 0, 0, 0);
       applyCutaway(p, rec.geometry);
       gl.uniform1f(p.u.uClipMaxY, Math.min(rec.geometry.cutawayPreserve ? 1e6 : cutawayMaxY, rec.geometry.clipMaxY ?? 1e6));
       gl.bindVertexArray(rec.mesh.vao);
@@ -4591,7 +4619,7 @@ uniform float uDiffuseFloor;`)
           const receives=projection ? (g.receiveProjection===true ? 2 : (g.receiveProjection==="matte" || g.characterPart || g.meshRig ? 1 : 0)) : 0;
           if(program.receivesProjection!==receives){gl.uniform1i(program.u.uReceiveProjection,receives);program.receivesProjection=receives;}
         }
-        const pierce = g.fogPierce || 0;
+        const pierce = (g.fogPierce || 0) * (g.fogKeep ? 1 : 1 - fogVeil);
         if (pierce !== program.fogPierce && program.u.uFogPierce) {
           gl.uniform1f(program.u.uFogPierce, pierce);
           program.fogPierce = pierce;
@@ -5275,7 +5303,7 @@ uniform float uDiffuseFloor;`)
         shadowStrength = 1,
         shadowFloor = 0,
         shadowBias = 0.0035,
-        clear = DEFAULT_CLEAR,
+        clear: clearOpt = DEFAULT_CLEAR,
         bloomStrength = 0.9,
         shadowCenter = DEFAULT_SHADOW_CENTER,
         shadowExtent = 13,
@@ -5309,6 +5337,10 @@ uniform float uDiffuseFloor;`)
       if(opts.dsbWater && !dsbGPU)dsbGPU=BL.dsbWater.gpu(gl,opts.dsbWater);
       if(dsbGPU)dsbGPU.bind(programs.mesh);
       const fogColor = fog || NO_FOG, fogA = fog ? fogNear : FOG_OFF, fogB = fog ? fogFar : FOG_OFF + 1;
+      fogVeil = fog && opts.fogVeil > 0 ? Math.min(1, opts.fogVeil) : 0;
+      pictureFog = !!fog && opts.pictureFog === true; pictureFogColor = fogColor; pictureFogA = fogA; pictureFogB = fogB;
+      if (fogVeil > 0) for (let i = 0; i < 3; i++) veiledClear[i] = clearOpt[i] + (fog[i] - clearOpt[i]) * fogVeil;
+      const clear = fogVeil > 0 ? veiledClear : clearOpt;
       // `windTime` holds the sway where it stands (seconds; a scene's GAME MODE); otherwise the wind runs on the clock.
       if(projection)programs=projectedPrograms(programs,rigMode);
       const windTime = Number.isFinite(opts.windTime) ? opts.windTime : performance.now() * 0.001 % 3600;
@@ -5346,6 +5378,7 @@ uniform float uDiffuseFloor;`)
         gl.uniform2f(pg.sky.u.uSeaEye, camera.position.x, camera.position.z);
         gl.uniform2f(pg.sky.u.uSeaFog, opts.seaFog && fog ? fogNear : FOG_OFF, opts.seaFog && fog ? fogFar : FOG_OFF + 1);
         gl.uniform3fv(pg.sky.u.uSeaFogColor, opts.seaFog && fog ? fog : NO_FOG);
+        gl.uniform4f(pg.sky.u.uFogVeil, fogColor[0], fogColor[1], fogColor[2], fogVeil);
       }
       // Set the light back far enough to bracket the shadowed volume.
       const lightDist = shadowExtent * 1.8, lightDepth = shadowExtent * 1.5;

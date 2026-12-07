@@ -221,7 +221,7 @@
     const prism=shard(0,0,0,radius,length,length*(random()-.5)*.36,random);
     parts.push(M.moved(M.turnedZ(prism,angle),x,y,z));
   };
-  // Half-widths along the freeze front, in hall metres. The west sheet climbs over the lounge arch
+  // Half-widths along the freeze front, in hall metres. The west sheet climbs high over the bar end
   // before breaking into the waterfront bays. The east sheet drops toward the bottle rail.
   const wallRime = (west, lite) => {
     const G = BL.pokerGlazing, glass = G.barGlass, clamp = BL.math.clamp;
@@ -247,11 +247,7 @@
       const board = clamp(1-Math.max(Math.abs(x)-6.3,Math.abs(y-6.4)-1.55,0)/1.05,0,1);
       return .045 + Math.max(facade*(G.END_Z+glass.z), surround*.83, board*.63);
     };
-    const height = (x,y) => {
-      const u = Math.abs(x+G.BOOK_X), door = BL.pokerLoungeDoor;
-      const sill = u < door.half+.25 ? door.crown(Math.max(0,u-.25))+.20 : .10;
-      return clamp(y,sill,G.HEAD-.08);
-    };
+    const height = (x,y) => clamp(y,.10,G.HEAD-.08);
     // Frost collects under the cornice and fans down the cold panes. Deep pockets meet the main
     // seams at different bays; the thin, ragged sill under each pocket catches the light.
     const extent = west ? -G.WEST_X : G.SIDE_X, outward = west ? -1 : 1;
@@ -313,8 +309,7 @@
         }
         if (w>.42 && random()<distance*(lite?.19:.36)) {
           const down=ny>0?-lower:upper, xx=x+nx*down*.86, yy=height(xx,y+ny*down*.86);
-          if (xx < -G.BOOK_X-G.BOOK_HALF-.5 || xx > -G.BOOK_X+G.BOOK_HALF+.5 || yy>7.5)
-            spray(parts,xx,yy,front(xx,yy)+.025,Math.PI+(random()-.5)*.36,.19+w*.58*random(),.045+w*.065,random);
+          spray(parts,xx,yy,front(xx,yy)+.025,Math.PI+(random()-.5)*.36,.19+w*.58*random(),.045+w*.065,random);
         }
       }
     };

@@ -10834,8 +10834,6 @@ body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: de
 }
 
 /* While a game's title card is up its board and panels wait behind it, and come back when it closes. */
-body[data-lounge-exterior] #overlay,
-body[data-lounge-exterior] .poker-return,
 .race:has(> [data-intro]:not([hidden])) .garage,
 .race:has(> [data-intro]:not([hidden])) .panel-edge,
 #poker:has(> [data-intro]:not([hidden])) .poker-return,
