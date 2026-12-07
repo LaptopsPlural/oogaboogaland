@@ -74,6 +74,7 @@
     let resting = false;
     const chipSlides = [];
     agent.chest.rotation.x = D.LEAN;
+    if (agent.wear?.fitted && BL.clankerDress) BL.clankerDress.prepareLean("poker", D.LEAN);
     const home = () => {
       for (const deck of packets) deck.visible = false;
       stock(inShoe, discarded);

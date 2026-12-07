@@ -292,7 +292,7 @@
       // Native inputs from the driver.
       const lounge = managed ? state.lounge : "", onSide = lounge === "left" || lounge === "right" || lounge === "back";
       // (the driver's chest as it stands, which is its pitch unless a scene has leant it itself)
-      IN.t = Math.max(0, Math.min(1, (QUAD - d.chest.rotation.x) / (QUAD - UPRIGHT)));
+      IN.t = stance(d.chest.rotation.x);
       const pace = state.gait === "gallop" ? 1 : 0, still = state.air || lounge || (managed && state.climbBlend > 0.05);
       IN.k = still ? 0 : Math.max(0, Math.min(1, state.speed / 1.2)); IN.run = still ? 0 : pace;
       IN.phase = (state.phase || 0) * Math.PI * 2;
@@ -529,5 +529,7 @@
       for (let i = chain.length - 1; i >= 0; i--) qmul(out, out, local(chain[i])); return out; };
     for (const [, nn, lower, lowerLocal] of LIMBS) { if (r[nn]) rest[nn] = world(r[nn]); if (lower && r[lower]) { rest[lowerLocal] = local(r[lower]); rest[lower + "WorldInv"] = qinv([0, 0, 0, 1], world(r[lower])); } }
     return s.rest = rest; };
-  BL.clankerBody = { on, attach, K, prepareNow, stats: () => ({ time: { ...TIME }, forms: Object.fromEntries(Object.entries(samplers).map(([f, s]) => [f, { samples: s.cache.size, made: s.made, bytes: s.cache.size * s.size * 4 }])) }) };
+  // a driver's chest pitch as the body's stance (1 standing, 0 on all fours), as pose() reads it
+  const stance = (pitch) => Math.max(0, Math.min(1, (QUAD - pitch) / (QUAD - UPRIGHT)));
+  BL.clankerBody = { on, attach, K, stance, prepareNow, stats: () => ({ time: { ...TIME }, forms: Object.fromEntries(Object.entries(samplers).map(([f, s]) => [f, { samples: s.cache.size, made: s.made, bytes: s.cache.size * s.size * 4 }])) }) };
 })();
