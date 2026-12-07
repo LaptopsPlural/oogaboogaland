@@ -1243,7 +1243,11 @@
   // hip's height over the ground, so the ground and everything measured from it stay where they are while his
   // body stands that much higher. He is turned by `poseYaw`, as a shoulder squeezing past a wall is, so his heading
   // is still the way he goes. The wheels turn by the ground covered, and he carves a little from side to side.
-  // `riding` is whether he should be on it; it eases on and off, and `cave.skate` is how far on he is.
+  // `riding` is whether he should be on it; it eases on and off, and `cave.skate` is how far on he is. A jump on it
+  // is an ollie (`air`): the board stays under his feet, its nose popping up as he rises (`cave.hopV`), level at the
+  // top and dipping a little as he comes down, his arms out wider, and its wheels still while it is off the ground.
+  // Other players' copies ride it too (remote-players.js), from the pose's skate flag (8192 in its visual flags) and their own climb.
+  const OLLIE_TILT = 0.55, OLLIE_RATE = 14, OLLIE_LIFT = 0.04;
   const SKATE_ON = 0.22, SKATE_OFF = 0.3, SKATE_YAW = -1.15, SKATE_HEAD = 0.3, SKATE_STANCE = 0.09, SKATE_APART = 0.035, SKATE_FOOT = 1.9 / 16, SKATE_CARVE = 0.07;
   const skateLeg = (leg, side, e, h) => {
     if (leg.skateX === undefined) leg.skateX = leg.position.x;
@@ -1256,9 +1260,12 @@
     arm.rotation.x = lerp(arm.rotation.x, -0.12, e);
     arm.rotation.z = out;
   };
-  const rideBoard = (cave, dt, riding, moved) => {
+  const rideBoard = (cave, dt, riding, moved, air) => {
     const parts = cave.parts, board = parts.board, ride = board.ride, h = cave.traits.height, was = cave.skate || 0;
+    cave.skateRiding = riding;
     const on = cave.skate = riding ? Math.min(1, was + dt / SKATE_ON) : Math.max(0, was - dt / SKATE_OFF);
+    const popTo = riding && air ? clamp(cave.hopV / JUMP_SPEED, -0.35, 1) : 0, popWas = cave.ollie || 0;
+    const pop = cave.ollie = popWas + (popTo - popWas) * Math.min(1, dt * OLLIE_RATE);
     if (!on && !was) return;
     const e = ease.inOutQuad(on), p = cave.root.position, rest = ride.rest;
     // The feet stand a little apart on the deck, leaning out, so the inner edge of each sole is its lowest point.
@@ -1268,16 +1275,17 @@
     const carve = Math.sin(cave.skateRoll) * SKATE_CARVE * e;
     for (let i = 0; i < cave.root.children.length; i++) {
       const part = cave.root.children[i];
-      if (part !== board) part.poseYaw = (part === parts.head ? 0 : cave.shoulder.yaw) + (SKATE_YAW + carve) * e * (part === parts.head ? SKATE_HEAD : 1);
+      if (part !== board) part.poseYaw = (part === parts.head ? 0 : cave.shoulder ? cave.shoulder.yaw : cave.skateTurn || 0) + (SKATE_YAW + carve) * e * (part === parts.head ? SKATE_HEAD : 1);
     }
     // Under his feet it lies along the way he goes, its wheels on the ground; it swings out behind him on its way there.
     board.poseYaw = 0;
-    setVec(board.position, lerp(rest.x, 0, e), lerp(rest.y, ride.under - cave.baseY, e), lerp(rest.z, 0, e) - Math.sin(Math.PI * e) * 0.3 * h);
-    setVec(board.rotation, -Math.PI / 2 * e, carve * 0.6, rest.turn * (1 - e));
-    if (parts.boardWheels) for (let i = 0; i < parts.boardWheels.length; i++) parts.boardWheels[i].rotation.x = (parts.boardWheels[i].rotation.x + moved / ride.wheel * (on > 0.5 ? 1 : 0)) % TAU;
+    setVec(board.position, lerp(rest.x, 0, e), lerp(rest.y, ride.under - cave.baseY, e) + Math.max(0, pop) * OLLIE_LIFT * h * e, lerp(rest.z, 0, e) - Math.sin(Math.PI * e) * 0.3 * h);
+    setVec(board.rotation, -Math.PI / 2 * e - pop * OLLIE_TILT * e, carve * 0.6, rest.turn * (1 - e));
+    if (parts.boardWheels && !air) for (let i = 0; i < parts.boardWheels.length; i++) parts.boardWheels[i].rotation.x = (parts.boardWheels[i].rotation.x + moved / ride.wheel * (on > 0.5 ? 1 : 0)) % TAU;
     skateLeg(parts.legL, 1, e, h); skateLeg(parts.legR, -1, e, h);
-    // His arms are out for balance, the one that leads a little more.
-    skateArm(parts.armL, 0.5 * e, e); skateArm(parts.armR, -0.32 * e, e);
+    // His arms are out for balance, the one that leads a little more, and wider still in an ollie.
+    const wide = 1 + 0.7 * Math.abs(pop);
+    skateArm(parts.armL, 0.5 * wide * e, e); skateArm(parts.armR, -0.32 * wide * e, e);
   };
   // A shield worn on the left forearm (`parts.shield`) goes onto the back while the weapon is slung there: over the
   // weapon, flat to the back and facing behind, its middle on the middle of the back. With the weapon back in the
@@ -2482,7 +2490,7 @@
     v[2] = Math.round(clamp(lying ? cave.restLookYaw : w.aimYaw, -3.14, 3.14) * 100);
     const handoff = w.reloadHandoff < 0 ? 1 : w.reloadHandoff === 1 ? 2 : w.reloadHandoff === 2 ? 3 : 0;
     v[3] = (w.primaryOwned ? 1 : 0) | (w.secondaryOwned ? 2 : 0) | (cave.jetpackOwned || cave.parts.jetpack ? 4 : 0)
-      | (w.reloading ? 8 : 0) | (w.reloadSpare ? 16 : 0) | (w.meleeHeld ? 32 : 0)
+      | (w.reloading ? 8 : 0) | (w.reloadSpare ? 16 : 0) | (w.meleeHeld ? 32 : 0) | (cave.skate > 0 && cave.skateRiding ? 8192 : 0)
       | handoff << 8 | (cave.twirlHand ? 1024 : 0) | (w.reloadMagazine ? 2048 : 0) | (w.swapMagazine ? 4096 : 0);
     v[4] = visualMillis(w.recoil, GUN_HOLD);
     v[5] = visualMillis(w.reloadTime + w.reloadStep * RELOAD_PERIOD / 2, RELOAD_PERIOD);
@@ -8530,10 +8538,14 @@
         }
         if (cave.castFire) { cave.castFire = false; if (ctx.onCast) ctx.onCast(cave, cave.weapon.meleeCharge); }
         if (cave.spellBlast) { cave.spellBlast = false; if (ctx.onSpell && cave === player) ctx.onSpell(cave, "blast"); }
-        // A skater rides his board while he runs on the ground: the visitor's own sprint.
-        if (cave.modelled && cave.parts.board && cave.parts.board.ride) rideBoard(cave, cave.animation.dt, cave === player && steer.speed > 1.05
-          && Math.hypot(p.x - x, p.z - z) > 1e-5 && !cave.camp.seat && !cave.bedTravel.mode && !(cave.ladder && cave.ladder.plane) && !w.aiming && !(cave.jet && cave.jet.thrust)
-          && p.y - groundY(cave) < 0.8, Math.hypot(p.x - x, p.z - z));
+        // A skater rides his board while he runs on the ground: the visitor's own sprint. A jump with the sprint held
+        // keeps him on it, an ollie, until he lands.
+        if (cave.modelled && cave.parts.board && cave.parts.board.ride) {
+          const air = cave.hop > 0 || cave.hopV > 0, moved = Math.hypot(p.x - x, p.z - z);
+          rideBoard(cave, cave.animation.dt, cave === player && steer.speed > 1.05
+            && !cave.camp.seat && !cave.bedTravel.mode && !(cave.ladder && cave.ladder.plane) && !w.aiming && !(cave.jet && cave.jet.thrust)
+            && (air ? cave.skate > 0 : moved > 1e-5 && p.y - groundY(cave) < 0.8), moved, air);
+        }
       }
       if (cave.ladder && cave.ladder.plane) ladderPose(cave);
       if (weaponContactsEnabled() && bashBefore > GUN_BASH_IMPACT && w.bashTime <= GUN_BASH_IMPACT && cave === player && w.equipped && !w.reloading && !w.swapTime && !w.reloadHandoff && !cave.health.stunned && !cave.camp.seat && !cave.bedTravel.mode) {
@@ -8796,5 +8808,5 @@
       }
     };
   };
-  BL.crew = { create, createPets, hatRide, refreshHatRide, refreshBody, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

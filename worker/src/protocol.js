@@ -374,7 +374,7 @@ const round = (v) => Math.round(v * 1000) / 1000;
 // pose (its gait, the peek's lean, a close walk's step sideways and back, the shoulder's turn, how far onto a ladder),
 // each between its low and high. A page from before the body's pose sends the first VISUAL_BODY numbers alone.
 export const VISUAL_LOWS = [-157, -157, -314, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -50, -100, 0, -157, 0];
-export const VISUAL_LIMITS = [157, 157, 314, 8191, 240, 1200, 560, 440, 320, 1240, 100, 750, 1300, 280, 2000, 31, 31, 2628, 50, 100, 1, 157, 100];
+export const VISUAL_LIMITS = [157, 157, 314, 16383, 240, 1200, 560, 440, 320, 1240, 100, 750, 1300, 280, 2000, 31, 31, 2628, 50, 100, 1, 157, 100];
 export const VISUAL_BODY = 17;
 export const validVisual = (v) => Array.isArray(v) && (v.length === VISUAL_LIMITS.length || v.length === VISUAL_BODY)
   && v.every((n, i) => Number.isInteger(n) && n >= VISUAL_LOWS[i] && n <= VISUAL_LIMITS[i]);

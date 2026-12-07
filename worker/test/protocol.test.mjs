@@ -53,7 +53,7 @@ test("presentation phases are bounded integers and fit the existing pose envelop
     assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 0, z: 0, yaw: 0, r })), null, "malformed rest never reserves a seat");
   assert.equal("v" in parseClientMessage('{"t":"pose","x":0,"y":0,"z":0,"yaw":0}'), false);
   assert.deepEqual(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 0, z: 0, yaw: 0, v: v.slice(0, VISUAL_BODY) })).v, v.slice(0, VISUAL_BODY), "an older page's pose, without the body's own, still rides");
-  for (const bad of [null, [], v.slice(1), [...v, 0], v.slice(0, VISUAL_BODY + 1), v.map((n, i) => i === 3 ? 8192 : n), v.map((n, i) => i === 4 ? -1 : n), v.map((n, i) => i === 0 ? 150.5 : n),
+  for (const bad of [null, [], v.slice(1), [...v, 0], v.slice(0, VISUAL_BODY + 1), v.map((n, i) => i === 3 ? 16384 : n), v.map((n, i) => i === 4 ? -1 : n), v.map((n, i) => i === 0 ? 150.5 : n),
     v.map((n, i) => i === 17 ? 2629 : n), v.map((n, i) => i === 18 ? -51 : n)]) {
     assert.equal(parseClientMessage(JSON.stringify({ t: "pose", x: 0, y: 0, z: 0, yaw: 0, v: bad })), null);
   }

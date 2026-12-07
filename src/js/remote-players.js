@@ -361,6 +361,18 @@
       cave.root.rotation.y = entry.yaw;
     };
 
+    // A skater on his board as his own page rides it (`crew.rideBoard`): on it while the pose's visual flags say so
+    // (8192), an ollie while his gait is in the air. `pose` has set the root's height from `cave.baseY`, which already holds the deck's lift.
+    const skate = (entry, rec, dt) => {
+      const cave = entry.cave, board = cave.parts.board;
+      if (!cave.modelled || !board || !board.ride) return;
+      const v = rec.visual, riding = !!(v && v[3] & 8192);
+      if (!riding && !cave.skate) return;
+      cave.skateTurn = v && rec.visualBody ? v[21] / 100 : 0;
+      const air = !!(v && rec.visualBody && (v[17] === 1000 || v[17] === 1001)) || Math.abs(cave.hopV) > 0.3;
+      BL.crew.rideBoard(cave, dt, riding, Math.hypot(entry.dx, entry.dz), air);
+    };
+
     const poseGorilla = (entry, rec, dt) => {
       const g = rec.g, sleeping = !!(g && g[0] & 64), flags = sleeping ? 0 : g ? g[0] : 0, motion = entry.motion;
       motion.walkGait = flags & 8 ? "gallop" : "knuckle";
@@ -688,6 +700,7 @@
           pose(entry, rec, dt);
           showJet(entry, rec, dt);
           showWeapon(entry, rec, dt);
+          skate(entry, rec, dt);
           if (unarmed) {
             const { club, gun } = entry.cave.parts;
             if (club) club.visible = false;
