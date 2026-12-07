@@ -71,7 +71,7 @@ const handleGame = async (request, env, url, ctx) => {
   if (request.headers.get("upgrade") !== "websocket") return text("Expected WebSocket", 426);
   if (!fromSite(request, env.SITE_ORIGIN)) return text("Forbidden", 403);
   const [, , kind = "", venue = "", rest] = url.pathname.split("/");
-  const name = rest === undefined ? gameName(kind, venue) : "";
+  const name = rest === undefined ? gameName(kind, venue, env) : "";
   if (!name || !env.GAMES) return text("No such game", 404);
   const found = await serviceSession(request, env);
   if (found instanceof Response) return found;
@@ -85,7 +85,9 @@ const handleGame = async (request, env, url, ctx) => {
     inspectEdge(env, ctx, "limited", found.player, { which: "game" });
     return text("Too many reconnects", 429);
   }
-  return object().fetch(asPlayer(request, found, { "x-game-name": name }));
+  const extra = { "x-game-name": name };
+  if (GAME_KINDS.get(kind).admit) extra["x-game-session"] = found.session.token_hash;
+  return object().fetch(asPlayer(request, found, extra));
 };
 
 // A voice call's body: a session description, however many tracks it carries.

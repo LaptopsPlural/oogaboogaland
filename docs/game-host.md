@@ -99,7 +99,7 @@ A kind, in `games.js`:
   (`accountWrites()`, after every join, leave, message and tick; null deletes), and deleted by
   `forgetAccount(name, id)`, which DELETE /api/me calls on every venue of every such kind (game-summaries.js
   `forgetGameAccounts`, which asks a venue that fails twice more): the account's socket is kicked `deleted`, the game
-  lets go of it (`forget`), and its record goes. The alarm also sweeps any record 30 days past its stamp
+  lets go of it (`forget`), and its record goes. For kinds with the default account retention, the alarm also sweeps any record 30 days past its stamp
   (`ACCOUNT_KEEP_MS`), so a record a deletion never reached is gone within 30 days: nothing can refresh it once the
   account is gone.
 - **Summaries.** `summary(name)` (an RPC) answers the game's `summary(now)`. It binds and wakes the object but starts
@@ -359,6 +359,8 @@ while it is awake. A four-player hunt is about 12,000 billed requests an hour. T
 longer relays the hunt.
 
 ## Privacy
+
+The hosted DSB rescue keeps its world checkpoint indefinitely, including stray routes and generations, simulation time, and outstanding piles. It contains no account ownership. Its private `account:<id>` record keeps the adopted dog (id, name and breed), scoop count, migration status, last drop time, and the last command, sequence and result for reconnects. It has no inactivity expiry. Account deletion closes rescue admission, evicts the socket and erases the record. Same-zone peers receive the dog and its current pose under a session identifier. Companion poses live only in memory.
 
 While a hunt runs, its object's storage holds the hunt as the rules snapshot it, which includes its players' numeric
 account ids. The record is deleted when the hunt ends. An alarm set with its first save deletes one left 10 minutes

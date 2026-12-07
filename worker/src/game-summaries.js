@@ -60,18 +60,22 @@ export const FORGET_RETRY_MS = [250, 1000];
  * again after `retry` ms when it fails. Resolves to how many venues confirmed. One that still cannot be reached does
  * not undo the deletion: its record is swept by its own alarm (game-host.js `ACCOUNT_KEEP_MS`) once nothing refreshes
  * it, which nothing can after the account is gone. */
-export const forgetGameAccounts = async (env, id, retry = FORGET_RETRY_MS) => {
+export const forgetGameAccounts = async (env, id, retry = FORGET_RETRY_MS, permanent = null) => {
   if (!env.GAMES) return 0;
   const forget = async (name) => {
     for (let attempt = 0; ; attempt++) {
       const done = await Promise.resolve().then(() => stubOf(env, name).forgetAccount(name, id)).catch(() => false);
-      if (done || attempt >= retry.length) return !!done;
+      if (done) return true;
+      if (attempt >= retry.length) {
+        if (permanent === true) throw Error("Permanent game record was not cleared");
+        return false;
+      }
       await new Promise((resolve) => setTimeout(resolve, retry[attempt]));
     }
   };
   const calls = [];
   for (const kind of GAME_KINDS.values()) {
-    if (!kind.accounts) continue;
+    if (!kind.accounts || permanent !== null && (kind.accountKeepMs === Infinity) !== permanent) continue;
     for (const venue of kind.venues) calls.push(forget(gameName(kind.id, venue)));
   }
   return (await Promise.all(calls)).filter(Boolean).length;
