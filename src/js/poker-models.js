@@ -400,7 +400,10 @@
   // armchair x 0): the cushion at 0.40 runs 0.27 m in front of the hip and the back cushion's face stands where the
   // Ooga's back is, so a resident sits on the cushion against the back with the legs over the front edge.
   const SOFA_CUSHIONS = [-1.17, 0, 1.17];
-  const sofa = () => M.merge(box(0.72, 0.24, 3.9, WOOD, 0.19, 0.2), box(0.16, 0.6, 3.9, OXBLOOD, 0.48, 0.55),
+  // The back rail and arm caps end at SOFA_BACK. Allow 4 mm against the marble coping.
+  const SOFA_BACK = .56;
+  const sofaX = side => BL.pokerGlazing.innerSideX(side) - side * (SOFA_BACK + .004);
+  const sofa = () => M.merge(box(0.72, 0.24, 3.9, WOOD, 0.19, 0.2), box(0.16, 0.6, 3.9, OXBLOOD, SOFA_BACK - .08, 0.55),
     ...[-1, 1].flatMap(sz => [-1, 1].map(sx => flat(0.08, 0.08, 0.08, GOLD, 0.19 + sx * 0.32, 0.04, sz * 1.85))),
     ...SOFA_CUSHIONS.flatMap(z => [box(0.46, 0.08, 1.14, OXBLOOD, 0.08, 0.36, z), box(0.12, 0.4, 1.14, OXBLOOD, 0.36, 0.6, z)]),
     ...[-1, 1].flatMap(s => [box(0.74, 0.26, 0.2, OXBLOOD, 0.19, 0.45, s * 1.87), flat(0.74, 0.03, 0.2, GOLD, 0.19, 0.595, s * 1.87)]));
@@ -784,7 +787,13 @@
     out.x = s.edgeX + s.nx * (d - fwd); out.z = s.edgeZ + s.nz * (d - fwd);
     return out;
   };
-  const build = () => {
+  // The December display's footprint. `holidays()` hands the current set to the crowd, whose page-long lattice is laid
+  // with it. `build` takes an optional date (tests); anything that is not a Date means now.
+  let holidayTrees = BL.pokerHoliday.treesFor();
+  const holidays = () => holidayTrees;
+  const build = date => {
+    const trees = BL.pokerHoliday.treesFor(date instanceof Date ? date : undefined);
+    if (trees !== holidayTrees) { holidayTrees = trees; spotList = null; }
     const geo = geometry(), root = S.createNode(), environment = S.createNode(), tables = [], wallSeats = [];
     const fixtures = S.createNode();
     S.addChild(root, environment, fixtures);
@@ -847,6 +856,7 @@
     for(const section of geo.bars) S.addChild(environment,node(section));
     for (const p of [...TABLES, ...GAMES]) S.addChild(fixtures, node(geo.shade, p.x, 0, p.z));
     S.addChild(environment, floor.root, vault.root, glazing.root);
+    if (trees.length) S.addChild(environment, BL.pokerHoliday.build(trees, lite));
     // A colonnade of round columns before the glass.
     for (const side of [-1, 1]) for (const z of BL.pokerGlazing.COLUMN_Z) if (side < 0 || z !== 0) S.addChild(environment, node(geo.column, BL.pokerGlazing.columnX(side,z), 0, z));
     for (let f = 0; f < 3; f++) {
@@ -920,21 +930,22 @@
     ...TABLES.flatMap(t=>[{kind:"eraSign",x:t.x+SIGN_X,z:t.z+SIGN_Z,hx:.85,hz:.65,solid:true},{kind:"eraStand",x:t.x+STAND_X,z:t.z+STAND_Z,hx:.53,hz:.48,solid:true}]),
     {kind:"founderChair",x:TABLES[0].x+FOUNDER.x,z:TABLES[0].z+FOUNDER.z,hx:1.04,hz:.81,solid:true},
     { kind: "cage", x: 22.4, z: 31, hx: 1.0, hz: 2.5, solid: true },
-    // Player couches face the poker tables, clear of the side aisles: east in the wall bays between the statue
-    // plinths, west on the old wall line, midway between blackjack tables (nine metres apart) so their seats stay clear.
+    // The occupied bays sit between plinths. Each couch and its seat targets use the same wall anchor.
     ...[-1, 1].flatMap(side => [-1, 1].map(s =>
-      ({ kind: "wallSofa", x: side * 22.6, z: s * (side < 0 ? 13.5 : 12.5), hx: .6, hz: 2, solid: true }))),
+      ({ kind: "wallSofa", x: sofaX(side), z: s * (side < 0 ? 13.5 : 12.5), hx: .6, hz: 2, solid: true }))),
     // Keep the west corner beside the Bitcoin book open. Its party sits at the arrival end of the wall.
+    // The east lounge backs onto its coping. The west lounge keeps its floor panel on the old wall line,
+    // clear of the waterfront blackjack aisle.
     ...[-1, 1].flatMap(side => {
-      const z = BL.pokerFloor.loungeZ(side);
+      const x = side < 0 ? -22.6 : sofaX(side), z = BL.pokerFloor.loungeZ(side);
       return [
-        { kind: "sofa", x: side * 22.6, z, hx: .6, hz: 2, solid: true },
-        { kind: "lowTable", x: side * 20.6, z, hx: .5, hz: .9, solid: true },
-        { kind: "palm", x: side * 22.3, z: z + side * 2.4, hx: .35, hz: .35, solid: true },
-        { kind: "armchair", x: side * 19.05, z: z - .9, hx: .45, hz: .48, yaw: side * Math.PI / 2, solid: true },
-        { kind: "armchair", x: side * 19.05, z: z + .9, hx: .45, hz: .48, yaw: side * Math.PI / 2, solid: true },
-        { kind: "armchair", x: side * 20.6, z: z - 2.35, hx: .48, hz: .45, yaw: 0, solid: true },
-        { kind: "armchair", x: side * 20.6, z: z + 2.35, hx: .48, hz: .45, yaw: Math.PI, solid: true }
+        { kind: "sofa", x, z, hx: .6, hz: 2, solid: true },
+        { kind: "lowTable", x: x - side * 2, z, hx: .5, hz: .9, solid: true },
+        { kind: "palm", x: x - side * .3, z: z + side * 2.4, hx: .35, hz: .35, solid: true },
+        { kind: "armchair", x: x - side * 3.55, z: z - .9, hx: .45, hz: .48, yaw: side * Math.PI / 2, solid: true },
+        { kind: "armchair", x: x - side * 3.55, z: z + .9, hx: .45, hz: .48, yaw: side * Math.PI / 2, solid: true },
+        { kind: "armchair", x: x - side * 2, z: z - 2.35, hx: .48, hz: .45, yaw: 0, solid: true },
+        { kind: "armchair", x: x - side * 2, z: z + 2.35, hx: .48, hz: .45, yaw: Math.PI, solid: true }
       ];
     }),
     // The high-roller table's ropes on its promenade side, outside its chairs, and its inlay round it.
@@ -1004,6 +1015,7 @@
         if ((ax + k * vx - sx) ** 2 + (az + k * vz - sz) ** 2 < chairRadius2) return false;
       }
     }
+    for (const tree of holidayTrees) if (crosses(ax, az, bx, bz, r, tree)) return false;
     let blockers = solids;
     if (Math.abs(vx) + r <= PAD && Math.abs(vz) + r <= PAD) {
       const col = Math.floor((ax - GRID_X) / CELL), row = Math.floor((az - GRID_Z) / CELL);
@@ -1043,8 +1055,8 @@
   const STAND = { bodyRadius: 0.5 }, STROLL_Z = [30, 15, 0, -15, -30], STROLL_MID = [22.5, 11.25, 7.5, -7.5, -11.25, -22.5];
   const OUT_OF_LOUNGE = { [-30]: -21, [-22.5]: -15 };
   const GROUPS = [[-14, 31.2, 4], [-6, 30.6, 3], [6, 30.6, 4], [14, 31, 3], [0, 4.9, 3], [0, -4.9, 4], [0, 15, 3], [0, -15, 3]], GROUP_R = 0.85;
-  // The east wall bays at z ±12.5 hold the spectator couches, so the east pairs there stand past the couch ends.
-  const GLASS_Z = [22, 12.5, 3, -12.5, -23], GLASS_Z_EAST = [22, 15.8, 3, -15.8, -23], GLASS_X = 22.1;
+  // Keep the window watchers beyond the ends of each wall’s spectator couches.
+  const GLASS_Z = [22, 10, 3, -10, -23], GLASS_Z_EAST = [22, 15.8, 3, -15.8, -23], GLASS_X = 22.1;
   const spots = () => {
     if (spotList) return spotList;
     const list = [], clear = { x: 0, z: 0 };
@@ -1170,16 +1182,20 @@
     else if(g && !on && straight.has(g)) leg.geometry=straight.get(g);
   };
   const bendKnees = (p,on) => { bendLeg(p.legR,on); bendLeg(p.legL,on); };
+  const spectatorLegs = (p, seated) => {
+    bendKnees(p, seated);
+    const angle = seated ? SIT_LEGS : 0;
+    if (p.legL) p.legL.rotation.x = angle;
+    if (p.legR) p.legR.rotation.x = angle;
+  };
   const sitPose = cave => {
     const p = cave.parts;
-    bendKnees(p,true);
-    if (p.legL) p.legL.rotation.x = SIT_LEGS; if (p.legR) p.legR.rotation.x = SIT_LEGS;
+    spectatorLegs(p, true);
     if (p.armL) p.armL.rotation.x = SIT_ARMS; if (p.armR) p.armR.rotation.x = SIT_ARMS;
   };
   const standPose = cave => {
     const p = cave.parts;
-    bendKnees(p,false);
-    if (p.legL) p.legL.rotation.x = 0; if (p.legR) p.legR.rotation.x = 0;
+    spectatorLegs(p, false);
     if (p.armL) p.armL.rotation.x = STAND_ARMS; if (p.armR) p.armR.rotation.x = STAND_ARMS;
   };
   // The point lights the hall changes every frame: one a table, the selected table's first, then the three chandeliers'
@@ -1187,6 +1203,6 @@
   const CHANDELIER_SLOT = TABLES.length, HALL_SLOTS = TABLES.length + 3;
   BL.pokerModels = { LIGHTNING, CHANDELIER_LIGHT_Y, CHANDELIER_SLOT, HALL_SLOTS, TABLE_K, CARD_K, CARD_W, CARD_L, CHIP_R, BOARD_GAP, BOARD_PITCH, FELT_A, FELT_B, RAIL_A, RAIL_B, TOP_A, TOP_B, WALK_A, WALK_B, EDGE_A, EDGE_B, TABLE_HX, TABLE_HZ, CHAIR_RADIUS,
     PLAQUE_HW, PLAQUE_HD, CHAIR_TUCK, CHAIR_SEATED, CHAIR_OUT, HIP_FWD, ZONES, ZONE_RING, DEALER_Z, DEAL_FROM, DEAL_RUN, FELT_Y, RAIL_TOP, SEAT_TOP, SIT_HIP, DEALER_SCALE, sitY, BEAD_Y, TABLES, BLACKJACK, ROW_GAP, GAMES, SEATS,
-    SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, card, CARD_LIFT, cardRise, riseCards, build, walkable, planWalkable, crosses, setLite, nearestClear,
-    chairOut, seatChair, stepChairs, chairHip, seatFwd, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, sitPose, standPose };
+    SIGN_X, SIGN_Z, SIGN_YAW, STAND_X, STAND_Z, STAND_Y, FOUNDER, REAR_WALL_Z, PORTAL_Z, EXIT_Z, FURNITURE, HIGH_ROLLER, geometry, card, CARD_LIFT, cardRise, riseCards, build, holidays, walkable, planWalkable, crosses, setLite, nearestClear,
+    chairOut, seatChair, stepChairs, chairHip, seatFwd, SEAT_FRONT, SEAT_HALF, CLUB_LIGHTS, COLONNADE, LOUNGE_LIGHTS, GAME_LIGHTS, spots, bendKnees, spectatorLegs, sitPose, standPose };
 })();

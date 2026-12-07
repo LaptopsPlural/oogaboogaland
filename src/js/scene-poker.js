@@ -269,6 +269,8 @@
   // Canvas 2D) and hung as the preset's `night.cosmos` says, on the scene's root. The far plane also clears the offshore water from the opposite terrace.
   const FAR = 2100;
   let cosmos = null, hallLightCount = 0, highLightCount = 0;
+  // December's light snow outside the glass (poker-holiday.js), while the display stands; it shows wherever the night does.
+  let snow = null;
   // On the Worker's page the island's driving rules hold in here too, and the Ooga driven is reported to the room
   // every frame, so signed-in players on the floor hear each other (voice needs a driven Ooga).
   const mayPossess = cave => BL.net.mayDrive(cave.traits.name, BL.contributors.stateFor(cave.contributor) === "working");
@@ -726,7 +728,8 @@
   };
   const sitOnFurniture = seat => {
     const p = avatar.root.position;
-    if (!people.sitPlayer({ kind: "spectator", place: seat, x: seat.x, y: seat.floor + seat.top, z: seat.z, ry: seat.yaw,
+    if (!people.sitPlayer({ kind: "spectator", place: seat, hipLift: BL.pokerModels.SIT_HIP,
+        poseLegs: BL.pokerModels.spectatorLegs, x: seat.x, y: seat.floor + seat.top, z: seat.z, ry: seat.yaw,
         floor: seat.floor, walkAt: { x: p.x, z: p.z } })) return false;
     pilot.controls.reset();
     pilot.turnToward(seat.x + 4 * Math.sin(seat.yaw), seat.floor + 1, seat.z + 4 * Math.cos(seat.yaw));
@@ -3208,7 +3211,10 @@
       // Recognize the exact cushion in the existing room pose, even when the observer is on the other floor.
       const visitorSeats = rec.y > BL.pokerVault.FOOT ? salons.roofSeats : room.wallSeats;
       const seat = visitorSeatAt(visitorSeats, rec.x, rec.z, .08);
-      if (seat && Math.abs(rec.y - (seat.floor + seat.top + .08 * cave.traits.height - cave.baseY)) < .07) {
+      // Recognize the previous hip height as well when a visitor still has the older page open.
+      const cushionY = seat && seat.floor + seat.top - cave.baseY;
+      if (seat && (Math.abs(rec.y - cushionY - BL.pokerModels.SIT_HIP * cave.traits.height) < .07 ||
+          Math.abs(rec.y - cushionY - .08 * cave.traits.height) < .07)) {
         BL.pokerModels.sitPose(cave);
         // Two people can press Sit before either pose arrives. Both pages give the cushion to the same person.
         if (avatar.camp.seat?.place === seat && rec.id < BL.net.state.selfId) people.standPlayer(avatar);
@@ -3304,6 +3310,8 @@
       S.addChild(plaqueShine, S.createNode({ geometry: BL.pokerChips.gloss(), rotation: { x: -Math.PI / 2, y: 0, z: 0 }, sightHidden: true })); S.addChild(root, plaqueShine);
     }
     S.addChild(root, cosmos.root);
+    snow = BL.pokerModels.holidays().length ? BL.pokerHoliday.snow(renderer) : null;
+    if (snow) S.addChild(root, snow.node);
     refresh(); cheers = true; setView(seatTable >= 0 && !pendingStand);
     // What the gaming tables reach in the room: the crowd for their guests' cues, the room's sound for theirs.
     gameCtx = { crowd: null, cue: (name, x, z) => { if (audio) audio.cue(name, x, z); } };
@@ -3601,6 +3609,7 @@
     room.hall.update(dt, elapsed, calm, room.root.visible);
     salons.iceExhibit.update(room.hall.iceChain.headers[0]);
     cosmos.update(dt, elapsed, renderOpts);
+    if (snow) { snow.node.visible = cosmos.root.visible && !exterior; if (snow.node.visible) snow.update(elapsed); }
     hud.updateBoard(elapsed);
     renderOpts.lightCount = renderer.kind === "webgl2" && renderer.quality === "high" ? highLightCount : hallLightCount;
     if (salon >= 0) {
@@ -3891,7 +3900,7 @@
     document.body.removeAttribute("data-poker-seated");
     document.body.removeAttribute("data-poker-table-view");
     scene.input = scene.debug = null;
-    hud = panel = pilot = fx = people = avatar = room = mirror = input = session = game = world = go = cosmos = null;
+    hud = panel = pilot = fx = people = avatar = room = mirror = input = session = game = world = go = cosmos = snow = null;
     carry = flyer = walker = returns = cleared = blockers = reticle = musicPlaque = shownTrack = null; quickWait = -1;
     tablePrompt.hidden=true;tablePrompt=tableQuestion=tableSit=tableWatch=null;offeredChair=-1;preAction=null;
     salons = null; salon = -1; tubeRise = 0; tubeFx = false; loungeChair=null; actPrompt=false; actShown=""; actTitle="";

@@ -15,10 +15,13 @@
 
   // Only the casino's permanent collision layout can share a grid across visits. Custom walkability
   // functions used by callers may change between searches made with separate routers.
-  let hallGrid = null;
+  // The December tree is the one seasonal blocker: the grid is laid again when the room's tree set changes (a page held
+  // open across 1 December or 1 January), so routes neither pass through the tree nor avoid its empty corner.
+  let hallGrid = null, hallTrees = null;
   const gridFor = walkable => {
     const permanent = walkable === BL.pokerModels?.walkable;
-    if (permanent && hallGrid) return hallGrid;
+    const trees = permanent ? BL.pokerModels.holidays() : null;
+    if (permanent && hallGrid && hallTrees === trees) return hallGrid;
     // The hall's lattice lasts the page, so it is laid with every chair drawn out (`planWalkable`), whatever the tables do.
     const open = new Uint8Array(GN), test = permanent ? BL.pokerModels.planWalkable : walkable;
     let cells = 0;
@@ -28,7 +31,7 @@
       cells += open[c];
     }
     const grid = { open, cells };
-    if (permanent) hallGrid = grid;
+    if (permanent) { hallGrid = grid; hallTrees = trees; }
     return grid;
   };
 

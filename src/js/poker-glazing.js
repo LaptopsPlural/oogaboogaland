@@ -16,7 +16,7 @@
   // z +-END_Z, outside the arrival mirror's backing (which reaches z 36.9). The glass runs from SILL_TOP to HEAD.
   const WALL_Z = 36.5, SIDE_X = 24.42, END_Z = 36.97, SILL_TOP = 0.68, HEAD = V.SPRING, TRANSOM_Y = 3.3;
   // The sill: inner faces clear of the columns' bases (which reach x 24.35) and of the mirror's back (36.91).
-  const SILL = Object.freeze({ inner: 24.38, outer: 24.85, endInner: 36.91, endOuter: 37.3, body: 0.56, bead: 0.6, coping: 0.33 });
+  const SILL = Object.freeze({ inner: 24.38, outer: 24.85, endInner: 36.91, endOuter: 37.3, body: 0.56, bead: 0.6, coping: 0.33, copingOverhang: .03 });
   // The terrace, its top just over the floor's: out to x +-TERRACE.out and z +-TERRACE.endOut, on a stepped podium.
   const TERRACE = Object.freeze({ out: SILL.outer + 3.5, endOut: SILL.endOuter + 3.4, top: 0.04, under: -0.6, podium: -1.5, podiumIn: 24.7, podiumOut: SILL.outer + 3.25, podiumEnd: SILL.endOuter + 3.15 });
   // The balustrade on the terrace: its line at x +-RAIL.x and z +-RAIL.z, its height over the terrace.
@@ -24,6 +24,8 @@
   // Members, metres: post (along the wall, then into it), mullion, transom height and depth.
   const POST = { w: 0.12, d: 0.16 }, MULLION = { w: 0.055, d: 0.1 }, TRANSOM = { h: 0.07, d: 0.12 }, LIGHT = 2.4;
   const extension = BL.pokerFloor.WEST_EXTENSION, WEST_X = -SIDE_X - extension;
+  // Room-facing edge of the marble coping, including the west wing's translation.
+  const innerSideX = side => side * (SILL.inner - SILL.copingOverhang) - (side < 0 ? extension : 0);
   const COLUMN_X = 23.8, COLUMN_Z = Object.freeze(Array.from({ length: 9 }, (_, k) => -34 + k * 8.5)), SCONCE_Y = 3.2;
   // Every column stands in line at x +-COLUMN_X, the west one at z 0 too: the halving dial hangs above its sconce.
   const columnX = side => side * COLUMN_X - (side < 0 ? extension : 0);
@@ -90,7 +92,7 @@
       box(w + 0.04, 0.09, len + 0.02, SHADE, mid, 0.045, 0),
       box(0.02, 0.025, len - 0.2, GOLD, x0 - 0.005, 0.34, 0),
       box(w + 0.02, SILL.bead - SILL.body, len + 0.02, GOLD, mid, (SILL.body + SILL.bead) / 2, 0),
-      box(w + 0.1, SILL_TOP - SILL.bead, len + 0.1, WHITE, mid + 0.02, (SILL.bead + SILL_TOP) / 2, 0, MOONLIT),
+      box(w + 0.1, SILL_TOP - SILL.bead, len + 0.1, WHITE, mid + .05 - SILL.copingOverhang, (SILL.bead + SILL_TOP) / 2, 0, MOONLIT),
       box(0.09, 0.04, len - 0.4, PALE_GOLD, SIDE_X, SILL_TOP + 0.02, 0)];
     if (east) {
       const half = M.merge(...parts), midZ = OPEN + len / 2;
@@ -515,6 +517,6 @@
     const dispose = () => { reset(); while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, walkway, glass, flames, shardNodes:shards, dispose, panes: () => list, blockers, shatter, update, intact, broken, shards: shardsOut, reset };
   };
-  BL.pokerGlazing = Object.freeze({ barGlass, OPEN, BOOK_X, BOOK_HALF, SIDE_X, WEST_X, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
+  BL.pokerGlazing = Object.freeze({ barGlass, OPEN, BOOK_X, BOOK_HALF, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
     supportAt, HEAL_AFTER, HEAL_TIME, SHARD_LIFE, SHARDS_PER, SHARD_CAP, MAX_BROKEN, sidePosts, endPosts, parts, panes, blockers, build });
 })();
