@@ -39067,16 +39067,29 @@ const pokerGloss = { name: "poker gloss floor", why: "rule: the glass walls stan
     night.lunar = deepest < 25 && Math.abs(surface - 26) < 1e-5 && !o.skyMoonDisc && giant.node.children.length === 1 && globe.children.length === 0 &&
       !!globe.geometry.imageSurface?.lunar && Math.abs((globe.rotation.y-yaw+2*Math.PI)%(2*Math.PI)-0.10)<0.0001 && globe.glow === beforeGlow;
     window.__pokerGlazing = P.room.glazing.root; window.__pokerCosmos = P.cosmos;
-    // Face the arrival mirror (a reflector of its own) from the floor, the camera held from outside as the pilot allows,
-    // and count the renderer's reflection-capture draws frame by frame (\`stats.info.passes.capture\`, published for the
-    // frame before): with the gloss sheet hidden only the mirror can capture, and with it shown the frame's captures go on.
+    // Hold the arrival view through real scene updates. The entrance offset belongs to the pilot's orbit.
     D.pilot.setExternalControl(true);
-    c.position.x = 0; c.position.y = 2; c.position.z = 28; c.target.x = 0; c.target.y = 2; c.target.z = BL.pokerModels.PORTAL_Z;
-    const captures = () => { let n = 0; for (let i = 0; i < 12; i++) { B.advance(1 / 30, 1 / 30); n += R.stats.info.passes.capture.calls; } return n; };
-    const gloss = P.room.floor.gloss;
-    gloss.visible = false; B.advance(1 / 30, 1 / 30); const alone = captures();
-    gloss.visible = true; B.advance(1 / 30, 1 / 30); const shared = captures();
-    const mirror = { alone, shared };
+    Object.assign(c.position, { x: 0, y: 2, z: 28 });
+    Object.assign(c.target, { x: 0, y: 2, z: BL.pokerModels.PORTAL_Z });
+    B.advance(0.4, 1 / 30);
+    const held = c.position.x === 0 && c.position.y === 2 && c.position.z === 28 &&
+      c.target.x === 0 && c.target.y === 2 && c.target.z === BL.pokerModels.PORTAL_Z;
+    const scene = BL.scenes.poker, gloss = P.room.floor.gloss, mirrorGlass = BL.bifrostModels.mirror(4).glass;
+    let arrival;
+    BL.scene.traverseVisible(scene.root, node => { if (node.geometry === mirrorGlass) arrival = node; });
+    // Draw the same scene state for every sample. Updating the lounge would restore the floor's visibility each frame.
+    const captures = (showMirror, showFloor) => {
+      arrival.visible = showMirror; gloss.visible = showFloor;
+      R.render(scene.root, c, scene.renderOpts);
+      let calls = 0;
+      for (let i = 0; i < 12; i++) {
+        R.render(scene.root, c, scene.renderOpts);
+        calls += R.stats.info.passes.capture.calls; // Published one frame later.
+      }
+      return calls;
+    };
+    const mirror = { held, neither: captures(false, false), alone: captures(true, false),
+      floor: captures(false, true), shared: captures(true, true) };
     D.pilot.setExternalControl(false);
     window.__pokerGloss = P.room.floor.gloss;
     return { kind: R.kind, club, mirror, night, glass };
@@ -39087,7 +39100,8 @@ const pokerGloss = { name: "poker gloss floor", why: "rule: the glass walls stan
   await tourGo(b, "poker");
   const again = await b.evaluate(`(() => { const P = BL.scenes.poker.debug.poker, n = ${count}, fresh = P.room.floor.gloss !== window.__pokerGloss; __ooga.advance(0.2, 1 / 30); const rigs = ${rigs}, rigFresh = P.cosmos !== window.__pokerCosmos, glass = ${glazed}, glassFresh = P.room.glazing.root !== window.__pokerGlazing; delete window.__pokerGloss; delete window.__pokerCosmos; delete window.__pokerGlazing; return { count: n, fresh, rigs, rigFresh, glass, glassFresh }; })()`);
   record("rule: the gloss sheet stands once on WebGL, leaves with the visit and returns once, and the arrival mirror still captures",
-    here.kind === "webgl2" && here.club === 1 && here.mirror.alone > 0 && here.mirror.shared > 0 && left.detached && again.count === 1 && again.fresh,
+    here.kind === "webgl2" && here.club === 1 && here.mirror.held && here.mirror.alone > here.mirror.neither &&
+    here.mirror.floor > here.mirror.neither && here.mirror.shared > Math.max(here.mirror.floor, here.mirror.alone) && left.detached && again.count === 1 && again.fresh,
     JSON.stringify({ here, left, again }));
   const n = here.night;
   record("poker skylight: one ringless globe carries the lunar atlas, rotates at the giant's original rate and carries recessed impacts below its uncut radius with steady light", n.lunar);

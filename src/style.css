@@ -655,15 +655,14 @@ body[data-active-scene="block"] .mode-hud {
     --drawer-height: min(calc(var(--drawer-share) * 1vh), calc(100dvh - var(--stick-size) - var(--drawer-clear) - 86px - var(--safe-top)));
   }
 
-  .joysticks,
-  .bottom-hud { --drawer-lift: calc(var(--drawer-height) + var(--drawer-clear)); }
+  .stage { --drawer-lift: calc(var(--drawer-height) + var(--drawer-clear)); }
 
   .sheet[data-dock="bottom"][data-sized="false"] { height: var(--drawer-height); }
 
   .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~.joysticks,
   .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~.bottom-hud>.act { display: block; }
 
-  .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~.joysticks .joystick { bottom: var(--drawer-lift); }
+  .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~:is(.joysticks, #poker) { --stick-bottom: var(--drawer-lift); }
   .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden])~.bottom-hud>.act {
     bottom: calc(var(--drawer-lift) + var(--act-inset) - var(--stick-inset));
   }
@@ -6244,9 +6243,13 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
   display: none;
 }
 
+.joysticks, #poker {
+  --stick-bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom));
+}
+
 .joystick {
   position: absolute;
-  bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom));
+  bottom: var(--stick-bottom);
   width: var(--stick-size);
   height: var(--stick-size);
   border-radius: 50%;
@@ -12513,8 +12516,22 @@ body[data-raid-mirror] #overlay {
 .poker-carry-hint { margin: 0 0 10px; line-height: 1.3; font-size: 14px; font-weight: 750; color: var(--pk-bright); }
 .poker-carry-keys { margin: 4px 0 8px; font-size: 9.5px; color: var(--pk-muted); }
 .poker-carry-actions { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
-/* On a touch screen the prompt stands clear above the sticks. */
-@media (pointer: coarse) { #poker .poker-carry { bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom) + var(--stick-size) + 14px); } }
+/* Floor prompts follow the sticks as the drawer opens or resizes. Keep the chair name beside its actions on touch. */
+@media (pointer: coarse) {
+  #poker .poker-carry { bottom: calc(var(--stick-bottom) + var(--stick-size) + 14px); }
+  #blackjack-approach, #poker [data-poker="approach"] { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  :is(#blackjack-approach, [data-poker="approach"]) .poker-carry-hint { margin: 0; text-align: left; }
+  :is(#blackjack-approach, [data-poker="approach"]) button { min-width: 44px; }
+}
+/* Short landscape screens leave little height above a raised stick. Keep the aim and its instructions beside the actions. */
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  #poker [data-poker="carry"] {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px;
+    width: min(480px, calc(100vw - 32px)); padding: 6px 10px; text-align: left;
+  }
+  [data-poker="carry"] .poker-carry-hint, [data-poker="carry"] .poker-carry-keys { margin: 0; }
+  [data-poker="carry"] .poker-carry-actions { grid-column: 2; grid-row: 1 / 3; }
+}
 /* The lounge playlist's "now playing" line: a small pill under the header for a few seconds; a tap opens the credits. */
 #poker .poker-now { position: fixed; left: 50%; top: 66px; transform: translateX(-50%); z-index: 6; max-width: calc(100vw - 32px); min-height: 36px; padding: 5px 14px; font-size: 11px; color: var(--pk-bright); background: var(--ui-glass); border: 1px solid var(--ui-edge); border-radius: var(--ui-r-pill); pointer-events: auto; overflow-wrap: anywhere; animation: poker-now-in 0.4s ease-out both; }
 @keyframes poker-now-in { from { opacity: 0; translate: 0 -6px; } }

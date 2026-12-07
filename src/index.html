@@ -2069,8 +2069,9 @@
     </dialog>
     <div id="poker" data-scene="poker" hidden>
       <button type="button" class="poker-return" data-poker="return" data-poker-action="return" hidden><span data-poker="return-label">Back to your table</span><small data-poker="floor-turn"></small></button>
-      <div id="blackjack-approach" class="poker-carry" hidden>
-        <p class="poker-carry-hint"></p><div class="poker-carry-actions"><button type="button" data-bj="sit" class="poker-primary">Sit down (Y)</button><button type="button" data-bj="watch">Watch (V)</button></div>
+      <div id="blackjack-approach" class="poker-carry" role="group" aria-labelledby="blackjack-approach-title" hidden>
+        <p class="poker-carry-hint" id="blackjack-approach-title"></p>
+        <div class="poker-carry-actions"><button type="button" data-bj="sit" class="poker-primary" aria-keyshortcuts="Y">Sit down<span class="poker-open-key"> (Y)</span></button><button type="button" data-bj="watch" aria-keyshortcuts="V">Watch<span class="poker-open-key"> (V)</span></button></div>
       </div>
       <div class="poker-carry" data-poker="approach" role="group" aria-labelledby="poker-approach-title" hidden>
         <p class="poker-carry-hint" id="poker-approach-title"></p>

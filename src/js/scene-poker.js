@@ -3396,7 +3396,7 @@
     if(entranceView){
       const p=avatar.root.position, weight=1-Math.hypot(p.x-3.8,p.z-31.9)/7;
       if(weight<=0 || seated || panel.focused || !pilot.player)entranceView=false;
-      else if(pilot.view==="orbit" && !pilot.closeMix && !pilot.looking){
+      else if(pilot.ownsCamera && pilot.view==="orbit" && !pilot.closeMix && !pilot.looking){
         const side=.96*weight, yaw=pilot.orbit.yaw;
         const dx=Math.cos(yaw)*side, dz=-Math.sin(yaw)*side;
         camera.position.x+=dx;camera.target.x+=dx;camera.position.z+=dz;camera.target.z+=dz;
