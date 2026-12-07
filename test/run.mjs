@@ -39370,6 +39370,31 @@ const pokerTiming = async (b, label) => {
     const g = B.renderer.stats || {}; return { renderer: B.renderer.kind, quality: B.renderer.quality, buildMs: m.ready - m.renderer, frameCpuMs: +ms.toFixed(2), records: g.records, drawn: g.drawn, culled: g.culled, visibleNodes: B.stats().visibleNodes }; })()`);
   console.log(`TIMING ${label} ${JSON.stringify(t)}`);
 };
+for (const mobile of [false, true]) {
+  const name = "vault replay pad " + (mobile ? "touch" : "keyboard");
+  scene("poker", { label: name, query: "character=portlandhodl", opts: mobile ? PHONE_SIZE : {}, steps: [{
+    name, why: "regression: the replay prompt and action must follow the visible assembly pad when it moves", run: async b => {
+      const atPad = await b.evaluate(`(() => {
+        const D=BL.scenes.poker.debug, chain=D.poker.room.hall.iceChain, pad=chain.socket.position;
+        D.pilot.navigate({position:{x:pad.x,y:0,z:pad.z},yaw:0,pitch:.25,dist:4});
+        __ooga.advance(.2,1/30);
+        const act=document.getElementById("act"), rect=act.getBoundingClientRect();
+        return {cycle:chain.cycle, label:act.textContent, hint:document.getElementById("hint").textContent,
+          x:rect.left+rect.width/2,y:rect.top+rect.height/2};
+      })()`);
+      if (mobile) {
+        await b.send("Input.dispatchTouchEvent",{type:"touchStart",touchPoints:[{x:atPad.x,y:atPad.y}]});
+        await b.send("Input.dispatchTouchEvent",{type:"touchEnd",touchPoints:[]});
+      } else {
+        await b.send("Input.dispatchKeyEvent",{type:"keyDown",key:" ",code:"Space",text:" "});
+        await b.send("Input.dispatchKeyEvent",{type:"keyUp",key:" ",code:"Space"});
+      }
+      const after=await b.evaluate("BL.scenes.poker.debug.poker.room.hall.iceChain.cycle");
+      record(name+": the labelled action starts one replay", (mobile ? atPad.label==="REPLAY" : atPad.hint.includes("Space: replay")) &&
+        after===atPad.cycle+1, JSON.stringify({atPad,after}));
+    }
+  }] });
+}
 scene("poker", { query: "character=portlandhodl", steps: [{ name: "poker floor and play", why: "playthrough: a visitor walks the floor, fills a table, plays to settlement and stands without exposing hidden cards", run: async b => {
   // This step plays through the 2D table panel, the view a visitor may choose to sit in (the 3D views are poker seated's).
   await b.evaluate(`localStorage.setItem("ooga-poker-seat-view", "2d")`);
@@ -45158,18 +45183,52 @@ const pokerFloorChecks = (BL) => {
         panes.length===3 && panes.every(n=>!n.geometry.glass && n.geometry.glassGrazing>0));
       const glazing=panes.flatMap(n=>polys(n)).filter(p=>Math.abs(area(p))>1e-8 && p.every(v=>Math.abs(v[1]-Fl.TOP-.032)<1e-5));
       const blocks=hall.root.children.filter(n=>n.geometry?.frostZ || (n.scale.x>=.12 && n.scale.x<.5 && n.scale.x===n.scale.y && n.scale.x===n.scale.z));
-      let maxError=0,missing=0,inside=0;
+      let maxError=0,missing=0,travelling=0;
       for(let t=0;t<120;t++){
         hall.update(1,t);
         for(const n of blocks){
+          if(!n.visible)continue;
           const p=n.position,half=n.scale.y/2;
-          maxError=Math.max(maxError,Math.abs(p.y-half-Fl.gallery.TRACK_Y-.05));
-          if(p.z<=Fl.LOCK_WELL.far){inside++;continue;}
-          if(p.y+half>=Fl.TOP || !glazing.some(poly=>covers(poly,p.x,p.z)))missing++;
+          // Loose pieces travel level until they reach the two-cube packing area.
+          if(p.z>Fl.LOCK_WELL.near+3){
+            travelling++;
+            maxError=Math.max(maxError,Math.abs(p.y-half-Fl.gallery.TRACK_Y-.05));
+          }
+          if(p.z<Fl.LOCK_WELL.near || p.y+half>=Fl.TOP || !glazing.some(poly=>covers(poly,p.x,p.z)))missing++;
         }
       }
-      record("poker gallery: every block follows a level rail under continuous glass until it enters the vault ("+(liteSet?"lite":"full")+")",
-        blocks.length===(liteSet?24:72) && inside>0 && maxError<1e-7 && missing===0,JSON.stringify({count:blocks.length,inside,maxError,missing}));
+      const mode=liteSet?"lite":"full";
+      record("poker gallery: loose transactions travel level and queue beneath continuous glass ("+mode+")",
+        blocks.length===(liteSet?70:94) && travelling>0 && maxError<1e-7 && missing===0,
+        JSON.stringify({count:blocks.length,travelling,maxError,missing}));
+      const queues=[0,1].map(i=>blocks.filter(n=>n.visible && Math.abs(n.scale.x-.225)<1e-7 &&
+        Math.abs(n.position.z-(Fl.LOCK_WELL.near+.4405+i*.88))<.25));
+      const coord=(n,axis)=>Math.round(n.position[axis]*1e4);
+      const coords=(nodes,axis)=>new Set(nodes.map(n=>coord(n,axis))).size;
+      record("poker gallery: two full transaction cubes wait in distinct 3 by 3 by 3 grids ("+mode+")",
+        queues.every(q=>q.length===27 && ["x","y","z"].every(axis=>coords(q,axis)===3) &&
+          new Set(q.map(n=>["x","y","z"].map(axis=>coord(n,axis)).join(","))).size===27),
+        JSON.stringify(queues.map(q=>[q.length,...["x","y","z"].map(axis=>coords(q,axis))])));
+      const chain=hall.iceChain,front=queues[0],back=queues[1],socketZ=chain.socket.position.z;
+      const incoming=blocks.filter(n=>n.visible && n.position.z>Fl.LOCK_WELL.near+4);
+      const previousZ=incoming.map(n=>n.position.z);
+      hall.update(.1,120);
+      record("poker gallery: incoming pieces keep moving with both cubes full ("+mode+")",
+        incoming.some((n,i)=>n.position.z<previousZ[i]) && queues.flat().every(n=>Math.abs(n.scale.x-.225)<1e-7));
+      const replay=chain.replay();
+      let formed=false,advanced=false,entered=false;
+      for(let t=1;t<=36;t++){
+        chain.update(.1,false);hall.update(.1,120+t*.1);
+        if(t===12)formed=front.length===27 && front.every(n=>n.visible && Math.abs(n.position.z-socketZ)<.36) &&
+          back.every(n=>n.position.z>Fl.LOCK_WELL.near) && chain.links[0].node.visible;
+        // The oldest historical link crosses the threshold only during the forward stroke.
+        const oldest=chain.links[3].node;
+        if(t>=24 && oldest.visible && oldest.position.x===0 && oldest.position.z<Fl.LOCK_WELL.far)entered=true;
+        if(t===36)advanced=chain.links[0].node.visible && chain.links[0].node.position.z<socketZ-1 &&
+          chain.links[0].node.position.x===0 && back.every(n=>Math.abs(n.position.z-(Fl.LOCK_WELL.near+.4405))<.25);
+      }
+      record("poker gallery: replay delivers the front cube to the assembly pad, advances the sealed block and brings the second cube forward ("+mode+")",
+        replay && formed && advanced && entered,JSON.stringify({replay,formed,advanced,entered}));
       hall.dispose();
     }
     const vaultTiles = (floor, lite) => {

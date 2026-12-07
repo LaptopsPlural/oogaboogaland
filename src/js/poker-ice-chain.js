@@ -24,24 +24,40 @@
     const n=add(root,cut(text,cell,color),x,y,z); n.rotation.x=-Math.PI/2; return n;
   };
   const body=M.cached(()=>bevel(.73,.46,.72,.065,BLUE,.55));
-  const linkTrim=M.cached(()=>M.merge(
-    M.moved(box(.033,.012,.68,GOLD,.88),-.269,.232,0),
-    M.moved(bevel(.56,.011,.19,.005,INK,.35),.025,.232,0)));
+  const linkTrim=M.cached(()=>{
+    const pieces=[M.moved(box(.033,.012,.68,GOLD,.88),-.269,.232,0),
+      M.moved(bevel(.56,.011,.19,.005,INK,.35),.025,.232,0)];
+    // Carry the packed cube's divisions onto the sealed block, below its inscriptions.
+    const seam="#456e7b";
+    for(const sign of [-1,1]){
+      const x=sign*.73/6, y=sign*.46/6, z=sign*.72/6;
+      pieces.push(M.moved(box(.008,.002,.59,seam,.38),x,.231,0),
+        M.moved(box(.60,.002,.008,seam,.38),0,.231,z));
+      for(const face of [-1,1]){
+        pieces.push(M.moved(box(.008,.33,.002,seam,.38),x,0,face*.361),
+          M.moved(box(.60,.006,.002,seam,.38),0,y,face*.361),
+          M.moved(box(.002,.33,.008,seam,.38),face*.366,0,z),
+          M.moved(box(.002,.006,.59,seam,.38),face*.366,y,0));
+      }
+    }
+    return M.merge(...pieces);
+  });
   const glass=M.cached(()=>{
     const g=bevel(.39,.32,.29,.036,"#a0d3d8",.45);
     g.glassOpacity=.18; g.glassGrazing=.26; g.castShadow=false; return g;
   });
-  const xAt=k=>1.25+.16*Math.sin(.85*k), zAt=k=>-30.02-.75*k;
+  // Four resting positions and one assembly socket share the vault's centre line.
+  const PITCH=1.85, WIDTH=1.52, DEPTH=1.80, BLOCK_Y=-.67;
+  const zAt=k=>BL.pokerFloor.LOCK_WELL.near-2.70-(k+1)*PITCH;
   const smooth=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
   const pose=(n,k)=>{
-    n.position.x=xAt(k); n.position.z=zAt(k);
-    n.rotation.y=-Math.atan(.16*.85*Math.cos(.85*k)/.75);
+    n.position.x=0; n.position.z=zAt(k);
   };
   const suffix=hash=>hash.slice(-6).toUpperCase();
-  const link=root=>{
-    const node=add(root,body(),0,-.74);
+  const link=(root,block,trim,clip)=>{
+    const node=add(root,block,0,BLOCK_Y);
     // Copper vein and dark inset put the lettering above the mineral facets.
-    add(node,linkTrim());
+    add(node,trim);
     const height=add(node,null,.025,.241), own=add(node,null,0,.236,.25), parent=add(node,null,0,.236,-.25);
     for(const n of [height,own,parent])n.rotation.x=-Math.PI/2;
     return {node,own,parent,header:null,set(b){
@@ -51,38 +67,35 @@
       height.geometry=cut(String(b.height),.0145,RIME);
       own.geometry=cut(suffix(b.id),.012,INK);
       parent.geometry=b.parent ? cut(suffix(b.parent),.012,INK) : null;
+      if(clip)for(const mark of [height,own,parent])if(mark.geometry)mark.geometry.clipPlane=clip;
     }};
   };
-  const build=root=>{
-    const rail=add(root,null), sockets=[];
-    // Each socket keeps its original pick surface. Repeated fittings share one draw mesh.
-    const seat=bevel(.88,.085,.76,.032,"#273e44",.30);
-    const fittings=M.merge(M.moved(box(.022,.025,.73,"#bb9258",.56),-.41,.05,0),
-      M.moved(box(.022,.025,.73,"#bb9258",.56),.41,.05,0),M.moved(box(.038,.32,.59,"#35505b",.3),0,-.18,0));
-    for(let k=-1;k<4;k++){
-      const base=add(rail,seat,0,-1.008);
-      pose(base,k);
-      add(base,fittings);
-      if(k===-1)for(const end of [-1,1])add(base,box(.80,.021,.024,GOLD,.54),0,.05,end*.358);
-      sockets.push(base);
-    }
-    const links=Array.from({length:4},()=>link(rail));
-    const crystals=[bevel(.67,.018,.033,.007,RIME,.76)];
+  const build=(root,lite,intakeZ)=>{
+    const rail=add(root,null);
+    // The assembly pad remains the pick surface for replay.
+    const socket=add(rail,bevel(WIDTH+.13,.085,PITCH,.032,"#273e44",.30),0,-1.008,zAt(-1));
+    // Canvas sorts faces by depth. Clip the outgoing block and its inscriptions at the intake.
+    const clip=lite?[0,0,-1,intakeZ]:null;
+    const block=clip?{...body(),clipPlane:clip}:body(), trim=clip?{...linkTrim(),clipPlane:clip}:linkTrim();
+    const links=Array.from({length:5},()=>link(rail,block,trim,clip));
+    const crystals=[bevel(.67,.018,.075,.007,RIME,.76),
+      M.moved(bevel(.22,.09,.22,.025,GOLD,.56),0,-.058,0)];
     for(let i=0;i<9;i++){
       const x=-.29+i*.072,sgn=i%2?1:-1;
       const dz=sgn*(.049+.014*(i%3));
       crystals.push(M.beam(x,0,0,x+.045,.002,dz,.009,RIME),M.beam(x+.019,0,dz*.45,x+.050,0,dz*.51,.006,RIME));
     }
-    const seam=add(rail,M.merge(...crystals));
-    const marks=[-1,1].map(()=>add(rail,box(.34,.009,.026,GOLD,.95)));
-    const streak=add(rail,box(.034,.012,.63,GOLD,1.0));
-    const stateLabel=etch(rail,"REPLAY",.016,xAt(-1),-.945,zAt(-1),GOLD);
-    const replayMark=cut("REPLAY",.018,GOLD), liveMark=cut("NEW BLOCK",.018,GOLD);
-    const status=add(rail,null,.12,-.82,-30.22);status.rotation.x=-Math.PI/2;
-    let headers=ARCHIVE, source=null, mode="archive", age=Infinity, sounded=false;
+    const joint=M.merge(...crystals);
+    const seams=Array.from({length:4},()=>add(rail,joint,0,BLOCK_Y+.312));
+    const marks=[-1,1].map(()=>add(rail,box(.67,.009,.036,GOLD,.95)));
+    const streak=add(rail,box(.063,.012,1.56,GOLD,1.0));
+    const stateLabel=etch(rail,"REPLAY",.026,0,-.951,zAt(-1),GOLD);
+    const replayMark=cut("REPLAY",.021,GOLD), liveMark=cut("NEW BLOCK",.021,GOLD);
+    const status=add(rail,null,1.32,-.82,zAt(-1));status.rotation.x=-Math.PI/2;
+    let headers=ARCHIVE, source=null, mode="archive", age=Infinity, sounded=false, cycle=0;
     const bind=()=>links.forEach((l,i)=>l.set(headers[i]));
-    const start=kind=>{mode=kind;age=0;sounded=false;};
-    const replay=()=>{if(mode==="live" && age<3.4)return false;start("replay");return true;};
+    const start=kind=>{mode=kind;age=0;sounded=false;cycle++;};
+    const replay=()=>{if(age<3.4)return false;start("replay");return true;};
     const update=(dt,calm,cue)=>{
       const rows=BL.chain.snapshot.headers;
       if(rows?.length && rows!==source){
@@ -94,35 +107,40 @@
         else if(changed){age=Infinity;mode="tip";}
       }
       age+=dt;
-      const active=age<3.4, glide=smooth(age/1.75), advance=smooth((age-2.40)/1.0);
-      for(let i=0;i<links.length;i++) {
-        const l=links[i]; if(!l.node.visible)continue;
-        const k=active ? (i===0 ? -1-(1-glide)*.96+advance : i-1+advance) : i;
-        pose(l.node,k);
-        // A missing predecessor has no matching joint to illuminate.
+      const active=age<3.4, form=smooth((age-.55)/1.05), advance=smooth((age-2.40)/1.0);
+      for(let i=0;i<links.length;i++){
+        const l=links[i], n=l.node, scale=active && i===0 ? form : 1;
+        const k=active ? i-1+advance : i;
+        pose(n,k);
+        n.visible=!!headers[i] && scale>0 && n.position.z+DEPTH/2>intakeZ;
+        n.scale.x=WIDTH/.73*scale;n.scale.y=1.32*scale;n.scale.z=DEPTH/.72*scale;
+        n.position.y=BLOCK_Y-.30*(1-scale);
         l.own.glow=l.parent.glow=1;
       }
-      const joining=active && headers[1] && headers[0].parent===headers[1].id;
-      if(joining)links[1].own.glow=links[0].parent.glow=1+.9*glide;
-      for(let i=0;i<2;i++){
-        const mark=marks[i],n=links[i].node,edge=i===0 ? -.193 : .193;
-        mark.visible=!!joining && age>.82 && age<2.95;
-        if(mark.visible){mark.rotation.y=n.rotation.y;mark.position.x=n.position.x+Math.sin(n.rotation.y)*edge;
-          mark.position.z=n.position.z+Math.cos(n.rotation.y)*edge;mark.position.y=-.50;mark.scale.x=smooth((age-.82)/.65);}
+      for(let i=0;i<seams.length;i++){
+        const seam=seams[i], joined=headers[i+1] && headers[i].parent===headers[i+1].id;
+        pose(seam,(active?i-1+advance:i)+.5);
+        seam.visible=!!joined && seam.position.z>intakeZ && (!active || i!==0 || age>=1.60);
+        seam.scale.x=2*(active && !calm && i===0 ? .05+.95*smooth((age-1.60)/.70) : 1);
       }
-      seam.visible=!!joining && age>=1.60 || !active && !!headers[1];
-      const k=active ? -.5+advance : .5;
-      pose(seam,k); seam.position.y=-.497;
-      seam.scale.x=joining && !calm ? .05+.95*smooth((age-1.60)/.70) : 1;
+      const joining=active && headers[1] && headers[0].parent===headers[1].id;
+      if(joining)links[1].own.glow=links[0].parent.glow=1+.9*form;
+      for(let i=0;i<2;i++){
+        const mark=marks[i],n=links[i].node;
+        mark.visible=!!joining && age>1.60 && age<2.95;
+        if(mark.visible){mark.position.z=n.position.z+(i===0?-.49:.49);
+          mark.position.y=BLOCK_Y+.331;mark.scale.x=smooth((age-1.60)/.50);}
+      }
       streak.visible=!!joining && age>=1.75;
-      if(streak.visible){pose(streak,-1+advance);streak.position.x-=.26;streak.position.y=-.497;streak.scale.z=smooth((age-1.75)/.64);}
+      if(streak.visible){pose(streak,-1+advance);streak.position.x=-.56;streak.position.y=BLOCK_Y+.331;streak.scale.z=smooth((age-1.75)/.64);}
       stateLabel.visible=!active;
       status.visible=active;status.geometry=mode==="live"?liveMark:replayMark;
       if(age>=1.75 && !sounded && mode!=="tip" && mode!=="archive"){sounded=true;if(cue)cue();}
       if(!active)mode=source?"tip":"archive";
     };
     bind();update(0,true);
-    return {links,socket:sockets[0],replay,update,get headers(){return headers;},get mode(){return mode;},
+    return {links,socket,replay,update,get headers(){return headers;},get mode(){return mode;},
+      get cycle(){return cycle;},get assembly(){return Math.min(1,age/1.60);},
       get historical(){return !source;}};
   };
   // The arrival faces the specimen and its separate offline signing case. Both respond to inspection.

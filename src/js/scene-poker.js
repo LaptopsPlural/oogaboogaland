@@ -429,8 +429,8 @@
   };
   const nearIce=()=>{
     if (!pilot.player || seated || exterior || !avatar) return "";
-    const p=avatar.root.position;
-    if(salon<0 && Math.abs(p.y-avatar.baseY)<.5 && Math.hypot(p.x-1.25,p.z+29.6)<1.45)return "replay";
+    const p=avatar.root.position, pad=room.hall.iceChain.socket.position;
+    if(salon<0 && Math.abs(p.y-avatar.baseY)<.5 && Math.hypot(p.x-pad.x,p.z-pad.z)<1.45)return "replay";
     const r=BL.pokerSalons.ROOMS[1];
     if(salon===1 && Math.hypot(p.x-r.x-1.75,p.z-r.z-1.30)<1.65)return p.x-r.x>1.75?"signer":"record";
     return "";
@@ -3597,8 +3597,8 @@
     room.hall.aquarium.root.visible = salon < 0 || salon === 2;
     // Sample the hall's moving shadows at 20 Hz on phones; the visible figures still move every frame.
     renderOpts.shadowSample = compactFloor.matches && salon < 0 && room.root.visible ? Math.floor(elapsed * 20) : undefined;
-    room.hall.update(dt, elapsed, calm, room.root.visible);
     room.hall.iceChain.update(dt,calm,sealNote);
+    room.hall.update(dt, elapsed, calm, room.root.visible);
     salons.iceExhibit.update(room.hall.iceChain.headers[0]);
     cosmos.update(dt, elapsed, renderOpts);
     hud.updateBoard(elapsed);
