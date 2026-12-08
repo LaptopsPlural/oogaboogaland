@@ -119,15 +119,16 @@
     return v;
   });
   const swordVox = () => once("sword", (v) => {
-    for (let y = -11; y <= 7; y++) for (let x = -2; x <= 1; x++) for (let z = -2; z <= 1; z++) {
-      const ex = x === -2 || x === 1, ez = z === -2 || z === 1;
-      if (y > -9 ? !(ex && ez) : y === -10 ? !(ex && ez) : !(ex || ez)) v.set(x, y, z, y < -8 ? plate(x, y, z) : (y + z + 40) % 4 < 2 ? HIDE : HIDE_DARK);
-    }
-    v.fill(-2, 1, 8, 9, -9, 8, (x, y, z) => (z < -7 || z > 6 ? GOLD_DARK : plate(x, y, z)));
-    for (const x of [-3, 2]) v.fill(x, x, 8, 9, -1, 0, EMBER);
-    for (let y = 10; y <= 56; y++) {
-      const hw = y > 54 ? 1 : y > 52 ? 2 : 3;
-      for (let z = -hw; z < hw; z++) for (let x = -1; x <= 0; x++) v.set(x, y, z, z === -hw || z === hw - 1 ? EDGE : y < 46 && z > -2 && z < 1 ? FULLER : BLADE);
+    const disc = (yc, r, d) => { for (let y = yc - 6; y <= yc + 6; y++) for (let z = -7; z <= 6; z++) for (let x = -2 - d; x <= 1 + d; x++) { const o = oct(y - yc, z + 0.5), face = x === -2 - d || x === 1 + d; if (o <= (face ? r - 1 : r)) v.set(x, y, z, face ? HIDE_DARK : plate(x, y, z)); } };
+    const glyph = (x0, x1, y0) => GLYPH.forEach((row, r) => { for (let c = 0; c < 5; c++) if (row[c] === "1") { v.set(x0, y0 - r, c - 3, EMBER); v.set(x1, y0 - r, 1 - c, EMBER); } });
+    for (let y = -7; y <= 7; y++) for (let x = -2; x <= 1; x++) for (let z = -2; z <= 1; z++) if (!((x === -2 || x === 1) && (z === -2 || z === 1))) v.set(x, y, z, y === -7 || y === 7 ? GOLD_DARK : (y + z + 40) % 4 < 2 ? HIDE : HIDE_DARK);
+    v.fill(-2, 1, 8, 9, -12, 11, (x, y, z) => (z < -10 || z > 9 ? GOLD_DARK : plate(x, y, z)));
+    v.fill(-3, 2, 8, 9, -3, 2, GOLD_LIGHT);
+    disc(-13, 5.5, 0);
+    glyph(-2, 1, -10);
+    for (let y = 10; y <= 68; y++) {
+      const hw = y > 66 ? 1 : y > 63 ? 2 : 3;
+      for (let z = -hw; z < hw; z++) for (let x = -1; x <= 0; x++) v.set(x, y, z, z === -hw || z === hw - 1 ? EDGE : y < 56 && z > -2 && z < 1 ? FULLER : BLADE);
     }
     return v;
   });
@@ -262,7 +263,7 @@
       },
       club(k) {
         return {
-          default: Object.assign(voxelGeometry(swordVox(), { unit: k.u / 4, palette: ARMOR_PALETTE }), { slingTurn: Math.PI / 2, slingHiltUp: true }),
+          default: Object.assign(voxelGeometry(swordVox(), { unit: k.u / 4, palette: ARMOR_PALETTE, emissive: { [EMBER]: 0.5 } }), { slingTurn: Math.PI / 2, slingHiltUp: true }),
           rest: { x: 0.95, z: 0 }, carry: { x: 0.95, z: 0 }
         };
       },
