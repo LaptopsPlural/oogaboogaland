@@ -403,9 +403,9 @@
     big: { w: 1.22, d: 1.2, bellyW: 1.1, bellyD: 1.14, chestW: 1, chestD: 1, neck: 1.15, arm: 1.08, fore: 1.08, thigh: 1.27, shin: 1.06, slimThigh: 1.6, slimShin: 1.18, legGap: 0.1, armOut: 0.62,
       soft: 1, slope: 0.8, round: 2.1, cap: 0.35, drop: 0.35, dome: true },
     // A beer belly (YellowBrokeIt's, #1096): a broad frame whose belly is a ball, round from every side, hanging over the
-    // belt and curving under it, the chest and neck as `big` leaves them square. `reshape` (below) redraws the trunk's
+    // belt and curving under it to hips (`hipW`) narrower than it, the legs slimmer to fit under them, the chest and neck as `big` leaves them square. `reshape` (below) redraws the trunk's
     // front to that ball once the build is made, and keeps the waist's back corners and the legs' backs clear of each other.
-    "beer-belly": { w: 1.16, d: 1.25, bellyW: 1.85, bellyD: 2.8, chestW: 1.4, chestD: 1.3, neck: 1, arm: 1, fore: 1, thigh: 1.3, shin: 1.08, legGap: 0.08,
+    "beer-belly": { w: 1.16, d: 1.25, bellyW: 1.85, hipW: 1.2, bellyD: 2.8, chestW: 1.4, chestD: 1.3, neck: 1, arm: 1, fore: 1, thigh: 1.3, shin: 1.08, legGap: 0.08,
       armOut: 2.7, soft: 0, round: 1 }
   };
   // Runs once a regular build of the shape, on the build `buildOf` keeps.
@@ -440,7 +440,9 @@
       if (r[0] > TOP) return r;
       r[1] = Math.max(B.thigh + 0.25, r[1] * (r[0] < MID ? 0.62 + 0.38 * arc(MID - r[0], 2.4) : 0.96 + 0.04 * arc(r[0] - MID, 3.8)));
       r[3] = Math.max(r[3], 0.55 * Math.min(r[1], r[2]));
-      if (r[0] < MID) r[3] = Math.max(0.6, Math.min(r[3], r[1] + r[2] - r[5] - corner + 2.5 * Math.max(0, r[0] - 0.1)));
+      // Its back corners are cut no deeper than keeps them clear of the legs' backs; its front corners round with the
+      // belly, so no square corner stands out from under it.
+      if (r[0] < MID) { const c = Math.max(0.6, Math.min(r[3], r[1] + r[2] - r[5] - corner + 2.5 * Math.max(0, r[0] - 0.1))); if (c < r[3]) r[6] = [c, c]; }
       return r;
     });
     const base = BUILD.regular.torso;
@@ -456,12 +458,13 @@
     };
     B.leg = B.leg.map(r => capBack(r, legBack.get(r[0])));
     B.foot = B.foot.map(r => capBack(r, -1.5));
+    B.skirtAt = B.torso[0][0];
   };
   const shapedBuilds = new Map();
-  // A factor along the trunk's height: half the belly's at the hips, the belly's round the middle, the chest's under the
+  // A factor along the trunk's height: half the belly's at the hips (or a shape's own `hipW`), the belly's round the middle, the chest's under the
   // shoulders, eased linearly between, and the neck's over the shoulders.
-  const along = (y, belly, chest, top, neck) => {
-    const pts = [[-0.4, 1 + (belly - 1) * 0.45], [3, belly], [5.2, (belly + chest) / 2], [Math.min(6.6, top - 0.6), chest], [top, chest], [top + 0.01, neck]];
+  const along = (y, belly, chest, top, neck, hip = 1 + (belly - 1) * 0.45) => {
+    const pts = [[-0.4, hip], [3, belly], [5.2, (belly + chest) / 2], [Math.min(6.6, top - 0.6), chest], [top, chest], [top + 0.01, neck]];
     if (y <= pts[0][0]) return pts[0][1];
     for (let i = 1; i < pts.length; i++) if (y <= pts[i][0]) { const [y0, a] = pts[i - 1], [y1, b] = pts[i]; return a + (b - a) * (y - y0) / (y1 - y0); }
     return neck;
@@ -501,7 +504,7 @@
     let B = shapedBuilds.get(key);
     if (B) return B;
     const top = base.shoulder, neck = s.neck ?? 1, soft = s.soft || 0;
-    const wAt = (y) => y > top ? neck : s.w * along(y, s.bellyW, s.chestW, top, neck);
+    const wAt = (y) => y > top ? neck : s.w * along(y, s.bellyW, s.chestW, top, neck, s.hipW);
     const dAt = (y) => y > top ? neck : s.d * along(y, s.bellyD, s.chestD, top, neck);
     // A ring is [height, half width, half depth, corner cut, ...] with its middle's depth at [5]: each scales by the
     // shape's factors at its height, its middle's step forward (the chest's) eased by `soft`.
@@ -676,7 +679,7 @@
     // trunk where the trunk swells nor stands off it where the trunk draws in, on any build or shape.
     // The belt goes round the trunk's own rings, `BELT_OUT` proud of them all the way, so it sits snug at the waist on
     // every build and shape, neither sinking in where the trunk swells nor standing off where it draws in.
-    const T = trunk(slim, k.traits.bodyShape), round = (y, out) => { const [hx, hz, cut, cz] = T.ring(y); return [y, hx + out, hz + out, cut + out * 0.4, 0, cz]; };
+    const T = trunk(slim, k.traits.bodyShape), round = (y, out) => { const [hx, hz, cut, cz, back] = T.ring(y); return back === undefined ? [y, hx + out, hz + out, cut + out * 0.4, 0, cz] : [y, hx + out, hz + out, cut + out * 0.4, 0, cz, [back + out * 0.4, back + out * 0.4]]; };
     if (o.belt) {
       const mid = (B.belt[0] + B.belt[1]) / 2;
       loft(torso, [round(B.belt[0], BELT_OUT), round(mid, BELT_OUT), round(B.belt[1], BELT_OUT)], o.belt.color);
@@ -702,7 +705,7 @@
       // shorts or a loincloth end at their own hem over it.
       const f = B.torso[0], tx = Math.min(f[1], lx + Math.max(B.leg[0][1], B.leg[1][1])), tz = Math.min(f[2], Math.max(B.leg[0][2], B.leg[1][2]));
       // It runs straight down a little first (`SEAT_BAND`), as a pair of shorts does, then slopes in.
-      const foot = [f[1], f[2], f[3], 0, f[5] || 0], seat = [[low + 0.01, ...foot], [low - SEAT_BAND, ...foot], [low - SEAT, tx, tz, Math.min(0.6 * Math.min(tx, tz), Math.max(f[3], 0.8)), 0, 0]];
+      const foot = f[6] ? [f[1], f[2], f[3], 0, f[5] || 0, f[6]] : [f[1], f[2], f[3], 0, f[5] || 0], seat = [[low + 0.01, ...foot], [low - SEAT_BAND, ...foot], [low - SEAT, tx, tz, Math.min(0.6 * Math.min(tx, tz), Math.max(f[3], 0.8)), 0, 0]];
       // Over bare thighs it wears what the hips wear (shorts, a loincloth), so no skin shows over the garment's hem.
       const bareLegs = !paint ? same(worn, skin) : paint.leg[0].pick(0, -0.6, 1) === paint.skinKey;
       const at = (xn, zn) => bareLegs ? paint.torso.pick(xn, low + 0.05, zn) : paint.leg[0].pick(xn, -0.6, zn);
@@ -716,7 +719,17 @@
       // Under a belt it hangs from the trunk's own ring there, just inside the belt, so it lies flat on the hips.
       // It clears the trunk just below where it hangs too (a slim build's hips swell under the belt), within the
       // shards' top (`SKIRT_CLEAR`): further down their own lean carries them clear, and the trunk's foot is not met.
-      const hang = B.belt[0] + 0.15, clear = (ring) => { for (const r of B.torso) if (r[0] < hang && r[0] >= hang - SKIRT_CLEAR) { ring[1] = Math.max(ring[1], r[1] + SKIRT_OUT); ring[2] = Math.max(ring[2], r[2] + Math.abs(r[5] || 0) + SKIRT_OUT); } return ring; };
+      // A trunk whose middle stands forward of the spine (a belly) is cleared at its front and its back apart, so the
+      // skirt's back keeps to the body's back. Under a belly that hangs over the belt (`skirtAt`) it hangs from the
+      // trunk's foot, tucked under the belly, rather than falling straight from the belly's round.
+      const hang = B.skirtAt ?? B.belt[0] + 0.15, clear = (ring) => {
+        for (const r of B.torso) if (r[0] < hang && r[0] >= hang - SKIRT_CLEAR) {
+          ring[1] = Math.max(ring[1], r[1] + SKIRT_OUT);
+          const front = Math.max(ring[2] + ring[5], r[2] + (r[5] || 0) + SKIRT_OUT), back = Math.max(ring[2] - ring[5], r[2] - (r[5] || 0) + SKIRT_OUT);
+          ring[2] = (front + back) / 2; ring[5] = (front - back) / 2;
+        }
+        return ring;
+      };
       const low = B.torso[0], ring = o.hem ? [low[0], low[1] + 0.01, low[2] + 0.01, low[3]] : clear(round(hang, SKIRT_OUT));
       fur(torso, ring, o.skirt, slim ? 1.05 : 1.25, 3, [Math.max(0, B.thigh + 0.05 - ring[1]), 0]);
     }
@@ -1062,7 +1075,9 @@
       const a = rings[n - 1], b = rings[n], t = Math.max(0, Math.min(1, (y - a[0]) / (b[0] - a[0])));
       return (a[i] || 0) + ((b[i] || 0) - (a[i] || 0)) * t;
     };
-    const ring = (y) => [at(y, 1), at(y, 2), at(y, 3), at(y, 5)];
+    // A trunk whose rear corners are cut apart from its front ones (`back`) gives that cut too, fifth.
+    const backs = rings.some((r) => r[6]), ring = (y) => [at(y, 1), at(y, 2), at(y, 3), at(y, 5), backs ? backCut(y) : undefined];
+    const backCut = (y) => { let n = 1; while (n < rings.length - 1 && rings[n][0] < y) n++; const a = rings[n - 1], b = rings[n], t = Math.max(0, Math.min(1, (y - a[0]) / (b[0] - a[0]))), of = (r) => r[6] ? r[6][0] : r[3]; return of(a) + (of(b) - of(a)) * t; };
     // How far outside the trunk's outline at its own height a point is, level with it.
     const gap = (x, y, z) => { const [hx, hz, cut, cz] = ring(y), ax = Math.abs(x), az = Math.abs(z - cz); return Math.max(ax - hx, az - hz, (ax + az - (hx + hz - cut)) * Math.SQRT1_2); };
     const clear = (x, y, z) => {

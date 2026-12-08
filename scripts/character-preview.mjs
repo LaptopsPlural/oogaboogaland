@@ -3,7 +3,8 @@
 // untracked/). It opens the source page in the suite's Chrome, builds each Ooga from src/characters through the
 // game's own models and renderer in the island's afternoon light, and photographs it standing: the whole figure
 // from the front, three-quarter, side and back, then its head, trunk, legs, what it holds and its pet where it has
-// one. A name with no file is drawn as the hashed Ooga a new contributor gets, and `<name>:slim` as that Ooga in
+// one, and turns it once round in a spin, untracked/character-preview/<handle>.gif, small enough to show in a chat
+// or a PR. A name with no file is drawn as the hashed Ooga a new contributor gets, and `<name>:slim` as that Ooga in
 // the female build, so a player can see both before choosing. The poses the crew gives an Ooga (walking, a slung
 // weapon, a seat, the bed, the hammock) are seen in the studio: npm run character:studio -- <handle>.
 // It runs the character files: use it on your own work. Needs Chrome, as the suite does.
@@ -91,10 +92,102 @@ const draw = `(name, slim) => {
     g.fillText(text, x, y + label / 2);
     g.drawImage(image, x, y + label);
   }));
+  // The spin: the whole figure turned once round, kept on the page for the script to read a frame at a time.
+  window.__previewSpin = [];
+  for (let i = 0; i < SPIN_FRAMES; i++) window.__previewSpin.push(whole(-2 * Math.PI * i / SPIN_FRAMES));
   renderer.dispose();
   host.remove();
   return sheet.toDataURL("image/png");
 }`;
+
+const SPIN_FRAMES = 48, SPIN_DELAY = 6;
+
+// One frame of the spin as RGBA, read off the page.
+const frame = (i) => `(() => {
+  const c = window.__previewSpin[${i}], d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+  let s = "";
+  for (let k = 0; k < d.length; k += 32768) s += String.fromCharCode.apply(null, d.subarray(k, k + 32768));
+  return { w: c.width, h: c.height, rgba: btoa(s) };
+})()`;
+
+// An animated GIF from RGBA frames of one size: one palette of 256 colours for them all, cut from their colours by
+// median cut over a 15-bit histogram, each frame LZW-coded, looping for ever, `delay` hundredths of a second a frame.
+const gif = (frames, w, h, delay) => {
+  const bin = (d, i) => ((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3);
+  const count = new Uint32Array(32768);
+  for (const d of frames) for (let i = 0; i < d.length; i += 4) count[bin(d, i)]++;
+  const used = [];
+  for (let k = 0; k < 32768; k++) if (count[k]) used.push(k);
+  const chan = (k, c) => (k >> (10 - 5 * c)) & 31;
+  let boxes = [used];
+  while (boxes.length < 256) {
+    let best = -1, score = 0, axis = 0;
+    boxes.forEach((box, b) => {
+      if (box.length < 2) return;
+      let n = 0;
+      for (const k of box) n += count[k];
+      for (let c = 0; c < 3; c++) {
+        let lo = 31, hi = 0;
+        for (const k of box) { const v = chan(k, c); if (v < lo) lo = v; if (v > hi) hi = v; }
+        if ((hi - lo) * Math.sqrt(n) > score) { score = (hi - lo) * Math.sqrt(n); best = b; axis = c; }
+      }
+    });
+    if (best < 0) break;
+    const box = boxes[best].sort((a, b) => chan(a, axis) - chan(b, axis));
+    let half = 0, n = 0, total = 0;
+    for (const k of box) total += count[k];
+    while (half < box.length - 1 && n + count[box[half]] <= total / 2) n += count[box[half++]];
+    half = Math.max(1, half);
+    boxes.splice(best, 1, box.slice(0, half), box.slice(half));
+  }
+  const palette = boxes.map((box) => {
+    const sum = [0, 0, 0];
+    let n = 0;
+    for (const k of box) { n += count[k]; for (let c = 0; c < 3; c++) sum[c] += count[k] * (chan(k, c) * 8 + 4); }
+    return sum.map((v) => Math.round(v / n));
+  });
+  while (palette.length < 256) palette.push([0, 0, 0]);
+  const near = new Uint8Array(32768);
+  for (const k of used) {
+    let best = 0, gap = Infinity;
+    const r = chan(k, 0) * 8 + 4, g = chan(k, 1) * 8 + 4, b = chan(k, 2) * 8 + 4;
+    palette.forEach(([pr, pg, pb], i) => { const d = (pr - r) ** 2 + (pg - g) ** 2 + (pb - b) ** 2; if (d < gap) { gap = d; best = i; } });
+    near[k] = best;
+  }
+  const out = [];
+  const word = (v) => out.push(v & 255, v >> 8);
+  out.push(...Buffer.from("GIF89a"));
+  word(w); word(h);
+  out.push(0xf7, 0, 0);
+  for (const c of palette) out.push(...c);
+  out.push(0x21, 0xff, 11, ...Buffer.from("NETSCAPE2.0"), 3, 1, 0, 0, 0);
+  for (const d of frames) {
+    out.push(0x21, 0xf9, 4, 4); word(delay); out.push(0, 0);
+    out.push(0x2c); word(0); word(0); word(w); word(h); out.push(0, 8);
+    const bytes = [];
+    let acc = 0, bits = 0, size = 9, next = 258, codes = new Map();
+    const put = (code) => { acc |= code << bits; bits += size; while (bits >= 8) { bytes.push(acc & 255); acc >>>= 8; bits -= 8; } };
+    put(256);
+    let prefix = near[bin(d, 0)];
+    for (let i = 4; i < d.length; i += 4) {
+      const k = near[bin(d, i)], key = prefix * 256 + k, known = codes.get(key);
+      if (known !== undefined) { prefix = known; continue; }
+      put(prefix);
+      if (next < 4096) { codes.set(key, next++); if (next > 1 << size && size < 12) size++; }
+      else { put(256); codes = new Map(); next = 258; size = 9; }
+      prefix = k;
+    }
+    put(prefix);
+    // The reader adds a code for that last one and widens as it would after any other, before it reads the end.
+    if (next === 1 << size && size < 12) size++;
+    put(257);
+    if (bits) bytes.push(acc & 255);
+    for (let i = 0; i < bytes.length; i += 255) { const block = bytes.slice(i, i + 255); out.push(block.length, ...block); }
+    out.push(0);
+  }
+  out.push(0x3b);
+  return Buffer.from(out);
+};
 
 const b = await launch({ w: 1200, h: 900 });
 try {
@@ -107,10 +200,20 @@ try {
   for (const arg of names) {
     const slim = arg.endsWith(":slim"), name = slim ? arg.slice(0, -5) : arg;
     if (!/^[A-Za-z0-9-]{1,39}$/.test(name)) { console.error(`${arg}: a handle is letters, digits and hyphens.`); process.exitCode = 1; continue; }
-    const png = await b.evaluate(`(${draw})(${JSON.stringify(name)}, ${slim})`);
-    const file = join(out, `${name}${slim ? "-slim" : ""}.png`);
-    writeFileSync(file, Buffer.from(png.split(",")[1], "base64"));
-    console.log(`untracked/character-preview/${name}${slim ? "-slim" : ""}.png`);
+    const png = await b.evaluate(`(${draw.replaceAll("SPIN_FRAMES", SPIN_FRAMES)})(${JSON.stringify(name)}, ${slim})`);
+    const file = `${name}${slim ? "-slim" : ""}`;
+    writeFileSync(join(out, `${file}.png`), Buffer.from(png.split(",")[1], "base64"));
+    const frames = [];
+    let w = 0, h = 0;
+    for (let i = 0; i < SPIN_FRAMES; i++) {
+      const f = await b.evaluate(frame(i));
+      w = f.w; h = f.h;
+      frames.push(Buffer.from(f.rgba, "base64"));
+    }
+    await b.evaluate("delete window.__previewSpin");
+    writeFileSync(join(out, `${file}.gif`), gif(frames, w, h, SPIN_DELAY));
+    console.log(`untracked/character-preview/${file}.png`);
+    console.log(`untracked/character-preview/${file}.gif`);
   }
 } finally {
   b.close();

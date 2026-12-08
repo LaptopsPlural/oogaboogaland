@@ -336,8 +336,15 @@ npm run character:preview -- <handle>
 ```
 
 draws the Ooga from the front, three-quarter, side and back, with its head, trunk, legs,
-held thing and pet close up, to `untracked/character-preview/<handle>.png`. Take the
-player's notes one at a time. Expect many small rounds.
+held thing and pet close up, to `untracked/character-preview/<handle>.png`, and turns it
+once round in `untracked/character-preview/<handle>.gif`. Take the player's notes one at a
+time. Expect many small rounds.
+
+**Show the spin every round.** After each round the player approves, run the preview and
+put the GIF in front of them in the chat itself (inline, or as an attachment where your chat
+cannot show it inline), so they see the change from all round without opening anything.
+The same GIF suits the PR's description; keep it out of the PR's diff, which holds only the
+character file.
 
 **The check.**
 
