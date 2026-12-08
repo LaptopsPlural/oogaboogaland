@@ -30,7 +30,7 @@
     inFlight = true;
     dueAt = Date.now() + POLL_MS;
     try {
-      const res = await fetch(ENDPOINT);
+      const res = await fetch(ENDPOINT, { signal: AbortSignal.timeout(15000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const stats = await res.json();
       if (!stats || !stats.meta || stats.meta.schema_version !== 3 || !stats.totals) {
@@ -69,7 +69,7 @@
   const start = () => {
     if (state.enabled) return;
     state.enabled = true;
-    poll();
+    if (!document.hidden) poll();
     timer = window.setInterval(tick, POLL_MS);
     document.addEventListener("visibilitychange", onVisibility);
   };

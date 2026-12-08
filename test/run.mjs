@@ -7893,7 +7893,7 @@ const mirrorRippleChecks = async () => {
 const oogatronReplayChecks = async () => {
   const source = await readFile(new URL("../src/js/oogatron-live.js", import.meta.url), "utf8");
   let answer, tick;
-  const context = { document: { hidden: false, addEventListener() {}, removeEventListener() {} },
+  const context = { AbortSignal: { timeout() { return {}; } }, document: { hidden: false, addEventListener() {}, removeEventListener() {} },
     window: { setInterval(fn) { tick = fn; return 1; }, clearInterval() {} },
     fetch: () => new Promise(resolve => { answer = resolve; }) };
   runInNewContext(source, context);
@@ -7948,6 +7948,151 @@ const oogatronReplayChecks = async () => {
   feed.subscribe(event => later.push(event));
   record("Oogatron feed: a hub subscribing after the first response gets the newest activity before crew placement, with no stale replay after disposal",
     first && newest && later.length === 1, JSON.stringify({ first, newest, afterDispose: later.length }));
+  await feedLifecycleChecks();
+};
+// Request and visibility regressions for the page's public feeds. The transports are real module code with deterministic
+// fixtures: stalled replies settle only if their AbortSignal fires, and hidden startup counts every request, socket and timer.
+const feedLifecycleChecks = async () => {
+  const flush = async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); };
+  const timeoutClock = () => {
+    const made = [];
+    return { made, AbortSignal: { timeout(ms) {
+      const listeners = new Set(), signal = { aborted: false, addEventListener(type, fn) { if (type === "abort") listeners.add(fn); } };
+      const clock = { ms, signal, abort() { signal.aborted = true; for (const fn of listeners) fn(); } };
+      made.push(clock);
+      return signal;
+    } } };
+  };
+  const stats = commits => ({ meta: { schema_version: 3 }, totals: { commits } });
+  {
+    const source = await readFile(new URL("../src/js/oogatron-live.js", import.meta.url), "utf8"), clock = timeoutClock(), requests = [];
+    let tick;
+    const context = { AbortSignal: clock.AbortSignal, document: { hidden: false, addEventListener() {}, removeEventListener() {} },
+      window: { setInterval(fn) { tick = fn; return 1; }, clearInterval() {} },
+      fetch(url, options = {}) {
+        requests.push({ url, options });
+        if (requests.length !== 2) return Promise.resolve({ ok: true, json: async () => stats(requests.length === 1 ? 7 : 8) });
+        return new Promise((resolve, reject) => options.signal?.addEventListener("abort", () => reject(new Error("request timed out"))));
+      } };
+    runInNewContext(source, context);
+    const feed = context.window.BL.oogatronLive;
+    feed.start(); await flush();
+    tick();
+    if (clock.made[1]) clock.made[1].abort();
+    await flush();
+    const held = [];
+    feed.subscribe(event => { if (event.type === "stats") held.push(event.stats.totals.commits); });
+    const failed = feed.state.polls === 1 && feed.state.failures === 1 && feed.state.lastError === "request timed out" && held.join() === "7";
+    tick(); await flush();
+    const recovered = requests.length === 3 && feed.state.polls === 2 && feed.state.failures === 1 && held.join() === "7,8";
+    const bounded = requests.length === 3 && clock.made.length === 3 && clock.made.every(entry => entry.ms === 15000)
+      && requests.every((request, i) => request.options.signal === clock.made[i].signal) && clock.made[1].signal.aborted;
+    record("Oogatron feed: a stalled request aborts at 15 seconds, releases inFlight, preserves the last good stats and accepts a later successful poll",
+      failed && recovered && bounded, JSON.stringify({ failed, recovered, bounded, requests: requests.length, timeouts: clock.made.map(entry => entry.ms), state: feed.state, held }));
+    feed.dispose();
+  }
+  {
+    const [source, data] = await Promise.all([
+      readFile(new URL("../src/js/repo-feed.js", import.meta.url), "utf8"),
+      readFile(new URL("../src/js/repo-island-data.js", import.meta.url), "utf8")
+    ]), clock = timeoutClock(), requests = [];
+    let first, tick, now = Date.now();
+    const reply = number => ({ status: 200, ok: true, headers: { get: key => key === "content-type" ? "application/json" : key === "etag" ? `"repo-${number}"` : null },
+      json: async () => ({ merges: { "bitcoin/bitcoin": [now - 3600000, number] } }) });
+    const context = { AbortSignal: clock.AbortSignal, location: { protocol: "https:" }, document: { hidden: false, addEventListener() {}, removeEventListener() {} },
+      window: { BL: {}, setTimeout(fn) { first = fn; return 1; }, clearTimeout() {}, setInterval(fn) { tick = fn; return 2; }, clearInterval() {} },
+      fetch(url, options = {}) {
+        requests.push({ url, options });
+        if (requests.length !== 2) return Promise.resolve(reply(requests.length === 1 ? 7 : 8));
+        return new Promise((resolve, reject) => options.signal?.addEventListener("abort", () => reject(new Error("request timed out"))));
+      } };
+    context.BL = context.window.BL;
+    runInNewContext(data, context); runInNewContext(source, context);
+    const feed = context.window.BL.repoFeed, core = context.window.BL.repoIslandData.REPOS.findIndex(repo => repo.repo === "bitcoin/bitcoin");
+    feed.start(); first(); await flush();
+    const version = feed.state.version;
+    tick();
+    if (clock.made[1]) clock.made[1].abort();
+    await flush();
+    const failed = feed.state.polls === 1 && feed.state.failures === 1 && feed.state.lastError === "request timed out"
+      && feed.state.repos[core].number === 7 && feed.state.version === version && feed.state.read;
+    tick(); await flush();
+    const recovered = requests.length === 3 && feed.state.polls === 2 && feed.state.failures === 1 && feed.state.repos[core].number === 8;
+    const bounded = requests.length === 3 && clock.made.length === 3 && clock.made.every(entry => entry.ms === 15000)
+      && requests.every((request, i) => request.options.signal === clock.made[i].signal) && clock.made[1].signal.aborted
+      && requests[2].options.headers["if-none-match"] === '"repo-7"';
+    record("repo feed: a stalled request aborts at 15 seconds, releases inFlight, preserves the last good merges and accepts a later successful poll",
+      failed && recovered && bounded, JSON.stringify({ failed, recovered, bounded, requests: requests.length, timeouts: clock.made.map(entry => entry.ms), state: { polls: feed.state.polls, failures: feed.state.failures, lastError: feed.state.lastError, version: feed.state.version, merge: feed.state.repos[core] } }));
+    feed.dispose();
+  }
+  {
+    const names = ["math", "repo-island-data", "mempool", "chain", "oogatron-live", "repo-feed", "director"];
+    const sources = {};
+    await Promise.all(names.map(async name => { sources[name] = await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"); }));
+    const listeners = new Set(), timers = new Map(), requests = [], sockets = [];
+    let id = 0, netStarts = 0;
+    const document = { hidden: true, visibilityState: "hidden",
+      addEventListener(type, fn) { if (type === "visibilitychange") listeners.add(fn); }, removeEventListener(type, fn) { listeners.delete(fn); } };
+    const setTimer = kind => (fn, ms) => { timers.set(++id, { fn, ms, kind }); return id; };
+    const window = { BL: {}, setTimeout: setTimer("timeout"), setInterval: setTimer("interval"),
+      clearTimeout(key) { timers.delete(key); }, clearInterval(key) { timers.delete(key); }, cancelAnimationFrame() {}, requestAnimationFrame() { return 1; } };
+    const payload = url => {
+      if (url.endsWith("/mempool")) return { count: 2, vsize: 100, total_fee: 10, fee_histogram: [[2, 100]] };
+      if (url.endsWith("/blocks")) return [{ height: 900000, timestamp: 900 }];
+      if (url.endsWith("/fees/mempool-blocks")) return [{ medianFee: 7 }];
+      if (url.endsWith("/fees/recommended")) return { fastestFee: 3, halfHourFee: 2, hourFee: 1, economyFee: 0, minimumFee: 0 };
+      if (url.endsWith("/difficulty-adjustment")) return { progressPercent: 50 };
+      if (url.endsWith("/mining/hashrate/3d")) return { currentHashrate: 1, currentDifficulty: 2 };
+      if (url.includes("/products/BTC-USD/stats")) return { last: "60000", open: "59000" };
+      return {};
+    };
+    const context = { window, document, BL: window.BL, AbortController, AbortSignal: timeoutClock().AbortSignal, ctx: {}, stopHidden() {}, startHidden() {},
+      $: () => ({ querySelectorAll: () => Array.from({length: 2}, () => ({ addEventListener() {} })) }), location: { protocol: "https:", search: "", host: "fixture.test" },
+      params: { has: () => false, get: () => null }, donations: { config: { simulate: true } },
+      sessionStorage: { getItem: () => null, setItem() {} }, checkVersion() {}, showMic() {},
+      worldBlockHeight: { textContent: "" }, worldBlock: { setAttribute() {} },
+      WebSocket: class { constructor(url) { sockets.push(url); } send() {} close() {} },
+      fetch: async (url, options = {}) => {
+        requests.push({ url, options });
+        if (url === window.BL.oogatronLive?.ENDPOINT) return { ok: true, json: async () => stats(1) };
+        if (url === "/api/repo-totems") return { status: 200, ok: true, headers: { get: key => key === "content-type" ? "application/json" : key === "etag" ? '"repo-1"' : null },
+          json: async () => ({ merges: { "bitcoin/bitcoin": [Date.now() - 3600000, 1] } }) };
+        return { ok: true, status: 200, headers: { get: () => null }, json: async () => payload(url) };
+      } };
+    Object.assign(window.BL, {
+      donationRate: { stop() {} }, contributors: { applySnapshot() {} },
+      hud: { showAccount() {}, showVoices() {}, showLevels() {} }, outdoorScope: { reset() {} },
+      outdoorVoice: { attach() { return {}; } }, voiceSwitch: { attach() { return {}; } },
+      voice: { subscribe() { return () => {}; }, subscribeLevels() { return () => {}; } },
+      net: { state: { room: "off", me: null }, subscribeChairInvites() { return () => {}; }, subscribe() { return () => {}; }, subscribeRoster() { return () => {}; }, start() { netStarts++; return Promise.resolve(); } }
+    });
+    for (const name of ["math", "repo-island-data", "mempool", "chain", "oogatron-live", "repo-feed"]) runInNewContext(sources[name], context);
+    const visibilityAt = sources.director.indexOf("  const onVisibility =");
+    const visibility = sources.director.slice(visibilityAt, sources.director.indexOf('  window.addEventListener("keydown"', visibilityAt));
+    runInNewContext(`let raf = 1, active = null, transition = null, lastTime = 0, lastRender = 0;\nconst perf = {};\n${visibility}\ndocument.addEventListener("visibilitychange", onVisibility);`, context);
+    const startupAt = sources.director.indexOf("  const mempool = window.BL.mempool;");
+    runInNewContext(sources.director.slice(startupAt, sources.director.indexOf("  // Each donation goes", startupAt)), context);
+    await flush();
+    const hiddenRequests = requests.map(request => request.url), hiddenSockets = sockets.slice(), hiddenTimers = [...timers.values()].map(({ ms, kind }) => ({ ms, kind }));
+    const hiddenQuiet = hiddenRequests.length === 0 && hiddenSockets.length === 0 && netStarts === 1;
+    document.hidden = false; document.visibilityState = "visible";
+    for (const fn of [...listeners]) fn();
+    await flush();
+    for (const [key, timer] of [...timers]) if (timer.kind === "timeout" && timer.ms === 4000) { timers.delete(key); timer.fn(); }
+    await flush();
+    const urls = requests.map(request => request.url), counts = Object.fromEntries([...new Set(urls)].map(url => [url, urls.filter(other => other === url).length]));
+    const shownOnce = urls.filter(url => url === window.BL.oogatronLive.ENDPOINT || url === "/api/repo-totems").length === 2
+      && Object.values(counts).every(count => count === 1) && sockets.length === 2 && new Set(sockets).size === 2
+      && urls.some(url => url.endsWith("/mempool")) && urls.some(url => url.endsWith("/blocks")) && urls.some(url => url.includes("/products/BTC-USD/stats"));
+    const finalTimers = [...timers.values()].map(({ ms, kind }) => ({ ms, kind }));
+    const noDuplicateTimers = finalTimers.length === hiddenTimers.length
+      && finalTimers.filter(timer => timer.kind === "interval" && timer.ms === 300000).length === 1
+      && finalTimers.filter(timer => timer.kind === "timeout" && timer.ms === 4000).length === 0;
+    record("public feeds: hidden startup does no fetch or socket work, account startup still runs, and showing the page polls each due feed once without duplicate timers",
+      hiddenQuiet && shownOnce && noDuplicateTimers && netStarts === 1,
+      JSON.stringify({ hiddenQuiet, shownOnce, noDuplicateTimers, netStarts, hiddenRequests, hiddenSockets, hiddenTimers, shownRequests: counts, shownSockets: sockets, finalTimers }));
+    window.BL.oogatronLive.dispose(); window.BL.repoFeed.dispose(); window.BL.chain.dispose(); window.BL.mempool.dispose();
+  }
 };
 // The chain snapshot in Node: real payload shapes from both providers, one code path, no sockets.
 const chainSnapshotChecks = async () => {

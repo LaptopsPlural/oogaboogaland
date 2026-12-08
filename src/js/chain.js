@@ -127,7 +127,7 @@
     extendedUntil = Date.now() + EXTENDED_RETRY;
   };
   const timers = { backlog: 0, blocks: 0, price: 0, slow: 0, block: 0, emit: 0, priceSocket: 0, priceWatch: 0 };
-  let started = false, hidden = false;
+  let started = false, hidden = false, needsInitialPolls = true;
   let unsubscribeFeed = null;
 
   // Announces a change. It does not stamp freshness: a failover or a recovery is news, but it is not
@@ -650,6 +650,14 @@
     ws.onerror = () => {};
   };
   // The director's visibility pause: a hidden tab holds no price socket (REST already skips its polls).
+  const initialPolls = () => {
+    if (!needsInitialPolls || hidden || !visible()) return;
+    needsInitialPolls = false;
+    pollBacklog();
+    pollBlocks();
+    pollTicker();
+    pollSlow();
+  };
   const setHidden = (value) => {
     if (hidden === !!value) return;
     hidden = !!value;
@@ -660,22 +668,21 @@
     else {
       priceBackoff = PRICE_BACKOFF_MIN;
       connectPrice();
+      initialPolls();
     }
   };
 
   const start = (options = {}) => {
     if (started || typeof fetch === "undefined") return;
     started = true;
+    needsInitialPolls = true;
     // A pinned source is never mempool.space itself, so `extended()` already reads false for it.
     if (options.source === "esplora") { base = ESPLORA; pinned = true; snapshot.source = "esplora"; }
     else if (typeof options.source === "string" && options.source.startsWith("https://")) { base = options.source; pinned = true; snapshot.source = options.source; }
     if (BL.mempool) unsubscribeFeed = BL.mempool.subscribe(onFeedEvent);
     if (restore()) emit();
     connectPrice();
-    pollBacklog();
-    pollBlocks();
-    pollTicker();
-    pollSlow();
+    initialPolls();
     cycle("backlog", pollBacklog, BACKLOG_MS);
     cycle("blocks", pollBlocks, BLOCKS_MS);
     cycle("price", pollTicker, PRICE_MS);

@@ -52,7 +52,7 @@
     inFlight = true;
     dueAt = Date.now() + STEP_MS;
     try {
-      const res = await fetch("/api/repo-totems", { headers: etag ? { "if-none-match": etag } : {} });
+      const res = await fetch("/api/repo-totems", { signal: AbortSignal.timeout(15000), headers: etag ? { "if-none-match": etag } : {} });
       if (res.status === 404 || res.status === 405 || res.status !== 304 && !res.headers.get("content-type")?.includes("application/json")) {
         state.supported = false;
         return;
@@ -77,12 +77,20 @@
   };
   // Background tabs skip their turn; coming back asks at once when one was missed.
   const tick = () => { if (!document.hidden) poll(); };
-  const onVisibility = () => { if (!document.hidden && state.enabled && Date.now() >= dueAt) poll(); };
+  const onVisibility = () => {
+    if (document.hidden || !state.enabled || Date.now() < dueAt) return;
+    if (first) {
+      window.clearTimeout(first);
+      first = 0;
+      timer = window.setInterval(tick, STEP_MS);
+    }
+    poll();
+  };
 
   const start = () => {
     if (state.enabled) return;
     state.enabled = true;
-    first = window.setTimeout(() => { first = 0; poll(); timer = window.setInterval(tick, STEP_MS); }, FIRST_MS);
+    first = window.setTimeout(() => { first = 0; if (!document.hidden) poll(); timer = window.setInterval(tick, STEP_MS); }, FIRST_MS);
     document.addEventListener("visibilitychange", onVisibility);
   };
   const subscribe = (fn) => {

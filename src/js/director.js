@@ -961,6 +961,9 @@
   // checks drive the hub's weather through emit and apply, and the jumbotron through refreshData.
   const mempool = window.BL.mempool;
   const chain = window.BL.chain;
+  // A tab opened in the background waits for its first look before it holds any public-feed transport.
+  mempool.setHidden(document.hidden);
+  chain.setHidden(document.hidden);
   let shownBlockHeight = -1;
   const showBlockHeight = (snapshot) => {
     const height = Number.isInteger(snapshot.height) && snapshot.height > 0 ? snapshot.height : 0;
@@ -1034,11 +1037,6 @@
   const unsubscribeVoiceLevels = window.BL.voice.subscribeLevels(window.BL.hud.showLevels);
   const unsubscribeMic = window.BL.voice.subscribe(showMic);
   const accountReady = !params.has("nosim") && params.get("net") !== "0" ? net.start() : Promise.resolve();
-  // A tab opened in the background waits for its first look before it holds any socket.
-  if (document.hidden) {
-    mempool.setHidden(true);
-    chain.setHidden(true);
-  }
   // Each donation goes to the active scene with the API's banana count (null when simulated); in real mode the pile
   // follows the API's. The page's own Worker turns real mode on in the account's look at /api/me, so the subscription
   // waits for that look (bounded, as the boot's wait is) and a page about to go real never plays a simulated tip. A
