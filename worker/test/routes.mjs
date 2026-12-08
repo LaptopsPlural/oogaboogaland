@@ -58,10 +58,11 @@ anthropic = class { constructor() { throw new Error("Unexpected Claude call"); }
   const replays = load("cloud-hopper-replays", { ...http, ...replayStore, ...highscores }, ["handleCloudHopperReplays", "createReplayHandler"]);
   const plays = load("arcade-plays", http, ["handleArcadePlays", "createPlaysHandler", "countPlay", "readPlays"]);
   const reports = load("connection-reports", http, ["handleConnectionReports", "createConnectionReportHandler", "validConnectionReport", "pruneConnectionReports"]);
+  const reviewNotices = load("review-notices", http, ["handleGithubWebhook", "handleReviews", "createWebhookHandler", "createReviewsHandler", "pruneReviewNotices", "storeNotice", "noticeFrom", "signedBy", "RETAIN", "CAP"]);
   const inspect = load("inspect", { ...http, ...inspectReport, PAGE }, ["handleInspect"]);
   const worldReport = load("world-report", {}, ["WORLD_NAME", "worldReporter"]);
   const world = load("world", { ...http, ...inspectReport, ...cpuModel, ...worldReport }, ["handleWorld", "createWorldHandler", "handleWorldLive", "createWorldLiveHandler",
     "answerFor", "REFRESH_MS", "LIVE_MS", "EMPTY_MS", "RETRY_S"]);
-  const main = load("index", { ...http, ...db, ...auth, ...api, ...repos, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...inspect, ...world, ...summaries, inspectEdge: inspectReport.inspectEdge, gameName, GAME_KINDS }, ["worker"]);
-  return { ...http, ...summaries, ...auth, ...api, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...inspect, ...worldReport, ...world, ...main };
+  const main = load("index", { ...http, ...db, ...auth, ...api, ...repos, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...reviewNotices, ...inspect, ...world, ...summaries, inspectEdge: inspectReport.inspectEdge, gameName, GAME_KINDS }, ["worker"]);
+  return { ...http, ...summaries, ...auth, ...api, ...equipment, ...donations, ...tess, ...highscores, ...replays, ...replayStore, ...plays, ...reports, ...reviewNotices, ...inspect, ...worldReport, ...world, ...main };
 };

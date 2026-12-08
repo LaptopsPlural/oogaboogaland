@@ -1,5 +1,7 @@
 // Named destinations reuse each scene's own look or guarded travel action. The page owns the dialog;
-// a visit lends it a provider, which is forgotten before the visit leaves.
+// a visit lends it a provider, which is forgotten before the visit leaves. A scene may also list lands beyond it
+// (`navigationLands`, ₿IFRÖST's: other worlds to travel to and independent sites to visit), after its own places, and
+// an island cave's preview links its source repository.
 (() => {
   "use strict";
   const BL = window.BL;
@@ -18,6 +20,11 @@
     repos: ["Learn", "Explore open-source Bitcoin projects · cross the stone bridge past the Oogatron."],
     timechain: ["Learn", "Live Bitcoin charts · choose a room at the keypad."]
   };
+  // An island place's source repository (caves.js: a cave's `repo`, or `link` for its sign's), for its preview.
+  const repoOf = name => {
+    const slot = BL.caves.slots.find(s => s.place === name || s.scene === name || s.status === "mirror" && name === "mirror");
+    return slot && (slot.repo || slot.link) || "";
+  };
   // A first visit to the island pulses the controls button (issue 755): an amber ring three times, no text.
   const HINT_MS = 600 + 3 * 1400;
   const create = ({ current, ready }) => {
@@ -28,6 +35,8 @@
     const mode = $("destination-map-mode"), go = $("destination-map-go"), selection = $("destination-map-selection"), detail = $("destination-map-detail");
     const guide = $("destination-map-guide"), returnButton = $("destination-return"), waypoint = $("destination-waypoint"), waypointText = $("destination-waypoint-text"), waypointArrow = $("destination-waypoint-arrow"), waypointStop = $("destination-waypoint-stop");
     const mapTab = $("destination-show-map"), listTab = $("destination-show-list"), layers = $("destination-map-layers");
+    const source = $("destination-map-source"), visit = $("destination-map-visit");
+    const showSource = repo => { source.hidden = !repo; if (repo) source.href = `https://github.com/${repo}`; };
     let layer = "all", waypointName = "", waypointOwner = null, waypointAt = 0;
     const waypointPoint = { x: 0, y: 0, z: 0, note: "" };
     const stopGuidance = () => { waypointName = ""; waypointOwner = null; waypoint.hidden = true; };
@@ -56,7 +65,7 @@
     };
     const phase = $("destination-map-phase"), receipt = $("destination-map-receipt"), effect = $("destination-map-effect"), survey = $("destination-atlas");
     const atlas = BL.destinationAtlas?.create($("destination-atlas-ground"), $("destination-atlas-overlay"), $("destination-atlas-pins"));
-    let mapData = null, selectedName = "", selectedTravels = false, acting = false, receiptTimer = 0;
+    let mapData = null, selectedName = "", selectedLand = null, selectedTravels = false, acting = false, receiptTimer = 0;
     const hideReceipt = () => { if (receiptTimer) window.clearTimeout(receiptTimer); receiptTimer = 0; receipt.hidden = true; effect.hidden = true; receipt.textContent = ""; };
     const KEY = "ooga-explore-coach-v1", down = new Set(), swallowed = new Set();
     let provider = null, owner = null, rows = [], seen = false, hinted = false, hinting = false, hintTimer = 0;
@@ -82,7 +91,8 @@
       if (chosen) $("scene").focus({ preventScroll: true });
       else if (!button.hidden) button.focus({ preventScroll: true });
       rows = []; list.replaceChildren(); status.textContent = "";
-      atlas?.clear(); mapData = null; selectedName = ""; acting = false; go.disabled = guide.disabled = true; guide.hidden = true;
+      atlas?.clear(); mapData = null; selectedName = ""; selectedLand = null; acting = false; go.disabled = guide.disabled = true; guide.hidden = true;
+      go.hidden = false; visit.hidden = true; showSource("");
       dialog.setAttribute("aria-busy", "false");
     };
     const close = (chosen = false) => { if (dialog.open) dialog.close(); finish(chosen); };
@@ -90,7 +100,8 @@
     const onClose = () => { if (!dialog.open) finish(); };
     const select = name => {
       if (acting || !provider || !provider.names().includes(name)) return;
-      selectedName = name; selectedTravels = provider.travels();
+      selectedName = name; selectedLand = null; selectedTravels = provider.travels();
+      go.hidden = false; visit.hidden = true; showSource(current().id === "hub" ? repoOf(name) : "");
       const outside = current().id === "dsb" && name === "outside", point = mapData?.points.find(p => p.name === name);
       selection.textContent = provider.label(name);
       phase.textContent = outside ? "RETURN TO TOWN" : selectedTravels ? "WARP PREVIEW" : "VIEW PREVIEW";
@@ -110,7 +121,31 @@
       atlas?.select(name, position ? { x: position.x, z: position.z } : null);
       status.textContent = `${provider.label(name)} selected. ${outside ? "Confirm to return outside." : selectedTravels ? "Confirm to warp your gorilla." : "Confirm to change the view; your Ooga stays in place."}`;
     };
+    // A land beyond the scene: a world travelled to, or an independent site, whose link opens it in this tab.
+    const selectLand = land => {
+      if (acting) return;
+      selectedName = ""; selectedLand = land;
+      selection.textContent = land.label;
+      phase.textContent = land.href ? "INDEPENDENT SITE" : land.travel ? "TRAVEL PREVIEW" : "UNAVAILABLE";
+      detail.textContent = land.about;
+      go.hidden = !!land.href; visit.hidden = !land.href; guide.hidden = true;
+      if (land.href) { visit.href = land.href; visit.dataset.externalLand = land.id; visit.textContent = `Visit ${land.label} ↗`; }
+      else { go.textContent = land.travel ? `Travel to ${land.label}` : "Unavailable"; go.disabled = !land.travel; }
+      showSource(land.repo);
+      for (const row of rows) row.setAttribute("aria-pressed", String(row.dataset.land === land.id));
+      if (mapData) atlas?.select("", null);
+      status.textContent = land.href ? `${land.label} selected. It opens in this tab.` : land.travel ? `${land.label} selected. Confirm to travel there.` : "";
+    };
+    const travelLand = land => {
+      acting = true; go.disabled = true; dialog.setAttribute("aria-busy", "true");
+      const result = land.travel();
+      if (result === true) { close(true); return; }
+      acting = false; go.disabled = false; dialog.setAttribute("aria-busy", "false");
+      status.textContent = typeof result === "string" ? result : "That land is unavailable right now. Choose another or close the map.";
+      phase.textContent = "NOT MOVED";
+    };
     const choose = () => {
+      if (!acting && selectedLand?.travel) { travelLand(selectedLand); return; }
       if (acting || !selectedName) return;
       if (!provider || !ready() || current() !== owner) { close(); return; }
       if (!canOpen()) { status.textContent = "That destination is unavailable right now. Close the map to continue."; return; }
@@ -143,7 +178,8 @@
       mapData = owner.navigationMap?.() || null;
       title.textContent = mapData?.title || "Explore the world";
       mode.textContent = owner.id === "dsb" && provider.names().length === 1 && provider.names()[0] === "outside" ? "RETURN TO TOWN · Leave this room to explore CHORA." : travels ? "GORILLA WARP · Choose a zone, preview, then warp." : "CAMERA VIEW · Your Ooga stays where it is.";
-      selectedName = ""; acting = false; go.disabled = guide.disabled = true; guide.hidden = !owner.navigationWaypoint; go.textContent = "Choose a zone";
+      selectedName = ""; selectedLand = null; acting = false; go.disabled = guide.disabled = true; guide.hidden = !owner.navigationWaypoint; go.textContent = "Choose a zone";
+      go.hidden = false; visit.hidden = true; showSource("");
       selection.textContent = "Where next?"; phase.textContent = "SELECT A ZONE";
       detail.textContent = "Choose a landmark on the map or in the list.";
       dialog.setAttribute("aria-busy", "false");
@@ -169,6 +205,19 @@
         section.append(entry);
       }
       for (const group of ["Play", "Explore", "Learn"]) if (groups.has(group)) list.append(groups.get(group));
+      for (const group of owner.navigationLands?.() || []) {
+        const section = document.createElement("section"), heading = document.createElement("h3");
+        section.dataset.group = group.title; heading.textContent = group.title; section.append(heading);
+        for (const land of group.entries) {
+          const entry = document.createElement("button"), label = document.createElement("strong"), description = document.createElement("span");
+          entry.type = "button"; entry.dataset.land = land.id;
+          label.textContent = land.label; description.textContent = land.kind;
+          entry.setAttribute("aria-label", `Preview ${land.label}`); entry.setAttribute("aria-pressed", "false");
+          entry.append(label, description); entry.addEventListener("click", () => selectLand(land));
+          section.append(entry);
+        }
+        list.append(section);
+      }
       rows = Array.from(list.querySelectorAll("button"));
       survey.hidden = !mapData; mapTab.disabled = !mapData; if (!mapData) setDisplay("list");
       layers.hidden = !mapData?.points.some(p => p.layer);
@@ -223,6 +272,9 @@
     mapTab.addEventListener("click", showMap); listTab.addEventListener("click", showList); layers.addEventListener("click", changeLayer);
     guide.addEventListener("click", startGuidance); returnButton.addEventListener("click", returnToActor); waypointStop.addEventListener("click", stopGuidance);
     go.addEventListener("click", choose);
+    // The site opens in this tab: the map closes first, so a page kept for Back comes back without it.
+    const leaveForSite = () => close(true);
+    visit.addEventListener("click", leaveForSite);
     closeButton.addEventListener("click", closeFromButton); dialog.addEventListener("cancel", onCancel);
     dialog.addEventListener("close", onClose); dialog.addEventListener("click", onBackdrop);
     window.addEventListener("keydown", onDown, true); window.addEventListener("keyup", onUp, true); window.addEventListener("blur", onBlur);
@@ -262,7 +314,7 @@
         close(); hideReceipt(); stopGuidance(); endHint(); returnButton.hidden = true; atlas?.dispose();
         mapTab.removeEventListener("click", showMap); listTab.removeEventListener("click", showList); layers.removeEventListener("click", changeLayer);
         guide.removeEventListener("click", startGuidance); returnButton.removeEventListener("click", returnToActor); waypointStop.removeEventListener("click", stopGuidance); provider = null;
-        go.removeEventListener("click", choose);
+        go.removeEventListener("click", choose); visit.removeEventListener("click", leaveForSite);
         closeButton.removeEventListener("click", closeFromButton); dialog.removeEventListener("cancel", onCancel);
         dialog.removeEventListener("close", onClose); dialog.removeEventListener("click", onBackdrop);
         window.removeEventListener("keydown", onDown, true); window.removeEventListener("keyup", onUp, true); window.removeEventListener("blur", onBlur);

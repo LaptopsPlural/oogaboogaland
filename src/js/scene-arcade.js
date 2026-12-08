@@ -2588,5 +2588,26 @@
   BL.scenes = BL.scenes || {};
   arcadeScene.controlsHelp = touch => { const help = pilot.controlsHelp(touch, ["attack"]); help.title = "Ooga Arcade · " + help.title; return help; };
   arcadeScene.controlsHelpHold = on => { pilot.controls.reset(); pilot.setMenuOpen(on, false); };
+  // The new layout's menu Leave (game-menu.js): out of the arena or its hallway, back to the hall, on the deck a few
+  // metres in from the hallway's mouth and facing away from it, with room behind for the view; in the hall, the
+  // banner's way out to the island. A hunter leaves the hunt first, as Exit hunt does; anyone else goes only where the
+  // Map would let them.
+  arcadeScene.wayOut = (banner) => {
+    if (zoneNow === "arcade.hall") return banner;
+    if (leaving || !hud || !avatar || pilot.player !== avatar) return null;
+    return { label: "Back to the Arcade hall", take: () => {
+      if (ghosts && ghosts.inHunt) ghosts.quit();
+      else {
+        const refusal = pilot.travelRefusal();
+        if (refusal) { hud.toast(refusal); return refusal; }
+      }
+      if (pilot.looking) pilot.endLook();
+      pilot.controls.reset();
+      const p = avatar.root.position, x = HALL.halfW - 5.5, z = (HAUNT.z0 + HAUNT.z1) / 2, y = supportAt(x, z, MEZZ.y);
+      p.x = x; p.z = z; p.y = avatar.baseY + y;
+      avatar.root.rotation.y = -Math.PI / 2;
+      pilot.navigate({ position: { x, y, z }, yaw: Math.PI / 2, pitch: 0.18, dist: 4 });
+    } };
+  };
   BL.scenes.arcade = arcadeScene;
 })();

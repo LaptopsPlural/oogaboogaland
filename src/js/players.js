@@ -27,10 +27,10 @@
 // The persistent slot (reactions.js, `rec.hand` and `net.state.hand`) shows in its own column after the player's name:
 // `handEmoji`, or the raised hand in their skin tone. Each transient reaction pops up there, over the persistent one.
 // Joins (#430, `net.subscribePresence`): a player who comes online while the visitor is in the room is named on screen
-// (`hud.toast`, read out by assistive technology) and counted on the tab until the visitor looks at it
-// (`sheet.watchViews`), unless they are in the panel as it happens. Those already there when the visitor (re)joins are
+// (`hud.toast`, read out by assistive technology) and counted on the tab and the banner's bell until the visitor looks at the
+// tab or opens the bell (`sheet.watchViews`), unless they are in the panel as it happens. Those already there when the visitor (re)joins are
 // not named, nor is one who comes back within REJOIN_QUIET of leaving (a reconnect, a reload, a newer tab). Joins close
-// together share one message while it shows. Each counted join is a line under the panels' bell, "Bea signed in"
+// together share one message while it shows. Each counted join is a line in the banner's bell, "Bea signed in"
 // (`sheet.note`), and so is each leave, "Bea signed out", counted with the joins and never said in a message or aloud; a
 // return within REJOIN_QUIET takes that leave's line and count back (`sheet.unnote`). With "Read joins aloud" ticked (this browser's choice, in localStorage) the names are
 // spoken too, one utterance at a time: names that arrive while one plays wait and are said together after it, and the
@@ -620,7 +620,8 @@
     if (now - shownAt > TOAST_MS || !BL.hud.toastShown("joins", shownText)) { shown.names.length = 0; shown.extra = 0; }
     add(shown, rec.display);
     shownAt = now; shownText = words(shown);
-    BL.hud.toast(shownText, "joins");
+    // On a desktop in the new layout the bell's card says it at the top right instead (notification-bell.js `popsUp`).
+    if (!BL.notificationBell.popsUp()) BL.hud.toast(shownText, "joins");
     say(rec.display);
   });
   BL.sheet.watchViews(panel, () => { if (unread) setUnread(0); });

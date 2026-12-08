@@ -9692,7 +9692,7 @@
     const cave = people && people.player;
     if (!cave || !cave.jetpackOwned || leaving) return false;
     if (cave.jet) { people.removeJetpack(cave); hud.toast("Jetpack off"); }
-    else if (people.wearJetpack(cave, BL.hubModels.jetpack(), BL.hubModels.jetFlame())) hud.toast("Jetpack!");
+    else if (people.wearJetpack(cave, BL.hubModels.jetpack(), BL.hubModels.jetFlame())) hud.toast("Jetpack on!");
     else return false;
     pilot.showAct();
     return true;

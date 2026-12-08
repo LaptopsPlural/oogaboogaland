@@ -12,7 +12,7 @@
   // The ghost hunt's round cards take no input (hunters walk and shoot behind them), so they never take the pad.
   const LAYERS = ["dialog:modal", ".dsb-menu-engaged", "[data-intro]:not([hidden])", "#mine-intro:not([hidden])",
     "#ghost-lobby:not([hidden])", ".race-results:not([hidden]):not(.ghost-intro)", ".race-pause:not([hidden])", "#prize-panel:not([hidden])",
-    "#garage:not([hidden])", "#drop-board:not([hidden])", "#orbit-build:not([hidden])", "#mine-card:not([hidden])", "#hangar-sound:not([hidden])", "#sound-mixer:not([hidden])",
+    "#garage:not([hidden])", "#drop-board:not([hidden])", "#orbit-build:not([hidden])", "#mine-card:not([hidden])", "#hangar-sound:not([hidden])", "#sound-mixer:not([hidden])", "#notifications:not([hidden])", "#game-menu:not([hidden])", "#people-menu:not([hidden])",
     ".voice-handoff:not([hidden])", ".poker-seated:not([hidden])",
     ".hc-pop:not([hidden])", ".hc-invite:not([hidden])"].join(",");
   const FOCUSABLE = "button, [href], input, select, textarea, summary, [tabindex]:not([tabindex='-1'])";

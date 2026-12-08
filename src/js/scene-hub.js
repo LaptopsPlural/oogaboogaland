@@ -51,6 +51,8 @@
   const NAVIGATION_OFFSETS = [0, -0.75, 0.75, -1.5, 1.5];
   const NAVIGATION_SIDES = [0, -0.75, 0.75, -1.5, 1.5, -2.25, 2.25, -3, 3];
   const NAVIGATION_DEPTHS = [0, 1.5, -1.5, 3, -3, 4.5, -4.5], NAVIGATION_SAME_DEPTH = [0];
+  // The menu's Leave off a bridged land or out of HQ stands this far on past the bridge's end or the mouth.
+  const LEAVE_STEP = 8, LEAVE_NEAR = { x: 0, y: 0, z: 0 }, LEAVE_FAR = { x: 0, y: 0, z: 0 };
   const AREA_COLUMN = { caveIndex: 0, floor: 0, ceiling: 0 };
   const ENTER_DIST = 10, ENTER_DUR = 0.45;
   const FLY_BOUND = RADIUS + JET_SPEED * JET_MOVE_SECONDS + 8;
@@ -3855,7 +3857,7 @@
     const p = cave.root.position;
     fx.burst(p.x, p.y + 0.7, p.z, 14, [SPARK, DUST], 2.2);
     fx.say(cave, "OOGA FLY!", 2);
-    hud.toast("Jetpack!");
+    hud.toast("Jetpack on!");
     if (cave.jetRecovering) hud.hint("Fuel recovering · wait until the gauge is above 20%", 5000);
     return true;
   };
@@ -7814,8 +7816,9 @@
     return true;
   };
   // `look`: the map's and the views' buttons. With an Ooga driven they only look at the place (pilot.js `look`): the Ooga
-  // stays where it stands, driven, and a movement brings the view back to it. Arrivals and respawns travel.
-  const navigate = (name, respawn = false, preserveActor = !respawn, look = false) => {
+  // stays where it stands, driven, and a movement brings the view back to it. Arrivals and respawns travel. `outward`:
+  // the menu's Leave, out of a cave or up a level, where the view may end in rock; it starts at the body.
+  const navigate = (name, respawn = false, preserveActor = !respawn, look = false, outward = false) => {
     // The Observatory (its route, /observatory): stand before the mirror, then the chamber takes the Ooga in through it
     // on its next frame, as a crossing would (architect-cave.js `admit`).
     if (name === "observatory") {
@@ -7902,6 +7905,16 @@
       setVec(target, a.x, a.y + (player ? 1.4 : 2.4), a.z + (player ? 4 : 10));
       pitch = player ? 0.2 : 0.24;
       dist = player ? 6 : 12;
+    } else if (name.startsWith("leave-") && player && (bridgeDoor(name.slice(6), false, LEAVE_NEAR) && bridgeDoor(name.slice(6), true, LEAVE_FAR)
+      || name === "leave-hq" && mouthOf("hq", player.root.position.x, player.root.position.z))) {
+      // The menu's Leave (`wayOut`): onto the island a few metres past a bridged land's bridge, looking back at it, or
+      // before HQ's nearer mouth, looking out from it.
+      const m = name === "leave-hq" ? mouthOf("hq", player.root.position.x, player.root.position.z) : null;
+      if (m) { LEAVE_NEAR.x = m.x; LEAVE_NEAR.z = m.z; }
+      yaw = m ? m.ry : Math.atan2(LEAVE_NEAR.x - LEAVE_FAR.x, LEAVE_NEAR.z - LEAVE_FAR.z);
+      x = LEAVE_NEAR.x + Math.sin(yaw) * LEAVE_STEP; z = LEAVE_NEAR.z + Math.cos(yaw) * LEAVE_STEP;
+      const look = m ? 3 : -LEAVE_STEP;
+      setVec(target, x + Math.sin(yaw) * look, island.surfaceAt(x, z) + 1.4, z + Math.cos(yaw) * look);
     } else if (underground) {
       z = 6;
       setVec(target, 0, (basement ? island.headquarters.basement.floor : island.headquarters.floor) + 0.8, 0);
@@ -7912,7 +7925,7 @@
     let found = false;
     // Mouth approaches and the Bifrost stair foot need room on both axes:
     // a wide body can overlap the whole arrival row but fit farther forward.
-    const depths = name === "lab" || name === "mirror" || name === "factory" || name === "bca" || name === "bifrost" ? NAVIGATION_DEPTHS : NAVIGATION_SAME_DEPTH;
+    const depths = name === "lab" || name === "mirror" || name === "factory" || name === "bca" || name === "bifrost" || name.startsWith("leave-") ? NAVIGATION_DEPTHS : NAVIGATION_SAME_DEPTH;
     if (randomPile) { PILE_ARRIVAL_SEARCH.next = 0; PILE_ARRIVAL_SEARCH.angle = Math.random() * Math.PI * 2; }
     const arrivals = randomPile ? 192 : depths.length * NAVIGATION_SIDES.length;
     for (let arrival = 0; arrival < arrivals; arrival++) {
@@ -7977,7 +7990,7 @@
         eyeZ = (player ? p.z : target.z) + Math.cos(destination.yaw) * Math.cos(viewPitch) * arrivalDist;
       }
       if (!navigationClearAt(eyeX, eyeY - CAMERA_RADIUS, eyeZ, CAMERA_RADIUS, CAMERA_RADIUS * 2)) {
-        if (!saved) continue;
+        if (!saved && !outward) continue;
         // A spot in a cave has rock behind it: the eye starts at the body, and the camera's own collision settles it.
         eyeX = p.x; eyeY = p.y + FOLLOW.y; eyeZ = p.z;
       }
@@ -9123,7 +9136,7 @@
     if (arcadeMouth?.entrance.walk?.holding) { hud.toast("Finish walking through Ooga Arcade's doors first"); return false; }
     if (labDoor?.entrance.walk?.holding) { hud.toast("Finish walking through the lab's doors first"); return false; }
     const refusal = mayDriveOoga(cave);
-    if (refusal) { hud.toast(refusal); return false; }
+    if (refusal) { if (!BL.net.unsaid(refusal)) hud.toast(refusal); return false; }
     if (cave.remoteControlled || cave.ghostTrack) { hud.toast(`Someone is already driving ${cave.traits.display}`); return false; }
     if (!cave.avatar && (crew.stateOf(cave) === "away" || cave.state !== "working" && cave.state !== "chilling" && cave.state !== "sleeping")) {
       hud.toast(`${cave.traits.display} is in another place`);
@@ -9146,7 +9159,7 @@
     if (arcadeMouth?.entrance.walk?.holding) { hud.toast("Finish walking through Ooga Arcade's doors first"); return false; }
     if (labDoor?.entrance.walk?.holding) { hud.toast("Finish walking through the lab's doors first"); return false; }
     const refusal = BL.net.mayDriveGorilla(entry.owner.traits.name);
-    if (refusal) { hud.toast(refusal); return false; }
+    if (refusal) { if (!BL.net.unsaid(refusal)) hud.toast(refusal); return false; }
     if (entry.remoteControlled || entry.ghostTrack) { hud.toast("Someone is already driving that gorilla"); return false; }
     return clankerPlay.possess(entry);
   };
@@ -9175,7 +9188,7 @@
       let refusal = BL.net.mayDriveGorilla(gorilla.owner.traits.name);
       if (!refusal && released && released.name === gorilla.netBody) refusal = "That gorilla is no longer yours to drive";
       BL.net.state.released = null;
-      if (refusal) { clankerPlay.release(); hud.toast(refusal); ownOogaClaimed = false; }
+      if (refusal) { clankerPlay.release(); if (!BL.net.unsaid(refusal)) hud.toast(refusal); ownOogaClaimed = false; }
       claimOwnOoga();
       return;
     }
@@ -9186,7 +9199,7 @@
     BL.net.state.released = null;
     if (!refusal) { claimOwnOoga(); return; }
     pilot.release(true);
-    hud.toast(refusal);
+    if (!BL.net.unsaid(refusal)) hud.toast(refusal);
     ownOogaClaimed = false;
     // The Ooga taken up in its place stands where this one stood, in the same view.
     claimView = claimArrival = true;
@@ -9440,7 +9453,7 @@
   const DOOR_Y = 1.6;
   const HQ_MOUTHS = new Set(BL.caves.slots.filter((slot) => slot.status === "headquarters").map((slot) => slot.id));
   let doorZones = null, doorIsland = null;
-  const mouthDoor = (zone, out, nearX, nearZ) => {
+  const mouthOf = (zone, nearX, nearZ) => {
     if (doorIsland !== island) {
       doorIsland = island;
       doorZones = island.mouths.map((m) => CAVE_ZONES[m.id] || (HQ_MOUTHS.has(m.id) ? "hq" : `cave-${String(m.id).toLowerCase().replace(/[^a-z0-9-]/g, "-").slice(0, 27)}`));
@@ -9451,8 +9464,11 @@
       const m = island.mouths[i], distance = Number.isFinite(nearX) ? (m.x - nearX) * (m.x - nearX) + (m.z - nearZ) * (m.z - nearZ) : 0;
       if (distance < bestDistance) { bestDistance = distance; best = i; }
     }
-    if (best < 0) return false;
-    const m = island.mouths[best];
+    return best < 0 ? null : island.mouths[best];
+  };
+  const mouthDoor = (zone, out, nearX, nearZ) => {
+    const m = mouthOf(zone, nearX, nearZ);
+    if (!m) return false;
     out.x = m.x; out.y = m.floorY + DOOR_Y; out.z = m.z;
     return true;
   };
@@ -13826,6 +13842,27 @@
     if (name === "gate") { out.x = island.gate.x; out.y = island.surfaceAt(out.x, island.gate.z) + DOOR_Y; out.z = island.gate.z; return true; }
     if (name === "pile") { out.x = 0; out.y = ALTAR_HEIGHT + DOOR_Y; out.z = Math.max(5, altar.platformRadius + 1.3); out.note = "You reached the pile"; return true; }
     return false;
+  };
+  // The menu's Leave (game-menu.js), back to the parent of the zone the driven body stands in (zone-map.js `parentOf`):
+  // off a bridged land to the island end of its bridge, out of HQ or the Observatory onto the island before its mouth,
+  // up from the basement into HQ and from the cave under the lake onto the rainforest's court. An Ooga arrives as the Map's
+  // arrivals stand one, framed by the place, once the travel's refusals have passed; a gorilla travels as on the Map.
+  // Nothing on the island itself or on a bridge.
+  const LEAVE_WORDS = { outside: "the island", hq: "HQ", rainforest: "the rainforest" };
+  const LEAVE_PLACES = { "hq-basement": "underground", "rainforest-under": "rainforest", mirror: "mirror" };
+  hubScene.wayOut = () => {
+    const gorilla = !!clankerPlay?.active, actor = gorilla ? clankerPlay.player : pilot?.player;
+    if (!actor || !island || !hubScene.navigationReady) return null;
+    const zone = zoneOf(actor, gorilla), words = LEAVE_WORDS[BL.zoneMap.parentOf(zone)];
+    if (zone === "outside" || zone === "between" || !words) return null;
+    return { label: `Back to ${words}`, take: () => {
+      if (!gorilla) {
+        const refusal = pilot.travelRefusal();
+        if (refusal) { hud.toast(refusal); return refusal; }
+        if (pilot.looking) pilot.endLook();
+      }
+      return navigate(LEAVE_PLACES[zone] || `leave-${zone}`, false, gorilla, false, true);
+    } };
   };
   hubScene.beginCoaching = () => islandGuide.escape();
   Object.defineProperty(hubScene, "coachingReady", { get: () => islandGuide?.coachingReady && !gameMode });

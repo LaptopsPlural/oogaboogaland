@@ -4,7 +4,8 @@
 // through its own address; without the binding the page stays simulated. Its `tess` says whether the Worker has the key
 // for Tess's answers (/api/tess); without it the page answers only what it knows by itself. Its `games` lists the games
 // this Worker hosts itself (games.js, over the GAMES binding), each a page then follows over its own socket. Deleting the
-// account also deletes what those games keep for it (game-summaries.js `forgetGameAccounts`: Ember Den's chips).
+// account also deletes what those games keep for it (game-summaries.js `forgetGameAccounts`: Ember Den's chips). Its `reviews`
+// says this Worker keeps review notices (review-notices.js) for the banner's bell; deleting the account deletes them too.
 
 import { cookieNames, isSecureOrigin, serializeCookie } from "./cookies.js";
 import { deletePlayer, getPlayer, publicPlayer, sanitizeDisplay, updateDisplay } from "./db.js";
@@ -26,7 +27,7 @@ const me = async (request, env, ctx) => {
   // A linked character repository is read again in the background, at most every few minutes (character-repos.js).
   if (request.method === "GET" && found && ctx && characterReposEnabled(env)) ctx.waitUntil(syncOnVisit(env, found.player).catch(() => {}));
   if (request.method === "GET") return json({ player: found ? publicPlayer(found.player) : null,
-    character: found ? found.character : null, donations: !!env.DONATIONS, tess: !!env.ANTHROPIC_API_KEY, highscores: !!env.DB, highscoreSnapshots: !!env.DB, arcadePlays: !!env.DB, connectionReports: !!env.DB && !!env.CONNECTION_REPORT_LIMITER,
+    character: found ? found.character : null, donations: !!env.DONATIONS, tess: !!env.ANTHROPIC_API_KEY, highscores: !!env.DB, highscoreSnapshots: !!env.DB, arcadePlays: !!env.DB, connectionReports: !!env.DB && !!env.CONNECTION_REPORT_LIMITER, reviews: !!env.DB,
     games: env.GAMES ? [...GAME_KINDS.values()].filter(k => !k.enabled || k.enabled(env)).map(k => k.id) : [], equipment: equipmentEnabled(env), characterRepos: characterReposEnabled(env),
     ...(found && turnConfigured(env) ? { voiceTurn: true } : {}) });
   if (!fromSite(request, env.SITE_ORIGIN)) return json({ error: "forbidden" }, 403);

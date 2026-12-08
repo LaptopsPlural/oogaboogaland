@@ -242,7 +242,7 @@ Start with [CONTRIBUTING.md](CONTRIBUTING.md): what the project is for, what nee
 
 Then read [AGENTS.md](AGENTS.md): the module layout, the engine patterns, how to add things, and the checks every change must pass.
 
-For a new project cave or independently hosted land, use the [connection contract](docs/cave-connections.md) and [submission template](docs/templates/cave-connection.md). The **Caves and lands** directory in ₿IFRÖST (also at `/bifrost`) lists the integrated caves and independent sites. External sites open in the same tab without transferring OBL account, inventory or voice data; browser Back returns to OBL.
+For a new project cave or independently hosted land, use the [connection contract](docs/cave-connections.md) and [submission template](docs/templates/cave-connection.md). Map in ₿IFRÖST (also at `/bifrost`) lists the other lands and the independent sites, and the island's Map links each project cave's repository. External sites open in the same tab without transferring OBL account, inventory or voice data; browser Back returns to OBL.
 
 Open your PR as a **draft** as soon as the work has its first commit, and tell your
 AI assistant to keep it draft while the work is in progress, committing and pushing

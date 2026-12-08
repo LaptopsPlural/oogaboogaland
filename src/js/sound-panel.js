@@ -55,9 +55,10 @@
       toggle.setAttribute("aria-pressed", String(!sound.muted));
       panel.dataset.muted = String(sound.muted);
     };
-    // Under the button, its right edge on the button's.
+    // Under the button, its right edge on the button's; under the new layout's menu button where the speaker is not
+    // shown (game-menu.js opens it from its menu).
     const place = () => {
-      const r = button.getBoundingClientRect();
+      const r = (button.getClientRects().length ? button : document.getElementById("rail-menu") || button).getBoundingClientRect();
       panel.style.setProperty("--sound-mixer-top", `${Math.round(r.bottom + 8)}px`);
       panel.style.setProperty("--sound-mixer-right", `${Math.round(window.innerWidth - r.right)}px`);
     };

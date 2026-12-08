@@ -119,7 +119,7 @@
 // return's `join`): `state.away` (account id → character name), whose NPCs every page keeps as ghosts meanwhile.
 // Exports travel, sendDuel, subscribeDuel, voiceLink, toggleVoiceLink, linkEveryone, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, setBody, setZone, setBlend, setPokerVoice, setHub,
 // sendProps, sendPropInput, subscribeProps (the loose props' host frames and followers' inputs, prop-sync.js),
-// setMuted, setHealth, sendNpc, sendChat, sendPrivate, npcFrame, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla,
+// setMuted, setHealth, sendNpc, sendChat, sendPrivate, npcFrame, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid,
 // ownCharacter, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX and CHAT_KEEP.
 (() => {
   "use strict";
@@ -193,6 +193,9 @@
   };
   const subscribers = new Set();
   const highscoreSubscribers = new Set(), characterSubscribers = new Set();
+  // A review on one of this account's pull requests (notification-bell.js): the room's pushed notice, or null when a welcome
+  // means the page should read the list again for any it missed while away.
+  const reviewSubscribers = new Set();
   const doorSubscribers = new Set();
   const rosterSubscribers = new Set();
   const moveSubscribers = new Set();
@@ -304,7 +307,7 @@
   // room: "off" (signed out or no backend), "connecting", "live", "paused" (hidden a while), or a kick that
 // stopped it ("replaced", "full").
   const offline = new URLSearchParams(location.search);
-  const state = { roomLocks: false, dance: false, lockedRooms: new Uint8Array(10), roomPin: "", roomPinRoom: -1, backend: false, games: [], me: null, donations: false, tess: false, voiceTurn: false, tessShared: false, tessGuide: null, highscores: false, highscoreSnapshots: false, logoutEpoch: 0, started: false,
+  const state = { roomLocks: false, dance: false, lockedRooms: new Uint8Array(10), roomPin: "", roomPinRoom: -1, backend: false, games: [], me: null, donations: false, tess: false, voiceTurn: false, tessShared: false, tessGuide: null, highscores: false, highscoreSnapshots: false, reviews: false, logoutEpoch: 0, started: false,
     resolved: offline.has("nosim") || offline.get("net") === "0" || location.protocol !== "http:" && location.protocol !== "https:",
     room: "off", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, hostEpoch: 0, props: false, npcVersion: 0, catalogRequired: false, catalogMatch: false, catalog: null, doorway: false, pokerVoice: null, rail: new Set(), tableVoices: new Set(), tableListeners: 0,
     self: { x: NaN, y: NaN, z: NaN, zone: "" }, chatUnicode: false, privateChat: false, chalk: null, blendTo: null, blendT: 0, reactions: false, customHand: false, hand: false, handTone: 0, handEmoji: "",
@@ -690,6 +693,8 @@
       if (Array.isArray(msg.list)) for (const fn of characterSubscribers) fn(msg.list);
     } else if (msg.t === "highscore") {
       if (state.room === "live") for (const fn of highscoreSubscribers) fn(msg.board);
+    } else if (msg.t === "review") {
+      if (msg.notice && typeof msg.notice === "object") for (const fn of reviewSubscribers) fn(msg.notice);
     } else if (msg.t === "studio-mic-revoked") {
       BL.voice.dropMic();
     } else if (msg.t === "studio-state") {
@@ -830,6 +835,7 @@
       if (target && !state.copy) { leaveCopy("not-copy"); return; }
       setRoom("live");
       traceConnection("welcome");
+      for (const fn of reviewSubscribers) fn(null);
       const transit = transitOf(msg.transit);
       if (transit && transit.actor !== state.selfId) doorHeard(transit);
       // A reconnect picks up where the page is: the actor still driven and where it stands, and voice,
@@ -1240,6 +1246,7 @@
       state.highscoreSnapshots = data.highscoreSnapshots === true;
       state.arcadePlays = data.arcadePlays === true;
       state.connectionReports = data.connectionReports === true;
+      state.reviews = data.reviews === true;
       state.equipment = data.equipment === true;
       state.characterRepos = data.characterRepos === true;
       // The games the Worker hosts itself (worker/src/games.js), each followed over its own socket (game-net.js).
@@ -1779,16 +1786,19 @@
     return own && list.some((entry) => entry.name === own.handle) ? own.handle : null;
   };
 
+  // The refusal a tap on someone else's Ooga or gorilla meets: nothing happens, and nothing is said (`unsaid`).
+  const NOT_YOURS = "Drive your own Ooga", NOT_YOUR_GORILLA = "Drive your own gorilla";
+  const unsaid = (refusal) => refusal === NOT_YOURS || refusal === NOT_YOUR_GORILLA;
   /** null when this visitor may drive the Ooga named `name`; otherwise the words that say why not. */
   const mayDrive = (name) => {
     const owner = BL.characters.get(name);
-    if (state.me) return owner && ownCharacter() === owner ? null : "Drive your own Ooga";
+    if (state.me) return owner && ownCharacter() === owner ? null : NOT_YOURS;
     // Explicit debug fixtures prepare no local identity and keep their chosen cast: any bundled Ooga, locally.
     // Normal arrivals always prepare one.
     if (!localCharacter) {
       if (!state.backend || !owner) return null;
       if (owner.temporary) return "Sign in to drive your Ooga";
-    } else if (String(owner ? owner.handle : name).toLowerCase() !== localCharacter.handle.toLowerCase()) return "Drive your own Ooga";
+    } else if (String(owner ? owner.handle : name).toLowerCase() !== localCharacter.handle.toLowerCase()) return NOT_YOURS;
     if (!owner) return null;
     const who = owner.display || owner.handle;
     const wanted = owner.handle.toLowerCase();
@@ -1800,7 +1810,7 @@
   };
 
   const mayDriveGorilla = (name) => {
-    if (mayDrive(name)) return "Drive your own gorilla";
+    if (mayDrive(name)) return NOT_YOUR_GORILLA;
     const owner = BL.characters.get(name);
     if (state.me || !owner) return null;
     const who = owner.display || owner.handle, wanted = gorillaBody(owner.handle).toLowerCase();
@@ -1927,6 +1937,7 @@
 
   const subscribeCharacters = fn => { characterSubscribers.add(fn); return () => characterSubscribers.delete(fn); };
   const subscribeHighscores = fn => { highscoreSubscribers.add(fn); return () => highscoreSubscribers.delete(fn); };
+  const subscribeReviews = fn => { reviewSubscribers.add(fn); return () => reviewSubscribers.delete(fn); };
   const subscribeStudio = fn => { studioSubscribers.add(fn); return () => studioSubscribers.delete(fn); };
   const studioCommand = (action, fields = {}) => {
     if (state.room !== "live") return false;
@@ -1945,6 +1956,7 @@
     window.clearTimeout(hiddenTimer);
     subscribers.clear();
     highscoreSubscribers.clear();
+    reviewSubscribers.clear();
     rosterSubscribers.clear();
     moveSubscribers.clear();
     studioSubscribers.clear();
@@ -1959,5 +1971,5 @@
     diagnostic = null;
   };
 
-  BL.net = { inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
+  BL.net = { inviteChair, subscribeChairInvites, poseNow, travel, sendProps, sendPropInput, subscribeProps, sendDuel, subscribeDuel, sendTess, connectionDiagnostics, subscribeConnection, lockRoom, unlockRoom, tryRoomPin, voiceLink, toggleVoiceLink, linkEveryone, cabinetSeats, takeCabinet, leaveCabinet, get cabinet() { return cabinetSeat; }, handoffBody, hockeyTables, subscribeHockey, sendHockey, subscribeBf, subscribeBfFrame, sendBf, sendBfInput, sendBfFrame, subscribeHighscores, subscribeReviews, subscribeCharacters, subscribeStudio, studioCommand, start, recheck, subscribe, subscribeRoster, subscribeMoves, subscribeChat, subscribeAudience, subscribeClouds, subscribeChatMembers, sendAudience, subscribePrivate, subscribeChalk, subscribeWallets, sendOutdoor, subscribeOutdoor, OUTDOOR_FEATURE, subscribeShots, subscribeSwings, subscribePresence, subscribeDoor, dispose, login, logout, setDisplay, rejoin, probe, setBody, setZone, setBlend, setPokerVoice, setHub, setMuted, setCall, setHealth, sendNpc, sendChat, sendPrivate, sendReaction, subscribeReactions, setHand, sendPose, takeChalk, dropChalk, chalkEdit, flushChalk, sendWallet, sendShot, sendSwing, askDoor, goDoor, doneDoor, cancelDoor, passDoor, mayDrive, mayDriveGorilla, unsaid, ownCharacter, preferredCharacter, prepareLocalCharacter, ownAmong, characterOf, gorillaBody, bodyName, bodyKind, serverNow, remotes, state, CHAT_MAX, CHAT_KEEP, get npcFrame() { return npcFrame; } };
 })();

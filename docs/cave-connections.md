@@ -1,8 +1,8 @@
 # Connecting caves and independent lands
 
 Connection contract for [#85](https://github.com/OogaBoogaX/oogaboogaland/issues/85).
-The **Caves and lands** button in ₿IFRÖST lists mainland project caves, integrated
-worlds and independent sites. `/bifrost` opens the chamber directly; the portable
+Map in ₿IFRÖST lists the integrated worlds through its windows (Other lands) and the
+independent sites; the island's Map links each project cave's repository. `/bifrost` opens the chamber directly; the portable
 page uses `#/bifrost`. The first external entry reuses the EntropyLab site already
 linked from the lab display.
 
@@ -33,7 +33,7 @@ that runs on its own site. The visitor arrives somewhere to be and to explore,
 drawn by the land's own renderer, with things to do there. It is built for
 visitors arriving from OBL, not adapted from a project's existing website.
 
-The directory is not a list of outbound links. A project home page,
+The registry is not a list of outbound links. A project home page,
 documentation, a welcome or landing page, a dashboard, or a download or donation
 page is out of scope, however well it follows the link rules below. So is a page
 whose main job is to send the visitor on to one of those. A repository that wants
@@ -70,9 +70,9 @@ Current physical entries, from `src/js/caves.js` and `bifrost-models.js`:
 | ₿IFRÖST `dsb`, `poker` windows | Integrated DSB Land and The Ember Den |
 | ₿IFRÖST `west`, `east` windows | Mirrors; no new destination is assigned here |
 
-Independent lands appear in the accessible **Caves and lands** directory at
-₿IFRÖST before adding more geometry. Each listing shows its name, repository,
-site hostname, description, status and **Visit external site** action. A dedicated
+Independent lands appear under **Independent sites** in ₿IFRÖST's Map before
+adding more geometry. Each listing shows its name, site hostname or status, and,
+chosen, its description, a **Source** link to its repository and a **Visit** action. A dedicated
 cave/window is optional and requires a separate footprint and approach review.
 Listing an external site never fetches its code or builds a remote preview.
 
@@ -80,7 +80,7 @@ For a physical entrance, the submission names its parent area and requested slot
 maintainers assign the stable slot ID, position, facing and safe return point.
 Check walking clearance, existing NPC work lanes, camera visibility and both
 renderers. Never move another entrance or replace a mirror automatically. If no
-slot is agreed, use the directory entry without reserving a physical slot.
+slot is agreed, use the Map listing without reserving a physical slot.
 
 Keep repository identity separate from scenery: `caves.js`'s `repo` participates
 in NPC work-site logic, while `link` is only a sign's repository link. Adding an
@@ -139,8 +139,8 @@ limits and deletion rules. They are outside this zero-payload contract.
 
 `src/js/cave-directory.js` owns a schema-1 registry, capped at 64 external entries.
 Each entry has exactly `id`, `name`, `description`, `repository`, `url` and `status`.
-The repository names its public owner; placement is the ₿IFRÖST directory, keyed
-by the stable ID. No per-visitor record, visit history, database or poll is added.
+The repository names its public owner; placement is ₿IFRÖST's Map, keyed by the
+stable ID. No per-visitor record, visit history, database or poll is added.
 
 `npm run build` evaluates the registry's validator before producing the page.
 It rejects unknown schemas/fields, duplicate IDs, oversized/control-character
@@ -164,13 +164,13 @@ runtime registry. A physical entrance later needs its own reviewed assignment.
   work without first visiting OBL.
 - A connection ID is an OBL catalogue key, not a new mainland route. This
   implementation adds no `/worlds/<id>` or redirect endpoint. `/bifrost` is the
-  ordinary scene route to the directory. If aliases are wanted
+  ordinary scene route to the chamber whose Map lists them. If aliases are wanted
   later, design and test them in `routes.js`, the router and site generator.
 - Existing OBL path routes and portable `#/<route>` routes remain unchanged.
   For example, `/entropylab` is the hub's lab view, not an external redirect.
 - A new land follows the template and offers **Return to Ooga Booga Land**, using
   a literal approved route such as `https://oogabooga.land/`. The existing
-  EntropyLab site is not changed by this PR; its directory entry tells visitors
+  EntropyLab site is not changed by this PR; its Map listing tells visitors
   to use browser Back. A later physical-entry PR may choose a more specific
   existing route. Never concatenate the current location, an arbitrary return
   parameter or an untrusted manifest value into that link.
@@ -182,7 +182,7 @@ runtime registry. A physical entrance later needs its own reviewed assignment.
   timers, voice and networking. Existing `director.js` destroys on non-persisted
   `pagehide`, closing voice, networking and scene resources. A browser-cached
   document is frozen by the browser and resumes through normal Back behavior.
-  The directory adds no alternate renderer, timer, iframe or background bridge.
+  Map's listing adds no alternate renderer, timer, iframe or background bridge.
   Test real signed-in voice/device behavior separately from offline fixtures.
 - Browser Back and the visible return link are both valid. Returning establishes
   a normal OBL visit and its own authentication; it does not import remote state
@@ -191,9 +191,9 @@ runtime registry. A physical entrance later needs its own reviewed assignment.
 
 ## 6. Visual and functional ecosystem map
 
-The directory is the scalable map: OBL at the root, integrated scenes grouped
-under their actual mainland entrances, independent lands grouped under
-₿IFRÖST, and repository links clearly marked as source rather than travel.
+Map is the scalable map: the island's lists the project caves at their actual
+mainland entrances, ₿IFRÖST's the integrated worlds and the independent lands,
+and repository links are clearly marked as source rather than travel.
 A listing and a physical sign must resolve the same reviewed record; do not keep
 two competing destination URLs. A land may link to another land, but that does
 not register the latter in OBL or give it OBL permissions.
@@ -201,7 +201,7 @@ not register the latter in OBL or give it OBL permissions.
 Show **Integrated**, **External**, **Unavailable** or **Retired** in text. External
 entries name their hostname and zero-transfer boundary. Keep keyboard focus,
 touch targets, reduced motion and Canvas 2D fallbacks usable without a live 3D
-preview. No remote page, renderer, scene graph or audio runs to draw the directory.
+preview. No remote page, renderer, scene graph or audio runs to draw the listing.
 
 ## 7. Adding and validating a connection
 
@@ -213,9 +213,9 @@ preview. No remote page, renderer, scene graph or audio runs to draw the directo
    `src/js/cave-directory.js`. No scene, character, terrain or NPC work-site change
    is necessary. Use the next free stable ID, not an index-based placement.
 3. Run the build and syntax checks. Under an authorized test scope, run the unit
-   lane and the focused directory checks in `test/run.mjs` (desktop and emulated
-   phone). They cover schema boundaries, modal/input handling, repeated opening,
-   scene disposal, navigation with an intercepted external fixture and Back.
+   lane and the focused ₿IFRÖST Map lands checks in `test/run.mjs` (desktop and
+   emulated phone). They cover schema boundaries, held input, repeated opening,
+   travel, navigation with an intercepted external fixture and Back.
 4. Check the real site's direct entry/deep links, return, failure behavior and
    accessibility before publishing a new destination. The fixture is not a
    certificate of the live service. Review destination or ownership changes.
@@ -224,8 +224,8 @@ preview. No remote page, renderer, scene graph or audio runs to draw the directo
    Do not confuse the zero-payload link contract with a sandboxed plugin API.
 
 No external code, renderer or polling is added to OBL's per-frame work. The
-small directory module and styles load with the page; its DOM rows are built
-only when opened and removed with the chamber. The registry adds no network
+small registry module loads with the page; Map builds its rows only when it opens
+in ₿IFRÖST and drops them when it closes. The registry adds no network
 requests while browsing. No measured FPS, real-phone, live voice or heap saving
 is claimed. Current verification and remaining gates are recorded in the PR.
 

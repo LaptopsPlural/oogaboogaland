@@ -191,7 +191,7 @@ The app gets character tabs as data, never as character code. Two ways:
 ### The tab customization dialog
 
 One dialog, opened from a **Choose tabs** button in the panel header, never from the tab
-row: on the island beside the notification bell in each panel's carved title, and in the
+row: on the island in each panel's carved title, and in the
 same place on the app's panels. The tab row has no room for another button on a phone
 (below). The dialog is modal and keyboard-reachable, with the controller's Menus context
 through `pad-focus.js` on the island:

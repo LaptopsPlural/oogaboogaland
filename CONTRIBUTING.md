@@ -64,7 +64,7 @@ idea belongs, say so in the issue.
 
 ## Not wanted
 
-- **Project websites in the Caves and lands directory.** A land is a place in
+- **Project websites among ₿IFRÖST's independent sites.** A land is a place in
   the world to explore, not a landing page.
 - **Catapults and ziplines on the main island.** Both were proposed, built and
   declined.

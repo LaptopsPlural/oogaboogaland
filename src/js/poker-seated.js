@@ -233,7 +233,8 @@
     grip.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.preventDefault(); gripY = e.clientY; gripH = railList.offsetHeight; grip.setPointerCapture(e.pointerId); grip.dataset.drag = ""; });
     // (a drag or key past the floor stops at one row; only the double press puts the height back)
     grip.addEventListener("pointermove", e => { if (gripY >= 0) setRailH(Math.max(1, gripH + gripY - e.clientY)); });
-    const gripUp = () => { gripY = -1; delete grip.dataset.drag; };
+    const letGo = n => { n.dataset.letGo = ""; n.addEventListener("pointerleave", () => { delete n.dataset.letGo; }, { once: true }); };
+    const gripUp = () => { if (gripY >= 0) letGo(grip); gripY = -1; delete grip.dataset.drag; };
     grip.addEventListener("pointerup", gripUp); grip.addEventListener("pointercancel", gripUp);
     grip.addEventListener("dblclick", () => setRailH(0));
     grip.addEventListener("keydown", e => {
@@ -267,7 +268,7 @@
     let wideX = -1, wideK = 1, wideW = 300;
     wgrip.addEventListener("pointerdown", e => { if (e.button !== 0) return; e.preventDefault(); wideX = e.clientX; wideK = railK; wideW = ownPanel.offsetWidth; wgrip.setPointerCapture(e.pointerId); wgrip.dataset.drag = ""; });
     wgrip.addEventListener("pointermove", e => { if (wideX >= 0) widen(wideK * (wideW + e.clientX - wideX) / wideW); });
-    const wideUp = () => { wideX = -1; delete wgrip.dataset.drag; };
+    const wideUp = () => { if (wideX >= 0) letGo(wgrip); wideX = -1; delete wgrip.dataset.drag; };
     wgrip.addEventListener("pointerup", wideUp); wgrip.addEventListener("pointercancel", wideUp);
     wgrip.addEventListener("dblclick", () => widen(1));
     wgrip.addEventListener("keydown", e => {
@@ -279,6 +280,118 @@
       ownPanel.appendChild(wgrip);
       let saved = 1; try { saved = Number(localStorage.getItem(WIDE_KEY)) || 1; } catch { /* storage refused */ }
       widen(saved, false);
+    }
+    // In the new layout (body[data-ui="next"]), wide and tall enough that the betting panel stands under this one as one
+    // (style.css), the two are a window, as the panels' windows are (sheet.js): its title (the Players heading, or a
+    // spectator's table name) or its bare glass dragged past a few pixels moves both (`--poker-move-x`, `--poker-move-y`
+    // on the root, laid on as margins), kept on the screen and under the banner, and for this browser (localStorage MOVE_KEY; let go within
+    // SNAP of where it stands by default, it goes back there); and its edges and corners resize it, a green line along the
+    // one pointed at: the top and bottom the players list's height (the bottom moving the window down as it grows, so its
+    // top stays), the right and left its width (the left moving it left), a corner both. The top and right are the grips
+    // above, which keep their keys.
+    const MOVE_KEY = "ooga-poker-panel-at", SNAP = 12, joinedQuery = window.matchMedia("(min-width: 561px) and (min-height: 521px)");
+    const windowed = () => !!ownPanel && document.body.dataset.ui === "next" && joinedQuery.matches && !document.body.hasAttribute("data-poker-seated-table");
+    let moveX = 0, moveY = 0;
+    const setMove = (x, y, keep) => {
+      moveX = Math.round(x); moveY = Math.round(y);
+      if (moveX || moveY) { el.style.setProperty("--poker-move-x", moveX + "px"); el.style.setProperty("--poker-move-y", moveY + "px"); }
+      else { el.style.removeProperty("--poker-move-x"); el.style.removeProperty("--poker-move-y"); }
+      if (keep) try { if (moveX || moveY) localStorage.setItem(MOVE_KEY, moveX + "," + moveY); else localStorage.removeItem(MOVE_KEY); } catch { /* storage refused: this page only */ }
+    };
+    try { const at = (localStorage.getItem(MOVE_KEY) || "").split(",").map(Number); if (at.length === 2 && at.every(Number.isFinite)) setMove(at[0], at[1], false); } catch { /* storage refused */ }
+    // The window as drawn (the panel, and the betting panel under it while that shows), and the room it has: the screen
+    // less the rail's gap at the sides and foot, and the banner's foot at the top (hud.js `--banner-foot`).
+    const BOX = { left: 0, top: 0, right: 0, bottom: 0, gap: 6, ceil: 63, w: 0, h: 0 };
+    const box = () => {
+      const a = ownPanel.getBoundingClientRect(), b = !actions.hidden && actions.offsetHeight ? actions.getBoundingClientRect() : a, body = getComputedStyle(document.body);
+      BOX.left = Math.min(a.left, b.left); BOX.top = Math.min(a.top, b.top); BOX.right = Math.max(a.right, b.right); BOX.bottom = Math.max(a.bottom, b.bottom);
+      BOX.gap = parseFloat(body.getPropertyValue("--ui-gap")) || 6; BOX.ceil = parseFloat(body.getPropertyValue("--banner-foot")) || 63;
+      BOX.w = window.innerWidth; BOX.h = window.innerHeight;
+      return BOX;
+    };
+    // Kept on the screen whenever it changes size or the screen does: the top wins over the foot, the left over the right.
+    const keepOn = () => {
+      if (!windowed() || !(moveX || moveY) || el.hidden || !ownPanel.offsetHeight) return;
+      const r = box();
+      let x = moveX - Math.max(0, r.right - (r.w - r.gap)), y = moveY - Math.max(0, r.bottom - (r.h - r.gap));
+      x += Math.max(0, r.gap - (r.left + x - moveX)); y += Math.max(0, r.ceil - (r.top + y - moveY));
+      if (x !== moveX || y !== moveY) setMove(x, y, false);
+    };
+    let keepFrame = 0;
+    const keepSoon = () => { if (!keepFrame) keepFrame = requestAnimationFrame(() => { keepFrame = 0; keepOn(); }); };
+    const windowSize = typeof ResizeObserver === "function" ? new ResizeObserver(keepSoon) : null;
+    if (windowSize && ownPanel) { windowSize.observe(ownPanel); windowSize.observe(actions); }
+    window.addEventListener("resize", keepSoon);
+    const MOVE_NOT = "button, a, input, select, textarea, label, [contenteditable], [tabindex], .poker-players-list, .poker-edge";
+    let moving = null, movedPress = false;
+    const moveDown = e => {
+      movedPress = false;
+      if (e.button !== 0 || moving || !windowed()) return;
+      const t = e.target;
+      if (!(ownPanel.contains(t) || actions.contains(t))) return;
+      const title = t.closest(".poker-players-head, .poker-watch-head > button:first-child");
+      if (!title && t.closest(MOVE_NOT)) return;
+      if (!title && e.pointerType === "mouse") e.preventDefault();
+      moving = { id: e.pointerId, x0: e.clientX, y0: e.clientY, mx: moveX, my: moveY, started: false, lo: 0, hi: 0, top: 0, bottom: 0 };
+    };
+    const moveOn = e => {
+      if (!moving || e.pointerId !== moving.id) return;
+      const dx = e.clientX - moving.x0, dy = e.clientY - moving.y0;
+      if (!moving.started) {
+        if (dx * dx + dy * dy < 36) return;
+        moving.started = true; el.dataset.moving = "";
+        ownPanel.setPointerCapture(e.pointerId);
+        const r = box();
+        moving.lo = moving.mx + r.gap - r.left; moving.hi = moving.mx + r.w - r.gap - r.right;
+        moving.top = moving.my + r.ceil - r.top; moving.bottom = moving.my + r.h - r.gap - r.bottom;
+      }
+      setMove(Math.max(moving.lo, Math.min(moving.hi, moving.mx + dx)), Math.max(moving.top, Math.min(moving.bottom, moving.my + dy)), false);
+    };
+    const moveUp = e => {
+      if (!moving || e.pointerId !== moving.id) return;
+      const started = moving.started;
+      moving = null; delete el.dataset.moving;
+      if (!started) return;
+      // (the press that ended a move is no press on the heading, which would fold the list)
+      movedPress = true; setTimeout(() => { movedPress = false; }, 0);
+      if (Math.abs(moveX) < SNAP && Math.abs(moveY) < SNAP) setMove(0, 0, true); else setMove(moveX, moveY, true);
+    };
+    el.addEventListener("pointerdown", moveDown);
+    el.addEventListener("pointermove", moveOn);
+    el.addEventListener("pointerup", moveUp); el.addEventListener("pointercancel", moveUp);
+    // The other edges and the corners, the window's alone.
+    const edges = ["s", "w", "nw", "ne", "sw", "se"].map(d => { const n = document.createElement("div"); n.className = `poker-edge poker-edge-${d}`; n.dataset.edge = d; return n; });
+    let edging = null;
+    const edgeDown = e => {
+      if (e.button !== 0 || !windowed()) return;
+      e.preventDefault(); e.stopPropagation();
+      const n = e.currentTarget, r = box();
+      edging = { n, d: n.dataset.edge, x0: e.clientX, y0: e.clientY, h: railList.offsetHeight, k: railK, w: ownPanel.offsetWidth, mx: moveX, my: moveY,
+        left: Math.max(0, r.left - r.gap), right: Math.max(0, r.w - r.gap - r.right), below: Math.max(0, r.h - r.gap - r.bottom) };
+      n.setPointerCapture(e.pointerId); n.dataset.drag = "";
+    };
+    const edgeMove = e => {
+      if (!edging) return;
+      const { d, h, k, w } = edging, dx = e.clientX - edging.x0, dy = e.clientY - edging.y0;
+      let x = edging.mx, y = edging.my;
+      if (d.includes("n")) setRailH(Math.max(1, h - dy));
+      // (moved down first, since its height may reach only as far as where it then stands, then by what it grew)
+      if (d.includes("s")) { const g = Math.min(dy, edging.below); setMove(x, y + Math.max(0, g), false); setRailH(Math.max(1, h + g)); y += railList.offsetHeight - h; }
+      if (d.includes("e")) widen(k * (w + Math.min(dx, edging.right)) / w);
+      if (d.includes("w")) { widen(k * (w + Math.min(-dx, edging.left)) / w); x -= ownPanel.offsetWidth - w; }
+      if (x !== moveX || y !== moveY) setMove(x, y, false);
+    };
+    const edgeUp = e => {
+      if (!edging || e.currentTarget !== edging.n) return;
+      const n = edging.n; edging = null; delete n.dataset.drag;
+      setMove(moveX, moveY, true);
+      // (as a window's: no glow left under the pointer until it moves off the edge)
+      letGo(n);
+    };
+    for (const n of edges) {
+      n.addEventListener("pointerdown", edgeDown); n.addEventListener("pointermove", edgeMove);
+      n.addEventListener("pointerup", edgeUp); n.addEventListener("pointercancel", edgeUp);
+      if (ownPanel) ownPanel.appendChild(n);
     }
     // The board under the rail, at the panel's foot: the street it is on over the five cards, a slot for each still to come.
     const boardBox = document.createElement("section"); boardBox.className = "poker-players-board"; boardBox.setAttribute("aria-label", "Board");
@@ -729,6 +842,7 @@
       write(raiseB, "raise", (snap.currentBet ? "Raise to " : "Bet ") + money(value) + " (R)");
     };
     const onClick = e => {
+      if (movedPress) { movedPress = false; return; }
       const b = e.target.closest("button"); if (!b || b.disabled || !el.contains(b) && !(tab && tab.contains(b))) return;
       // The docked panes' own tabs switch in place (poker-hud.js heard it first).
       if (b.dataset.sheet) return;
@@ -1245,6 +1359,14 @@
     const dispose = () => {
       if (actionsSize) actionsSize.disconnect();
       if (railSize) railSize.disconnect();
+      if (windowSize) windowSize.disconnect();
+      cancelAnimationFrame(keepFrame); keepFrame = 0;
+      window.removeEventListener("resize", keepSoon);
+      el.removeEventListener("pointerdown", moveDown); el.removeEventListener("pointermove", moveOn);
+      el.removeEventListener("pointerup", moveUp); el.removeEventListener("pointercancel", moveUp);
+      moving = edging = null; delete el.dataset.moving;
+      el.style.removeProperty("--poker-move-x"); el.style.removeProperty("--poker-move-y");
+      for (const n of edges) n.remove();
       if (marks) marks.dispose();
       for (const row of railRows) if (row.popping) { row.popping.cancel(); row.popping = null; }
       watch(null); show(false);

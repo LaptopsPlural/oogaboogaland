@@ -1,6 +1,6 @@
 // The Worker in front of Ooga Booga Land: the built page from static assets, GitHub sign-in under
 // /auth/*, the account API under /api/*, the totems' merge summaries under /api/totems/* and Repo Island's at /api/repo-totems, voice
-// signalling under /api/voice/*, Tess's answers at /api/tess, GitHub pictures at /api/avatar/<id> (avatar.js), who stands where for the World Map at /api/world and, pushed, /api/world/live (world.js, world-watch.js), /room, the island's live socket, /game/*, the sockets
+// signalling under /api/voice/*, Tess's answers at /api/tess, GitHub's review webhook at /api/github/webhook and the notices it makes at /api/reviews (review-notices.js), GitHub pictures at /api/avatar/<id> (avatar.js), who stands where for the World Map at /api/world and, pushed, /api/world/live (world.js, world-watch.js), /room, the island's live socket, /game/*, the sockets
 // of the games the Worker hosts itself (game-host.js), /donations/*, passed on to bananapayserver over the
 // DONATIONS binding, /inspect with its feed /api/inspect/ws, the Durable Object inspector (inspect.js), and the lecture
 // recordings under /media/lectures/* from R2 (lecture-audio.js), and the staged pictures under /art/*, kept a year (art-assets.js). Only those paths run this code (`run_worker_first` in wrangler.<env>.jsonc); every other path is
@@ -10,6 +10,7 @@ import { handleAvatar } from "./avatar.js";
 import { handleCharacterCatalog } from "./character-catalog-http.js";
 import { handleCharacterPortrait } from "./character-portraits.js";
 import { handleConnectionReports, pruneConnectionReports } from "./connection-reports.js";
+import { handleGithubWebhook, handleReviews, pruneReviewNotices } from "./review-notices.js";
 import { handleApi } from "./api.js";
 import { handleCharacterRepos } from "./character-repos.js";
 import { handleChats } from "./chats.js";
@@ -133,6 +134,8 @@ export default {
     if (url.pathname === "/api/poker-chips") return handlePokerChips(request, env);
     if (url.pathname.startsWith("/api/cloud-hopper-replays/")) return handleCloudHopperReplays(request, env, ctx);
     if (url.pathname === "/api/connection-reports") return handleConnectionReports(request, env);
+    if (url.pathname === "/api/github/webhook") return handleGithubWebhook(request, env);
+    if (url.pathname === "/api/reviews" || url.pathname.startsWith("/api/reviews/")) return handleReviews(request, env, url);
     if (url.pathname.startsWith("/api/avatar/")) return handleAvatar(request, env, url, ctx);
     if (url.pathname === "/api/equipment") return handleEquipment(request, env);
     if (url.pathname === "/api/keep/progress") return handleKeepProgress(request, env);
@@ -158,11 +161,12 @@ export default {
   },
 
   // Daily: expired sessions are already refused on read; this keeps the table from growing. Tess's kept questions
-  // go 90 days after they were last asked.
+  // go 90 days after they were last asked; review notices and dropout reports a week after they came.
   async scheduled(_controller, env, ctx) {
     ctx.waitUntil(purgeExpiredSessions(env.DB));
     ctx.waitUntil(pruneTess(env.DB));
     ctx.waitUntil(pruneCloudHopperReplays(env));
     ctx.waitUntil(pruneConnectionReports(env.DB));
+    ctx.waitUntil(pruneReviewNotices(env.DB));
   },
 };

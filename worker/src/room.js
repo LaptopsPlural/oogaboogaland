@@ -659,6 +659,15 @@ export class Room extends DurableObject {
     if (p) this.evict(p, "revoked");
   }
 
+  // A review on a pull request this player opened (review-notices.js), already stored: their page hears it now if it is
+  // here, and reads the rest from /api/reviews. Binding-only, as refreshHighscores is; no page can send it.
+  notifyReview(id, notice) {
+    const p = this.players.get(id);
+    if (!p || p.held) return false;
+    this.send(p.ws, { t: "review", notice });
+    return true;
+  }
+
   async fetch(request) {
     const path = new URL(request.url).pathname;
     // A copy has no voice and no Ooga Chat members.

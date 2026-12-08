@@ -408,6 +408,9 @@
     let rightDownAt = -Infinity, rightTapAt = -Infinity, rightTravel = 0, rightExitHeld = false;
     // The Ooga whose AK the HUD's button holds the trigger of (full auto until let go), or null.
     let primaryButtonCave = null, triggerButtonCave = null;
+    // The weapon button the touch attack button stands for while it is held ("primary", "secondary"), or "scene" when the
+    // scene's own primary action took it (`weapon-attack-down`).
+    let attackWith = "";
     // A scene flying a camera of its own with the pilot held (the studio's free camera) still lets the weapon buttons
     // and the mode's switch reach the Ooga (`setButtonsHeld`).
     let buttonsHeld = false;
@@ -1924,9 +1927,11 @@
       else hud.setJetpack(!!(cave && cave.jet), !!(cave && cave.jet), cave ? cave.jetFuel : 0);
     };
     const syncModeHud = () => {
-      // With no weapon to its name the mode button only changes how the view looks around.
+      // With no weapon to its name the mode button only changes how the view looks around; while a game keeps the Ooga
+      // in combat (`combatOnly`: the ghost hunt), or flies a camera with no Ooga at all (`fly`: Ooga Mine), it has
+      // nothing to switch, and stands aside.
       const w = player()?.weapon;
-      if (hud.setMode) hud.setMode(player(), armed(), viewMode(), true, !!crew?.weaponsEnabled && (!w || w.primaryOwned || w.secondaryOwned));
+      if (hud.setMode) hud.setMode(player(), armed(), viewMode(), !fly && !ctx.combatOnly?.(), !!crew?.weaponsEnabled && (!w || w.primaryOwned || w.secondaryOwned));
     };
     let reloadPrompt = false;
     const syncWeaponHud = () => {
@@ -1981,6 +1986,26 @@
       return buttonTarget;
     };
     const weaponAction = (action, held = false) => {
+      // The touch attack button (hud.js `#attack-hud`, under the right stick on a phone on its side) is the weapon in
+      // hand's own button, held as that one is: the AK fires full auto, the club charges its swing; with neither in hand
+      // it takes the club out and swings (the AK with no club). A scene's own primary action (Cloud Hopper's hook) takes
+      // it first, as it does the pad's trigger.
+      if (action === "weapon-attack-up" || action === "weapon-attack-cancel") {
+        const was = attackWith;
+        attackWith = "";
+        if (was === "scene") { ctx.primaryAction(false); return true; }
+        return was ? weaponAction(`weapon-${was}-${action === "weapon-attack-up" ? "up" : "cancel"}`) : true;
+      }
+      if (action === "weapon-attack-down") {
+        attackWith = "";
+        if (active && !menuOpen && ctx.primaryAction?.(true)) { attackWith = "scene"; return true; }
+        const w = player()?.weapon;
+        if (!w) return false;
+        const gun = w.equipped || !w.primaryOwned ? "secondary" : "primary";
+        if (!weaponAction(`weapon-${gun}-down`)) return false;
+        attackWith = gun;
+        return true;
+      }
       if (action === "weapon-primary-up" || action === "weapon-primary-cancel") {
         if (primaryButtonCave) {
           if (action === "weapon-primary-cancel") crew.releaseSwing(primaryButtonCave, true);
@@ -2231,7 +2256,7 @@
       // A scene may refuse an Ooga (whose it is, who is here): the refusal says why and nothing changes.
       const refusal = mayPossess && mayPossess(cave);
       if (refusal) {
-        hud.toast(refusal);
+        if (!BL.net.unsaid(refusal)) hud.toast(refusal);
         return false;
       }
       // A ghost track (npc-ghosts.js) is someone else's driven Ooga's NPC: never taken over here.

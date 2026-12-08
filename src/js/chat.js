@@ -10,7 +10,7 @@
 // sheet never reach a scene (controls.js, director.js). On a phone the sheet rises above the keyboard while the input
 // has focus.
 // Unread lines (#430): a line from someone else that this page had not had, heard while the visitor is not in the
-// panel, counts on the tab until they look at it (`sheet.watchViews`). The first lines the room hands over on arrival
+// panel, counts on the tab and the banner's bell until they look at the tab or open the bell (`sheet.watchViews`). The first lines the room hands over on arrival
 // do not count; on a rejoin (a reconnect, a tab back from the background), only lines newer than any this page had.
 // While the panel shows its private view (#188), the island's lines are out of sight and still count.
 // Exports account (fed `BL.net.state`), heard (fed the room's lines) and stats.

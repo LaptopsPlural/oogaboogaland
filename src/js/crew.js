@@ -4299,6 +4299,9 @@
       math.quat.rotateVec(MUZZLE, gun.quaternion, 0, -0.14 * h, -0.184 * h);
       setVec(gun.position, px - MUZZLE[0], py - MUZZLE[1], pz - MUZZLE[2]);
       cave.weapon.aimPitch = pitch;
+      // That places the rifle for a one-piece arm; a modelled body (every Ooga's) then reaches its own arm, elbow and
+      // hand straight out to the grip, as its aim does anywhere else, keeping the rifle's line on the target.
+      if (cave.modelled) gripRifle(cave, false, true);
     };
     const weaponPoseHooks = { syncMagazine: (cave) => syncMagazine(cave), posePeek: (cave, dt) => posePeek(cave, dt),
       aimPeek: (cave) => aimPeek(cave), poseWorkAim: (cave) => poseWorkAim(cave), workBodyTarget };

@@ -752,9 +752,6 @@ body[data-active-scene="block"] .mode-hud {
 .sheet-expand svg { display: block; width: 16px; height: 16px; margin: auto; }
 .sheet-expand[data-dir="down"] svg { transform: rotate(180deg); }
 .sheet.sheet-moving { transition: none; }
-.sheet.sheet-tab-drag { opacity: 0.7; }
-.sheet-merge-target .sheet-body,
-.sheet-merge-target .sheet-tab-face { outline: 2px solid var(--accent-text); outline-offset: -2px; }
 
 /* Open: hidden at rest, fully out on panel or fixed tab-area hover.
    Closed panels and touch devices keep the whole tab. */
@@ -790,61 +787,6 @@ body[data-active-scene="block"] .mode-hud {
   font-weight: 700;
   line-height: 16px;
   letter-spacing: 0;
-}
-
-.sheet-notifications { position: relative; flex: none; }
-.sheet-bell {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  /* The browser's button padding would leave the bell's track 12px wide and push the 16px bell right. */
-  padding: 0;
-  border: 1px solid rgba(243, 239, 228, 0.28);
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.25);
-  color: var(--accent-text);
-  cursor: pointer;
-}
-/* The viewBox starts a quarter unit down, lifting the stroked bell (2 to 14.5) onto the circle's middle. */
-.sheet-bell svg { display: block; width: 16px; height: 16px; pointer-events: none; }
-.sheet-bell .tab-count { position: absolute; top: -5px; right: -8px; pointer-events: none; }
-.sheet-bell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.sheet-unread {
-  position: absolute;
-  z-index: 3;
-  top: calc(100% + 5px);
-  right: 0;
-  width: max-content;
-  max-width: min(240px, calc(100vw - 32px));
-  margin: 0;
-  padding: 4px 9px;
-  border: 1px solid var(--accent);
-  border-radius: 6px;
-  background: #241810;
-  color: #f3efe4;
-  font-size: 11px;
-  line-height: 1.6;
-  list-style: none;
-  overflow-wrap: anywhere;
-  pointer-events: none;
-}
-.sheet-unread li { display: flex; align-items: flex-start; gap: 7px; padding: 2px 0; }
-.sheet-unread li[hidden] { display: none; }
-.sheet-unread li + li { border-top: 1px solid rgba(243, 239, 228, 0.14); }
-/* A line's mark, in a column as tall as its first line of text: a dot for a sign-in or sign-out, The Commons' icon for
-   messages. The count of earlier lines keeps the column, empty, and the empty list has none. */
-.sheet-unread-mark { flex: none; display: grid; place-items: center; width: 10px; height: 1.6em; }
-.sheet-unread-mark::before { content: ""; width: 7px; height: 7px; border-radius: 50%; }
-.sheet-unread-mark svg { display: none; width: 10px; height: 10px; }
-.sheet-unread [data-kind="in"] .sheet-unread-mark::before { background: #22c55e; }
-.sheet-unread [data-kind="out"] .sheet-unread-mark::before { background: var(--danger); }
-.sheet-unread [data-kind="chat"] .sheet-unread-mark::before { content: none; }
-.sheet-unread [data-kind="chat"] .sheet-unread-mark svg { display: block; }
-.sheet-unread [data-kind="none"] .sheet-unread-mark { display: none; }
-@media (pointer: coarse) {
-  .sheet-bell { width: 40px; height: 40px; }
 }
 
 .roster-hint:not(:has(> :not([hidden]))) { display: none; }
@@ -5804,7 +5746,6 @@ button.keep-level-card:focus-visible {
 }
 
 .mode-hud,
-.leave-hud,
 .chips-hud,
 .gorilla-hud,
 .primary-hud,
@@ -5835,9 +5776,6 @@ button.keep-level-card:focus-visible {
 .mode-hud:hover,
 .mode-hud.virtual-hover,
 .mode-hud:focus-visible,
-.leave-hud:hover,
-.leave-hud.virtual-hover,
-.leave-hud:focus-visible,
 .chips-hud:hover,
 .gorilla-hud:hover,
 .gorilla-hud.virtual-hover,
@@ -5864,7 +5802,6 @@ button.keep-level-card:focus-visible {
 }
 
 .mode-hud:active,
-.leave-hud:active,
 .chips-hud:active,
 .gorilla-hud:active,
 .primary-hud:active,
@@ -5876,7 +5813,6 @@ button.keep-level-card:focus-visible {
 }
 
 .mode-hud:focus-visible,
-.leave-hud:focus-visible,
 .chips-hud:focus-visible,
 .gorilla-hud:focus-visible,
 .primary-hud:focus-visible,
@@ -5929,17 +5865,9 @@ button.keep-level-card:focus-visible {
   to { transform: scaleX(1); }
 }
 
-/* The way out, beside the Ooga's face: an orange arrow over EXIT, an exit sign. Where a place's banner has a Leave button,
-   hud.js shows this one, named by it, and the banner's own is kept out of sight. */
-body[data-leave-hud] .presets [data-action="leave"] {
+/* The new layout's menu holds the way out (game-menu.js), so the banner's own Leave is kept out of sight there. */
+body[data-ui="next"] .presets [data-action="leave"] {
   display: none;
-}
-
-.leave-hud {
-  flex: none;
-  justify-content: center;
-  padding: 0;
-  cursor: pointer;
 }
 
 /* The Ember Den's chip count, beside the Ooga's face: two stacks over the number. */
@@ -5991,13 +5919,6 @@ body[data-leave-hud] .presets [data-action="leave"] {
   font-weight: 750;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-}
-
-.leave-icon {
-  width: 68px;
-  height: 42px;
-  flex: none;
-  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.45));
 }
 
 .freeroam-icon,
@@ -10292,6 +10213,218 @@ body[data-active-scene] :is(.world-clock, .world-block) {
   .sound-mixer-row { grid-template-columns: minmax(0, 1fr) 38px; gap: 0 10px; padding: 6px 0 2px; }
   .sound-mixer-row input[type="range"] { grid-row: 2; grid-column: 1 / -1; }
 }
+/* The banner's bell (notification-bell.js): left of the Sign in button where that shows, else of the controls button;
+   hud.js counts the buttons right of it (`--hub-banner-bell-slot`). Its count stands on its corner, so it may overhang. */
+.notification-bell {
+  position: absolute;
+  top: var(--hub-banner-button-top, calc(10px + var(--safe-top)));
+  right: calc(var(--hub-banner-button-right, calc(var(--hub-banner-gutter) + var(--safe-right))) + (var(--hub-banner-button-w, var(--hub-banner-button, 36px)) + var(--hub-banner-button-gap, 8px)) * var(--hub-banner-bell-slot, 3));
+  width: var(--hub-banner-button-w, var(--hub-banner-button, 36px));
+  height: var(--hub-banner-button, 36px);
+  justify-content: center;
+  touch-action: manipulation;
+}
+.mode-hud.notification-bell { overflow: visible; }
+/* A phone's banner has room for four buttons beside the title and clock only without the Sign out button, which
+   Contributing Oogas' account row still offers. */
+@media (max-width: 640px) {
+  .topbar:has(.notification-bell:not([hidden])) .account-top[data-signed="true"] { display: none; }
+  /* Signed out there is no room for both: Sign in stays, and the bell, which would only offer the same, steps aside. */
+  body:not([data-ui="next"]) .topbar:has(.account-top[data-signed="false"]:not([hidden])) .notification-bell { display: none; }
+}
+.notification-bell[hidden], body:not([data-active-scene]) .notification-bell, body[data-active-scene="studio"] .notification-bell { display: none; }
+.notification-bell svg { width: calc(var(--hub-banner-button, 36px) * 2 / 3); height: calc(var(--hub-banner-button, 36px) * 2 / 3); transform-origin: 50% 15%; }
+.notification-bell[data-unseen="true"] { color: var(--accent-text); }
+.notification-bell[data-ring="true"] svg { animation: notification-ring 0.9s ease-in-out 1; }
+@keyframes notification-ring {
+  0%, 100% { transform: rotate(0); }
+  12% { transform: rotate(18deg); }
+  26% { transform: rotate(-15deg); }
+  40% { transform: rotate(11deg); }
+  54% { transform: rotate(-7deg); }
+  68% { transform: rotate(4deg); }
+  82% { transform: rotate(-2deg); }
+}
+.notification-count {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--danger);
+  box-shadow: 0 0 0 2px var(--slab-dark);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 19px;
+  text-align: center;
+  letter-spacing: 0;
+  pointer-events: none;
+}
+.notification-count[hidden] { display: none; }
+.notification-bell[data-ring="true"] .notification-count { animation: notification-pop 0.5s ease-out 1; }
+@keyframes notification-pop { 0% { transform: scale(0.4); } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .notification-bell[data-ring="true"] :is(svg, .notification-count) { animation: none; }
+}
+.notification-live { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* The bell's list, hung under it as the sound panel hangs under the speaker (`--notifications-top`, `-right`). */
+.notifications {
+  position: fixed;
+  top: var(--notifications-top, calc(58px + var(--safe-top)));
+  right: max(8px, var(--notifications-right, 16px));
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  width: min(380px, calc(100vw - 16px));
+  max-height: calc(100dvh - var(--notifications-top, 58px) - 12px - var(--safe-bottom));
+  padding: 10px 12px;
+  background: var(--planks);
+  border: 3px solid var(--wood-edge);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 12px 28px rgba(0, 0, 0, 0.45);
+  color: var(--paper);
+  pointer-events: auto;
+  outline: none;
+}
+.notifications[hidden] { display: none; }
+.notifications-head { flex: none; display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.notifications-head h2 { margin: 0 auto 0 0; font-size: 14px; font-weight: 700; line-height: 1; letter-spacing: 0.06em; white-space: nowrap; color: var(--paper); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
+.notifications-close, .notifications-clear {
+  flex: none;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: var(--stone);
+  color: var(--paper);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.notifications-close { width: 28px; padding: 0; font-size: 16px; line-height: 1; }
+.notifications-close:hover, .notifications-clear:hover:not(:disabled) { background: var(--stone-lt); }
+.notifications-clear:disabled { opacity: 0.45; cursor: default; }
+.notifications :is(button, a):focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.notifications-slab { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 4px 8px 6px 14px; scrollbar-width: thin; scrollbar-color: rgba(243, 239, 228, 0.2) transparent; }
+.notifications-here { margin: 8px 0 4px; font-size: 9px; font-weight: 700; line-height: 1; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; color: rgba(243, 239, 228, 0.5); }
+.notifications-here[hidden], .notifications-empty[hidden] { display: none; }
+.notifications-list { margin: 0; padding: 0; list-style: none; }
+.notifications-list:empty { display: none; }
+.notification-row { position: relative; display: flex; }
+.notification-row + .notification-row { border-top: 1px solid rgba(243, 239, 228, 0.07); }
+.notification-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 2px 0;
+  padding: 7px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+:is(a, button).notification-link { cursor: pointer; }
+:is(a, button).notification-link:hover { background: rgba(243, 239, 228, 0.07); }
+.notification-review .notification-link { padding-right: 30px; }
+/* A review not yet read: an amber dot in the margin, as the list opens. */
+.notification-review[data-seen="false"]::before { content: ""; position: absolute; left: -11px; top: 21px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.notification-face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 2px solid var(--wood-edge);
+  border-radius: 50%;
+  background: var(--stone);
+  color: var(--paper);
+  font-size: 13px;
+  font-weight: 700;
+}
+.notification-face img { width: 100%; height: 100%; object-fit: cover; }
+.notification-face[data-watchtower="true"] { background: #2a1d0e; color: var(--accent-text); }
+.notification-face svg { width: 18px; height: 18px; }
+.notification-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.notification-top { display: flex; align-items: baseline; gap: 8px; }
+.notification-who { flex: 1; min-width: 0; font-size: 12px; font-weight: 700; line-height: 1.25; color: var(--paper); overflow-wrap: anywhere; }
+.notification-when { flex: none; font-family: var(--mono); font-size: 10px; line-height: 1.25; color: rgba(243, 239, 228, 0.55); }
+.notification-title { font-size: 12px; line-height: 1.35; color: rgba(243, 239, 228, 0.82); overflow-wrap: anywhere; }
+.notification-chip {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 7px;
+  border: 1px solid rgba(243, 239, 228, 0.25);
+  border-radius: 5px;
+  background: rgba(243, 239, 228, 0.06);
+  color: rgba(243, 239, 228, 0.85);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.notification-chip[data-tone="fix"] { border-color: var(--warn); background: rgba(201, 164, 74, 0.16); color: var(--accent-text); }
+.notification-chip[data-tone="good"] { border-color: #22c55e; background: rgba(34, 197, 94, 0.14); color: #a6f0bf; }
+.notification-chip[data-tone="bad"] { border-color: var(--danger); background: rgba(229, 83, 61, 0.18); color: #ffc0b4; }
+.notification-review[data-seen="true"] :is(.notification-face, .notification-chip) { opacity: 0.72; }
+.notification-drop {
+  position: absolute;
+  top: 8px;
+  right: 2px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: rgba(243, 239, 228, 0.55);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+.notification-drop:hover { background: rgba(243, 239, 228, 0.1); color: var(--paper); }
+/* An island row's mark, a column as tall as its line: a dot for a sign-in or sign-out, The Commons' icon for messages. */
+.notification-island .notification-link { align-items: center; gap: 9px; padding: 6px; font-size: 12px; line-height: 1.35; }
+.notification-mark { flex: none; display: grid; place-items: center; width: 12px; height: 16px; }
+.notification-mark::before { content: ""; width: 8px; height: 8px; border-radius: 50%; }
+.notification-mark svg { width: 12px; height: 12px; }
+.notification-island[data-kind="in"] .notification-mark::before { background: #22c55e; }
+.notification-island[data-kind="out"] .notification-mark::before { background: var(--danger); }
+.notification-island[data-kind="chat"] .notification-mark::before, .notification-island[data-kind="earlier"] .notification-mark::before { content: none; }
+.notification-island[data-kind="earlier"] .notification-text { color: rgba(243, 239, 228, 0.55); }
+.notification-text { min-width: 0; overflow-wrap: anywhere; }
+.notifications-empty { margin: 8px 0 10px; font-size: 12px; line-height: 1.45; color: rgba(243, 239, 228, 0.7); }
+/* Signed out: what the bell would hold, and Sign in where the page has a backend. */
+.notifications-signin[hidden], .notifications-signin-go[hidden], .notifications-foot[hidden] { display: none; }
+.notifications-signin p { margin: 8px 0 10px; font-size: 12px; line-height: 1.45; color: rgba(243, 239, 228, 0.7); }
+.notifications-signin-go {
+  min-height: 32px; margin: 0 0 8px; padding: 0 14px; border: 2px solid var(--wood-edge); border-radius: 6px;
+  background: var(--accent); color: var(--ink); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+body[data-ui="next"] .notifications-signin-go {
+  border: 1px solid var(--ui-gold-bright); border-radius: var(--ui-r-btn); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold));
+  color: var(--ui-gold-ink); font: 700 13px var(--ui-font);
+}
+.notifications-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.notifications-foot p { margin: 0; font-size: 10px; line-height: 1; white-space: nowrap; color: var(--accent-text); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
+@media (pointer: coarse) {
+  .notification-drop { width: 36px; height: 36px; top: 4px; right: 0; }
+  .notification-review .notification-link { padding-right: 40px; }
+  .notification-link { min-height: 40px; }
+}
 body[data-active-scene="dsb"] #destination-hud:disabled { opacity: 1; cursor: default; }
 .dsb-panel { position: absolute; z-index: 5; right: 20px; top: 104px; width: 300px; max-height: calc(100% - 230px); overflow: auto; padding: 18px; background: rgba(25, 15, 42, 0.92); border: 1px solid #8863a5; border-radius: 10px; box-shadow: 0 8px 35px #0005; }
 .dsb-panel h2 { margin: 4px 0 12px; color: #ffdf38; font-size: 25px; }
@@ -13172,7 +13305,6 @@ body[data-raid-mirror] #overlay {
 .poker-seated-between-cards .poker-seated-card[data-used] { outline: 2px solid var(--pk-accent); outline-offset: 2px; filter: drop-shadow(0 3px 6px #0008); }
 .poker-seated-between-next:empty { display: none; }
 .poker-seated-between-next { margin-top: 4px; font-size: 11px; color: var(--pk-muted); white-space: nowrap; }
-#poker .poker-seated-actions[data-mode="wait"] button.poker-primary:not([aria-pressed="true"]) { color: var(--pk-text); background: var(--pk-surface); border-color: var(--pk-line); }
 #poker .poker-seated-buttons button { min-height: 48px; font-size: 12px; }
 /* A phone: the corner group narrows, and on a narrow screen the actions take the whole bottom with the visitor's
    numbers stacked over them. */
@@ -13928,6 +14060,9 @@ body[data-poker-seated-3d] #poker .poker-return { display: none; }
 .poker-history li { padding: 6px 0; }
 body[data-poker-seated="true"] #joy-move, body[data-poker-seated="true"] #joy-look, body[data-poker-seated="true"] #act,
 body[data-poker-table-view="true"] #joy-move, body[data-poker-table-view="true"] #joy-look, body[data-poker-table-view="true"] #act { visibility: hidden; }
+/* At a card table (seated at poker or blackjack, or a poker table's 2D view) the view is the table's, so the face
+   button, which switches between carry and combat, has nothing to do. */
+body:is([data-poker-seated="true"], [data-poker-table-view="true"], :has(#blackjack-panel:not([hidden]))) #mode-hud { display: none; }
 @keyframes poker-deal { from { opacity: 0; translate: 0 -9px; } to { opacity: 1; translate: 0 0; } }
 @media (max-width: 1080px) {
   .poker-table-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -15479,6 +15614,8 @@ body[data-active-scene="arcade"] #destination-hud:not([hidden]) { display: flex;
 /* Keep a character control in every banner, including detached views and game scenes. */
 .mode-roster-icon { width: 34px; height: 44px; }
 #mode-hud[data-selected="true"] .mode-roster-icon { display: none; }
+/* While the next place enters in slices (director.js `arriving` to `arrived`) its HUD has not been told whose face to show. */
+body[data-entering] #mode-hud { visibility: hidden; }
 
 /* Cloud Hopper keeps the route visible beneath a small clock; its title and results share the arcade's wood and stone. */
 .cloud-hopper-hud {
@@ -15766,8 +15903,8 @@ body[data-active-scene] #controls-help-button { display: flex; align-items: cent
 /* On a wide screen (hud.js `data-banner-labels`) the three top buttons stand as large as the equipment row's, a smaller
    icon over its name in small capitals; elsewhere the name stays in the tooltip alone. */
 .banner-label { display: none; }
-.topbar[data-banner-labels="true"] :is(.account-top, .controls-help-button, .environment-sound) { flex-direction: column; gap: 3px; }
-.topbar[data-banner-labels="true"] :is(.account-top, .controls-help-button, .environment-sound) svg {
+.topbar[data-banner-labels="true"] :is(.account-top, .notification-bell, .controls-help-button, .environment-sound) { flex-direction: column; gap: 3px; }
+.topbar[data-banner-labels="true"] :is(.account-top, .notification-bell, .controls-help-button, .environment-sound) svg {
   width: calc(var(--hub-banner-button, 36px) * 0.46);
   height: calc(var(--hub-banner-button, 36px) * 0.46);
 }
@@ -16133,8 +16270,12 @@ body.arcade-game .cloud-hopper-panel { z-index: 40; }
 .destination-map-preview { position: sticky; bottom: -8px; z-index: 3; display: flex; align-items: center; gap: 18px; justify-content: space-between; margin: 12px 0 0; padding: 10px 14px; background: var(--slab-dark); border: 2px solid var(--stone-dk); border-radius: 9px 7px 10px 8px; box-shadow: var(--tablet-shadow); }
 .destination-map-tools, #destination-map-layers, .destination-map-tabs, .destination-map-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .destination-map-tools { justify-content: space-between; margin-bottom: 10px; }
-.destination-map-tools button, #destination-map-guide { min-height: 44px; min-width: 44px; margin: 0; padding: 8px 12px; color: var(--paper); background: var(--stone); border: 2px solid var(--wood-edge); border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
-.destination-map-tools button:hover, #destination-map-guide:not(:disabled):hover { background: var(--stone-lt); }
+.destination-map-tools button, #destination-map-guide, #destination-map-source { min-height: 44px; min-width: 44px; margin: 0; padding: 8px 12px; color: var(--paper); background: var(--stone); border: 2px solid var(--wood-edge); border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer; }
+.destination-map-tools button:hover, #destination-map-guide:not(:disabled):hover, #destination-map-source:hover { background: var(--stone-lt); }
+/* A land's links (destination-map.js): its source repository beside the actions, and an independent site's visit in
+   Go's place, which opens it in this tab. */
+#destination-map-source, #destination-map-visit { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; text-decoration: none; }
+#destination-map-source[hidden], #destination-map-visit[hidden], #destination-map-go[hidden], #destination-map-guide[hidden] { display: none; }
 .destination-map-tools button[aria-pressed="true"] { background: linear-gradient(#f0b05a, var(--accent)); color: var(--ink); }
 #destination-map-guide { border-color: var(--stone-lt); }
 #destination-map-guide:disabled { opacity: .5; cursor: default; }
@@ -16150,13 +16291,13 @@ body.arcade-game .cloud-hopper-panel { z-index: 40; }
 .destination-map-eyebrow { margin: 0 0 5px; font-size: 9px; font-weight: 700; letter-spacing: .14em; color: var(--accent-text); }
 #destination-map-selection { margin: 0 0 4px; font-size: 17px; color: var(--paper); }
 #destination-map-detail { margin: 0; max-width: 650px; line-height: 1.5; color: rgba(243, 239, 228, 0.78); font-size: 12px; }
-#destination-map-go { flex-shrink: 0; max-width: 260px; min-height: 44px; white-space: normal; padding: 8px 18px; border: 2px solid var(--wood-edge); border-radius: 6px; background: linear-gradient(#e2a04a, var(--accent)); color: var(--ink); font-size: 14px; font-weight: bold; box-shadow: 0 3px 0 var(--nail); cursor: pointer; }
-#destination-map-go:not(:disabled):hover { background: linear-gradient(#f0b05a, #e2a04a); }
+:is(#destination-map-go, #destination-map-visit) { flex-shrink: 0; max-width: 260px; min-height: 44px; white-space: normal; padding: 8px 18px; border: 2px solid var(--wood-edge); border-radius: 6px; background: linear-gradient(#e2a04a, var(--accent)); color: var(--ink); font-size: 14px; font-weight: bold; box-shadow: 0 3px 0 var(--nail); cursor: pointer; }
+:is(#destination-map-go:not(:disabled), #destination-map-visit):hover { background: linear-gradient(#f0b05a, #e2a04a); }
 #destination-map-go:disabled { opacity: .5; cursor: default; }
 #destination-map-status { margin: 10px 0 0; font-size: 12px; line-height: 1.5; }
 /* Empty, the status keeps its place in the page for screen readers and takes none on screen. */
 #destination-map-status:empty { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
-.destination-map button:focus-visible { outline: 3px solid var(--accent-text); outline-offset: 2px; }
+.destination-map :is(button, a):focus-visible { outline: 3px solid var(--accent-text); outline-offset: 2px; }
 #destination-map-close { min-width: 44px; min-height: 44px; }
 .destination-map-receipt { position: fixed; z-index: 46; top: calc(68px + var(--safe-top)); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(470px, calc(100vw - 32px)); padding: 13px 18px; border: 1px solid #e9d189; border-radius: 12px; background: #192a29ed; color: #fff1ce; box-shadow: 0 5px 24px #0008; font-size: 13px; line-height: 1.5; pointer-events: none; animation: map-arrival .32s ease-out; }
 .destination-map-receipt[hidden] { display: none; }
@@ -16174,7 +16315,7 @@ body.arcade-game .cloud-hopper-panel { z-index: 40; }
   .destination-map-tabs button, #destination-map-layers button { flex: 1 1 0; min-width: 0; }
   .destination-map[data-display="map"] #destination-map-list, .destination-map[data-display="list"] .destination-map-survey { display: none; }
   .destination-map-actions { width: 100%; flex-wrap: nowrap; }
-  .destination-map-actions button { flex: 1; }
+  .destination-map-actions :is(button, a) { flex: 1; }
   .destination-map { padding: 12px; }.destination-map .panel-head { top: -12px; margin: -12px -12px 10px; padding: 10px 12px 8px; }
   .destination-map-layout { grid-template-columns: 1fr; gap: 12px; }
   #destination-map-list { max-height: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -16542,20 +16683,6 @@ body.arcade-game .cloud-hopper-panel { z-index: 40; }
 @media (prefers-reduced-motion: reduce) {
   .block-trophy-head .game-intro-title, .block-trophy-banner, .block-trophy-board, .block-trophy-sparkles { animation: none; }
 }
-
-/* Directory text and links only: no external world is loaded to browse its entry. */
-.cave-directory { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 32px - var(--safe-top) - var(--safe-bottom)); overflow-y: auto; overscroll-behavior: contain; }
-.cave-directory p { font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.cave-directory h3 { font-size: 14px; margin: 20px 0 8px; color: var(--gold, #ffd84a); }
-.cave-directory ul { padding: 0; list-style: none; }
-.cave-directory li { padding: 12px 0; border-top: 1px solid #f3efe424; }
-.cave-directory-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
-.cave-directory-actions :is(button, a) { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 12px; border: 1px solid var(--wood-edge); border-radius: 6px; background: var(--slab-dark); color: #f3efe4; font: inherit; font-size: 12px; cursor: pointer; }
-.cave-directory-actions :is(button, a):focus-visible { outline: 3px solid #ffd84a; outline-offset: 2px; }
-
-.cave-directory .modal-close { width: 44px; height: 44px; }
-
-body[data-active-scene] #cave-directory-button { min-height: 44px; }
 
 /* Duels (duel.js): the target, a challenge heard and the duel's bars, at the top left under the banner (the top centre
    is the walking directions'). */
@@ -17349,6 +17476,393 @@ dialog.poker-chips > p:empty { display:none; }
 .poker-tab-tools-body input[type="checkbox"] { accent-color: #4fd08f; }
 .poker-tab-tools-body label { display: flex; align-items: center; gap: 6px; }
 /* In the Ember Den tab the seat's own Auto deal button stands for it, so Table tools leaves its checkbox out there. */
+
+/* The new layout (game-menu.js, docs/hud-layout.md), only under ui=next. Its look is the Ember Den's (the poker tab's
+   den pages): dark glass with a hairline edge, system lettering, quiet translucent buttons, green for what is on and
+   gold for the one thing to press. The wood and stone the classic look is made of turn to that glass through their own
+   tokens, so every panel follows without a rule of its own; the rules below only take off what glass has no use for
+   (carved lettering, nail heads, drop shadows) and place the rail, the menu, the drawer and the equipment row. */
+body[data-ui="next"] {
+  --ui-r: 12px; --ui-r-btn: 10px; --ui-r-in: 7px;
+  /* A window's resize lines: an edge's line, and a corner's, drawn just outside the window's own corner. */
+  --ui-r-line: 2px; --ui-r-glow: calc(var(--ui-r) + 1px);
+  /* The one margin between the screen's edges and the buttons at its top: over the rail and the equipment row, beside
+     them at both sides, and (hud.js `fitNext`) under them, as far as a panel may come up. */
+  --ui-gap: 6px;
+  --ui-glass: #0f1211eb; --ui-edge: #ffffff1f; --ui-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ui-text: #ece9e2; --ui-muted: #a9a59c; --ui-face: #ffffff0f; --ui-face-edge: #ffffff26; --ui-face-hover: #ffffff1a;
+  --ui-on: #4fd08f; --ui-on-text: #c9f5dd; --ui-on-face: #2e7d5b33; --ui-on-ring: inset 0 0 0 1px #4fd08f55;
+  --ui-gold: #dfbe77; --ui-gold-bright: #f4dda2; --ui-gold-ink: #213023;
+  --planks: var(--ui-glass); --plank: #1c201e; --wood: #161a18; --wood-dk: #111413; --wood-edge: var(--ui-edge); --nail: transparent;
+  --stone: #171a19; --stone-dk: #ffffff14; --stone-lt: #1f2422; --slab-dark: #ffffff08; --tablet: #121514;
+  --ink: var(--ui-text); --ink-muted: #ece9e2b8; --ink-faint: #ece9e280;
+  --tablet-shadow: none;
+}
+
+/* The banner: no title, zone line, clock or block height, and no shade behind its buttons; the controls and sound
+   buttons live in the menu. */
+body[data-ui="next"] .topbar { background: none; }
+body[data-ui="next"] .topbar > :is(.brand, .world-clock, .world-block) { display: none; }
+body[data-ui="next"] :is(#controls-help-button, #environment-sound) { display: none; }
+/* Map is the menu's: no place keeps the classic Map tile, the Arcade's own rule for it included. */
+body[data-ui="next"] #destination-hud, body[data-ui="next"][data-active-scene] #destination-hud { display: none; }
+body[data-ui="next"] .rail {
+  position: absolute;
+  top: calc(var(--ui-gap) + var(--safe-top));
+  right: calc(var(--ui-gap) + var(--safe-right));
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+body[data-ui="next"] .rail[hidden] { display: none; }
+body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top) {
+  position: relative;
+  inset: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-r);
+  background: var(--ui-glass);
+  box-shadow: 0 6px 18px #0006;
+  color: var(--ui-text);
+  cursor: pointer;
+  transform: none;
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+body[data-ui="next"] .rail > [hidden] { display: none !important; }
+body[data-ui="next"] .rail > * > svg { width: 22px; height: 22px; filter: none; }
+body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):hover { background: #1a1f1d; border-color: #ffffff4d; }
+body[data-ui="next"] .rail > :is(.rail-button, .notification-bell, .account-top):focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+body[data-ui="next"] .rail > :is([aria-pressed="true"], [aria-expanded="true"]) { color: var(--ui-on-text); background: #13241c; border-color: var(--ui-on); box-shadow: var(--ui-on-ring), 0 6px 18px #0006; }
+body[data-ui="next"] .rail .banner-label { display: none; }
+body[data-ui="next"] .rail .notification-count { top: -6px; right: -6px; }
+/* Signed out, Sign in stands first in the rail as its one gold button; signed in, Sign out is in the menu. */
+body[data-ui="next"] .rail > .account-top[data-signed="true"] { display: none; }
+body[data-ui="next"] .rail > .account-top[data-signed="false"] { width: auto; padding: 0 14px 0 10px; gap: 6px; color: var(--ui-gold-ink); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); border-color: var(--ui-gold-bright); }
+body[data-ui="next"] .rail > .account-top[data-signed="false"]::after { content: "Sign in"; font: 700 13px var(--ui-font); }
+body[data-ui="next"] .rail > .account-top[data-signed="false"] .account-out { display: none; }
+
+/* The place's own strip at the top left (its views, its game's buttons), as quiet glass buttons. */
+body[data-ui="next"] .topbar > .presets { gap: 6px; }
+body[data-ui="next"] .presets button {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--ui-face-edge);
+  border-radius: var(--ui-r-btn);
+  background: var(--ui-glass);
+  box-shadow: none;
+  color: var(--ui-text);
+  font: 700 12px var(--ui-font);
+  letter-spacing: 0;
+  text-transform: none;
+  text-shadow: none;
+}
+body[data-ui="next"] .presets button:hover { background: #1a1f1d; border-color: #ffffff4d; }
+body[data-ui="next"] .presets [data-action="leave"] { display: none; }
+
+/* The equipment row (the Ooga's face, its weapons and the jetpack) at the top left on every screen, on the
+   rail's row where it fits and under it where it does not (hud.js `fitNext`). */
+body[data-ui="next"][data-active-scene] #equipment-hud { top: var(--hub-equipment-top, calc(var(--ui-gap) + var(--safe-top))); left: calc(var(--hub-equipment-left, var(--ui-gap)) + var(--safe-left)); }
+
+/* DSB Land's entrance card stands at the very top in the classic layout, where this one has its rail: here it stands
+   in the middle under the rail's row, as wide as its lines, and the menu opens over it. */
+body[data-ui="next"].dsb-entry .dsb-panel {
+  top: var(--banner-foot, calc(62px + var(--safe-top))); left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: calc(100vw - 24px); padding: 10px 16px 12px; text-align: left;
+}
+/* Enter with sound stands beside the title: dsb-entrance.js keeps its room once sound is on, so Skip never moves under
+   a click, and that room is then only the end of the title's line, not a row of its own. */
+body[data-ui="next"].dsb-entry .dsb-intro > * { margin-block: 4px; }
+body[data-ui="next"].dsb-entry .dsb-intro h2 { display: inline-block; margin: 0 12px 0 0; vertical-align: middle; }
+body[data-ui="next"].dsb-entry #dsb-start-audio { margin: -4px 0; vertical-align: middle; }
+
+/* The messages come down from the top left, under the equipment and the place's strip: newest at the foot, at most six
+   lines (four on a phone), the oldest leaving first. A phone's hint or notice there stands above them. */
+body[data-ui="next"] .message-log { top: var(--banner-controls-bottom, calc(64px + var(--safe-top))); bottom: auto; justify-content: flex-start; left: calc(var(--ui-gap) + var(--safe-left)); }
+body[data-ui="next"] .message-log > :nth-last-child(n+7) { display: none; }
+
+/* New notifications pop up under the rail on a desktop (notification-bell.js `pop`): the bell list's rows as cards of
+   their own in the rail's glass, newest on top, over the panels and under the bell's list and the menu. */
+.notification-pops { display: none; }
+@media (min-width: 721px) and (pointer: fine) {
+  body[data-ui="next"] .notification-pops {
+    position: fixed; top: calc(var(--ui-gap) + var(--safe-top) + 52px); right: calc(var(--ui-gap) + var(--safe-right)); z-index: 94;
+    display: flex; flex-direction: column; gap: 6px; width: min(340px, calc(100vw - 24px)); margin: 0; padding: 0; list-style: none;
+    pointer-events: none;
+  }
+  body[data-ui="next"] .notification-pop {
+    padding: 2px 6px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); color: var(--ui-text);
+    box-shadow: 0 10px 28px #0008; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); pointer-events: auto;
+    animation: notification-pop-in 0.22s ease; transition: opacity 0.3s ease;
+  }
+  body[data-ui="next"] .notification-pop + .notification-pop { border-top: 1px solid var(--ui-edge); }
+  body[data-ui="next"] .notification-pop[data-gone] { opacity: 0; }
+  body[data-ui="next"] .notification-pop .notification-link { padding-right: 30px; }
+  body[data-ui="next"] .notification-pop-close {
+    position: absolute; top: 8px; right: 6px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--ui-r-in);
+    background: none; color: var(--ui-muted); font-size: 16px; line-height: 1; cursor: pointer;
+  }
+  body[data-ui="next"] .notification-pop-close:hover { background: var(--ui-face-hover); color: var(--ui-text); }
+  body[data-ui="next"] .notification-pop :is(button, a):focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+}
+@keyframes notification-pop-in { from { opacity: 0; transform: translateX(12px); } }
+@media (prefers-reduced-motion: reduce) { .notification-pop { animation: none; transition: none; } }
+body.game-mode .notification-pops { display: none; }
+@media (max-width: 720px) {
+  body[data-ui="next"] .message-log { width: min(300px, calc(100vw - 2 * var(--ui-gap) - var(--safe-left) - var(--safe-right))); }
+  body[data-ui="next"] .message-log > :nth-last-child(n+5) { display: none; }
+  body[data-ui="next"]:has(#message-stack > :not([hidden])) .message-log { top: calc(var(--banner-controls-bottom, 64px) + 52px); }
+}
+body[data-ui="next"] :is(.mode-hud, .chips-hud, .gorilla-hud, .primary-hud, .weapon-hud, .rescue-hud, .magazine-hud, .jetpack-hud) {
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-r);
+  background: var(--ui-glass);
+  box-shadow: 0 6px 18px #0006;
+}
+
+/* The panels' drawer has no tabs: the panels' button in the rail opens the list of the panels, which opens one in the
+   drawer, or in a window of its own beside it (sheet.js) while the drawer is up on another. */
+body[data-ui="next"] .sheet .sheet-toggle { display: none; }
+body[data-ui="next"] .sheet[data-open="true"] { --sheet-tab-slide: 0px; --sheet-tab-opacity: 1; }
+body[data-ui="next"] .sheet-body { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+/* The drawer resizes from its edges and, diagonally, its corners, with no marks on any: each grip straddles the border
+   (a corner's only 5px inside, clear of the title's ×), an edge's along its whole length, and a green
+   line lights along it while pointed at, dragged or focused, a corner's following its rounded corner, until let go. A
+   phone's drawer keeps its width and foot, so only its top edge resizes, a wider grip under a small bar that says so. */
+body[data-ui="next"] .sheet :is(.sheet-edge, .sheet-corner) { outline: none; }
+/* Over a panel's ×, the × alone answers the pointer: a grip over it lets the pointer through (sheet.js `closeUnder`),
+   the grips' glows are only drawn, the move strip is the keyboard's alone (the title row moves a window under the
+   pointer), and the ×'s rounded corners count as the button. */
+body[data-ui="next"] .sheet :is(.sheet-edge, .sheet-corner)[data-yield] { pointer-events: none; }
+body[data-ui="next"] .sheet :is(.sheet-edge, .sheet-corner)::after { pointer-events: none; }
+body[data-ui="next"] .sheet .sheet-drag { pointer-events: none; }
+body[data-ui="next"] .people-close::before { content: ""; position: absolute; inset: -1px; }
+/* Its panel's title row moves it (sheet.js `titleBar`) to stand anywhere ("free"), and a free window fades out in place
+   rather than sliding off an edge it does not touch. */
+body[data-ui="next"] .sheet .sheet-content > .panel > .panel-title { cursor: grab; }
+body[data-ui="next"] .sheet.sheet-moving .sheet-content > .panel > .panel-title { cursor: grabbing; }
+body[data-ui="next"] .sheet[data-dock="free"] { transition: transform 0.28s ease, opacity 0.28s ease; }
+body[data-ui="next"] .sheet[data-dock="free"][data-open="false"] { transform: none; opacity: 0; }
+body[data-ui="next"] .sheet .sheet-corner { width: 12px; height: 12px; }
+body[data-ui="next"] .sheet .sheet-corner-nw { left: -7px; top: -7px; }
+body[data-ui="next"] .sheet .sheet-corner-ne { right: -7px; top: -7px; }
+body[data-ui="next"] .sheet .sheet-corner-sw { left: -7px; bottom: -7px; }
+body[data-ui="next"] .sheet .sheet-corner-se { right: -7px; bottom: -7px; }
+body[data-ui="next"] .sheet .sheet-corner::after { inset: auto; width: 22px; height: 22px; border-color: var(--ui-on); opacity: 0; transition: opacity 0.12s; }
+body[data-ui="next"] .sheet .sheet-corner-nw::after { left: 6px; top: 6px; border-top-left-radius: var(--ui-r-glow); }
+body[data-ui="next"] .sheet .sheet-corner-ne::after { right: 6px; top: 6px; border-top-right-radius: var(--ui-r-glow); }
+body[data-ui="next"] .sheet .sheet-corner-sw::after { left: 6px; bottom: 6px; border-bottom-left-radius: var(--ui-r-glow); }
+body[data-ui="next"] .sheet .sheet-corner-se::after { right: 6px; bottom: 6px; border-bottom-right-radius: var(--ui-r-glow); }
+@media (hover: hover) { body[data-ui="next"] .sheet .sheet-corner:not([data-let-go]):hover::after { opacity: 0.6; } }
+body[data-ui="next"] .sheet .sheet-corner:is(:active, :focus-visible)::after { opacity: 1; }
+body[data-ui="next"] .sheet :is(.sheet-edge-n, .sheet-edge-s) { left: 0; right: 0; height: 10px; }
+body[data-ui="next"] .sheet .sheet-edge-n { top: -5px; }
+body[data-ui="next"] .sheet .sheet-edge-s { bottom: -5px; }
+body[data-ui="next"] .sheet :is(.sheet-edge-w, .sheet-edge-e) { top: 0; bottom: 0; width: 10px; }
+body[data-ui="next"] .sheet .sheet-edge-w { left: -5px; }
+body[data-ui="next"] .sheet .sheet-edge-e { right: -5px; }
+body[data-ui="next"] .sheet .sheet-edge::after {
+  content: ""; position: absolute; border-radius: var(--ui-r-line); background: var(--ui-on); opacity: 0; transition: opacity 0.12s;
+}
+body[data-ui="next"] .sheet :is(.sheet-edge-n, .sheet-edge-s)::after { left: var(--ui-r); right: var(--ui-r); top: calc(50% - 1px); height: 2px; }
+body[data-ui="next"] .sheet :is(.sheet-edge-w, .sheet-edge-e)::after { top: var(--ui-r); bottom: var(--ui-r); left: calc(50% - 1px); width: 2px; }
+@media (hover: hover) { body[data-ui="next"] .sheet .sheet-edge:not([data-let-go]):hover::after { opacity: 0.6; } }
+body[data-ui="next"] .sheet .sheet-edge:is(:active, :focus-visible)::after { opacity: 1; }
+@media (pointer: coarse) and (max-width: 720px), (pointer: coarse) and (max-height: 500px) {
+  body[data-ui="next"] .sheet :is(.sheet-edge-s, .sheet-edge-w, .sheet-edge-e, .sheet-corner) { display: none; }
+  body[data-ui="next"] .sheet .sheet-edge-n { top: -14px; height: 22px; }
+  body[data-ui="next"] .sheet .sheet-edge-n::after { top: auto; bottom: 1px; left: 50%; right: auto; width: 40px; margin-left: -20px; height: 4px; background: var(--ui-muted); opacity: 0.7; }
+  body[data-ui="next"] .sheet .sheet-edge-n:is(:active, :focus-visible)::after { background: var(--ui-on); opacity: 1; }
+}
+/* Seated at poker, the players panel and the betting panel under it are a window of their own where they stand as one
+   (poker-seated.js `windowed`): their title (the Players heading, or a watched table's name) or bare glass moves both,
+   by margins (`--poker-move-x`, `--poker-move-y`), which leave the panels in the stacking they had, so the edges along
+   the betting panel stay over it; and every edge and corner resizes them as a panel window's do, a green line along the
+   one pointed at and no marks. The top edge and the right are the list's height and width grips; the others stand here
+   alone. A phone, a short screen and the Table view keep the panels where they were. */
+.poker-edge { display: none; }
+@media (min-width: 561px) and (min-height: 521px) {
+  body[data-ui="next"]:not([data-poker-seated-table]) #poker .poker-seated[data-seated="root"] > .poker-seated-own[data-rail] {
+    margin: 0 0 calc(-1 * var(--poker-move-y, 0px)) var(--poker-move-x, 0px);
+    max-height: calc(100dvh - var(--own-foot) - var(--banner-foot, 63px) + var(--poker-move-y, 0px));
+  }
+  body[data-ui="next"]:not([data-poker-seated-table]) #poker .poker-seated[data-seated="root"] > .poker-seated-actions { margin: 0 0 calc(-1 * var(--poker-move-y, 0px)) var(--poker-move-x, 0px); }
+  body[data-ui="next"] .poker-seated[data-seated="root"]:has(> .poker-seated-actions:not([hidden])) > .poker-seated-own { --poker-under: var(--poker-actions-h, 212px); }
+  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-players-head, .poker-watch-head > button:first-child) { cursor: grab; touch-action: none; }
+  body[data-ui="next"] .poker-seated[data-seated="root"][data-moving] :is(.poker-players-head, .poker-watch-head > button:first-child) { cursor: grabbing; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip) { position: absolute; z-index: 2; border-radius: 0; touch-action: none; outline: none; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge { display: block; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-players-grip, .poker-edge-s) { left: 0; right: 0; height: 10px; cursor: ns-resize; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-players-grip { top: -5px; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-s { bottom: calc(-5px - var(--poker-under, 0px)); }
+  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-players-wgrip, .poker-edge-w) { top: 0; bottom: calc(0px - var(--poker-under, 0px)); width: 10px; cursor: ew-resize; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-players-wgrip { right: -5px; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-w { left: -5px; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge-nw, .poker-edge-ne, .poker-edge-sw, .poker-edge-se) { width: 12px; height: 12px; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-nw { left: -7px; top: -7px; cursor: nwse-resize; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-ne { right: -7px; top: -7px; cursor: nesw-resize; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-sw { left: -7px; bottom: calc(-7px - var(--poker-under, 0px)); cursor: nesw-resize; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-se { right: -7px; bottom: calc(-7px - var(--poker-under, 0px)); cursor: nwse-resize; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip)::after {
+    content: ""; position: absolute; inset: auto; width: auto; height: auto; margin: 0; border: 0 solid var(--ui-on); border-radius: var(--ui-r-line);
+    background: var(--ui-on); opacity: 0; transition: opacity 0.12s; pointer-events: none;
+  }
+  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-players-grip, .poker-edge-s)::after { left: var(--ui-r); right: var(--ui-r); top: calc(50% - 1px); height: 2px; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-players-wgrip, .poker-edge-w)::after { top: var(--ui-r); bottom: var(--ui-r); left: calc(50% - 1px); width: 2px; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge-nw, .poker-edge-ne, .poker-edge-sw, .poker-edge-se)::after { width: 22px; height: 22px; border-radius: 0; background: none; }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-nw::after { left: 6px; top: 6px; border-left-width: 2px; border-top-width: 2px; border-top-left-radius: var(--ui-r-glow); }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-ne::after { right: 6px; top: 6px; border-right-width: 2px; border-top-width: 2px; border-top-right-radius: var(--ui-r-glow); }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-sw::after { left: 6px; bottom: 6px; border-left-width: 2px; border-bottom-width: 2px; border-bottom-left-radius: var(--ui-r-glow); }
+  body[data-ui="next"] .poker-seated[data-seated="root"] .poker-edge-se::after { right: 6px; bottom: 6px; border-right-width: 2px; border-bottom-width: 2px; border-bottom-right-radius: var(--ui-r-glow); }
+  @media (hover: hover) { body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip):not([data-let-go]):hover::after { opacity: 0.6; } }
+  body[data-ui="next"] .poker-seated[data-seated="root"] :is(.poker-edge, .poker-players-grip, .poker-players-wgrip):is([data-drag], :focus-visible)::after { opacity: 1; }
+  /* The list folded to its heading has no height to change: only the sides resize it then. */
+  body[data-ui="next"] .poker-seated[data-seated="root"] > .poker-seated-own:has(> .poker-players[data-closed]) > :is(.poker-edge-s, .poker-edge-nw, .poker-edge-ne, .poker-edge-sw, .poker-edge-se) { display: none; }
+  body[data-ui="next"] .poker-seated[data-seated="root"][data-watch][data-folded] .poker-edge { display: none; }
+}
+@media (min-width: 561px) and (min-height: 521px) and (pointer: coarse) { body[data-ui="next"] .poker-seated[data-seated="root"][data-watch] .poker-edge { display: none; } }
+/* A phone on its side: the jump button (`#act`) stands over the right stick and the attack button (`#attack-hud`,
+   hud.js `syncAttack`: shoot with the AK in hand, hit with the club) under it, each centred on it, both riding up
+   with the sticks over an open drawer. The bottom stack stays centred without a transform, so the jump button, which
+   leaves it, is placed against the screen. */
+.attack-hud { display: none; }
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 500px) {
+  body[data-ui="next"] .bottom-hud { transform: none; left: 0; right: 0; margin-inline: auto; }
+  body[data-ui="next"] :is(.bottom-hud > .act, .joysticks > .attack-hud) {
+    position: fixed; left: auto; right: calc(20px + var(--stick-size) / 2 + var(--safe-right));
+    min-width: var(--stick-size); min-height: 44px; padding: 0 12px; transform: translateX(50%); white-space: nowrap; touch-action: none;
+  }
+  body[data-ui="next"] .bottom-hud > .act { bottom: calc(max(48px, var(--stick-inset) - var(--home-chrome)) + var(--safe-bottom) + var(--stick-size) + 10px); }
+  body[data-ui="next"] .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act { bottom: calc(var(--drawer-lift) + var(--stick-size) + 10px); }
+  body[data-ui="next"] .joysticks > .attack-hud { display: block; position: absolute; bottom: calc(var(--stick-bottom) - 52px); }
+  /* (lifted over a drawer, a little shorter, to fit the strip between the stick and the drawer's top) */
+  body[data-ui="next"] .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .joysticks > .attack-hud { min-height: 40px; bottom: calc(var(--stick-bottom) - 46px); }
+}
+
+/* The list of the panels (#people-menu, game-menu.js), with no title: the panels' button opens it under itself, sized
+   to its rows, never resized. The rows keep the tabs' pixel icons and the panels' carved titles, the panels that are up
+   lit. Each panel's title carries an × that closes its window, in place of the drawer's lower button. */
+.people-menu, .people-close { display: none; }
+body[data-ui="next"] .sheet .sheet-expand { display: none; }
+body[data-ui="next"] .people-menu:not([hidden]) {
+  position: fixed; top: var(--people-menu-top, calc(62px + var(--safe-top))); right: var(--people-menu-right, 12px); z-index: 96;
+  display: flex; flex-direction: column; gap: 10px; box-sizing: border-box;
+  width: min(340px, calc(100vw - 16px)); max-height: calc(100dvh - var(--people-menu-top, 62px) - 12px); overflow: auto; overscroll-behavior: contain;
+  padding: 10px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r); background: var(--ui-glass); color: var(--ui-text);
+  box-shadow: 0 14px 40px #0009; font-family: var(--ui-font); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
+body[data-ui="next"] .people-menu-list { display: flex; flex-direction: column; gap: 2px; padding: 4px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r-btn); background: var(--ui-face); }
+body[data-ui="next"] .people-row {
+  display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  width: 100%; margin: 0; padding: 10px; border: 0; border-radius: var(--ui-r-in);
+  background: transparent; color: var(--ui-text); font: inherit; text-align: left; cursor: pointer;
+}
+body[data-ui="next"] .people-row:is(:hover, :focus-visible) { background: var(--ui-face-hover); outline: none; }
+body[data-ui="next"] .people-row[data-open="true"] { background: var(--ui-on-face); box-shadow: var(--ui-on-ring); }
+body[data-ui="next"] .people-row:disabled { opacity: 0.4; cursor: default; background: none; }
+body[data-ui="next"] .people-row-icon { display: grid; place-items: center; width: 34px; height: 34px; }
+body[data-ui="next"] .people-row-icon svg { width: 28px; height: 28px; }
+body[data-ui="next"] .people-row-words { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+body[data-ui="next"] .people-row-title { font-size: 14px; line-height: 1; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
+body[data-ui="next"] .people-row small { color: var(--ui-muted); font: 12px/1.3 var(--ui-font); }
+body[data-ui="next"] .people-close {
+  position: relative; flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0;
+  border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); background: var(--ui-face); color: var(--ui-text);
+  font: 18px/1 var(--ui-font); cursor: pointer;
+}
+body[data-ui="next"] .people-close:is(:hover, :focus-visible) { background: var(--ui-face-hover); }
+body[data-ui="next"] .people-row .tab-count { margin: 0; background: #e5484d; color: #fff; font: 700 11px/18px var(--ui-font); min-width: 18px; }
+body[data-ui="next"] .people-row .tab-count[hidden] { display: none; }
+
+/* Glass needs no carved lettering, nail heads or drop shadows: titles read as plain text. */
+body[data-ui="next"] :is(.sheet, .notifications, .sound-mixer, .game-menu) [data-sign][aria-label] > svg.sign { display: none; }
+body[data-ui="next"] :is(.sheet, .notifications, .sound-mixer, .game-menu) [data-sign][aria-label]::after { content: attr(aria-label); }
+/* The panels in the drawer keep the island's carved titles, its lettering (numbers included) and its amber Feed the
+   Oogas; only the glass behind them changes. */
+body[data-ui="next"] :is(.feed-open, .panel-primary) { --ink: #2a1a0c; --wood-edge: #4a3319; --nail: #3a2a18; }
+body[data-ui="next"] .sheet :is(.panel-title h2, .feed-open, .panel-primary) [data-sign][aria-label] > svg.sign { display: inline-block; }
+body[data-ui="next"] .sheet :is(.panel-title h2, .feed-open, .panel-primary) [data-sign][aria-label]::after { content: none; }
+body[data-ui="next"] :is(.notifications-head h2, .sound-mixer-head h2, .panel-head h3) {
+  font: 700 15px/1.2 var(--ui-font);
+  letter-spacing: 0;
+  text-transform: none;
+  text-shadow: none;
+  filter: none;
+  color: var(--ui-text);
+}
+body[data-ui="next"] :is(.notifications-here, .sound-mixer-here) { font-family: var(--ui-font); filter: none; text-shadow: none; color: var(--ui-muted); letter-spacing: 0.1em; }
+body[data-ui="next"] .slab { border-width: 1px; border-radius: var(--ui-r-btn); }
+body[data-ui="next"] :is(.notifications, .sound-mixer) { border-width: 1px; border-radius: var(--ui-r); box-shadow: 0 14px 40px #0009; font-family: var(--ui-font); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+
+/* The menu: under its button, one column of rows, the account and the way out at its foot. */
+.game-menu { display: none; }
+body[data-ui="next"] .game-menu {
+  position: fixed;
+  top: var(--game-menu-top, calc(62px + var(--safe-top)));
+  right: var(--game-menu-right, 12px);
+  z-index: 96;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  width: min(320px, calc(100vw - 16px));
+  max-height: calc(100dvh - var(--game-menu-top, 62px) - 12px - var(--safe-bottom));
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--ui-edge);
+  border-radius: var(--ui-r);
+  background: var(--ui-glass);
+  box-shadow: 0 14px 40px #0009;
+  color: var(--ui-text);
+  font: 500 13px/1.4 var(--ui-font);
+  outline: none;
+  pointer-events: auto;
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+body[data-ui="next"] .game-menu[hidden] { display: none; }
+.game-menu-head { display: flex; align-items: flex-start; gap: 8px; padding: 2px 2px 0 4px; }
+.game-menu-head > div { flex: 1; min-width: 0; }
+/* The title is carved in the island's letters (game-menu.js `carve`), as the panels' titles are. */
+.game-menu-place { margin: 0; padding-top: 5px; font: 700 16px/1 var(--ui-font); color: var(--ui-text); overflow-wrap: anywhere; filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.6)); }
+.game-menu-place .sign { max-width: 100%; }
+.game-menu-time { margin: 6px 0 0; font-size: 12px; color: var(--ui-muted); font-variant-numeric: tabular-nums; }
+.game-menu-time:empty { display: none; }
+.game-menu-close { flex: none; width: 32px; height: 32px; padding: 0; border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-in); background: var(--ui-face); color: var(--ui-text); font-size: 18px; line-height: 1; cursor: pointer; }
+.game-menu-list { display: grid; gap: 4px; padding: 4px; border-radius: var(--ui-r-btn); background: #ffffff08; }
+.game-menu-list > button { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 12px; align-items: center; min-height: 52px; padding: 6px 10px; border: 0; border-radius: var(--ui-r-in); background: none; color: var(--ui-text); text-align: left; font: inherit; cursor: pointer; }
+.game-menu-list > button[hidden] { display: none; }
+.game-menu-list > button > svg { grid-row: 1 / 3; width: 22px; height: 22px; color: var(--ui-muted); }
+.game-menu-list > button > span { font-weight: 700; font-size: 14px; }
+.game-menu-list > button > small { font-size: 11.5px; color: var(--ui-muted); }
+.game-menu-list > button:hover { background: var(--ui-face-hover); }
+.game-menu-list > button:hover > svg { color: var(--ui-text); }
+.game-menu-account { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r-btn); }
+.game-menu-account[hidden] { display: none; }
+.game-menu-account p { flex: 1; min-width: 0; margin: 0; display: grid; }
+.game-menu-account small { font-size: 11px; color: var(--ui-muted); }
+.game-menu-account b { font-size: 13px; overflow-wrap: anywhere; }
+.game-menu-account button, .game-menu-leave { min-height: 40px; padding: 6px 12px; border: 1px solid var(--ui-face-edge); border-radius: var(--ui-r-btn); background: var(--ui-face); color: var(--ui-text); font: 700 12px var(--ui-font); white-space: nowrap; cursor: pointer; }
+.game-menu-account button:hover, .game-menu-leave:hover { background: var(--ui-face-hover); border-color: #ffffff4d; }
+.game-menu-account button:disabled { opacity: 0.45; cursor: default; background: var(--ui-face); border-color: var(--ui-face-edge); }
+.game-menu-account button[data-primary="true"] { color: var(--ui-gold-ink); background: linear-gradient(120deg, var(--ui-gold-bright), var(--ui-gold)); border-color: var(--ui-gold-bright); }
+.game-menu-leave { width: 100%; color: #ffb4a6; background: transparent; border-color: #e5533d99; }
+.game-menu-leave:hover { background: #e5533d1f; border-color: #e5533d; }
+.game-menu-leave[hidden] { display: none; }
+.game-menu :is(button):focus-visible { outline: 2px solid var(--ui-gold-bright); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .game-menu-list > button { min-height: 56px; }
+  .game-menu-close { width: 44px; height: 44px; }
+}
+
 /* The map of Valhodl: a top-down picture of its islands and their names, the visitor's place marked, panned by a drag
    and zoomed by the wheel, a pinch or its buttons (scene-keep.js `BL.keepMap`). */
 .keep-map {

@@ -1,9 +1,11 @@
-// The island's tabs share their original content nodes. Each used window keeps
-// its tab and edge when closed; merging it into another window releases its rail.
+// The island's panels in one drawer, their tabs on its rail. It keeps its tab and edge when closed.
+// The new layout (`ui=next`, docs/hud-layout.md) has no tabs: there each panel the list of the panels opens while
+// another is up stands in a window of its own, made from a copy of the drawer's chrome. Each keeps its panel and place
+// when closed and opens there again; a phone keeps one drawer, the others saved and hidden, for a larger screen.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const KEY = "oogaboogaland.sheet.v1", NAMES = ["bananas", "roster", "players", "chat", "poker", "cloud"], DOCKS = ["left", "right", "bottom"], TAB_EDGE = 41;
+  const KEY = "oogaboogaland.sheet.v1", NAMES = ["bananas", "roster", "players", "chat", "cloud", "poker"], DOCKS = ["left", "right", "bottom", "free"], TAB_EDGE = 41;
   // A touch drawer's sticks need this much of the screen left over it.
   const STICK_ROOM = 320;
   // A phone's tabs start 16px in and stop short of the 44px chevron tab at the far right.
@@ -17,13 +19,22 @@
   // (cloud-panel.js), belong to the page, not to one scene's sheet: those files keep them, and whichever sheet is up
   // paints them.
   const badges = { players: 0, chat: 0, cloud: 0 };
-  // What the counts are of, oldest first, for the bell's list: a line for each sign-in and sign-out (`note`, its `kind`
+  // What the counts are of, oldest first, for the banner's bell (notification-bell.js): a line for each sign-in and sign-out (`note`, its `kind`
   // "in" or "out" choosing the line's mark), and for The Commons a line a run of messages, "3 new messages": lines
   // heard one after another with no other notice between them share one. At most NOTICES_KEPT lines; older ones are
   // only counted (`earlier`). A tab's lines go with its count.
   const NOTICES_KEPT = 8;
   const notices = [], earlier = { players: 0, chat: 0, cloud: 0 };
   let paintBadges = null;
+  const noticeSubscribers = new Set();
+  // A line as the bell words it: a run of messages counted, any other line its own text.
+  const worded = (n) => ({ name: n.name, kind: n.kind, text: n.kind === "chat" ? `${n.count > 99 ? "99+" : n.count} new ${n.count === 1 ? "message" : "messages"} in The Commons` : n.text });
+  // Subscribers hear the line a change added or grew (the bell's pop-ups), or null for any other change.
+  const changed = (added = null) => {
+    if (paintBadges) paintBadges();
+    const line = added && worded(added);
+    for (const fn of noticeSubscribers) fn(line);
+  };
   // Runs of messages left side by side, once the line between them has gone, are one run.
   const mend = () => {
     for (let i = notices.length - 1; i > 0; i--) if (notices[i].kind === "chat" && notices[i - 1].kind === "chat") {
@@ -41,20 +52,22 @@
     const more = count - badges[name];
     if (!more) return;
     badges[name] = count;
+    let added = null;
     if (!count) forget(name);
     else if (name === "chat" && more > 0) {
-      const last = notices[notices.length - 1];
-      if (last && last.name === "chat") last.count += more;
-      else { notices.push({ name, key: null, kind: "chat", text: "", count: more }); trim(); }
+      added = notices[notices.length - 1];
+      if (added && added.name === "chat") added.count += more;
+      else { added = { name, key: null, kind: "chat", text: "", count: more }; notices.push(added); trim(); }
     }
-    if (paintBadges) paintBadges();
+    changed(added);
   };
   // One event on a tab, counted and listed. `key` names a line that `unnote` may take back, count and all.
   const note = (name, text, key = null, kind = "") => {
-    notices.push({ name, key, kind, text, count: 1 });
+    const n = { name, key, kind, text, count: 1 };
+    notices.push(n);
     badges[name]++;
     trim();
-    if (paintBadges) paintBadges();
+    changed(n);
   };
   const unnote = (name, key) => {
     let i = notices.length - 1;
@@ -63,12 +76,26 @@
     else if (earlier[name]) earlier[name]--;
     else return;
     badges[name]--;
-    if (paintBadges) paintBadges();
+    changed();
   };
-  // Only an explicit tab opening acknowledges that tab. Layout and notification inspection leave counts alone.
+  // Opening a tab acknowledges that tab, and opening the banner's bell all of them (`acknowledge`). Layout changes leave
+  // counts alone.
   const watchViews = (panel, fn) => panel.addEventListener("sheetview", fn);
-  const attending = (panel) => visible(panel) && document.hasFocus() && panel.contains(document.activeElement)
-    && !document.activeElement.closest(".sheet-notifications");
+  const attending = (panel) => visible(panel) && document.hasFocus() && panel.contains(document.activeElement);
+  const COUNTED = ["players", "chat", "cloud"];
+  // The bell's view of them: the lines newest first (a run of messages worded), how many earlier ones there were and the
+  // three counts' sum. `subscribeNotices` hears every change, with the line it added or grew (`changed`).
+  const noticeList = () => {
+    const lines = [];
+    for (let i = notices.length - 1; i >= 0; i--) lines.push(worded(notices[i]));
+    return { lines, earlier: earlier.players + earlier.chat + earlier.cloud, unread: badges.players + badges.chat + badges.cloud };
+  };
+  const subscribeNotices = (fn) => { noticeSubscribers.add(fn); return () => noticeSubscribers.delete(fn); };
+  // The visitor read them in the bell: each counted tab hears what opening it says (`sheetview`), so the file that keeps
+  // its count clears it, as it does when the tab opens.
+  const acknowledge = () => {
+    for (const name of COUNTED) if (badges[name]) document.querySelector(`.panel[data-panel="${name}"]`)?.dispatchEvent(new Event("sheetview"));
+  };
   const readRect = (rect) => rect && [rect.x, rect.y, rect.width, rect.height].every(Number.isFinite)
     && Math.abs(rect.x) <= 100000 && Math.abs(rect.y) <= 100000 && rect.width > 0 && rect.width <= 10000
     && rect.height > 0 && rect.height <= 10000 ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null;
@@ -96,7 +123,7 @@
     // the untouched drawer the same), its saved size untouched for the other tabs.
     const BANANA_DRAWER = 200, shortLandscape = window.matchMedia("(pointer: coarse) and (orientation: landscape) and (max-height: 500px)");
     const bananaTall = (w) => w.node === root && w.tab === "bananas" && shortLandscape.matches;
-    let serial = 0, gesture = null, mergeTarget = null, suppressClick = false, hidden = false, folded = false, disposed = false, saveTimer = 0;
+    let serial = 0, gesture = null, suppressClick = false, hidden = false, folded = false, disposed = false, saveTimer = 0;
     if (!shared) {
       try {
         const raw = localStorage.getItem(KEY);
@@ -113,10 +140,11 @@
     // where the room speaks its audience protocol (cloud-panel.js), so an older backend keeps the panels it had.
     const available = (name) => NAMES.includes(name) && (name === "cloud" ? !!BL.cloudPanel && BL.cloudPanel.available()
       : name === "poker" ? offered.has(name) : name !== "players" && name !== "chat" || !!BL.net.state.me);
-    const belled = () => !!BL.net.state.me;
     const isOpen = (w) => !folded && w.open && available(w.tab);
-    // On a phone every tab folds into the main drawer; separate panels stay saved, hidden, for a larger screen.
-    const ownerOf = (name) => windows.find((w) => (w.node === root || !phone.matches) && w.tab === name && (w.open || w.rect || w.kept));
+    // The window a panel stands in: its tab's, once it is open or has a place of its own. Windows of their own are the
+    // new layout's (`apart`), and on a phone its panels all fold into the drawer.
+    const apart = () => floating() && !phone.matches;
+    const ownerOf = (name) => windows.find((w) => (w === main || apart()) && w.tab === name && (w.open || w.rect || w.kept));
     const notify = () => document.dispatchEvent(new Event("sheetchange"));
     const on = (target, type, fn, options) => {
       target.addEventListener(type, fn, { ...options, signal });
@@ -140,14 +168,21 @@
     // No panel stands over the top banner: `foot` is as high as one may reach under its controls (hud.js, fitBanner), and
     // `corner` under the smaller buttons at its right end, for one wholly right of `edge`.
     const banner = { foot: 0, corner: 0, edge: 0 };
-    // The highest a panel whose left side is at x may stand, its tabs over it where it docks at the foot.
-    const ceiling = (b, dock, x) => dock === "bottom" ? Math.max(b.y, banner.foot) + TAB_EDGE
+    // The highest a panel whose left side is at x may stand, its tabs over it where it docks at the foot (the new layout
+    // has none: `floating`).
+    const ceiling = (b, dock, x) => dock === "bottom" ? Math.max(b.y, banner.foot) + (floating() ? 0 : TAB_EDGE)
       : Math.max(b.y, x - (dock === "right" ? TAB_EDGE : 0) > banner.edge ? banner.corner : banner.foot);
     const nearestDock = (r) => {
       const b = viewport(), left = Math.abs(r.x - b.x), right = Math.abs(b.x + b.width - r.x - r.width);
       const bottom = Math.abs(b.y + b.height - r.y - r.height);
       return bottom < left && bottom < right ? "bottom" : left < right ? "left" : "right";
     };
+    // The new layout (game-menu.js, docs/hud-layout.md) has no tabs to keep on an edge: a window moved stands where it is
+    // let go ("free"), `fit` holding it inside the screen and under the banner. Its title row moves it, as a title bar does.
+    const floating = () => document.body.dataset.ui === "next";
+    const dockAfterMove = (r) => floating() ? "free" : nearestDock(r);
+    const titleBar = (target) => floating() && !phone.matches && !target.closest("button, a, input, select, textarea, label, [contenteditable]")
+      ? target.closest(".sheet-content > .panel > .panel-title") : null;
     const fit = (w) => {
       w.node.dataset.open = String(isOpen(w));
       // Only the untouched launcher and a folded panel use the default edge.
@@ -163,7 +198,7 @@
         return;
       }
       const b = viewport(), preferred = w.rect, r = w.bounds || (w.bounds = { ...preferred });
-      if (!w.dock) w.dock = nearestDock(preferred);
+      if (!w.dock || w.dock === "free" && !floating()) w.dock = nearestDock(preferred);
       // A phone's panels stay a full-width drawer at the foot of the screen: only their height moves. The dock stays saved.
       const dock = phone.matches ? "bottom" : w.dock, atBottom = dock === "bottom", width = Math.max(1, b.width - (atBottom ? 0 : TAB_EDGE)), foot = b.y + b.height;
       // Fitting a keyboard-reduced viewport must not overwrite the saved size.
@@ -184,9 +219,9 @@
         else parent.style.removeProperty("--drawer-height");
       }
     };
+    // The window last pressed or opened stands over the others.
     const front = (w) => {
-      const i = windows.indexOf(w);
-      windows.splice(i, 1); windows.push(w);
+      if (w) { windows.splice(windows.indexOf(w), 1); windows.push(w); }
       for (let j = 0; j < windows.length; j++) windows[j].node.style.zIndex = String((playing ? 90 : 13) + j);
     };
     const observe = new MutationObserver(notify);
@@ -204,12 +239,11 @@
     let savedHeight = Number.isFinite(saved?.height) && saved.height > 0 && saved.height <= 10000 ? saved.height : null;
     if (savedHeight) root.style.setProperty("--sheet-height", `${savedHeight}px`);
     else root.style.removeProperty("--sheet-height");
-    root.dataset.paired = "false";
     root.dataset.open = String(saved?.open === true);
     // A phone's closed drawer used to save its size as if the visitor had chosen it; those saves count for nothing.
     const staleDrawer = coarse.matches && saved?.dock === "bottom" && saved?.drawer !== 2;
     const main = makeWindow(root, NAMES.includes(saved?.tab) ? saved.tab : "roster", staleDrawer ? null : readRect(saved?.rect), staleDrawer ? null : saved?.dock);
-    const addWindow = (tab, rect, dock, open = true) => {
+    const addWindow = (tab, rect, dock, open) => {
       const node = document.createElement("aside"), body = document.createElement("div"), holder = document.createElement("div");
       const tabs = document.createElement("nav");
       node.className = "sheet"; node.dataset.open = String(open);
@@ -225,87 +259,20 @@
       body.append(holder); node.append(tabs, body); root.after(node);
       return makeWindow(node, tab, rect, dock);
     };
-    if (Array.isArray(saved?.windows)) for (const entry of saved.windows.slice(0, NAMES.length)) {
+    // The classic layout has one drawer, and leaves the new layout's windows out of its save.
+    if (floating() && Array.isArray(saved?.windows)) for (const entry of saved.windows.slice(0, NAMES.length)) {
       const rect = readRect(entry?.rect);
-      // Availability can arrive after /api/me, or change between scenes.
-      // Keep those saved panels so a temporary absence never deletes a layout.
+      // Availability can arrive after /api/me, or change between scenes: a saved window keeps its place meanwhile.
       if (rect && NAMES.includes(entry.tab) && !ownerOf(entry.tab)) addWindow(entry.tab, rect, entry.dock, entry.open !== false);
     }
-    const notificationTemplate = document.getElementById("sheet-notifications");
     const badgeText = (count) => count > 99 ? "99+" : String(count);
     const showBadge = (badge, count) => {
       const text = badgeText(count);
       if (badge.hidden !== !count) badge.hidden = !count;
       if (badge.textContent !== text) badge.textContent = text;
     };
-    const notificationViews = panels.map((panel) => {
-      const view = notificationTemplate.content.firstElementChild.cloneNode(true);
-      const button = view.querySelector("button"), detail = view.querySelector(".sheet-unread"), badge = view.querySelector(".tab-count");
-      detail.id = panel.id + "-unread";
-      button.setAttribute("aria-describedby", detail.id);
-      panel.querySelector(".panel-title").append(view);
-      let hovered = false, focused = false, pinned = false;
-      // A row a line, made as the list first reaches it and kept: at most NOTICES_KEPT and the count of earlier ones.
-      // Each carries its mark, drawn by its kind (style.css): a green dot for a sign-in, a red one for a sign-out, The
-      // Commons' own icon for messages.
-      const rows = [];
-      const addRow = () => {
-        const node = document.createElement("li"), mark = document.createElement("span"), text = document.createElement("span");
-        mark.className = "sheet-unread-mark"; mark.setAttribute("aria-hidden", "true");
-        mark.append(BL.nativeIcons.svg("chat"));
-        node.append(mark, text); detail.append(node);
-        return { node, text };
-      };
-      const list = (lines, kinds) => {
-        for (let i = 0; i < lines.length; i++) {
-          const row = rows[i] || (rows[i] = addRow());
-          if (row.text.textContent !== lines[i]) row.text.textContent = lines[i];
-          if (row.node.dataset.kind !== kinds[i]) row.node.dataset.kind = kinds[i];
-          if (row.node.hidden) row.node.hidden = false;
-        }
-        for (let i = lines.length; i < rows.length; i++) if (!rows[i].node.hidden) rows[i].node.hidden = true;
-      };
-      const paint = () => {
-        const shown = hovered || focused || pinned;
-        if (detail.hidden === shown) {
-          button.setAttribute("aria-expanded", String(shown));
-          detail.hidden = !shown;
-        }
-        showBadge(badge, shown ? 0 : badges.players + badges.chat + badges.cloud);
-      };
-      const reset = () => { hovered = focused = pinned = false; paint(); };
-      on(button, "pointerenter", (e) => { if (e.pointerType !== "touch") { hovered = true; paint(); } });
-      on(button, "pointerleave", () => { hovered = false; paint(); });
-      on(button, "focus", () => { focused = button.matches(":focus-visible"); paint(); });
-      on(button, "blur", reset);
-      on(button, "click", () => {
-        if (hovered || focused) return;
-        pinned = !pinned;
-        paint();
-      });
-      on(button, "keydown", (e) => {
-        if (e.key !== "Escape" || detail.hidden) return;
-        e.preventDefault(); e.stopPropagation();
-        reset();
-      });
-      return { panel, view, list, paint, reset };
-    });
-    on(document, "pointerdown", (e) => {
-      for (const item of notificationViews) if (!item.view.contains(e.target)) item.reset();
-    }, { capture: true });
-    const lines = [], kinds = [];
+    // Each closed tab's own count; the banner's bell lists them all.
     const showCounts = () => {
-      // The bell lists the events, newest first.
-      lines.length = kinds.length = 0;
-      for (let i = notices.length - 1; i >= 0; i--) {
-        const notice = notices[i];
-        lines.push(notice.kind === "chat" ? `${badgeText(notice.count)} new ${notice.count === 1 ? "message" : "messages"}` : notice.text);
-        kinds.push(notice.kind);
-      }
-      const older = earlier.players + earlier.chat + earlier.cloud;
-      if (older) { lines.push(`${badgeText(older)} earlier`); kinds.push("earlier"); }
-      if (!lines.length) { lines.push("No new notifications"); kinds.push("none"); }
-      for (const item of notificationViews) { item.list(lines, kinds); item.paint(); }
       for (const w of windows) for (const badge of w.nav.querySelectorAll(".tab-count")) {
         const tab = badge.closest("[data-tab]"), name = tab.dataset.tab;
         const count = isOpen(w) ? 0 : badges[name] || 0;
@@ -322,41 +289,33 @@
     };
     paintBadges = showCounts;
     const refresh = () => {
+      // Retain the selected content during the closing slide. The closed body
+      // becomes inert immediately and CSS hides it when the slide finishes.
       for (const panel of panels) {
-        // Retain the selected content during the closing slide. The closed body
-        // becomes inert immediately and CSS hides it when the slide finishes.
         const owner = available(panel.dataset.panel) && ownerOf(panel.dataset.panel), target = owner || main;
         if (panel.parentElement !== target.content) target.content.append(panel);
         panel.hidden = !owner;
         if (owner) panel.setAttribute("aria-labelledby", owner.tabs.find((t) => t.dataset.tab === owner.tab).id);
       }
       for (const w of windows) {
-        const open = isOpen(w);
-        let index = 0;
-        for (const tab of w.tabs) {
-          const name = tab.dataset.tab, selected = open && name === w.tab;
-          const owner = ownerOf(name);
-          // The main rail launches unowned tabs; detached rails keep only their own.
-          // A temporary fold gathers every available tab back onto the main rail.
-          tab.hidden = !available(name) || !folded && (owner ? owner !== w : w !== main);
-          tab.setAttribute("aria-selected", String(selected)); tab.tabIndex = selected || !open && !tab.hidden && !index ? 0 : -1;
-          tab.setAttribute("aria-controls", `${name}-panel`);
-          tab.title = phone.matches ? selected ? "Tap to close" : "Tap to open" : selected ? w === main ? "Click to close · drag to move" : "Click to close · drag to move or drop onto another panel to merge"
-            : owner === w ? "Click to reopen · drag to move or merge" : "Click to select · drag to open a separate panel";
-          if (!tab.hidden) tab.style.setProperty("--sheet-tab-index", String(index++));
-        }
-        w.tabCount = index;
-        fit(w);
-        w.nav.setAttribute("aria-orientation", w.node.dataset.dock === "bottom" ? "horizontal" : "vertical");
-        w.node.hidden = hidden || (folded || phone.matches) && w !== main || !index || w !== main && !available(w.tab);
-        w.body.inert = !open || w.node.hidden;
-        w.body.setAttribute("aria-hidden", String(w.body.inert));
+      const open = isOpen(w);
+      let index = 0;
+      for (const tab of w.tabs) {
+        const name = tab.dataset.tab, selected = open && name === w.tab, owner = ownerOf(name);
+        // The drawer's rail keeps the tabs no window of their own holds; a window of its own keeps its own alone.
+        tab.hidden = !available(name) || (w === main ? !folded && !!owner && owner !== main : name !== w.tab);
+        tab.setAttribute("aria-selected", String(selected)); tab.tabIndex = selected || !open && !tab.hidden && !index ? 0 : -1;
+        tab.setAttribute("aria-controls", `${name}-panel`);
+        tab.title = phone.matches ? selected ? "Tap to close" : "Tap to open" : selected ? "Click to close · drag to move" : "Click to open · drag to move";
+        if (!tab.hidden) tab.style.setProperty("--sheet-tab-index", String(index++));
       }
-      // The bell counts Online Oogas and The Commons, so it shows on every panel for signed-in contributors alone.
-      const bell = belled();
-      for (const item of notificationViews) {
-        if (item.view.hidden === bell) item.view.hidden = !bell;
-        if (!bell || !visible(item.panel)) item.reset();
+      w.tabCount = index;
+      fit(w);
+      w.nav.setAttribute("aria-orientation", w.node.dataset.dock === "bottom" ? "horizontal" : "vertical");
+      // A game's fold and a phone gather every panel into the drawer.
+      w.node.hidden = hidden || w !== main && (folded || !apart() || !available(w.tab)) || !index;
+      w.body.inert = !open || w.node.hidden;
+      w.body.setAttribute("aria-hidden", String(w.body.inert));
       }
       showCounts(); showExpand();
       notify();
@@ -374,7 +333,7 @@
       if (w.node.contains(document.activeElement)) document.activeElement.blur();
       for (const panel of [...w.content.children]) content.append(panel);
       windows.splice(windows.indexOf(w), 1); w.node.remove();
-      // Reconnect the bounded set, so merged windows are not kept by the observer.
+      // Reconnect the bounded set, so a removed window is not kept by the observer.
       observe.disconnect();
       for (const current of windows) observe.observe(current.node, { attributes: true, attributeFilter: ["data-open", "hidden"] });
     };
@@ -386,6 +345,19 @@
       refresh(); front(w); save();
       if (viewed) panels.find((panel) => panel.dataset.panel === name)?.dispatchEvent(new Event("sheetview"));
     };
+    // A panel asked for: its own window where it has one, else the drawer, unless the new layout has the drawer up on
+    // another panel, when it opens in a window of its own, a step down and left of the window in front, the same size.
+    const STEP = 28;
+    const show = (name, viewed = false) => {
+      if (!available(name)) return;
+      const owner = ownerOf(name);
+      if (owner || !apart() || !isOpen(main)) { select(owner || main, name, viewed); return; }
+      const from = [...windows].reverse().find((w) => isOpen(w) && !w.node.hidden) || main, r = from.node.getBoundingClientRect();
+      const w = addWindow(name, { x: r.left - STEP, y: r.top + STEP, width: r.width, height: r.height }, "free", false);
+      // Laid out closed first, so it fades in as the drawer does.
+      void w.node.offsetWidth;
+      select(w, name, viewed);
+    };
     const measure = (w) => {
       if (w.rect) return;
       const r = w.node.getBoundingClientRect();
@@ -395,46 +367,43 @@
       w.dock = w.node.dataset.dock;
       fit(w);
     };
-    const showMergeTarget = (target) => {
-      if (target === mergeTarget) return;
-      if (mergeTarget) mergeTarget.node.classList.remove("sheet-merge-target");
-      mergeTarget = target;
-      if (mergeTarget) mergeTarget.node.classList.add("sheet-merge-target");
-    };
-    const targetAt = (g, x, y) => {
-      if (!g.moved || !g.tab || g.w === main) return null;
-      // Pointer capture and the moving panel sit above the receiver. Read the
-      // hit stack beneath them, including a folded drawer's protruding tabs.
-      for (const hit of document.elementsFromPoint(x, y)) {
-        const node = hit.closest(".sheet");
-        if (node === g.w.node) continue;
-        const target = windows.find((w) => w.node === node);
-        return target && !target.node.hidden ? target : null;
-      }
-      return null;
-    };
-    const finish = (target = null) => {
+    const finish = () => {
       if (!gesture) return;
       const g = gesture; gesture = null;
       suppressClick = g.moved || !!g.slid;
       if (g.handle.hasPointerCapture(g.id)) g.handle.releasePointerCapture(g.id);
-      showMergeTarget(null);
-      g.w.node.classList.remove("sheet-tab-drag", "sheet-moving");
-      if (target) {
-        remove(g.w);
-        select(target, g.tab);
-        target.tabs.find((tab) => tab.dataset.tab === g.tab).focus({ preventScroll: true });
-      } else {
-        if (g.moved && g.handle.hidden) g.w.tabs.find((tab) => tab.dataset.tab === g.w.tab).focus({ preventScroll: true });
-        if (g.moved) { refresh(); save(); }
-      }
+      g.w.node.classList.remove("sheet-moving");
+      if (g.moved && g.handle.hidden) g.w.tabs.find((tab) => tab.dataset.tab === g.w.tab).focus({ preventScroll: true });
+      if (g.moved) { refresh(); save(); }
     };
     const findWindow = (target) => windows.find((w) => w.node === target.closest?.(".sheet"));
+    // A panel's × (game-menu.js) wins over a grip lying over it, its own window's or another's: pointed at, the grip lets
+    // the pointer through to the × until the pointer leaves it (`data-yield`), and pressed with no pointing first, as a
+    // touch is, it presses the × instead. Content over the × keeps it covered.
+    const closeUnder = (grip, x, y) => {
+      for (const hit of document.elementsFromPoint(x, y)) {
+        if (hit === grip || hit.matches(".sheet, .sheet-edge, .sheet-corner")) continue;
+        const shut = hit.closest(".people-close");
+        if (shut) return shut;
+        if (hit.closest(".sheet-body")) return null;
+      }
+      return null;
+    };
+    let yielded = null;
+    const unyield = () => { if (yielded) { delete yielded.grip.dataset.yield; yielded = null; } };
+    on(window, "pointermove", (e) => {
+      if (yielded && !yielded.shut.contains(e.target)) unyield();
+      if (gesture || yielded || e.pointerType === "touch") return;
+      const grip = e.target.closest?.(".sheet-edge, .sheet-corner"), shut = grip && closeUnder(grip, e.clientX, e.clientY);
+      if (shut) { yielded = { grip, shut }; grip.dataset.yield = ""; }
+    });
     on(parent, "pointerdown", (e) => {
       const w = findWindow(e.target);
       if (!w || hidden || e.button !== 0 || !e.isPrimary || gesture) return;
+      const grip = e.target.closest(".sheet-edge, .sheet-corner"), shut = grip && closeUnder(grip, e.clientX, e.clientY);
+      if (shut) { e.preventDefault(); e.stopPropagation(); shut.click(); return; }
       front(w); suppressClick = false; firstVisit = false;
-      const handle = e.target.closest("[data-tab], .sheet-drag, .sheet-corner, .sheet-edge, .sheet-panels");
+      const handle = e.target.closest("[data-tab], .sheet-drag, .sheet-corner, .sheet-edge, .sheet-panels") || titleBar(e.target);
       if (!handle) return;
       e.preventDefault(); e.stopPropagation();
       handle.focus({ preventScroll: true });
@@ -472,35 +441,31 @@
       e.preventDefault(); e.stopPropagation();
       if (!g.moved) {
         g.moved = true;
-        if (folded) {
-          g.w = ownerOf(g.tab) || g.w;
-          folded = false; refresh();
-        }
-        if (g.tab && ownerOf(g.tab) !== g.w) {
-          const b = viewport();
-          g.rect = { x: g.x + 19, y: g.y - 35, width: Math.min(380, b.width - TAB_EDGE), height: Math.min(g.rect.height, b.height) };
-          g.w = addWindow(g.tab, { ...g.rect });
-          front(g.w); refresh();
-        } else {
-          g.w.node.classList.add("sheet-moving");
-          g.w.open = true; g.w.node.dataset.open = "true";
-          measure(g.w); refresh(); g.rect = { ...g.w.bounds };
-        }
-        if (g.tab && g.w !== main) g.w.node.classList.add("sheet-tab-drag");
+        if (folded) { folded = false; refresh(); }
+        // A tab dragged moves the drawer, open on that tab.
+        g.w.node.classList.add("sheet-moving");
+        if (g.tab && available(g.tab)) g.w.tab = g.tab;
+        g.w.open = true; g.w.node.dataset.open = "true";
+        measure(g.w); refresh(); g.rect = { ...g.w.bounds };
       }
       if (g.corner) resize(g.w, g.rect, g.corner, dx, dy);
       else {
         g.w.rect.x = g.rect.x + dx; g.w.rect.y = g.rect.y + dy;
         g.w.bounds.x = g.w.rect.x; g.w.bounds.y = g.w.rect.y;
-        if (!phone.matches) g.w.dock = nearestDock(g.w.bounds);
+        if (!phone.matches) g.w.dock = dockAfterMove(g.w.bounds);
         fit(g.w);
       }
-      showMergeTarget(targetAt(g, e.clientX, e.clientY));
     });
     const end = (e) => {
       if (!gesture || e.pointerId !== gesture.id) return;
       e.preventDefault(); e.stopPropagation();
-      finish(e.type === "pointerup" ? targetAt(gesture, e.clientX, e.clientY) : null);
+      // A grip let go is still under the pointer, which followed it: it stays unlit until the pointer leaves it.
+      const grip = gesture.handle;
+      if (grip.matches(".sheet-edge, .sheet-corner") && !("letGo" in grip.dataset)) {
+        grip.dataset.letGo = "";
+        grip.addEventListener("pointerleave", () => { delete grip.dataset.letGo; }, { once: true });
+      }
+      finish();
       if (e.type !== "pointerup") suppressClick = false;
     };
     on(window, "pointerup", end); on(window, "pointercancel", end); on(window, "lostpointercapture", end);
@@ -537,7 +502,7 @@
         const step = e.shiftKey ? 32 : 10, dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
         const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
         if (handle.dataset.corner || handle.dataset.edge) resize(w, w.bounds, handle.dataset.corner || handle.dataset.edge, dx, dy);
-        else { w.bounds.x += dx; w.bounds.y += dy; w.rect.x = w.bounds.x; w.rect.y = w.bounds.y; if (!phone.matches) w.dock = nearestDock(w.bounds); fit(w); }
+        else { w.bounds.x += dx; w.bounds.y += dy; w.rect.x = w.bounds.x; w.rect.y = w.bounds.y; if (!phone.matches) w.dock = dockAfterMove(w.bounds); fit(w); }
         refresh(); save();
       }
     });
@@ -563,26 +528,26 @@
       refresh(); save();
     });
     refresh();
-    for (let i = 0; i < windows.length; i++) windows[i].node.style.zIndex = String(13 + i);
+    front(null);
     // Games start folded without overwriting the visitor's ordinary panel choices.
     const setPlaying = (on) => {
       if (!!playing === !!on) return;
       finish();
       if (on) {
-        playing = { folded, windows: windows.map(w => ({ node: w.node, open: w.open, tab: w.tab })) };
+        playing = { folded, windows: windows.map((w) => ({ node: w.node, open: w.open, tab: w.tab })) };
         for (const w of windows) w.open = false;
         folded = true;
         if (document.activeElement?.closest(".sheet")) document.activeElement.blur();
       } else {
         folded = playing.folded;
         for (const w of windows) {
-          const saved = playing.windows.find(p => p.node === w.node);
-          w.open = saved?.open || false;
-          if (saved) w.tab = saved.tab;
+          const was = playing.windows.find((p) => p.node === w.node);
+          w.open = was?.open || false;
+          if (was) w.tab = was.tab;
         }
         playing = null;
       }
-      for (let i = 0; i < windows.length; i++) windows[i].node.style.zIndex = String((playing ? 90 : 13) + i);
+      front(null);
       refresh();
     };
     const api = {
@@ -598,7 +563,15 @@
         banner.foot = foot; banner.corner = corner; banner.edge = edge;
         refresh();
       },
-      selectTab(name) { select(ownerOf(name) || main, name); },
+      // `viewed`, as a tab's own press, says the visitor opened it, so its count clears (`sheetview`).
+      selectTab(name, viewed = false) { finish(); show(name, viewed); },
+      // The tabs this sheet offers now, in NAMES order (game-menu.js lists them so, Ooga Chat above the Ember Den).
+      names: (every = false) => every ? [...NAMES] : NAMES.filter(available),
+      // Closes the window a panel stands in (the new layout's × on its title, game-menu.js).
+      closePanel(name) {
+        const w = ownerOf(name);
+        if (w && isOpen(w)) { finish(); close(w); }
+      },
       // A scene's tab comes and goes with what it needs: offered, it shows on the rail and, with `open`, opens at once on
       // the panel that holds it; taken back, that panel goes back to the tab and the open or closed state it had before.
       offer(name, on, open = false) {
@@ -606,15 +579,17 @@
         finish();
         if (on) {
           offered.add(name);
-          const w = ownerOf(name) || main;
-          offerBefore = open ? { w, tab: w.tab, open: w.open, folded } : null;
-          if (open) select(w, name); else { refresh(); save(); }
+          offerBefore = open ? { tab: main.tab, open: main.open, folded } : null;
+          if (open) show(name); else { refresh(); save(); }
         } else {
           offered.delete(name);
           const before = offerBefore; offerBefore = null;
-          for (const w of windows) if (w.tab === name) {
-            w.tab = before && before.w === w && available(before.tab) ? before.tab : "roster";
-            if (before && before.w === w) { w.open = before.open; folded = before.folded; }
+          // A window of its own goes with its tab. The drawer goes back to the tab it had, or one no window holds.
+          for (const w of [...windows]) if (w !== main && w.tab === name) remove(w);
+          if (main.tab === name) {
+            const free = (tab) => available(tab) && (!ownerOf(tab) || ownerOf(tab) === main);
+            main.tab = before && free(before.tab) ? before.tab : NAMES.find(free) || "roster";
+            if (before) { main.open = before.open; folded = before.folded; }
           }
           refresh(); save();
         }
@@ -627,14 +602,13 @@
       },
       setHidden(on) { if (hidden === !!on) return; finish(); hidden = !!on; if (hidden && document.activeElement?.closest(".sheet")) document.activeElement.blur(); refresh(); },
       dispose() {
-        setPlaying(false); finish(); save(); disposed = true; observe.disconnect(); unsubscribe();
+        setPlaying(false); finish(); unyield(); save(); disposed = true; observe.disconnect(); unsubscribe();
         if (paintBadges === showCounts) paintBadges = null;
         for (const off of listeners) off();
         listeners.length = 0;
-        for (const { view } of notificationViews) view.remove();
         for (const panel of panels) { content.append(panel); panel.hidden = !available(panel.dataset.panel) || panel.dataset.panel !== main.tab; }
-        main.body.inert = false; main.body.removeAttribute("aria-hidden");
         for (const w of windows) if (w !== main) w.node.remove();
+        main.body.inert = false; main.body.removeAttribute("aria-hidden");
         root.querySelector(".sheet-drag").remove();
         for (const handle of root.querySelectorAll(".sheet-corner, .sheet-edge")) handle.remove();
         root.hidden = false;
@@ -652,8 +626,13 @@
     return opened;
   };
   // Opens a tab on the live sheet (cloud-panel.js asks a chat's host there before the banner's Sign out).
-  const selectTab = (name) => { if (live) live.selectTab(name); };
+  const selectTab = (name, viewed) => { if (live) live.selectTab(name, viewed); };
+  // The tabs on offer, and one tab's unread count, for the new layout's list of the panels (game-menu.js).
+  const names = (every) => live ? live.names(every) : [];
+  const unread = (name) => badges[name] || 0;
+  // The new layout's × on a panel's title (game-menu.js) closes that panel's window.
+  const closePanel = (name) => { if (live) live.closePanel(name); };
   // Offers or takes back a scene's own tab on the live sheet (poker-seated.js's `poker`).
   const offer = (name, on, open) => { if (live) live.offer(name, on, open); else if (on) offered.add(name); else offered.delete(name); };
-  BL.sheet = { create, visible, tabFor, setBadge, note, unnote, watchViews, attending, welcome, selectTab, offer };
+  BL.sheet = { create, visible, tabFor, setBadge, note, unnote, watchViews, attending, welcome, selectTab, names, unread, closePanel, offer, notices: noticeList, subscribeNotices, acknowledge };
 })();
