@@ -40636,12 +40636,13 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
     result.roots === 2 && parts.every(k => result.bar[k] === "hidden" || result.bar[k] === "off screen") && parts.every(k => result.lifted[k] === "drawn"), JSON.stringify(result));
 } }] });
 // A reload's saved spot (visit-spot.js, which debug pages neither read nor write) handed to the first arrival in the
-// Ember Den: on the chapel's island, on the forecourt's middle facing the door.
-const POKER_ISLAND_SPOT = `(() => { window.BL = window.BL || {}; let spot = null;
+// Ember Den. By default the Ooga stands in the middle of the chapel forecourt, facing its door.
+const pokerSavedSpot = (position = null) => `(() => { window.BL = window.BL || {}; let spot = null;
   Object.defineProperty(window.BL, "visitSpot", { configurable: true, get: () => spot, set: v => { let held = true;
     spot = { ...v, take: (scene, place) => { if (!held || scene !== "poker") return v.take(scene, place); held = false;
-      const C = window.BL.pokerCrossing; return { scene, place: "", x: C.X, y: 0, z: C.FRONT_Z + C.FORECOURT / 2, yaw: 0, view: null }; } }; } }); })()`;
-scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initScript: POKER_ISLAND_SPOT }, steps: [{ name: "Ember Den room keys and return trips", why: "playthrough: use the room controls at walking height and revisit with the saved keys", run: async b => {
+      const C = window.BL.pokerCrossing, at = ${JSON.stringify(position)} || { x: C.X, y: 0, z: C.FRONT_Z + C.FORECOURT / 2 };
+      return { scene, place: "", ...at, yaw: 0, view: null }; } }; } }); })()`;
+scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initScript: pokerSavedSpot() }, steps: [{ name: "Ember Den room keys and return trips", why: "playthrough: use the room controls at walking height and revisit with the saved keys", run: async b => {
   const restored = await b.evaluate(`(() => { __ooga.advance(.1, 1 / 30); const P = BL.scenes.poker.debug.poker; return { restoredZone: P.crossing?.zone, restoredSalon: P.salon }; })()`);
   // The lowest tier draws ten lights: out on the island those are the chapel's hearth, then its windows, once the
   // windows' glass has installed (it does so between frames, so real time passes here).
@@ -41042,7 +41043,13 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
   record("rule: Escape on foot asks before leaving the Ember Den, Stay focused; Escape, Stay or a press outside keeps the player in the room with focus back, and Leave goes to ₿IFRÖST",
     asked.open && asked.stay && asked.room && [escaped, stayed, outside].every(s => !s.open && s.room && s.back) && left === "bifrost", JSON.stringify({ asked, escaped, stayed, outside, left }));
 } }] });
-scene("poker", {label:"vault stair circuit",steps:[{name:"Walk the two vault stair cores",why:"playthrough: both terrace stairs connect through the dry gallery and their switchbacks reach both private floor landings",run:async b=>{
+scene("poker", {label:"vault stair circuit",opts:{initScript:pokerSavedSpot({x:-6,y:-3.2,z:-38.5})},steps:[{name:"Walk the two vault stair cores",why:"playthrough: both terrace stairs connect through the dry gallery and their switchbacks reach both private floor landings",run:async b=>{
+  const restored=await b.evaluate(`(()=>{
+    const a=BL.scenes.poker.debug.pilot.player,p=a.root.position;
+    return {x:p.x,y:p.y-a.baseY,z:p.z};
+  })()`);
+  record("Ember Den: a saved under-vault gallery visit resumes on the dry gallery floor",
+    Math.abs(restored.x+6)<.02 && Math.abs(restored.y+3.2)<.02 && Math.abs(restored.z+38.5)<.02,JSON.stringify(restored));
   const water=await b.evaluate(`(()=>{
     const tank=BL.scenes.poker.debug.poker.room.hall.aquarium.root;
     const mesh=tank.children.map(n=>n.geometry).find(g=>g?.glass===.53 && g.verts[0]<-100);
