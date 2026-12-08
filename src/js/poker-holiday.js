@@ -411,12 +411,30 @@
     return pack(M.shaded(round, flat));
   };
 
+  // How many of the eight lights burn on the hanukkiah at `date` (the shamash always does), on the player's own calendar
+  // and clock: the first at nightfall (NIGHTFALL, 17:00) on 24 Kislev, the eve of Hanukkah's first day, one more at each
+  // nightfall after, all eight through the eighth day, none from its nightfall. `kislev` is the days since 24 Kislev,
+  // or -1 away from Kislev and early Tevet, whose day is counted on from Kislev's last.
+  const NIGHTFALL = 17, hebrew = new Intl.DateTimeFormat("en-u-ca-hebrew", { day: "numeric", month: "long" });
+  const kislev = date => {
+    let day = 0, month = "";
+    for (const part of hebrew.formatToParts(date)) if (part.type === "day") day = +part.value; else if (part.type === "month") month = part.value;
+    if (month === "Kislev") return day - 24;
+    if (month !== "Tevet" || day > 3) return -1;
+    return kislev(new Date(date.getFullYear(), date.getMonth(), date.getDate() - day, 12)) + day;
+  };
+  const candlesLit = (date = new Date()) => {
+    const n = kislev(date) + (date.getHours() >= NIGHTFALL ? 1 : 0);
+    return n >= 1 && n <= 8 ? n : 0;
+  };
+
   // A nine-light hanukkiah in polished gold, a showpiece for the bar: a stepped foot set with sapphires inside a bead
   // ring, a knopped stem with a Star of David medallion front and back, four pairs of nested beaded arms ending in
-  // knops, flared tulip cups with drip pans, glowing cream and pale blue candles and two-tone flames; the shamash raised
-  // in the middle. Flame tips stand at the cups' height + 0.42.
+  // knops, flared tulip cups with drip pans, cream and pale blue candles, each with its wick; the shamash raised in the
+  // middle. The shamash and the night's `lit` candles burn with two-tone flames whose tips stand at the cups' height +
+  // 0.42: the candles at the right of a guest at the bar (+x, seen from the stools), as candles are set from the right.
   const MENORAH_LIFT = .06;
-  const menorah = lite => {
+  const menorah = (lite, lit) => {
     const brass = "#e0b862", deep = "#b8893a", round = [], flat = [];
     const knop = (x, y, z, r, color = brass, glow = .18) => round.push(M.moved(lathe([[0, -r], [.75 * r, -.6 * r], [r, 0], [.75 * r, .6 * r], [0, r]], color, lite ? 6 : 10, glow), x, y, z));
     round.push(lathe([[0, 0], [.34, 0], [.35, .025], [.33, .04], [.31, .05], [.31, .07], [.27, .085], [.24, .1], [.22, .13], [.15, .155],
@@ -464,9 +482,10 @@
       round.push(M.moved(lathe([[.02, 0], [.045, .012], [.072, .035], [.092, .062], [.104, .08], [.098, .088], [.06, .082]], brass, lite ? 8 : 16, .2), x, cupY, 0));
       if (!lite) for (let k = 0; k < 6; k++) { const a = k * tau / 6; knop(x + .1 * Math.cos(a), cupY + .08, .1 * Math.sin(a), .009, deep, .3); }
       round.push(M.moved(lathe([[0, 0], [.044, 0], [.046, .2], [.04, .218], [.02, .222], [0, .222]], i % 2 ? "#e9f2ff" : "#fff7e6", lite ? 8 : 12, .5), x, cupY + .08, 0));
-      // The wick, then the flame: a white body under an amber tip that closes at cupY + 0.42.
-      flat.push(M.beam(x, cupY + .298, 0, x, cupY + .318, 0, .006, "#3a2a1c"),
-        M.moved(lathe([[0, .0], [.024, .016], [.03, .034], [.025, .055], [.014, .072], [0, .08]], "#fffbe6", 7, 1), x, cupY + .3, 0),
+      // The wick, then on a burning candle the flame: a white body under an amber tip that closes at cupY + 0.42.
+      flat.push(M.beam(x, cupY + .298, 0, x, cupY + .318, 0, .006, "#3a2a1c"));
+      if (d && (i < 0 ? i + 4 : i + 3) < 8 - lit) continue;
+      flat.push(M.moved(lathe([[0, .0], [.024, .016], [.03, .034], [.025, .055], [.014, .072], [0, .08]], "#fffbe6", 7, 1), x, cupY + .3, 0),
         M.moved(lathe([[0, .05], [.02, .062], [.019, .08], [.011, .1], [0, .12]], "#ffb340", 7, 1), x, cupY + .3, 0));
     }
     return pack(M.shaded(round, flat));
@@ -486,7 +505,7 @@
     ]));
   };
 
-  const build = (trees, lite) => {
+  const build = (trees, lite, date = new Date()) => {
     const root = S.createNode();
     if (!trees.length) return root;
     const put = (geometry, x, y, z, yaw = 0) => {
@@ -505,17 +524,25 @@
         if (bay === -2 || bay === 2) put(ring, wall - side * .28, 4.27, z, yaw);
       }
     }
-    // A single nine-light hanukkiah, between the trays on the green marble bar.
+    // A single nine-light hanukkiah, between the trays on the green marble bar, lit for the night the room is built in.
     put(menorahPlinth(lite), 9.15, 1.02 - MENORAH_BASE, -33.52);
-    put(menorah(lite), 9.15, 1.02 + MENORAH_LIFT, -33.52);
+    put(menorah(lite, candlesLit(date)), 9.15, 1.02 + MENORAH_LIFT, -33.52);
     return root;
   };
 
   // Light snow outside the glass. Each flake keeps its own spot in a shell round the pavilion (most of them close to the
   // glass, where they are seen from inside, a fifth over the vault, falling onto it), drifts a little as it falls and
-  // starts again at the top; nothing falls inside. One instanced batch written in place each frame, as many flakes as
-  // the tier carries.
-  const FLAKES = { high: 1400, medium: 900, low: 450, canvas2d: 120 }, TOP = 24, FALL = .8, REACH = 14, DRIFT = .35;
+  // starts again at the top; nothing falls inside. One instanced batch written in place each frame, at most as many
+  // flakes as the tier carries. The fall comes and goes: every half minute to a minute and a half it eases toward a new
+  // strength (`strength`), and the flakes fall faster and swing wider as it thickens. A flake's index is its turn to
+  // join, so a thickening fall fades flakes in from the front of the batch and a thinning one fades them out from the
+  // back; each visit starts at a strength of its own.
+  const FLAKES = { high: 2200, medium: 1400, low: 700, canvas2d: 160 }, TOP = 24, FALL = .8, REACH = 14, DRIFT = .35;
+  // A near lull a fifth of the time, a heavy spell one time in six, otherwise a steady fall.
+  const strength = () => {
+    const r = Math.random();
+    return r < .2 ? .03 + .09 * Math.random() : r < .83 ? .35 + .35 * Math.random() : .8 + .2 * Math.random();
+  };
   const flake = M.cached(() => {
     const g = M.geometry();
     spark(g, 0, 0, 0, .045, rgb("#f4f8ff"), .75);
@@ -526,7 +553,8 @@
     const canvas = renderer.kind === "canvas2d", N = canvas ? FLAKES.canvas2d : FLAKES[renderer.quality] || FLAKES.medium, rand = seeded(1207);
     const west = G.WEST_X, east = G.SIDE_X, end = G.END_Z, gap = DRIFT + .25;
     const data = new Float32Array(N * 20), fx = new Float32Array(N), fz = new Float32Array(N), floor = new Float32Array(N);
-    const fy = new Float32Array(N), ph = new Float32Array(N), sp = new Float32Array(N);
+    const fy = new Float32Array(N), ph = new Float32Array(N), sp = new Float32Array(N), size = new Float32Array(N);
+    const fade = Math.max(4, N * .04);
     // The four sides by length, then a distance out from the glass weighted toward it.
     const sides = [end - west + 2 * REACH, end - west + 2 * REACH, 2 * end, 2 * end], total = sides[0] * 2 + sides[2] * 2;
     for (let i = 0; i < N; i++) {
@@ -544,21 +572,32 @@
         floor[i] = .05;
       }
       fy[i] = rand(); ph[i] = rand() * tau; sp[i] = .7 + .6 * rand();
-      const o = i * 20, s = .7 + .5 * rand();
-      data[o] = data[o + 5] = data[o + 10] = s; data[o + 15] = 1; data[o + 16] = 1;
+      const o = i * 20;
+      size[i] = .7 + .5 * rand();
+      data[o + 15] = 1; data[o + 16] = 1;
     }
-    const node = S.createNode({ geometry: flake(), instanceData: data, instanceCount: N, instanceVersion: 0, fixedInstanceCapacity: true, sightHidden: true });
+    const node = S.createNode({ geometry: flake(), instanceData: data, instanceCount: N, drawInstanceCount: 0, instanceVersion: 0, fixedInstanceCapacity: true, sightHidden: true });
+    // The strength eases from `from` to `to` over `span` seconds; `fallen` is the distance a flake of speed 1 has fallen.
+    let from = strength(), to = strength(), since = 0, span = 30 + 60 * Math.random(), last = -1, fallen = 0;
     const update = time => {
-      for (let i = 0; i < N; i++) {
-        const o = i * 20, tall = TOP - floor[i];
-        data[o + 12] = fx[i] + Math.sin(time * .6 + ph[i]) * DRIFT;
-        data[o + 13] = TOP - ((fy[i] * tall + time * FALL * sp[i]) % tall);
-        data[o + 14] = fz[i] + Math.cos(time * .45 + ph[i] * 1.7) * DRIFT;
+      const dt = last < 0 ? 0 : Math.min(Math.max(time - last, 0), .25);
+      last = time; since += dt;
+      if (since >= span) { since -= span; from = to; to = strength(); span = 30 + 60 * Math.random(); }
+      const u = since / span, level = from + (to - from) * u * u * (3 - 2 * u), shown = level * N;
+      const count = Math.min(N, Math.ceil(shown)), drift = DRIFT * (.6 + .8 * level);
+      fallen += dt * FALL * (.7 + .6 * level);
+      for (let i = 0; i < count; i++) {
+        const o = i * 20, tall = TOP - floor[i], s = size[i] * Math.min(1, (shown - i) / fade);
+        data[o] = data[o + 5] = data[o + 10] = s;
+        data[o + 12] = fx[i] + Math.sin(time * .6 + ph[i]) * drift;
+        data[o + 13] = TOP - ((fy[i] * tall + fallen * sp[i]) % tall);
+        data[o + 14] = fz[i] + Math.cos(time * .45 + ph[i] * 1.7) * drift;
       }
+      node.drawInstanceCount = count;
       node.instanceVersion++;
     };
     return { node, update, count: N };
   };
 
-  BL.pokerHoliday = Object.freeze({ treesFor, build, snow });
+  BL.pokerHoliday = Object.freeze({ treesFor, candlesLit, build, snow });
 })();

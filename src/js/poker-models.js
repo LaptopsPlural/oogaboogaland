@@ -885,7 +885,7 @@
     for(const section of geo.bars) S.addChild(environment,node(section));
     for (const p of [...TABLES, ...GAMES]) S.addChild(fixtures, node(geo.shade, p.x, 0, p.z));
     S.addChild(environment, floor.root, vault.root, glazing.root);
-    if (trees.length) S.addChild(environment, BL.pokerHoliday.build(trees, lite));
+    if (trees.length) S.addChild(environment, BL.pokerHoliday.build(trees, lite, date instanceof Date ? date : undefined));
     // A colonnade of round columns before the glass.
     for (const side of [-1, 1]) for (const z of BL.pokerGlazing.COLUMN_Z) if (side < 0 || z !== 0) S.addChild(environment, node(geo.column, BL.pokerGlazing.columnX(side,z), 0, z));
     for (let f = 0; f < 3; f++) {

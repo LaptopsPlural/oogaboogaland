@@ -46525,7 +46525,7 @@ const pokerGlazingChecks = (BL) => {
       record("poker holidays: one December tree footprint and no seasonal mesh or blocker in January",
         trees.length === 1 && january.length === 0 && winter.build(january,false).children.length === 0);
       for (const lowDetail of [false,true]) {
-        const holiday = winter.build(trees,lowDetail), [lobby] = trees;
+        const holiday = winter.build(trees,lowDetail,new Date(2026,11,8,12)), [lobby] = trees;
         const treeNode = holiday.children.find(n => n.position.x === lobby.x && n.position.z === lobby.z);
         const clearance = BL.pokerVault.surfaceAt(lobby.x,lowDetail) - BL.scene.boundsOf(treeNode.geometry).max[1];
         const spans = holiday.children.filter(n => n.position.x === 0 && n.position.y === 0);
@@ -46543,8 +46543,13 @@ const pokerGlazingChecks = (BL) => {
         }
         record("poker holidays: one near-ceiling tree, four suspended entrance swags, one nine-light menorah ("+
           (lowDetail ? "lite" : "full")+")", clearance > .35 && clearance < .55 && overhead &&
-          displays.length === 1 && flames.size === 9 && [...flames].every(([x,h]) => x === 0 || h < flames.get(0)));
+          displays.length === 1 && [...flames.keys()].sort((x,y) => x-y).join() === "0,20,40,60,80" &&
+          [...flames].every(([x,h]) => x === 0 || h < flames.get(0)), [...flames.keys()].join());
       }
+      const nights = [[2026,3,20],[2026,4,12],[2026,4,20],[2026,8,12],[2026,8,20],[2026,11,20],[2026,12,12],[2026,12,20],[2026,24,20],
+        [2027,24,12],[2027,24,20]].map(([y,d,h]) => winter.candlesLit(new Date(y,11,d,h)));
+      record("poker holidays: the hanukkiah lights one more candle at each nightfall from the eve of 25 Kislev through the eighth day",
+        nights.join() === "0,0,1,4,5,8,8,0,0,0,1", nights.join());
       const wallSeats = couches.length === 4 && [-1, 1].every(side => couches.filter(f => Math.sign(f.x) === side).length === 2) &&
         couches.every(f => f.solid && !P.walkable(f.x,f.z,f.x,f.z,0,2,{bodyRadius:.4})) && room.wallSeats.length === 12 &&
         couches.every(f => P.BLACKJACK.every(t => BL.blackjackFloor.seats.every(c => Math.abs(t.x + c.x + c.nx - f.x) > f.hx + .5 || Math.abs(t.z + c.z + c.nz - f.z) > f.hz + .5)));
