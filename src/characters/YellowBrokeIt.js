@@ -69,7 +69,7 @@
         const OFF = 0.2, HEM = S.low + 0.3, BASE = 4, NECK = 7.05, SHOULDER = 7.85, TOP = 8.04, IN = 2.75;
         const OUT = 3.6 + S.ring(SHOULDER)[0] - S.own.ring(SHOULDER)[0];
         const HY = 6.45, HZ = 0.3, HR = 2.15;
-        const shell = (y) => { const [hx, hz, cut, cz] = S.ring(y); return [y, hx + OFF, hz + OFF, cut + OFF * 0.5, 0, cz]; };
+        const shell = (y) => { const [hx, hz, cut, cz, back] = S.ring(y); return [y, hx + OFF, hz + OFF, cut + OFF * 0.5, 0, cz, back === undefined ? undefined : [back + OFF * 0.5, back + OFF * 0.5]]; };
         H.loft(geo, [shell(HEM), shell(HEM + 0.28)], bound, [false, false]);
         H.loft(geo, [HEM + 0.28, ...S.heights.filter(y => y > HEM + 0.28 && y < BASE), BASE].map(shell), cloth, [false, false]);
         const both = (pts, color, out) => { H.poly(geo, pts, color, out); H.poly(geo, pts.map((p) => [-p[0], p[1], p[2]]).reverse(), color, [-out[0], out[1], out[2]]); };
@@ -119,9 +119,9 @@
           return S.lift([x, Math.max(SHOULDER, S.over(x, z) || 0), z], [0.2, 1, t < 0.5 ? 0.4 : -0.4], OFF);
         }));
         for (let i = 0; i + 1 < ACROSS.length; i++) for (let n = 0; n + 1 < ALONG.length; n++) both([crown[i][n], crown[i + 1][n], crown[i + 1][n + 1], crown[i][n + 1]], cloth, [0, 1, 0]);
-        const B = H.buildOf(!!k.traits.slim, k.traits.bodyShape), [hx, hz, cut, cz] = S.ring(HEM);
+        const B = H.buildOf(!!k.traits.slim, k.traits.bodyShape), [hx, hz, cut, cz, back] = S.ring(HEM);
         const rear = Math.max(hz - cz, B.leg[0][2], B.leg[1][2]) + 0.18;
-        const fringe = H.fur(BL.models.geometry(), [HEM + 0.08, hx + 0.04, rear, cut],
+        const fringe = H.fur(BL.models.geometry(), [HEM + 0.08, hx + 0.04, rear, cut, 0, 0, back === undefined ? undefined : [back, back]],
           [[2.3, "#ed9b24", "#db8a20", 0.05, "#4a310f"]], 1.15, 3);
         fringe.faces = fringe.faces.filter(f => f.i.every(i => fringe.verts[i * 3 + 2] < -0.05));
         body.torso = merge(body.torso, H.scaled(merge(geo, fringe), k.u));
