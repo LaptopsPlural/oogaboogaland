@@ -40475,11 +40475,92 @@ const POKER_FOG_SPOT = `(() => { window.BL = window.BL || {}; let spot = null;
     spot = { ...v, take: (scene, place) => { if (!held || scene !== "poker") return v.take(scene, place); held = false;
       queueMicrotask(() => { const P = window.BL.scenes.poker; window.__fogFirst = { veil: P.renderOpts.fogVeil, hall: P.debug.poker.room.root.visible }; });
       const C = window.BL.pokerCrossing; return { scene, place: "", x: C.X, y: C.DECK_Y, z: C.HEAD_Z - (C.ENTER + C.SWAP) / 2 * C.LENGTH, yaw: 0, view: null }; } }; } }); })()`;
+// Hold just the entrance portrait. Other artwork and the normal scene loader run as usual.
+function chapelPortraitFixture(failed){
+  const gate=window.__portrait={requests:0,releaseFit:false,fitting:false};
+  const src=Object.getOwnPropertyDescriptor(HTMLImageElement.prototype,"src");
+  Object.defineProperty(HTMLImageElement.prototype,"src",{...src,set(value){
+    if(value!==window.BL?.satoshiGlassArt)return src.set.call(this,value);
+    gate.requests++;
+    if(failed)queueMicrotask(()=>this.dispatchEvent(new Event("error")));
+    else gate.decode=()=>src.set.call(this,value);
+  }});
+  if(failed)return;
+  window.BL=window.BL || {};
+  let material;
+  Object.defineProperty(BL,"pokerGlassMaterial",{configurable:true,get:()=>material,set(value){
+    material={...value,*fitSteps(surface,kind,slice){
+      if(kind==="entrance"){
+        gate.fitting=true;
+        while(!gate.releaseFit)yield;
+      }
+      yield* value.fitSteps(surface,kind,slice);
+    }};
+  }});
+}
+for(const failed of [true,false]){
+  const label=failed?"chapel portrait failure":"chapel portrait fit";
+  scene("poker",{label,query:"room=lounge&character=portlandhodl",opts:{w:480,h:320,
+    initScript:`(${chapelPortraitFixture.toString()})(${failed})`},steps:[{name:label,
+    why:"regression: a portrait decode failure trapped visitors and a delayed material fit revealed unfinished glass",
+    run:async b=>{
+      const result=await b.evaluate(`(async()=>{
+        const B=__ooga,C=BL.pokerCrossing,gate=window.__portrait;
+        const debug=()=>BL.scenes.poker.debug,P=()=>debug().poker;
+        const wait=async test=>{
+          const deadline=performance.now()+30000;
+          while(!test() && performance.now()<deadline){
+            B.advance(1/30,1/30);await new Promise(resolve=>setTimeout(resolve,16));
+          }
+          return !!test();
+        };
+        const at=dz=>{debug().pilot.navigate({framed:true,position:{x:C.X,y:0,z:C.FRONT_Z+dz},yaw:0,pitch:.17,dist:3});B.advance(.15,1/30);};
+        const walk=out=>{
+          const feet=debug().pilot.player.root.position,key=out?"s":"w",e={key,code:"Key"+key.toUpperCase()};
+          window.dispatchEvent(new KeyboardEvent("keydown",e));
+          try{
+            for(let i=0;i<90 && (out?feet.z<C.FRONT_Z+1.4:feet.z>C.FRONT_Z-1.4);i++)B.advance(1/30,1/30);
+          }finally{window.dispatchEvent(new KeyboardEvent("keyup",e));}
+          return out?feet.z>=C.FRONT_Z+1.4 && P().salon===-1:feet.z<=C.FRONT_Z-1.4 && P().salon===0;
+        };
+        const spawned=P().salon===0;
+        at(-1.5);
+        let delayed=true,cached=true,painted=false,revisited=true;
+        const held=()=>!P().salons.facadeReady && !P().salons.exterior.visible && P().salons.entry.gap===0;
+        if(!${failed}){
+          delayed=held();gate.decode();
+          delayed=await wait(()=>gate.fitting) && held() && delayed;
+          gate.releaseFit=true;
+        }
+        await wait(()=>P().salons.facadeReady);B.advance(.15,1/30);
+        const inspect=()=>{
+          let fitted=false;
+          BL.scene.traverseVisible(P().salons.exterior,n=>{
+            if(n.rotation.y===Math.PI && n.position.z>C.CHAPEL.d/2 && n.geometry?.imageSurface?.glazing?.map)fitted=true;
+          });
+          return fitted;
+        };
+        painted=inspect();
+        const shown=P().salons.exterior.visible && P().salons.entry.gap>0;
+        const left=walk(true),entered=walk(false);
+        if(${failed}){
+          // Re-enter in the same page. The wall tile cache now holds the failed decode.
+          B.go("lab");revisited=await wait(()=>B.scene==="lab" && !B.transitioning);
+          B.go("poker");revisited=await wait(()=>B.scene==="poker" && !B.transitioning) && revisited;
+          at(1.5);await wait(()=>P().salons.facadeReady);B.advance(.15,1/30);
+          cached=gate.requests===1 && P().salons.exterior.visible && !inspect() && walk(false) && walk(true);
+        }
+        return {spawned,delayed,shown,painted,left,entered,cached,revisited,requests:gate.requests};
+      })()`);
+      record(label,result.spawned && result.delayed && result.shown && result.painted===!failed &&
+        result.left && result.entered && result.cached && result.revisited && result.requests===1,JSON.stringify(result));
+    }}]});
+}
 scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandhodl", opts: {w:860,h:640,initScript:POKER_FOG_SPOT}, steps: [{ name: "Canvas bridge approach", why: "regression: closed chapel doors occlude the nave and the chapel has a bounded texture draw cost from the bridge and its open door", run: async b => {
   // rule: a reload inside the fog paints fog first, before the hall could show
   const first=await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP}))()`);
   record("a reload inside the fog paints fog first", first.veil === 1 && first.hall === false && first.t > first.enter && first.t < first.swap, JSON.stringify(first));
-  const result=await b.evaluate(`(()=>{
+  const result=await b.evaluate(`(async()=>{
     const B=__ooga,D=BL.scenes.poker.debug,P=D.poker,C=BL.pokerCrossing;
     const ctx=document.getElementById("scene").getContext("2d"),draw=ctx.drawImage;
     let images=0,peak=0;
@@ -40492,16 +40573,39 @@ scene("poker", { label: "chapel canvas", query: "canvas2d=1&character=portlandho
       images=0;B.advance(1/60,1/60);
       const first=images,calls=B.renderer.stats.info.calls;
       for(let i=0;i<4000 && !P.salons.heirlooms;i++)B.advance(1/60,1/60);
-      for(let i=0;i<600;i++)B.advance(1/60,1/60);
+      const deadline=performance.now()+30000;
+      while(!P.salons.facadeReady && performance.now()<deadline){
+        B.advance(1/60,1/60);await new Promise(resolve=>setTimeout(resolve,16));
+      }
       const shut=P.salons.entry.gap===0,occluded=!chairDrawn();
       // On the forecourt before the open door the nave shows through it.
       D.pilot.navigate({position:{x:C.X,y:0,z:C.FRONT_Z+1.6},yaw:0,pitch:.17,dist:3});
       for(let i=0;i<12;i++){images=0;B.advance(.1,.1);peak=Math.max(peak,images);}
-      return {kind:B.renderer.kind,first,calls,shut,occluded,open:P.salons.entry.gap>0 && chairDrawn(),peak};
+      // With the nave visible, cast along the facade normal above the open arch.
+      // Any opaque nave face nearer than the portrait at this point masks the artwork.
+      const room=BL.pokerSalons.ROOMS[0],geometry=chair().parent.geometry;
+      let mural;
+      BL.scene.traverseVisible(P.salons.exterior,node=>{
+        if(node.rotation.y===Math.PI && node.position.z>room.d/2 && node.geometry?.imageSurface?.canvas)mural=node;
+      });
+      const x=0,y=room.h*.60,verts=geometry.verts;
+      const masked=mural && geometry.faces.some(face=>{
+        const ids=face.i;
+        if(!ids.every(i=>verts[3*i+2]>=mural.position.z))return false;
+        let inside=false;
+        for(let i=0,j=ids.length-1;i<ids.length;j=i++){
+          const a=3*ids[i],b=3*ids[j],ya=verts[a+1],yb=verts[b+1];
+          if((ya>y)!==(yb>y) && x<verts[a]+(verts[b]-verts[a])*(y-ya)/(yb-ya))inside=!inside;
+        }
+        return inside;
+      });
+      const portraitClear=!!mural && !masked;
+      return {portraitClear,kind:B.renderer.kind,first,calls,shut,occluded,open:P.salons.entry.gap>0 && chairDrawn(),peak};
     }finally{delete ctx.drawImage;}
   })()`);
   record("poker Canvas: the first frame on the bridge approach stays within its texture draw budget while the chapel doors stay shut",
     result.kind==="canvas2d" && result.shut && result.occluded && result.calls>0 && result.first<50000,JSON.stringify(result));
+  record("the open chapel doors leave the exterior portrait visible above the arch",result.open && result.portraitClear,JSON.stringify(result));
   // Count texture draws to the scene canvas, independent of CPU speed. The old
   // fallback made millions in a single doorway frame at this fixed window size.
   record("poker Canvas: the chapel seen through its open door stays within its texture draw budget",
@@ -40593,12 +40697,16 @@ scene("poker", { label: "lounge ready", query: "character=portlandhodl", opts: {
   const first = await b.evaluate(`(()=>({...window.__fogFirst,t:BL.scenes.poker.debug.poker.crossing.t,enter:BL.pokerCrossing.ENTER,swap:BL.pokerCrossing.SWAP,kind:__ooga.renderer.kind}))()`);
   record("a reload inside the fog paints fog first on WebGL", first.kind === "webgl2" && first.veil === 1 && first.hall === false && first.t > first.enter && first.t < first.swap, JSON.stringify(first));
 } }, { name: "Bridge reaches a readied lounge", why: "regression: the first frame after the way into the chapel opened packed and uploaded the whole lounge, a freeze of about a second", run: async b => {
-  const result = await b.evaluate(`(() => {
+  const result = await b.evaluate(`(async () => {
     const D = BL.scenes.poker.debug, P = D.poker, C = BL.pokerCrossing, gl = document.getElementById("scene").getContext("webgl2"), feet = D.pilot.player.root.position;
     D.pilot.navigate({ position: { x: C.X, y: C.DECK_Y, z: C.HEAD_Z - 2 }, yaw: 0, pitch: 0.17, dist: 3 });
     for (let i = 0; i < 4000 && !P.salons.heirlooms; i++) __ooga.advance(1 / 60, 1 / 60);
     for (let i = 0; i < 900; i++) __ooga.advance(1 / 60, 1 / 60);
-    const ready = !!P.salons.heirlooms;
+    const deadline=performance.now()+30000;
+    while(!P.salons.facadeReady && performance.now()<deadline){
+      __ooga.advance(1/60,1/60);await new Promise(resolve=>setTimeout(resolve,16));
+    }
+    const ready=P.salons.facadeReady;
     D.pilot.navigate({ position: { x: C.X, y: C.DECK_Y, z: C.HEAD_Z - C.SWAP * C.LENGTH + 4 }, yaw: 0, pitch: 0.17, dist: 3 });
     __ooga.advance(1 / 60, 1 / 60);
     const upload = gl.bufferData;
@@ -40675,25 +40783,28 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const out = { hearth, windows, slot0: Array.from(L.subarray(0, 4)), slot1: Array.from(L.subarray(8, 12)), window0: Array.from(win.subarray(0, 4)) };
     __ooga.renderer.setQuality(quality); __ooga.advance(.1, 1 / 30); return out;
   })()`);
-  // The bar end is plain glass where the Whitepaper bookcase stood: nothing built there, no control by it, an Ooga
-  // walking at it stops short of the glass, and the glass runs unbroken, both tiers of panes across the bridge head.
+  // Leave the bar on foot, return through the same ice arch, and try the glass beside it.
   const furniture = await b.evaluate(`(() => {
-    const D = BL.scenes.poker.debug, P = D.poker, G = BL.pokerGlazing, x = -G.BRIDGE_X, z = G.barGlass.z;
-    const gone = !("shelf" in BL.pokerSpeakeasy) && !("bookcase" in P.salons);
-    const controlNear = () => P.salons.targets.some(n => n.visible && Math.hypot(n.position.x - x, n.position.z - z) < 3);
-    const feet = D.pilot.player.root.position, r = D.pilot.player.bodyRadius;
-    D.pilot.navigate({ framed: true, position: { x, y: 0, z: z + 3.4 }, yaw: 0, pitch: .17, dist: 3 });
-    window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" }));
-    __ooga.advance(2, 1 / 30);
-    window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" })); __ooga.advance(.1, 1 / 30);
-    const walkedThrough = feet.z - r < z - 1e-6 || Math.abs(feet.x - x) > .5;
-    D.pilot.action(); __ooga.advance(.5, 1 / 30);
-    const noControl = !controlNear() && P.salon === -1;
-    const lite = __ooga.renderer.kind === "canvas2d", panes = G.panes(lite).filter(p => p.wall === "-z");
-    let intact = true;
-    for (const tier of [0, 1]) for (let u = x - G.BRIDGE_HALF; u <= x + G.BRIDGE_HALF; u += .1)
-      intact &&= panes.some(p => p.tier === tier && Math.abs(u - p.cx) <= p.halfW);
-    return { gone, noControl, walkedThrough, intact, feet: { x: feet.x, z: feet.z }, glass: z };
+    const D=BL.scenes.poker.debug,P=D.poker,G=BL.pokerGlazing,x=G.barDoor.x,z=G.barGlass.z;
+    const centred=x===BL.pokerCrossing.X && Math.abs(G.barDoor.crown[0][0]+G.barDoor.crown.at(-1)[0])<1e-6;
+    const gone=!("shelf" in BL.pokerSpeakeasy) && !("bookcase" in P.salons);
+    const noControl=!P.salons.targets.some(n=>n.visible && Math.hypot(n.position.x-x,n.position.z-z)<3);
+    const feet=D.pilot.player.root.position, start=dx=>D.pilot.navigate({framed:true,position:{x:x+dx,y:0,z:z+3.4},yaw:0,pitch:.17,dist:3});
+    const walk=(key,until)=>{
+      const event={key,code:"Key"+key.toUpperCase()};
+      window.dispatchEvent(new KeyboardEvent("keydown",event));
+      for(let i=0;i<100 && !until();i++)__ooga.advance(1/30,1/30);
+      window.dispatchEvent(new KeyboardEvent("keyup",event)); __ooga.advance(.1,1/30);
+    };
+    start(0);walk("w",()=>feet.z < -G.SILL.endOuter-.6);
+    const outside=feet.z < -G.SILL.endOuter-.6 && Math.abs(feet.x-x)<.5;
+    walk("s",()=>feet.z>z+2);
+    const inside=feet.z>z+2 && Math.abs(feet.x-x)<.5 && P.salon===-1;
+    start(-G.barDoor.cut-1);walk("w",()=>false);
+    const beside=feet.z>z && feet.z<z+2;
+    const panes=G.panes(__ooga.renderer.kind==="canvas2d").filter(p=>p.wall==="-z");
+    const covers=(px,y)=>panes.some(p=>Math.abs(px-p.cx)<p.halfW && y>=p.y0 && y<=p.y1);
+    return {centred,gone,noControl,outside,inside,beside,glass:!covers(x,1.7) && !covers(x,6) && covers(x,G.barDoor.top+.3) && covers(x-G.barDoor.cut-.5,1.7)};
   })()`);
   const route = await b.evaluate(`(() => {
     const D = BL.scenes.poker.debug, P = D.poker, route = [];
@@ -40946,7 +41057,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   record("low tier keeps the hearth and windows lit", lowTier.hearth && lowTier.windows, JSON.stringify(lowTier));
   record("poker bridge: the waterfront walkway and terrace railings are hidden behind the fog from the chapel and drawn again on the way back",route.railsDrawn && route.railsOutside,JSON.stringify(route));
   record("poker lounge: walking back to the hall puts the bar, cage, fountain and colonnade lamps back", route.hallLamps);
-  record("the bar end is plain glass where the bookcase stood", furniture.gone && furniture.noControl && !furniture.walkedThrough && furniture.intact, JSON.stringify(furniture));
+  record("the ice arch connects the bar to the terrace both ways and the adjacent glass stops a walker", furniture.centred && furniture.gone && furniture.noControl && furniture.outside && furniture.inside && furniture.beside && furniture.glass, JSON.stringify(furniture));
   record("poker sky: the 83.2 m shadow and 1:100 donor advance on the scene clock and center in the eyepiece", route.sky);
   record("poker terrace: use the telescope, aim, magnify, reacquire the moon and leave the eyepiece", route.scope);
   record("poker rooms: the icy ₿IFRÖST core turns on its pedestal in Cold Storage and leaves the view on exit", route.icyCore && route.hidden);
@@ -44761,7 +44872,7 @@ const pokerMarbleHallChecks = (BL) => {
         for (const section of g.bars) for (const f of section.faces) {
           const sv = vertsOf(section), v = f.i.map(i => [sv[3*i],sv[3*i+1],sv[3*i+2]]);
           if (!v.every(q => Math.abs(q[0]-bar.x)<bar.hx && Math.abs(q[2]-bar.z)<bar.hz && Math.abs(q[1]-v[0][1])<1e-6)) continue;
-          if (Math.max(...v.map(q=>q[0]))-Math.min(...v.map(q=>q[0]))>14 && Math.max(...v.map(q=>q[2]))-Math.min(...v.map(q=>q[2]))>.8) counter=Math.max(counter,v[0][1]);
+          if (Math.max(...v.map(q=>q[0]))-Math.min(...v.map(q=>q[0]))>2*bar.hx-1.5 && Math.max(...v.map(q=>q[2]))-Math.min(...v.map(q=>q[2]))>.8) counter=Math.max(counter,v[0][1]);
         }
         // Each chair's front edge's middle, from its spot toward the table by the chair's own depth, to the rail's outer
         // edge: where it stands with an Ooga seated (`gaps`) and pushed in, empty (`tucked`).
@@ -45819,13 +45930,40 @@ const pokerGlazingChecks = (BL) => {
   const full = G.build(false), lite = G.build(true), again = G.build(false);
   const rooms = [];
   try {
-    // Rule: the glazing builds on both sets as one root, its kit frozen, from a low sill to the cornice's foot, on all
-    // four sides, the end walls' posts standing under the lunette mullions' feet.
-    const feetOk = [false, true].every(l => { const f = V.feet(l), p = G.endPosts(l); return f.length >= 2 && f.every((x, k) => k === 0 || x > f[k - 1]) && f.every(x => p.includes(x) && p.includes(-x)); });
-    record("poker glazing: builds full and lite, glass from a sill of 0.5 to 0.8 m up to the cornice at 9.1 m on all four sides, the end posts under the lunette's mullions",
-      Object.isFrozen(G) && [full, lite].every(b => b.root.children.length > 0 && Array.isArray(b.glass) && typeof b.dispose === "function") &&
-      G.SILL_TOP >= 0.5 && G.SILL_TOP <= 0.8 && G.HEAD === V.SPRING && G.SIDE_X > 24.36 && G.SIDE_X < 24.45 && G.END_Z > 36.9 && G.END_Z < 37.1 && feetOk,
-      JSON.stringify({ sill: G.SILL_TOP, head: G.HEAD, feet: V.feet(false).map(x => +x.toFixed(2)), feetLite: V.feet(true).map(x => +x.toFixed(2)) }));
+    // Measure the tops of the actual gold uprights. Paired edges give the centre
+    // of each bar even where the doorway cuts its lower end short.
+    const regular=(geo,alongZ,bar,east,lite)=>{
+      const line=alongZ?G.SIDE_X:G.END_Z,axis=alongZ?2:0,normal=alongZ?0:2;
+      const edges=new Set(),bases=new Set(),v=geo.verts;
+      for(let i=0;i<v.length;i+=3){
+        const y=v[i+1],atHead=Math.abs(y-G.HEAD)<1e-5;
+        if(!atHead && Math.abs(y-G.SILL_TOP)>1e-5 && Math.abs(y-G.barDoor.top)>1e-5)continue;
+        const d=v[i+normal]-line;
+        if(Math.abs(d-.08)<1e-5 || Math.abs(d-.05)<1e-5)(atHead?edges:bases).add(v[i+axis]*(bar?-1:1));
+      }
+      const sorted=[...edges].filter(x=>bases.has(x)).sort((a,b)=>a-b),actual=[];
+      for(let i=0;i<sorted.length;i+=2)actual.push((sorted[i]+sorted[i+1])/2);
+      const lo=alongZ?-G.END_Z:G.WEST_X,hi=alongZ?G.END_Z:G.SIDE_X;
+      const divisions=(alongZ?18:13)*(lite?1:2),expected=[];
+      if(east){
+        const steps=lite?8:16;
+        for(let i=0;i<=steps;i++){
+          const u=G.OPEN+(hi-G.OPEN)*i/steps;
+          expected.push(-u,u);
+        }
+        expected.sort((a,b)=>a-b);
+      }else for(let i=alongZ?0:1;i<=(alongZ?divisions:divisions-1);i++)expected.push(lo+(hi-lo)*i/divisions);
+      return actual.length===expected.length && actual.every((x,i)=>Math.abs(x-expected[i])<1e-5);
+    };
+    const gridOk=[false,true].every(l=>{
+      const k=G.parts(l);
+      return regular(k.side,true,false,false,l) && regular(k.eastSide,true,false,true,l) &&
+        regular(k.end,false,false,false,l) && regular(k.barEnd,false,true,false,l);
+    });
+    record("poker glazing: full and lite gold frames are centred and equally spaced across each wall, including the glass above the ice arch",
+      Object.isFrozen(G) && [full,lite].every(b=>b.root.children.length>0 && Array.isArray(b.glass) && typeof b.dispose==="function") &&
+      G.SILL_TOP>=.5 && G.SILL_TOP<=.8 && G.HEAD===V.SPRING && G.SIDE_X>24.36 && G.SIDE_X<24.45 && G.END_Z>36.9 && G.END_Z<37.1 &&
+      Math.abs(G.HEAD-G.TRANSOM_Y-(G.TRANSOM_Y-G.SILL_TOP))<1e-8 && gridOk);
     // Rule: glass casts no shadow and is the vault's glass (its reflective glass, `glassOpacity`, wave 2b's Task C: the
     // plain glass at 0.14 read as open air); every upper pane on every wall is one geometry, every lower pane on the full
     // set another (the same glass in bands, its warm sheen glowing, denser but at most 0.2), each facing the hall's
@@ -45837,13 +45975,13 @@ const pokerGlazingChecks = (BL) => {
       S.updateWorld(b.root, null);
       const k = G.parts(l), panes = nodesOf(b.root).filter(n => n.geometry && clear(n.geometry)), kinds = l ? [k.pane] : [k.pane, k.paneLow];
       const facing = panes.every(n => tris(n).every(t => { const nn = normalOf(t), c = t[0]; return nn[0] * -c[0] + nn[2] * -c[2] > 0; }));
-      const frames = new Set([k.side, k.eastSide, k.end, k.westFrame, k.westApron, k.bridgeTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd]);
+      const frames = new Set([k.side, k.eastSide, k.end, k.barEnd, k.westFrame, k.westApron, k.bridgeTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd]);
       const quiet = nodesOf(b.root).filter(n => n.geometry && !clear(n.geometry) && n.geometry.castShadow === false && !frames.has(n.geometry))
         .every(n => { const g = n.geometry; for (let i = 0; i < faces(g); i++) if (!(faceAt(g, i).emissive >= 0.5)) return false; return true; });
       const low = k.paneLow, lowOk = low.glassOpacity > V.GLAZE.opacity && low.glassOpacity <= 0.2 && low.castShadow === false && [...Array(faces(low)).keys()].every(i => faceAt(low, i).emissive === 1);
       return panes.length >= 40 && panes.every(n => kinds.includes(n.geometry)) && kinds.every(g => panes.some(n => n.geometry === g)) && b.glass.length === kinds.length && kinds.every(g => b.glass.includes(g)) &&
         !k.pane.glass && k.pane.glassOpacity === V.GLAZE.opacity && k.pane.glassGrazing === V.GLAZE.wall && k.pane.castShadow === false && lowOk &&
-        faceAt(k.pane, 0).color.join() === V.parts(l).panes[0].faces[0].color.join() && facing && quiet && [k.side, k.eastSide, k.end, k.westFrame, k.westApron, k.bridgeTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd].every(g => g.castShadow === false);
+        faceAt(k.pane, 0).color.join() === V.parts(l).panes[0].faces[0].color.join() && facing && quiet && [k.side, k.eastSide, k.end, k.barEnd, k.westFrame, k.westApron, k.bridgeTerrace, k.eastTerrace, k.terraceSide, k.terraceEnd].every(g => g.castShadow === false);
     }) && nodesOf(full.root).every((n, i) => n.geometry === nodesOf(again.root)[i].geometry) && G.parts(false).side === G.parts(false).side;
     record("poker glazing: every pane is one of two shared geometries (one on the lite set) of the vault's glass, casting no shadow and facing into the hall, and a rebuild shares all", glassOk);
     // Rule: the lite set (Canvas 2D) is lighter: fewer faces and nodes, fewer mullions, no sconces.
@@ -45869,6 +46007,7 @@ const pokerGlazingChecks = (BL) => {
       const facade=BL.pokerTimelineGlass.facade(S.createNode(),set);
       S.updateWorld(facade,null);
       trisUnder(facade, () => true, walls);
+      for(const n of env.children)if(g.vaultRime.includes(n.geometry))tris(n,walls);
       // Bucketed for speed: a ray from inside leaves the glass line's box through one wall or the top, so it is tested
       // against what stands within 1.5 m of that wall plus everything over 8.5 m (cornice, vault, lunettes, heads), which
       // holds every face it can meet first.
@@ -45888,6 +46027,11 @@ const pokerGlazingChecks = (BL) => {
         const p = [o[0] + d[0] * s, o[1] + d[1] * s, o[2] + d[2] * s];
         const reach = (G.SIDE_X - x) / d[0], atZ = z + reach * d[2], atY = 1.7 + reach * d[1];
         if (d[0] > 0 && Math.abs(atZ) < G.OPEN && atY < G.HEAD) continue;
+        // A ray may leave through the ice arch only if it fits at both glass planes.
+        if(d[2]<0 && [G.barGlass.z,-G.END_Z].every(plane=>{
+          const t=(plane-z)/d[2];
+          return t>=0 && o[1]+t*d[1]<=G.barHeadroom(x+t*d[0]);
+        }))continue;
         // The car passes through a rectangle cut into the last planar facet.
         const V=BL.pokerVault, lift=V.LIFT, slope=V.surfaceAt(lift.x+1,set)-V.surfaceAt(lift.x,set);
         const liftT=(V.surfaceAt(lift.x,set)+slope*(x-lift.x)-o[1])/(d[1]-slope*d[0]);
@@ -45901,7 +46045,7 @@ const pokerGlazingChecks = (BL) => {
       // ... and the slab and flat beams are gone: no face of the shell at or over the wall tops reaches 40 m across.
       let slab = 0;
       for (const t of tris(shell)) { const ys = t.map(q => q[1]), xs = t.map(q => q[0]); if (Math.min(...ys) > 8.2 && Math.max(...xs) - Math.min(...xs) > 40 && t.some(q => Math.abs(q[2]) < 36)) slab++; }
-      record(`poker glazing: Banana Club's glass walls and vaulted roof enclose the hall around the open east bay (${tag})`,
+      record(`poker glazing: Banana Club's glass walls and vaulted roof enclose the hall around the east bay and the terrace arch (${tag})`,
         escaped.length === 0 && slab === 0 && rays > 1000, JSON.stringify({ rays, escaped: escaped.slice(0, 6), slab }));
       // Rule: no solid wall stands between the sill and the cornice: under the room's environment no opaque face in the
       // walls' zone (|x| over 24.3 or |z| over 36.4, y between 0.75 and 9.05) is broader than 0.4 m both ways in its
@@ -45989,8 +46133,14 @@ const pokerGlazingChecks = (BL) => {
       const colsOk = cols.length === 17 && [-1, 1].every(s => G.COLUMN_Z.filter(z => s < 0 || z !== 0).every(z => cols.some(n => n.position.x === G.columnX(s,z) && n.position.y === 0 && n.position.z === z))) &&
         G.COLUMN_Z.every((z, k) => z === -34 + k * 8.5) && G.COLUMN_X === 23.8;
       const slots = BL.pokerStatues.SLOTS.map(s => [s.x, s.z]).join(";") === "-34.3,18;22.3,18;-34.3,7;22.3,7;-34.3,-7;22.3,-7;-34.3,-18;22.3,-18";
-      const boxes = P.FURNITURE.filter(f => f.kind === "cage" || f.kind === "bar").map(f => [f.kind, f.x, f.z, f.hx, f.hz].join()).join(";") === "bar,-10,-34.55,8,1.65;bar,10,-34.55,8,1.65;cage,22.4,31,1,2.5";
-      record("poker glazing: the columns, statues and cage clear the deeper bar footprints", colsOk && slots && boxes, JSON.stringify({ cols: cols.length, slots, boxes }));
+      const [westBar,eastBar]=P.FURNITURE.filter(f=>f.kind==="bar"),cage=P.FURNITURE.find(f=>f.kind==="cage");
+      const barTip=westBar.x-westBar.hx;
+      const boxes=barTip>BL.pokerCrossing.X+BL.pokerCrossing.HALF && barTip<G.barDoor.x+G.barDoor.crown.at(-1)[0] &&
+        Math.abs(westBar.x+westBar.hx+2)<1e-6 && westBar.z===-34.55 && westBar.z-westBar.hz<G.barGlass.z-.14 &&
+        eastBar.x===10 && eastBar.z===-34.55 && eastBar.hx===8 && eastBar.hz===1.65 &&
+        cage.x===22.4 && cage.z===31 && cage.hx===1 && cage.hz===2.5;
+      record("poker glazing: the bar meets the ice jamb and clears the bridge approach, columns, statues and cage",
+        colsOk && slots && boxes,JSON.stringify({cols:cols.length,slots,barTip}));
       // Rule: the glazing adds no walk block, no pick target, no point light and nothing in the vault's root: the room
       // keeps its three top-level parts, the club's furniture and lights are the same list, the walk bounds hold at the
       // glass, and every sconce flame and cup glows with no light of its own.
@@ -47267,7 +47417,7 @@ const pokerChecks = (BL) => {
     const downMiddle = legs(R.find(0, 30, 0, -30, out));
     record("poker crowd routes: the lattice reaches the bar, crosses the rows and passes the fountain on legs a walker can take",
       // Rail spots: two rings of four a table since the shrink in plan (a second watcher a step behind each), eight a table.
-      toBar && acrossRows && downMiddle && walled && rail.length === 8 * P.TABLES.length && club.filter(s => s.kind === "stool").length === 10, JSON.stringify({ toBar, acrossRows, downMiddle, walled, rail: rail.length }));
+      toBar && acrossRows && downMiddle && walled && rail.length === 8 * P.TABLES.length && club.filter(s => s.kind === "stool").length === 8, JSON.stringify({ toBar, acrossRows, downMiddle, walled, rail: rail.length }));
     // Rule: a page held open across 1 December or 1 January lays the crowd's lattice again with the room's new tree set,
     // so routes close round the tree when it stands and reopen its corner when it goes.
     {
@@ -49345,7 +49495,7 @@ const pokerCarryChecks = (BL) => {
     const a = plain(1), b = plain(0.9), ts = Array.from({ length: 256 }, (_, i) => i / 255 + 0.0001); ts.push({}); ts.pop();
     const steps = [C.FIXED, {}]; steps.pop(); const dt = steps[0];
     const pz = C.createPose(), co = C.createCarried(), fl = C.createFlight(), dir = { x: 0.8, y: 0.6, z: 0 }, from = { x: 0.5, y: 2.5, z: 0.5, q: co.q };
-    const id1 = panes.find(p => p.wall === "+x" && p.tier === 0 && near(p.cz, 12.75)).id, pane0 = panes[id1], hitAt = { x: G.SIDE_X, y: 2.3, z: 11.7 }, out1 = { x: 1, y: 0, z: 0 }, rayO = { x: 20.5, y: 1.7, z: 11.7 }, rayD = { x: 0.995, y: 0.0998, z: 0 };
+    const id1 = panes.find(p => p.wall === "+x" && p.tier === 0 && Math.abs(11.7-p.cz)<p.halfW).id, pane0 = panes[id1], hitAt = { x: G.SIDE_X, y: 2.3, z: 11.7 }, out1 = { x: 1, y: 0, z: 0 }, rayO = { x: 20.5, y: 1.7, z: 11.7 }, rayD = { x: 0.995, y: 0.0998, z: 0 };
     let k = 0;
     const carryAllocDriver = (n) => {
       for (let i = 0; i < n; i++) {
@@ -49392,7 +49542,8 @@ const pokerCarryChecks = (BL) => {
     // The arrival mirror and the bar's permanent stained glass stand in front of the breakable panes.
     for (const tier of [0, 1]) {
       const list = panes.filter(p => p.wall === wall && p.tier === tier && p.halfW > 2 &&
-        !(wall === "+z" && Math.abs(p.cx) < 6) && !(wall === "-z" && p.cx - p.halfW < G.barGlass.right));
+        (!p.uz || G.COLUMN_Z.every(z=>Math.abs(p.cz-z)>1.5 && Math.abs(spotOn(p,.5).z-z)>1.5)) &&
+        !(wall === "+z" && Math.abs(p.cx)<6) && !(wall === "-z" && p.cx-p.halfW<6.75));
       for (const p of [list[0], list.at(-1)]) {
         const q = spotOn(p, tier === 0 ? 0.55 : 0.2), o = intoHall(p, 5), from = { x: o.x, y: 1.7, z: o.z }, d = [q.x - from.x, q.y - from.y, q.z - from.z], L = Math.hypot(...d);
         const ok = C.aimAt(panes, from, { x: d[0] / L, y: d[1] / L, z: d[2] / L }, aim, blockers);
@@ -49401,7 +49552,7 @@ const pokerCarryChecks = (BL) => {
     }
   }
   const at = (from, to) => { const d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]], L = Math.hypot(...d); const ok = C.aimAt(panes, { x: from[0], y: from[1], z: from[2] }, { x: d[0] / L, y: d[1] / L, z: d[2] / L }, aim, blockers); return ok ? "glass" : aim.reason; };
-  const bay = panes.find(p => p.wall === "+x" && p.tier === 0 && near(p.cz, 12.75)), mullion = bay.members[0];
+  const bay = panes.find(p => p.wall === "+x" && p.tier === 0 && Math.abs(11.7-p.cz)<p.halfW), mullion = bay.members[0];
   const refusals = { barGlass: at([-10, 2, -31], [-10, 2, -G.END_Z]), column: at([20, 2, 8.5], [24.42, 2, 8.5]), mullion: at([20, 2.3, mullion], [24.42, 2.3, mullion]), transom: at([20, 1.7, 11.7], [24.42, G.TRANSOM_Y, 11.7]),
     sill: at([20, 1.7, 11.7], [24.42, 0.4, 11.7]), vault: at([20, 1.7, 11.7], [24.42, 9.8, 11.7]), inward: at([20, 1.7, 11.7], [10, 1.7, 11.7]) };
   record("poker carry: aimAt picks the pane at bays and tiers on all four walls, and refuses a column, mullion, transom, sill, vault or a pane across the hall",
@@ -49440,7 +49591,7 @@ const pokerCarryChecks = (BL) => {
     }
     throws.push(res);
   }
-  const lowPane = panes.find(q => q.wall === "+x" && q.tier === 0 && near(q.cz, 12.75)), lowSpot = spotOn(lowPane, 0.2);
+  const lowPane = panes.find(q => q.wall === "+x" && q.tier === 0 && Math.abs(11.7-q.cz)<q.halfW), lowSpot = spotOn(lowPane, (1.2-lowPane.y0)/(lowPane.y1-lowPane.y0));
   const lc = { parts: {}, traits: { height: 1 }, root: { position: { x: 13, y: C.LEG_SHARE, z: lowSpot.z }, rotation: { x: 0, y: Math.PI / 2, z: 0 } } };
   C.carriedAt(lc, carried, 1, false);
   const ld = [lowSpot.x - 13, lowSpot.y - 1.6, 0], lL = Math.hypot(...ld), low = C.plan(panes, { x: 13, y: 1.6, z: lowSpot.z }, { x: ld[0] / lL, y: ld[1] / lL, z: 0 }, carried, aim, blockers) ? "planned" : aim.reason;
@@ -49450,7 +49601,7 @@ const pokerCarryChecks = (BL) => {
   // The broad east terrace catches a guest that would fall into open space on the opposite side.
   const landings = [];
   for (const sign of [1, -1]) {
-    const p = panes.find(q => q.wall === (sign > 0 ? "+x" : "-x") && q.tier === 0 && near(q.cz, 12.75));
+    const p = panes.find(q => q.wall === (sign > 0 ? "+x" : "-x") && q.tier === 0 && Math.abs(11.7-q.cz)<q.halfW);
     C.throwInit(flight, { x: p.cx - sign * (BL.pokerGlazing.SIDE_X - 20), y: 2.4, z: 11.7 }, { x: sign, y: .21, z: 0 }, .45, p, 5, G.supportAt, 1.1);
     for (let step = 0; !flight.done && step < 2000; step++) C.throwStep(flight, C.FIXED);
     landings.push({ done: flight.done, crossed: flight.crossed, touched: flight.touched, rest: flight.groundTime, y: flight.y });
@@ -49469,7 +49620,7 @@ const pokerCarryChecks = (BL) => {
   const paneNodes = b => originals.get(b);
   const scales = paneNodes(full).map(n => [n.scale.y, n.scale.z]);
   const hidden = b => paneNodes(b).filter(n => n.visible === false).length;
-  const id1 = panes.find(p => p.wall === "+x" && p.tier === 0 && near(p.cz, 12.75)).id, id2 = panes.find(p => p.wall === "-z" && p.tier === 1).id, id3 = panes.find(p => p.wall === "-x" && p.tier === 0).id;
+  const id1 = panes.find(p => p.wall === "+x" && p.tier === 0 && Math.abs(11.7-p.cz)<p.halfW).id, id2 = panes.find(p => p.wall === "-z" && p.tier === 1).id, id3 = panes.find(p => p.wall === "-x" && p.tier === 0).id;
   const shattered = full.shatter(id1, { x: G.SIDE_X, y: 2.3, z: 11.7 }, { x: 1, y: 0, z: 0 });
   const one = { hidden: hidden(full), intact1: full.intact(id1), others: panes.every(p => p.id === id1 || full.intact(p.id)), shards: full.shards(), again: full.shatter(id1, { x: G.SIDE_X, y: 2.3, z: 11.7 }, { x: 1, y: 0, z: 0 }), bad: full.shatter(-1, null, null) || full.shatter(panes.length, null, null) };
   full.update(0.5);

@@ -35,7 +35,7 @@ Walk through the middle of the even-numbered table wall to reach the marble terr
 
 Use **Act** by a booth cushion or select it to sit facing its circular firepit. Move or use **Act** again to stand.
 
-At either end of the terrace, follow the marble walkway around the casino. It passes behind the bars and Genesis Vault, with views over the whale basin, and returns to the opposite end of the terrace.
+At either end of the terrace, follow the marble walkway around the casino. The ice arch beside the west bar opens onto this walkway directly opposite the chapel bridge. The walkway passes behind the bars and Genesis Vault, with views over the whale basin, and returns to the opposite end of the terrace.
 
 Fly above the eastern cornice and release Jump over the glass to land. You can walk along the curved roof and take the lit steps into the 21 Club on any visit.
 

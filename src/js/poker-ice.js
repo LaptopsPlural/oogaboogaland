@@ -314,12 +314,86 @@
       }
     };
     for (const path of paths) sheet(path,true);
+    if(west){
+      const door=G.barDoor, x=door.x, crown=door.crown;
+      // Runoff from the hanging sheet spreads over the cold glass at the west shoulder.
+      // The other bank is steeper, where the bottle racks shelter the foot of the ice.
+      sheet([[-30.4,7.71,.28],[x-7.1,7.53,.48],[x-5.26,6.71,.74],[x-5.1,5.23,.48],
+        [x-5.51,3.77,.36],[x-6.18,2.29,.12],[x-6.3,1.44,.025]],true);
+      sheet([[x-5.25,5.98,.40],[x-6.55,5.17,.30],[x-7.35,4.98,.16],[-30.78,4.12,.025]],true);
+      sheet([[-11.1,5.1,.46],[x+6.72,6.85,.42],[x+5.58,7.17,.56],[x+4.99,6.18,.37],[x+4.75,4.53,.13]],true);
+
+      // The seam from the vault divides over the bottle niches. Its heavier fold
+      // lands on the central pier; the thin tongue ends at the far springing.
+      const bar=BL.pokerTerrace.westBar;
+      sheet([[bar.x-2.1,5.30,.29],[bar.x-.77,5.08,.23],[bar.x-.30,4.76,.16],
+        [bar.x,4.55,.11],[bar.x+.035,4.05,.018]],false);
+      sheet([[bar.x-.77,5.08,.12],[bar.x+1.24,5.16,.095],[bar.x+3.25,4.76,.09],
+        [bar.x+4.93,4.65,.06],[bar.x+5.98,4.39,.018]],false);
+
+      // Cross-sections through one continuous ice mass. The courtyard face swells out
+      // at the feet; above, a fractured overhang and thin flakes catch the hall light.
+      const left=crown[0][0], right=crown[crown.length-1][0], cut=door.cut;
+      const sections=[
+        [left,0,-cut-1.18,0],[left,.62,-cut-.83,.79],[left,1.33,-cut-.70,1.55],
+        [left,2.06,-cut-.93,2.37],
+        ...crown.map(([u,y],i)=>{
+          const side=Math.abs(u/cut), outer=u*(1.17+.11*side)+.11*Math.sin(u*2.4);
+          const outerY=door.top+.46+.32*Math.sin(1.17*u)+.20*Math.cos(2.77*u);
+          return [u,y,i===0?-cut-.96:i===crown.length-1?cut+.84:outer,outerY];
+        }),
+        [right,3.05,cut+.82,3.34],[right,2.24,cut+.50,2.09],
+        [right,1.12,cut+.64,1.42],[right,.55,cut+.59,.64],[right,0,cut+.80,0]
+      ];
+      const shades=[3,2,2,4,5,3,4,2], veins=[];
+      let last;
+      for(const [u,y,outer,outerY] of sections){
+        const dx=outer-u,dy=outerY-y, face=G.END_Z+glass.z;
+        const bulge=.23+.21*Math.cos(u*1.36+y*.8)+.12*random();
+        const ridge=.42+.11*Math.sin(u*1.6-y);
+        const row=[[outer,outerY,-.18],[u+.32*dx,y+.32*dy,-.55-bulge],
+          [u+.07*dx,y+.07*dy,-.32],[u,y,.08],[u+.12*dx,y+.12*dy,face+.13+bulge],
+          [u+ridge*dx,y+ridge*dy,face+.38+bulge],[u+.77*dx,y+.77*dy,face+.14],[outer,outerY,face+.018]]
+          .map(([xx,yy,z])=>M.pushVert(g,x+xx,yy,z));
+        if(last)for(let i=0;i<row.length;i++){
+          const next=(i+1)%row.length, tone=shades[i];
+          M.face(g,[last[i],row[i],row[next]],rgb(palette[tone]),{emissive:.31});
+          M.face(g,[last[i],row[next],last[next]],rgb(palette[tone+(random()<.44?1:0)]),{emissive:.35});
+        }
+        // A pale pressure seam emerges from the face, dies away, then reappears
+        // across a different plate. The gaps leave broad stretches of blue ice.
+        veins.push([x+u+ridge*dx,y+ridge*dy,face+.40+bulge]);
+        last=row;
+      }
+      for(const [start,end,width] of [[1,8,.085],[9,16,.052],[17,24,.105],[26,30,.068]])
+        rimeSeam(parts,veins.slice(start,end),width,random);
+
+      // Pendant families grow at runoff lips. The tips stop above the shared
+      // clearance profile and leave the bridge visible in the broad central bay.
+      for(const [centre,span,drop] of [[-3.62,.64,.84],[-2.56,.46,.49],[.36,.41,.33],[2.89,.69,.67]]){
+        const count=lite?3:6;
+        for(let j=0;j<count;j++){
+          const t=(j+.28+.44*random())/count, u=centre+(t-.5)*span;
+          const length=drop*(.28+.72*Math.sin(Math.PI*t))*(.74+.35*random());
+          const yy=G.barHeadroom(x+u)+.08+length;
+          parts.push(shard(x+u,yy,front(x+u,yy)+.19,.047+length*.11,-length,.05*(random()-.5),random));
+        }
+      }
+      // Split fins approach the foot of the arch from the wall, like broken
+      // pressure plates embedded in the sill. Their tips lean away from the aisle.
+      for(const side of [-1,1]){
+        for(let j=0;j<(lite?3:6);j++){
+          const t=j/6, u=side*(cut+.20+t*.74), h=(.39+random()*.9)*(1-.48*t);
+          spray(parts,x+u,.01,.18+.57*random(),-side*(.18+.46*t),h,.12+.12*random(),random);
+        }
+      }
+    }
     const frozen=ice(M.merge(...parts),lite);
     // Frost scatters light while the basin remains visible through the thin sheets.
     frozen.glassOpacity=.79; frozen.glassGrazing=.12; frozen.castShadow=false;
     return frozen;
   };
-  const shelfIce=(cx,bays,rad,z,lite)=>{
+  const shelfIce=(cx,bays,rad,z,lite,width)=>{
     const parts=[],random=BL.math.mulberry32(cx<0?21903:51732);
     for(const offset of bays){
       const x=cx+offset,front=z+.29,path=[];
@@ -338,10 +412,13 @@
       for(let j=0;j<=n;j++){
         const u=j/n,xx=x+(2*u-1)*(rad+.07),shoulder=Math.abs(2*u-1);
         cap.push([xx,4.55+.04*Math.sin(8*u+offset),z+.06]);
-        const length=.12+random()*(.18+.52*shoulder*shoulder);
-        spray(parts,xx,4.55,z+.09,(random()-.5)*.68,length,.085+.15*length,random);
-        if(j%2===0 || shoulder>.72)spray(parts,xx,4.54,z+.13,Math.PI+(random()-.5)*.32,
-          .12+shoulder*shoulder*.85+random()*.1,.085+.07*shoulder,random);
+        // Runoff pools at the haunches. Leave the crown thin enough to read the brass arch.
+        const runoff=shoulder*shoulder*(.72+.28*Math.cos(u*24+offset));
+        const length=.10+random()*(.14+.45*runoff);
+        if(cx>0 || runoff>.44 || j%4===1)
+          spray(parts,xx,4.55,z+.09,(random()-.5)*.68,length,.07+.12*length,random);
+        if(runoff>.35 || j%5===2)spray(parts,xx,4.54,z+.13,Math.PI+(random()-.5)*.23,
+          .09+runoff*.75+random()*.1,.055+.065*runoff,random);
       }
       rimeSeam(parts,cap,.11,random);
       for(const side of [-1,1]){
@@ -350,6 +427,40 @@
           spray(parts,x+side*(rad+.025),y,front,Math.PI+side*(.25+random()*.47),length,.06+length*.10,random);
         }
       }
+    }
+    if(cx<0 && width>0){
+      // Three runs of frost follow the architecture: the jamb feeds the cornice,
+      // a thinner branch follows the first arch, and a frozen lip turns the counter.
+      const end=cx-width/2,front=z+2.56,back=BL.pokerGlazing.barGlass.z-.14;
+      const spring=cx+bays[0]-rad;
+      rimeSeam(parts,[[end+.35,5.16,back+.49],[end+.52,4.91,z+.08],
+        [spring+.71,4.66,z+.17],[spring+1.04,4.56,z+.21],[cx+bays[0],4.56,z+.19],
+        [cx-.65,4.52,z+.20],[cx,4.54,z+.21],[cx+1.01,4.50,z+.19]],.13,random);
+      rimeSeam(parts,[[end+.24,3.96,back+.46],[spring+.05,3.67,z+.24],
+        [spring+.02,3.41,z+.34],[spring+.04,2.82,z+.31],[spring-.04,2.33,z+.35]],.095,random);
+
+      // Sections along the aisle-facing edge and around its corner. A thin toe hangs
+      // below the nosing; the wider upper face lies directly on the marble.
+      const lip=M.geometry(), run=[
+        [end-.15,back,.78,.42],[end-.15,back+.50,.36,.31],[end-.15,back+.94,.24,.16],
+        [end-.15,front-1.43,.28,.19],[end-.15,front-.82,.20,.13],[end-.15,front-.33,.14,.09],
+        [end-.15,front+.29,.22,.15],[end+.23,front+.29,.15,.12],
+        [end+.65,front+.29,.10,.06],[end+1.02,front+.29,.054,.034],[end+1.35,front+.29,.009,.009]
+      ];
+      let previous;
+      for(let i=0;i<run.length;i++){
+        const [x,zz,w,drop]=run[i],a=run[Math.max(0,i-1)],b=run[Math.min(i+1,run.length-1)];
+        const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz),nx=dz/len,nz=-dx/len;
+        const row=[[w,1.025],[w*.26,1.04+w*.14],[-.025,1.017],[-.029,.995-drop*.65],[.012,.995-drop]]
+          .map(([v,y])=>M.pushVert(lip,x+nx*v,y,zz+nz*v));
+        if(previous)for(let j=0;j<4;j++){
+          const tone=[4,5,3,5][j];
+          M.face(lip,[previous[j],previous[j+1],row[j+1]],rgb(palette[tone]),{emissive:.34});
+          M.face(lip,[previous[j],row[j+1],row[j]],rgb(palette[tone+1]),{emissive:.33});
+        }
+        previous=row;
+      }
+      parts.push(lip);
     }
     if(cx>0){
       // On the low rail only the nosing and underside freeze, below the bottles.

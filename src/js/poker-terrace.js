@@ -36,21 +36,27 @@
     for(let i=0;i<6;i++){const a=i*tau/6,dx=.16*Math.cos(a),dz=.16*Math.sin(a);p.push(beam(x+dx,y+.14,z+dz,x+dx,y+.45,z+dz,.034,brass));}
     return M.merge(...p);
   };
-  const bar = (cx,cz,lite,sectionsOnly=false) => {
+  // Set out the marble from the clear face of the right ice jamb to the vault-side end.
+  const door=BL.pokerGlazing.barDoor, jamb=door.x+door.crown[door.crown.length-1][0];
+  const barStart=jamb-.36, barEnd=-2.5, westSpan=barEnd-barStart;
+  const westBar=Object.freeze({kind:"bar",x:(barStart+barEnd)/2,z:-34.55,hx:westSpan/2+.5,hz:1.85,
+    solid:true,stools:Object.freeze([-westSpan*.29,0,westSpan*.29])});
+  const bar = (cx,cz,lite,sectionsOnly=false,width=cx<0?westSpan:15) => {
     const sections=[];
     const west = cx<0;
     const p=[], z=cz-1.27, front=cz+1.29, n=lite?5:9;
     const wood = west ? "#53362c" : "#365353", inset = west ? "#32242b" : "#223b40";
-    p.push(box(cx,.46,front-.22,15,.92,.7,wood),K.slab({w:15.3,h:.12,d:1.02,color:west?"#342a2a":"#344947",seed:103,veins:12,on:"top",offset:{x:cx,y:.96,z:front-.22}}));
-    for(const y of [.12,.82,.94]) p.push(box(cx,y,front+.16,15.15,.035,.045,brass));
-    p.push(beam(cx-7.44,.19,front+.41,cx+7.44,.19,front+.41,.054,brass));
-    for(let i=0;i<15;i++){
-      const x=cx-7+i;
+    p.push(box(cx,.46,front-.22,width,.92,.7,wood),K.slab({w:width+.30,h:.12,d:1.02,color:west?"#342a2a":"#344947",seed:103,veins:12,on:"top",offset:{x:cx,y:.96,z:front-.22}}));
+    for(const y of [.12,.82,.94]) p.push(box(cx,y,front+.16,width+.15,.035,.045,brass));
+    p.push(beam(cx-width/2+.06,.19,front+.41,cx+width/2-.06,.19,front+.41,.054,brass));
+    const panels=Math.round(width),pitch=width/panels;
+    for(let i=0;i<panels;i++){
+      const x=cx-width/2+(i+.5)*pitch, grain=west?Math.min(i,panels-1-i):i;
       // Bookmatched veneers reverse their grain at each join. Narrow highlights follow the pores.
       const veneer=west?["#6c4432","#593829","#704b38"]:["#384b42","#3d5145","#324039"];
-      p.push(box(x,.47,front+.137,.96,.68,.023,veneer[i%3]));
+      p.push(box(x,.47,front+.137,pitch-.04,.68,.023,veneer[grain%3]));
       for(let g=0;g<(lite?3:8);g++){
-        const y=.21+g*(lite?.19:.073), rise=.026+.024*Math.sin(i*3+g);
+        const y=.21+g*(lite?.19:.073), rise=.026+.024*Math.sin(grain*3+g);
         for(const side of [-1,1]) p.push(beam(x+side*.46,y+rise,front+.155,x+side*.025,y,front+.155,.012,g%3?wood:edge));
       }
       if(west){
@@ -62,13 +68,45 @@
           p.push(beam(x+.48*Math.cos(a),.72-.52*Math.sin(a),front+.16,x+.48*Math.cos(b),.72-.52*Math.sin(b),front+.16,.034,copper));
         }
       }
-      if(i%3===0) p.push(beam(x,.2,front+.15,x,.19,front+.41,.04,brass));
+      if(grain%3===0) p.push(beam(x,.2,front+.15,x,.19,front+.41,.04,brass));
+    }
+    if(west){
+      // The short leg of the L seats into the ice. Its marble meets the back edge of
+      // the main slab in a brass joint; the rails turn the aisle-facing corner.
+      const end=cx-width/2, back=BL.pokerGlazing.barGlass.z-.14, seam=front-.73;
+      const depth=seam-back, mid=(seam+back)/2;
+      const bodyBack=front-.57;
+      p.push(box(end+.43,.46,(bodyBack+back)/2,.86,.92,bodyBack-back,wood),
+        K.slab({w:1.16,h:.12,d:depth-.024,color:"#342a2a",seed:104,veins:4,on:"top",
+          offset:{x:end+.43,y:.96,z:mid-.012}}),
+        box(end+.43,.962,seam-.012,1.16,.116,.024,brass));
+      for(const y of [.12,.82,.94]){
+        p.push(beam(end-.021,y,back,end-.021,y,front+.16,.04,brass));
+      }
+      p.push(beam(end+.06,.19,front+.41,end-.22,.19,front+.13,.054,brass),
+        beam(end-.22,.19,front+.13,end-.22,.19,back+.18,.054,brass));
+      for(let i=0;i<3;i++){
+        const zz=back+(i+.5)*depth/3;
+        p.push(box(end-.008,.47,zz,.026,.55,depth/3-.065,inset));
+      }
     }
     // Keep the long counter separate from the dense bottle alcoves so a side view
     // can cull each bank of glassware at its own bounds.
     sections.push(K.staticMesh(M.merge(...p)));p.length=0;
-    const bays=west?[-4.8,0,4.8]:[-6.65,6.65], rad=west?2.28:.76;
-    sections.push(K.staticMesh(BL.pokerIce.shelfIce(cx,bays,rad,z,lite)));
+    const bays=west?[-width/4,width/4]:[-6.65,6.65], rad=west?width/4-.24:.76;
+    if(west){
+      // The two equal arches spring from one cornice. Brass collars register
+      // the end posts and central pier against both the coping and the toe rail.
+      for(const [y,h,d,col] of [[.25,.15,.32,wood],[4.49,.18,.36,wood],[4.40,.035,.39,brass]]){
+        p.push(box(cx,y,z+.01,width,h,d,col));
+      }
+      for(const offset of bays)for(const side of [-1,1]){
+        const xx=cx+offset+side*rad;
+        for(const y of [.36,3.43])p.push(box(xx,y,z+.05,.27,.085,.37,edge));
+      }
+      sections.push(K.staticMesh(M.merge(...p)));p.length=0;
+    }
+    sections.push(K.staticMesh(BL.pokerIce.shelfIce(cx,bays,rad,z,lite,width)));
     for(const offset of bays){
       const x=cx+offset;
       if(!west)p.push(box(x,2.3,z-.19,rad*2+.18,4.55,.38,inset));
@@ -85,8 +123,9 @@
         const y=1.46+row*.78, qty=west?(lite?4:8):(lite?2:3);
         p.push(box(x,y-.065,z+.12,rad*1.93,.12,.40,wood),box(x,y-.04,z+.33,rad*1.93,.025,.025,opal,.72));
         for(let i=0;i<qty;i++){
-          const bx=x+((i+.5)/qty-.5)*rad*1.84, h=.32+((i*7+row*3)%5)*.064;
-          p.push(bottle(bx,y,z+.17,h,["#744228","#528778","#995e40","#ae9274"][(i+row)%4],n));
+          const slot=west && offset>0?qty-1-i:i;
+          const bx=x+((i+.5)/qty-.5)*rad*1.84, h=.32+((slot*7+row*3)%5)*.064;
+          p.push(bottle(bx,y,z+.17,h,["#744228","#528778","#995e40","#ae9274"][(slot+row)%4],n));
         }
       }
       if(west) for(let i=-3;i<=3;i++){
@@ -111,7 +150,7 @@
       }
       sections.push(K.staticMesh(M.merge(...p)));p.length=0;
     }
-    for(const dx of (west?[-4.8,0,4.8]:[-6.65,6.65])){
+    for(const dx of bays){
       const x=cx+dx;
       if(west){
         p.push(box(x,3.83,z+.23,2.45,.055,.21,brass));
@@ -121,16 +160,16 @@
       }
     }
     for(const side of (west?[-1,1]:[-1])){
-      const x=cx+side*3.15;
-      for(let i=0;i<(lite?3:6);i++) p.push(goblet(x+i*.21,1.034,front-.02-(i%2)*.14,n));
-      p.push(ring(x-1,1.06,front-.06,.20,.018));
+      const x=cx+side*3.15, direction=west?-side:1;
+      for(let i=0;i<(lite?3:6);i++) p.push(goblet(x+direction*i*.21,1.034,front-.02-(i%2)*.14,n));
+      p.push(ring(x-direction,1.06,front-.06,.20,.018));
     }
-    for(const dx of [-5.8,.8,5.5]){
+    for(const dx of (west?bays:[-5.8,.8,5.5])){
       const x=cx+dx;
       p.push(box(x,1.035,front-.18,.80,.024,.39,brass),goblet(x-.18,1.05,front-.15,n),
         turned(x+.14,1.05,front-.22,[[0,0],[.10,0],[.145,.30],[.085,.335],[.06,.42],[0,.43]],"#c1b6a2",n,.23));
     }
-    if(west) p.push(lamp(-14.05,1.025,front-.12,.64));
+    if(west)for(const side of [-1,1])p.push(lamp(cx+side*(width/2-.7),1.025,front-.38,.64));
     sections.push(K.staticMesh(M.merge(...p)));
     return sectionsOnly ? sections : M.merge(...sections);
   };
@@ -723,5 +762,5 @@
     for(const y of [-.43,-.13,.23,.60]){const r=y>.2?.165:.134;const band=turned(0,0,0,[[r,y],[r+.007,y+.016],[r,y+.044]],dark,16);S.addChild(pitch,S.createNode({geometry:M.turnedX(band,Math.PI/2)}));}
     const target=add(pitch,M.turnedX(tube,Math.PI/2));return {root,yaw,pitch,target,station};
   };
-  BL.pokerTerrace=Object.freeze({station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,bar,roofBar,roofStool,mount,build});
+  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,bar,roofBar,roofStool,mount,build});
 })();

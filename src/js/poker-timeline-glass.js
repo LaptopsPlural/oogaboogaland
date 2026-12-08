@@ -43,7 +43,7 @@
     }));
     return wallImages.get(art);
   };
-  // The bar end from the floor to the vault: plain casino glass like every other wall, unbroken. It closes the hall overhead and the slot between the bar end and the hall's panes behind it.
+  // The inset glass follows the vault above and the ice-framed terrace opening below.
   const facade=(parent,lite)=>{
     const root=S.createNode();S.addChild(parent,root);
     const vault=BL.pokerVault,{left,right,z}=BL.pokerGlazing.barGlass;
@@ -55,12 +55,14 @@
       }
       return joins[joins.length-1][1];
     };
-    const cuts=[left,right,...joins.map(p=>p[0])];
+    const {barDoor}=BL.pokerGlazing;
+    const cuts=[left,right,barDoor.x-barDoor.cut,barDoor.x+barDoor.cut,...joins.map(p=>p[0])];
     const xs=cuts.filter(x=>x>=left && x<=right).sort((a,b)=>a-b);
     const wall=M.geometry(),tint=vault.GLAZE.color.match(/\w\w/g).map(h=>parseInt(h,16));
     for(let i=1;i<xs.length;i++){
       const a=xs[i-1],b=xs[i];if(b-a<.00001)continue;
-      M.face(wall,[[a,.015],[b,.015],[b,top(b)],[a,top(a)]].map(([x,y])=>M.pushVert(wall,x,y,0)),tint);
+      const bottom=Math.abs((a+b)/2-barDoor.x)<barDoor.cut?barDoor.top:.015;
+      M.face(wall,[[a,bottom],[b,bottom],[b,top(b)],[a,top(a)]].map(([x,y])=>M.pushVert(wall,x,y,0)),tint);
     }
     vault.glaze(wall,vault.GLAZE.wall);
     S.addChild(root,S.createNode({geometry:wall,position:{x:0,y:0,z}}));
@@ -90,11 +92,23 @@
     }
     const bars=S.createNode({geometry:M.merge(...supports)});S.addChild(node,bars);
     const image=wallTile(art);
-    image.then(tile=>{
+    const install=async tile=>{
       if(!tile)return;
-      glass.imageSurface={canvas:tile,rect:[-width/2,base,width,height-base],smooth:true,version:1};
-      return fitGlass(glass.imageSurface,entrance?"entrance":"hearth").then(()=>{node.visible=true;});
-    });
+      const surface={canvas:tile,rect:[-width/2,base,width,height-base],smooth:true,version:1};
+      await fitGlass(surface,entrance?"entrance":"hearth");
+      glass.imageSurface=surface;
+      node.visible=true;
+    };
+    const installed=image.then(install);
+    if(entrance){
+      // Both elevations use the same fitted glass. If decoding or fitting fails,
+      // reveal the masonry and let visitors pass in either direction.
+      const settled=()=>{
+        if(surfaces.outerPortrait)surfaces.outerPortrait.visible=node.visible;
+        surfaces.entranceSettled=true;
+      };
+      installed.then(settled,settled);
+    }
     return image;
   };
   // Transmission follows the opaque profile of the hearth and the rose above it.

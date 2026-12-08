@@ -427,6 +427,7 @@
       const end=s>0?glasswork.entrance:glasswork.hearth;
       const mural=add(shell,end.geometry,0,0,s*(b+.065));
       mural.rotation.y=end.rotation.y;
+      if(s>0){glasswork.outerPortrait=mural;mural.visible=end.visible;}
       if(lite)mural.depthBias=-GLASS_BIAS;
       if(s<0){
         // The rose belongs to the hearth end alone. Its marble chimney stands

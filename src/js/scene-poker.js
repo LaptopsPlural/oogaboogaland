@@ -666,6 +666,18 @@
   // The walkway's gap at the bridge head: the strip within the deck's width between the walkway's own walk and the
   // balustrade's line, which the walkway's rule leaves out because the rail stands there either side of the gap.
   const headGap = (x,z,r) => { const C=BL.pokerCrossing; return z>C.HEAD_Z && z<C.HEAD_Z+1 && Math.abs(x-C.X)<=C.HALF-r; };
+  // Overlap the hall walk limit and the outside edge of the coping. Restrict this
+  // short connection to the clear aisle beside the bar and below the faceted crown.
+  const barThreshold=(x,z)=>{
+    const G=BL.pokerGlazing;
+    return z<=G.barGlass.z && z>=-G.SILL.endOuter-.8 && Math.abs(x-G.barDoor.x)<G.barDoor.cut;
+  };
+  const barPassage = (ax,az,bx,bz,r,top) => {
+    const G=BL.pokerGlazing;
+    if(Math.min(az,bz)<-G.SILL.endOuter-r-.35 || Math.max(az,bz)>-35.5+r+.35)return false;
+    if(BL.pokerModels.crosses(ax,az,bx,bz,r,BL.pokerTerrace.westBar))return false;
+    return top<=Math.min(G.barHeadroom(Math.min(ax,bx)-r),G.barHeadroom(Math.max(ax,bx)+r));
+  };
   const floorWalk = (ax,az,bx,bz,y,h,actor) => {
     if(actor===avatar){
       if(liftRide)return false;
@@ -713,6 +725,7 @@
         if(gapA || gapB)return Math.abs(ax-C.X)<=C.HALF-r && Math.abs(bx-C.X)<=C.HALF-r &&
           (gapA || BL.pokerTerrace.promenadeClear(ax,az,ax,az,r)) && (gapB || BL.pokerTerrace.promenadeClear(bx,bz,bx,bz,r));
       }
+      if(salon<0 && barPassage(ax,az,bx,bz,actor.bodyRadius,y+h))return true;
       if(salon<0 && (promenade || onTerrace(ax,az))){
         if(BL.pokerTerrace.promenadeClear(ax,az,bx,bz,actor.bodyRadius))return true;
         if(promenade && !onTerrace(ax,az))return false;
@@ -951,7 +964,7 @@
       const stair=BL.pokerVaultStairs.heightAt(x,z,stairFeet(feet));
       if(stair!==-Infinity)return stair;
     }
-    if(promenade)return BL.pokerGlazing.TERRACE.top;
+    if(promenade || salon<0 && barThreshold(x,z))return BL.pokerGlazing.TERRACE.top;
     if(salon<=0){
       // The deck stands level with the walkway, the island's top 4 cm under it.
       const C=BL.pokerCrossing,zone=C.zoneAt(x,z);
@@ -1086,7 +1099,7 @@
   // inside the terrace's end in a frame).
   // The bridge and the island are outdoors too, and so is the forecourt to a view the Ooga has walked in ahead of.
   const onCrossing = () => { const Z = BL.pokerCrossing.ZONE; return crossing === Z.BRIDGE || crossing === Z.ISLAND; };
-  const outdoors = () => promenade || onCrossing() || !!avatar && onTerrace(avatar.root.position.x, avatar.root.position.z);
+  const outdoors = () => promenade || onCrossing() || !!avatar && (onTerrace(avatar.root.position.x, avatar.root.position.z) || salon<0 && barThreshold(avatar.root.position.x,avatar.root.position.z));
   const undergroundCeiling=(x,z,feet,actor)=>actor===avatar && salon<0 && feet<-.07?
     Math.min(BL.pokerBasement.ceilingAt(x,z,feet),BL.pokerVaultStairs.ceilingAt(x,z,feet)):Infinity;
   const belowTerrace=()=>salon<0 && avatar && avatar.root.position.y-avatar.baseY<-.07;
@@ -3632,7 +3645,7 @@
     const C = BL.pokerCrossing, driven = !!pilot.player, at = driven ? avatar.root.position : camera.target;
     const zone = driven ? crossing : at.y < C.DECK_Y + 4 ? C.zoneAt(at.x, at.z) : C.ZONE.HALL;
     veilT = zone === C.ZONE.HALL ? 0 : C.progress(at.z);
-    C.veil(veilT, salons.ready, hallHaze, veil);
+    C.veil(veilT, salons.facadeReady, hallHaze, veil);
     chapelShown = chapelForced ?? veil.chapel;
     if (salon <= 0) room.root.visible = veil.hallShown;
     const hide = !veil.hallShown && salon <= 0;
@@ -3684,7 +3697,7 @@
     {
       // The chapel's inner leaves open to an Ooga on the island or inside, by its distance to the door.
       const C=BL.pokerCrossing,p=avatar.root.position;
-      doorSlide=crossing===C.ZONE.ISLAND || crossing===C.ZONE.CHAPEL ? clamp((8-Math.hypot(p.x-C.X,p.z-C.FRONT_Z))/5,0,1) : 0;
+      doorSlide=salons.facadeReady && (crossing===C.ZONE.ISLAND || crossing===C.ZONE.CHAPEL) ? clamp((8-Math.hypot(p.x-C.X,p.z-C.FRONT_Z))/5,0,1) : 0;
     }
     salons.entry?.slide(doorSlide);
     const hearthPulse=salons.hearth?.(elapsed,calm) ?? 0;
@@ -3711,7 +3724,7 @@
     // The walkway is the promenade up to the balustrade's line, its gap at the bridge head included; past it is the deck.
     const stair=salon<0 && BL.pokerVaultStairs.heightAt(pos.x,pos.z,stairFeet(pos.y-avatar.baseY))!==-Infinity;
     const privateFloor=salon<0 && BL.pokerBasement.floorAt(pos.x,pos.z,pos.y-avatar.baseY)!==-Infinity;
-    promenade=privateFloor || stair || (promenade || fromTerrace || fromBridge) && salon<0 && !onTerrace(pos.x,pos.z) && (promenade || fromBridge || pos.y-avatar.baseY<.18) &&
+    promenade=privateFloor || stair || (promenade || fromTerrace || fromBridge || barThreshold(pos.x,pos.z)) && salon<0 && !onTerrace(pos.x,pos.z) && (promenade || fromBridge || pos.y-avatar.baseY<.18) &&
       (BL.pokerTerrace.promenadeClear(pos.x,pos.z,pos.x,pos.z,avatar.bodyRadius) || headGap(pos.x,pos.z,avatar.bodyRadius));
     if(riding || salon>0 || roofLevel())crossing=C.ZONE.HALL;
     else if(pos.y-avatar.baseY<1.5)crossing=C.zoneAt(pos.x,pos.z);

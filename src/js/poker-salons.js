@@ -130,11 +130,7 @@
       }
     }
     if (id === 0) {
-      // The entrance wall stops BACK past the doorway's line, so its end faces lie inside the jamb blocks: ending on the
-      // line itself, they shared the blocks' inner faces and flickered black down both jambs.
-      const {half,crown}=BL.pokerLoungeDoor,top=crown(0),BACK=.03,edge=half+BACK;
-      for(const side of [-1,1])slab(side*(a+edge)/2,r.h/2,b,a-edge,r.h,.24,WALNUT);
-      slab(0,(r.h+top)/2,b,2*edge,r.h-top,.24,WALNUT);
+      // The exterior masonry backs the entrance glass. The nave shares that wall when the doors open.
       const firstFitting=parts.length, halfDepth=r.d/4;
       parts.push(BL.pokerSpeakeasy.interior(lite,r.w/2,r.d/2));
       for(const side of [-1,1]){
@@ -478,7 +474,7 @@
     };
     show(-1);
     const dispose=()=>{lighting.abort();lounge.reset();heirlooms?.dispose();};
-    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;},
+    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;},
       get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, insideChapel, iceExhibit, glyph, figure, frozen, roofScope, roofWins, sighting, refreshGate, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.
