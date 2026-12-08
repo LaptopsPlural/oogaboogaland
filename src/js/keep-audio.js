@@ -85,7 +85,7 @@
       wakeGain = ctx.createGain(); wakeGain.gain.value = 0; wakeGain.connect(master);
       bridgeGain = ctx.createGain(); bridgeGain.gain.value = 0; bridgeGain.connect(master);
       rowGain = ctx.createGain(); rowGain.gain.value = 0; rowGain.connect(musicChannel.node(ctx));
-      for (const name of ["bridge", "wake", "choir", "cannonShot", "cannonFire", "cannonHit", "questStart", "questItem", "sword1", "sword2", "sword3", "slam", "skeletonDie", "ogreDie", "ogreFall", "spellHold", "spellCharge", "wandFire", "swordRaise", "swordBolt", "lightningHit", "staffRune", "staffPulse", "wandRain", "wandStart"]) decode(name);
+      for (const name of ["bridge", "wake", "choir", "cannonShot", "cannonFire", "cannonHit", "questStart", "questItem", "sword1", "sword2", "sword3", "maulSwing", "slam", "skeletonDie", "wolfGrab", "wolfHowl", "ogreDie", "ogreFall", "spellHold", "spellCharge", "wandFire", "swordRaise", "swordBolt", "lightningHit", "staffRune", "staffPulse", "wandRain", "wandStart"]) decode(name);
     };
     const decode = (name, from = BL.keepAudioData) => {
       if (recorded.has(name) || !from || !from[name]) return;
@@ -267,6 +267,29 @@
       ping(t + 0.005, "sine", 150, 60, 0.7 * k, 0.002, 0.03, 0.2);
       ping(t + 0.05, "sawtooth", 210, 120, 0.13 * k, 0.012, 0.05, 0.2);
     };
+    // The wolf: `growl`, a recording, as it takes someone in its jaws (silent until it is decoded); `yelp`, its cry as
+    // it falls, a tone breaking downward; `howl`, a recorded howl heard from afar (until it is decoded, a long tone climbing, held with a slow waver and
+    // falling away, a fifth over it).
+    const growl = (x, y, z) => { if (live()) playAt("wolfGrab", x, y, z, 1.5, 0.5); };
+    const yelp = (x, y, z) => {
+      if (!live()) return;
+      const t = ctx.currentTime, k = Math.max(0.35, near(x, y, z));
+      ping(t, "triangle", 980, 520, 0.4 * k, 0.012, 0.05, 0.2);
+      ping(t + 0.02, "sawtooth", 1010, 500, 0.1 * k, 0.012, 0.04, 0.18);
+      ping(t + 0.3, "triangle", 620, 330, 0.24 * k, 0.02, 0.06, 0.3);
+      burst(t, "bandpass", 1800, 900, 2, 0.14 * k, 0.01, 0.05, 0.2);
+    };
+    const howl = (x, y, z) => {
+      if (!live()) return;
+      // The recording (keep-audio-data.js `wolfHowl`), heard from afar; until it is decoded, the synthesized one.
+      if (playAt("wolfHowl", x, y, z, 1.3, 0.3)) return;
+      const t = ctx.currentTime, k = Math.max(0.3, near(x, y, z));
+      ping(t, "triangle", 300, 470, 0.3 * k, 0.5, 0.0, 0.1);
+      ping(t + 0.55, "triangle", 470, 430, 0.34 * k, 0.08, 1.3, 1.1);
+      ping(t + 0.6, "sine", 705, 640, 0.1 * k, 0.2, 1.1, 1.0);
+      ping(t + 0.55, "sawtooth", 472, 428, 0.05 * k, 0.1, 1.2, 1.0);
+      burst(t + 0.5, "bandpass", 900, 700, 3, 0.07 * k, 0.3, 1.2, 0.9);
+    };
     // The ogre's axe driven into the ground: a deep thud falling away, the earth's low crunch, and rock scattering after.
     const smash = (x, y, z) => {
       if (!live()) return;
@@ -336,6 +359,11 @@
       if (!live()) return;
       playAt(SWORDS[swordNext], x, y, z, 0.8, 0.5);
       swordNext = (swordNext + 1) % SWORDS.length;
+    };
+    // The maul swung: its hammer's whoosh at every strike, the sword's swings until it is decoded.
+    const maul = (x, y, z) => {
+      if (!live() || playAt("maulSwing", x, y, z, 0.8, 0.5)) return;
+      sword(x, y, z);
     };
     // The sword slammed into the ground: its recording, the ogre's smash until it is decoded.
     const slam = (x, y, z) => {
@@ -495,7 +523,7 @@
     const swordRaise = (x, y, z) => { if (live()) { playAt("swordRaise", x, y, z, 1, 0.6); playAt("swordBolt", x, y, z, 0.9, 0.5); } };
     // The staff's held strike let go, its pulse bursting out.
     const staffPulse = (x, y, z, after = 0) => { if (live()) playAt("staffPulse", x, y, z, 1, 0.65, after); };
-    // The level 4 staff's fourth step, raised to the sky and its rune laid on the ground, heard whole.
+    // The level 3 staff's fourth step, raised to the sky and its rune laid on the ground, heard whole.
     const staffRune = (x, y, z) => { if (live()) playAt("staffRune", x, y, z, 1, 0.65); };
     // A bolt from the sky striking an enemy at that step; each of the five strikes is heard where it lands.
     const lightningHit = (x, y, z) => { if (live()) playAt("lightningHit", x, y, z, 1, 0.45); };
@@ -589,7 +617,7 @@
       wakeLevel = 0;
       tones.length = noises.length = 0;
     };
-    return { wandRain, wandRainStop, staffPulse, staffRune, swordRaise, lightningHit, crash, ram, turn, drawbridge, land, choir, quest, item, wash, wake, rowing, loose, flight, strike, swish, cut, smash, bones, pling, click, sword, slam, ogreDie, ogreFall, cannon, plunge, blast, rumble, erupt, hull, hammer, fireCast, fireball, spellHold, spellHoldStop, spellCharge, fireHit, burn, listen, setMuted, dispose, get open() { return !!ctx; } };
+    return { maul, wandRain, wandRainStop, staffPulse, staffRune, swordRaise, lightningHit, crash, ram, turn, drawbridge, land, choir, quest, item, wash, wake, rowing, loose, flight, strike, swish, cut, growl, yelp, howl, smash, bones, pling, click, sword, slam, ogreDie, ogreFall, cannon, plunge, blast, rumble, erupt, hull, hammer, fireCast, fireball, spellHold, spellHoldStop, spellCharge, fireHit, burn, listen, setMuted, dispose, get open() { return !!ctx; } };
   };
 
   // ---------- the places' music ----------

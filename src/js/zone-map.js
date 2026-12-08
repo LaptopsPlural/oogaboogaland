@@ -87,7 +87,8 @@
   // report each one from the middle of the area it is in, under that area's zone, and every page adds the area's
   // middle back (`originOf`). Valhodl's yard (scene-keep.js) is a grid of areas `FRAME_SPAN` across, its castle
   // island's the bare `byzantine-keep`; its halls (scene-keep-halls.js) are the keep's inside, each tower's inside
-  // (keep-halls-layout.js `TOWER_SPAN` apart from x 200), the volcano's cave past them and Shards' caves past that.
+  // (keep-halls-layout.js `TOWER_SPAN` apart from x 200), the volcano's cave past them and Shards' caves past that,
+  // Outpost Island's towers' insides, and Cold Storj's ice caves past those.
   // An area is kept until its walker is `FRAME_HOLD` past its own edge, so nobody flickers between two at a boundary.
   const FRAME_SPAN = 300, FRAME_HOLD = 4;
   const FRAME_SETS = (() => {
@@ -102,6 +103,8 @@
     halls.push(Object.freeze({ zone: "byzantine-keep.hshards", x: 1356, z: 0 }));
     // Outpost Island's eight towers' insides, past the caves (keep-halls-layout.js `OUTPOST_X`).
     for (let i = 6; i < 14; i++) halls.push(Object.freeze({ zone: `byzantine-keep.h${i}`, x: 1600 + (i - 6) * 160, z: 0 }));
+    // Cold Storj's four ice caves, past them (keep-halls-layout.js `ICE_CAVES`), each from its middle.
+    for (let i = 0; i < 4; i++) halls.push(Object.freeze({ zone: `byzantine-keep.hstorj${i}`, x: 2904 + i * 160, z: 0 }));
     return Object.freeze({ "keep-yard": Object.freeze(yard), "keep-halls": Object.freeze(halls) });
   })();
   const ORIGINS = new Map();

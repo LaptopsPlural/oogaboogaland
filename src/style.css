@@ -3622,6 +3622,90 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
   display: none;
 }
 
+/* Old Gunnar's Shipwright's Hall: a tab a station, a row a ship, upgrade, shot or quest, its price and its button,
+   the level it waits on in amber under what it does. */
+.keep-yard {
+  width: min(620px, calc(100vw - 24px));
+}
+
+.keep-yard-list {
+  max-height: min(56vh, 460px);
+  overflow-y: auto;
+}
+
+.keep-yard-list li {
+  grid-template-columns: 1fr auto 116px;
+}
+
+.keep-wright-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.keep-wright-tabs button {
+  min-height: 32px;
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  background: var(--stone);
+  color: var(--paper);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.keep-wright-tabs button:hover {
+  background: var(--stone-lt);
+}
+
+.keep-wright-tabs button[aria-selected="true"] {
+  background: linear-gradient(#e2a04a, var(--accent));
+  color: var(--ink);
+}
+
+.keep-wright-about {
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(243, 239, 228, 0.78);
+}
+
+.keep-shop-list li.keep-wright-caption {
+  display: block;
+  min-height: 0;
+  padding: 10px 0 4px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(243, 239, 228, 0.5);
+}
+
+@media (max-width: 380px) {
+  .keep-yard-list li {
+    grid-template-columns: 1fr auto;
+  }
+
+  .keep-yard-list li > button {
+    grid-column: 1 / -1;
+  }
+}
+
+.keep-yard-ups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.keep-yard-ups:empty {
+  display: none;
+}
+
+.keep-yard-ups .keep-shop-down {
+  margin-top: 0;
+}
+
 /* A levelled weapon's Levels, opened under its row: a line a level owned, its pips, name, cost and damage, and a button
    to use it at that level, the one in use lit. */
 .keep-shop-list .keep-shop-fold[hidden] {
@@ -3904,8 +3988,10 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 }
 
 
-.keep-quests-open[data-active="true"]::after {
+/* The dot while a quest is under way, on `::before` since the menu's arrow takes `::after`. */
+.keep-quests-open[data-active="true"]::before {
   content: "";
+  z-index: 1;
   position: absolute;
   top: -5px;
   right: -5px;
@@ -3961,16 +4047,62 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
    health and the bananas. */
 .keep-side {
   position: absolute;
-  left: calc(12px + var(--safe-left, 0px));
-  top: 50%;
-  transform: translateY(-50%);
+  left: 50%;
+  bottom: calc(10px + var(--safe-bottom, 0px));
+  transform: translateX(-50%);
   display: flex;
-  flex-direction: column;
-  align-items: center;
+  flex-direction: row;
+  align-items: flex-end;
   gap: 8px;
-  width: 84px;
+  width: max-content;
   pointer-events: none;
   z-index: 6;
+}
+
+/* In Valhodl the menu runs along the foot of the view, so the page's messages stand over it. */
+body[data-active-scene="keep"] .toast,
+body[data-active-scene="keephalls"] .toast {
+  bottom: calc(132px + var(--safe-bottom));
+}
+
+body[data-active-scene="keep"] .toast[data-diagnostics],
+body[data-active-scene="keephalls"] .toast[data-diagnostics] {
+  bottom: calc(200px + var(--safe-bottom));
+}
+
+/* Every icon of the menu that opens something (the weapon arc, the quest log, the map) carries a white arrow over
+   it pointing up, turned over while what it opens is open, and the pointer's hand. */
+.keep-side .keep-arms-open::after,
+.keep-side .keep-quests-open::after,
+.keep-side .keep-level-card::after,
+.keep-side .keep-map-open::after {
+  content: "";
+  position: absolute;
+  right: auto;
+  left: 50%;
+  top: -9px;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 0 7px 8px 7px;
+  border-color: transparent transparent #fff transparent;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.8));
+  transform: translateX(-50%);
+  transition: transform 0.18s ease;
+}
+
+.keep-side .keep-quests-open,
+.keep-side .keep-level-card,
+.keep-side .keep-map-open {
+  position: relative;
+  cursor: pointer;
+}
+
+.keep-side .keep-arms-open[aria-expanded="true"]::after,
+.keep-side .keep-quests-open[aria-expanded="true"]::after,
+.keep-side .keep-level-card[aria-expanded="true"]::after,
+.keep-side .keep-map-open[aria-expanded="true"]::after {
+  transform: translateX(-50%) scaleY(-1);
 }
 
 .keep-side[hidden] {
@@ -4061,6 +4193,40 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 
 @media (pointer: coarse) {
   .keep-ship-act b { top: 12px; font-size: 16px; }
+}
+
+/* While sailing: Quests, the player card and Map in a column at the right, in the middle of the view's height, their
+   opener arrows pointing left. */
+.keep-side.keep-sail-side {
+  left: auto;
+  right: calc(12px + var(--safe-right, 0px));
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+  flex-direction: column;
+  align-items: center;
+  width: max-content;
+  gap: 8px;
+}
+
+.keep-sail-side :is(.keep-quests-open, .keep-level-card, .keep-map-open)::after {
+  right: auto;
+  left: -9px;
+  top: 50%;
+  border-width: 7px 8px 7px 0;
+  border-color: transparent #fff transparent transparent;
+  transform: translateY(-50%);
+}
+
+.keep-sail-side :is(.keep-quests-open, .keep-level-card, .keep-map-open)[aria-expanded="true"]::after {
+  transform: translateY(-50%) scaleX(-1);
+}
+
+/* A sailing weapon's icon beside its name at the shipwright's gun bench. */
+.keep-yard-gear-pic.keep-arm-icon {
+  width: 40px;
+  height: 40px;
+  flex: none;
 }
 
 .keep-arms-open {
@@ -4168,7 +4334,15 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 }
 
 @media (pointer: coarse) {
-  .keep-side { top: calc(150px + var(--safe-top, 0px)); transform: none; width: 56px; gap: 6px; }
+  .keep-side { left: calc(12px + var(--safe-left, 0px)); bottom: auto; top: calc(150px + var(--safe-top, 0px)); transform: none; flex-direction: column; align-items: center; width: 56px; gap: 6px; }
+  .keep-side :is(.keep-arms-open, .keep-quests-open, .keep-level-card, .keep-map-open)::after { left: auto; right: -9px; top: 50%; border-width: 7px 0 7px 8px; border-color: transparent transparent transparent #fff; transform: translateY(-50%); }
+  .keep-side :is(.keep-arms-open, .keep-quests-open, .keep-level-card, .keep-map-open)[aria-expanded="true"]::after { transform: translateY(-50%) scaleX(-1); }
+  .keep-side .keep-map-open { width: 56px; }
+  body[data-active-scene="keep"] .toast, body[data-active-scene="keephalls"] .toast { bottom: calc(11px + var(--safe-bottom)); }
+  body[data-active-scene="keep"] .toast[data-diagnostics], body[data-active-scene="keephalls"] .toast[data-diagnostics] { bottom: calc(80px + var(--safe-bottom)); }
+  .keep-side .keep-level-card { width: 56px; }
+  .keep-level-face { width: 40px; height: 40px; }
+  .keep-level-bar { width: 44px; }
   .keep-arm { width: 56px; }
   .keep-arm .keep-arm-picture { width: 40px; height: 40px; }
   .keep-arm.keep-arm-choice { width: 56px; }
@@ -4251,6 +4425,7 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 /* Health, Quests and Bananas as cards like the weapon's: the icon, its name under it, the count over the icon. */
 .keep-side .keep-life,
 .keep-side .keep-quests-open,
+.keep-side .keep-map-open,
 .keep-side .keep-bananas {
   display: flex;
   flex-direction: column;
@@ -4320,11 +4495,177 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
   display: block;
 }
 
+/* The level card over the health: the level in a gold ring, its rank under it, a thin bar of the way through it, and
+   each award's experience rising off it a moment. At a helm it shows the ship level, in sea blue. */
+.keep-side .keep-level-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 84px;
+  color: var(--paper);
+  font: 700 10px var(--mono);
+  letter-spacing: 0.04em;
+  text-shadow: 0 1px 0 #000, 0 0 4px #000, 0 0 8px rgba(0, 0, 0, 0.9);
+}
+
+.keep-level-face {
+  width: 70px;
+  height: 70px;
+}
+
+/* The card is the button that opens the player window: no button's own face or frame. */
+button.keep-level-card {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  appearance: none;
+}
+
+button.keep-level-card:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.keep-side .keep-level-card[aria-expanded="true"] .keep-side-icon {
+  filter: drop-shadow(0 0 8px rgba(255, 160, 60, 0.85)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+}
+
+/* The player window: the face and name over a slab of rows, each with a bar where it has one. */
+.keep-player-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0 8px;
+}
+
+.keep-player-face {
+  width: 72px;
+  height: 72px;
+  border: 2px solid var(--stone-dk);
+  border-radius: 50%;
+  background: var(--slab-dark);
+}
+
+.keep-player-who {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.keep-player-name {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--paper);
+  overflow-wrap: anywhere;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.keep-player-saved {
+  font-size: 11px;
+  color: var(--accent-text);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.keep-player-list li {
+  grid-template-columns: 1fr auto;
+}
+
+.keep-player-bar {
+  display: block;
+  width: 100%;
+  height: 6px;
+  margin: 3px 0 2px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+
+.keep-player-bar i {
+  display: block;
+  width: calc(var(--part, 0) * 100%);
+  height: 100%;
+  background: linear-gradient(90deg, #e0a030, #ffe08a);
+}
+
+.keep-player-list li:nth-child(2) .keep-player-bar i {
+  background: linear-gradient(90deg, #3c8fd0, #a8dcff);
+}
+
+/* The player's own face over the stone disc, and the level hanging over the disc's top edge. */
+.keep-level-head {
+  position: absolute;
+  inset: 8%;
+  width: 84%;
+  height: 84%;
+  pointer-events: none;
+}
+
+.keep-level-card[data-ship="true"] .keep-side-icon {
+  filter: drop-shadow(0 0 6px rgba(110, 180, 240, 0.7)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+}
+
+.keep-level-bar {
+  display: block;
+  width: 64px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.6);
+  overflow: hidden;
+}
+
+.keep-level-bar i {
+  display: block;
+  width: calc(var(--part, 0) * 100%);
+  height: 100%;
+  background: linear-gradient(90deg, #e0a030, #ffe08a);
+}
+
+.keep-level-card[data-ship="true"] .keep-level-bar i {
+  background: linear-gradient(90deg, #3c8fd0, #a8dcff);
+}
+
+.keep-level-gain {
+  position: absolute;
+  left: 100%;
+  top: 14px;
+  margin-left: 4px;
+  white-space: nowrap;
+  color: #ffe08a;
+  font-size: 12px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.keep-level-gain[data-show] {
+  animation: keep-level-gain 1.4s ease-out;
+}
+
+@keyframes keep-level-gain {
+  0% { opacity: 0; transform: translateY(6px); }
+  15% { opacity: 1; transform: translateY(0); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .keep-level-gain[data-show] { animation-duration: 1.6s; animation-timing-function: steps(1, end); }
+}
+
+/* A helm ability the ship level has not opened yet. */
+#keep-ship .keep-ship-act[data-state="locked"] {
+  filter: grayscale(1) brightness(0.55);
+}
+
 /* The left column with no wood behind it: the icons stand on the view, their names shadowed to read over it. */
 #keep-arms .keep-arm,
 #keep-ship .keep-arm,
 .keep-side .keep-life,
 .keep-side .keep-quests-open,
+.keep-side .keep-map-open,
 .keep-side .keep-bananas {
   background: none;
   border-color: transparent;
@@ -4502,6 +4843,34 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
   display: none;
 }
 
+/* ShipWars' line: the lobby on its dock, then the match's score and clock, top centre under the header. */
+.keep-shipwars {
+  position: fixed;
+  top: calc(76px + var(--safe-top, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: min(92vw, 760px);
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: rgba(8, 8, 12, 0.82);
+  color: #fff;
+  font-family: "Uncial Antiqua", Georgia, serif;
+  font-size: clamp(13px, 1.7vw, 17px);
+  letter-spacing: 0.03em;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  z-index: 55;
+}
+
+.keep-shipwars[hidden] {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .keep-shipwars { top: calc(168px + var(--safe-top, 0px)); }
+}
+
 /* On a phone the header runs to two rows: the name stands under both. */
 @media (max-width: 720px) {
   .keep-area { top: calc(132px + var(--safe-top, 0px)); }
@@ -4555,6 +4924,17 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
 
 .keep-quests-reset:hover {
   background: var(--stone-lt);
+}
+
+/* On a debug page each quest in the log has a Reset of its own, beside its chip. */
+.keep-quest-reset {
+  min-height: 24px;
+  padding: 0 8px;
+  font-size: 10px;
+}
+
+.keep-quest-head:has(.keep-quest-reset) .keep-quest-chip {
+  margin-left: auto;
 }
 
 .keep-quests-reset:focus-visible {
@@ -4685,6 +5065,15 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
   text-shadow: 0 2px 0 rgba(0, 0, 0, 0.7), 0 0 18px rgba(0, 0, 0, 0.6);
 }
 
+/* A trademark after a land's name (BIG BTC®, scene-keep.js `nameInto`): small, its top level with the capitals'. */
+.keep-mark {
+  position: relative;
+  top: -1.05em;
+  margin-left: 0.06em;
+  font-size: 0.5em;
+  line-height: 0;
+}
+
 .keep-quest-banner-name {
   font-family: "Uncial Antiqua", Georgia, serif;
   font-size: clamp(34px, 7vw, 76px);
@@ -4744,64 +5133,6 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
   box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.28);
 }
 
-.keep-helm {
-  display: flex;
-  gap: 6px;
-  pointer-events: auto;
-}
-
-.keep-helm[hidden] {
-  display: none;
-}
-
-.keep-helm-side {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-width: 78px;
-  min-height: 44px;
-  padding: 5px 8px;
-  font: inherit;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--paper);
-  background: var(--stone);
-  border: 3px solid var(--wood-edge);
-  border-radius: var(--radius);
-  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.35);
-  cursor: pointer;
-}
-
-.keep-helm-side[data-on="true"] {
-  background: linear-gradient(#e2a04a, var(--accent));
-  color: var(--ink);
-}
-
-.keep-helm-side b {
-  display: flex;
-  gap: 3px;
-}
-
-.keep-helm-side i {
-  width: 9px;
-  height: 9px;
-  border: 2px solid var(--wood-edge);
-  border-radius: 50%;
-  background: #f3efe4;
-}
-
-.keep-helm-side i[data-on="false"] {
-  background: rgba(0, 0, 0, 0.45);
-}
-
-.keep-helm-side:focus-visible {
-  outline: 2px solid var(--accent-text);
-  outline-offset: 2px;
-}
-
 .keep-boat[hidden] {
   display: none;
 }
@@ -4814,6 +5145,18 @@ body.game-mode .weapon-equipment-row > :not(.weapon-hud) {
   width: 22px;
   height: 14px;
 }
+
+/* At a ship's helm the hull is an arc (scene-keep.js `hullShow`): red at its left end to green at its right, filled
+   from the left as far as her hull, her hull's count under its crown; no plank. */
+.keep-boat .keep-hull-arc { display: none; }
+.keep-boat[data-arc] { padding: 0; background: none; border: 0; box-shadow: none; }
+.keep-boat[data-arc] > svg:first-child, .keep-boat[data-arc] i { display: none; }
+.keep-boat[data-arc] .keep-hull-arc { display: block; width: 120px; height: 69px; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.6)); }
+.keep-hull-track, .keep-hull-fill { fill: none; stroke-width: 7; stroke-linecap: round; }
+.keep-hull-track { stroke: rgba(0, 0, 0, 0.45); }
+.keep-hull-fill { stroke: url(#keep-hull-grad); transition: stroke-dasharray 0.35s ease; }
+.keep-hull-text { fill: #fff; font: 700 13px var(--font, sans-serif); paint-order: stroke; stroke: rgba(0, 0, 0, 0.7); stroke-width: 2.5px; }
+@media (prefers-reduced-motion: reduce) { .keep-hull-fill { transition: none; } }
 
 .keep-boat i {
   background: #c98a3c;
@@ -17006,3 +17349,90 @@ dialog.poker-chips > p:empty { display:none; }
 .poker-tab-tools-body input[type="checkbox"] { accent-color: #4fd08f; }
 .poker-tab-tools-body label { display: flex; align-items: center; gap: 6px; }
 /* In the Ember Den tab the seat's own Auto deal button stands for it, so Table tools leaves its checkbox out there. */
+/* The map of Valhodl: a top-down picture of its islands and their names, the visitor's place marked, panned by a drag
+   and zoomed by the wheel, a pinch or its buttons (scene-keep.js `BL.keepMap`). */
+.keep-map {
+  width: min(900px, calc(100vw - 24px));
+  padding: 12px;
+}
+
+.keep-map-view {
+  position: relative;
+  margin-top: 8px;
+  border: 2px solid var(--stone-dk);
+  border-radius: 9px 7px 10px 8px;
+  overflow: hidden;
+  background: #0b1420;
+}
+
+.keep-map-canvas {
+  display: block;
+  width: 100%;
+  height: min(560px, calc(100vh - 170px));
+  touch-action: none;
+  cursor: grab;
+}
+
+.keep-map-canvas[data-drag="true"] {
+  cursor: grabbing;
+}
+
+.keep-map-tools {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.keep-map-tools button {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  background: var(--stone);
+  border: 2px solid var(--wood-edge);
+  border-radius: 6px;
+  color: var(--paper);
+  font: 700 18px/1 var(--mono);
+}
+
+.keep-map-tools button:hover {
+  background: var(--stone-lt);
+}
+
+.keep-map-tools button:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 2px;
+}
+
+.keep-side .keep-map-open[aria-expanded="true"] .keep-side-icon {
+  filter: drop-shadow(0 0 8px rgba(255, 160, 60, 0.85)) drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+}
+
+/* The weapon in hand on the menu shows no level; its level stands on each weapon in the arc it opens. */
+.keep-side .keep-arms-open .keep-level {
+  display: none;
+}
+
+/* Valhodl's menu runs along the foot of the view on a wide screen, so the bottom stack (its messages, the Space
+   action, the boat's hull and the helm) stands over it rather than under it. */
+@media (min-width: 721px) {
+  body:is([data-active-scene="keep"], [data-active-scene="keephalls"]):not(:has(.keep-side[hidden])) .bottom-hud {
+    bottom: calc(132px + var(--safe-bottom));
+  }
+}
+
+/* At a helm the menu is the ship's: her four in a row first, then the quest log, the level and the map. */
+.keep-side .keep-ship {
+  flex-direction: row;
+  order: -1;
+}
+
+.keep-side .keep-ship .keep-ship-act {
+  white-space: nowrap;
+}
+
+@media (pointer: coarse) {
+  .keep-side .keep-ship { flex-direction: column; }
+}

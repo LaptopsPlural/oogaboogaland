@@ -2774,7 +2774,10 @@
       if (shoulderCombat && a.shiftTap) shoulderSideTarget = -shoulderSideTarget;
       peekTarget = shoulderCombat && a.peek && !a.sprint ? a.x : 0;
       const planted = shoulderCombat && !!a.peek && !a.sprint;
-      const moveX = planted ? 0 : a.x, moveY = planted ? 0 : a.y;
+      // A scene may hold the Ooga where it stands for a while (`holdMove(cave)`: Valhodl's weapon loadups), the view
+      // and the jetpack still its own.
+      const held = !!cave && !!ctx.holdMove && ctx.holdMove(cave);
+      const moveX = planted || held ? 0 : a.x, moveY = planted || held ? 0 : a.y;
       if (restoredPose) {
         if (a.x || a.y || a.up || a.yaw || a.pitch || a.orbitYaw) resumePose();
         else return;

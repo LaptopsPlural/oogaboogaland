@@ -259,7 +259,7 @@
       timer = setTimeout(() => { timer = 0; if (!disposed) { mode = "idle"; start(); } }, Math.min(RETRY_MAX, RETRY_MS * 2 ** (failures - 1)));
     };
     const start = () => {
-      if (disposed || !enabled || mode === "live" || mode === "connecting" || mode === "offline") return;
+      if (disposed || !enabled || document.hidden || mode === "live" || mode === "connecting" || mode === "offline") return;
       if (navigator.userActivation && !navigator.userActivation.hasBeenActive) { mode = "waiting"; return; }
       if (!context) {
         context = new AudioContext();
@@ -296,10 +296,31 @@
       });
     };
     const gesture = () => {
+      if (document.hidden) return;
       if (context && context.state === "suspended") context.resume().catch(() => {});
       if (mode === "waiting") start();
     };
-    if (enabled) { document.addEventListener("pointerdown", gesture); document.addEventListener("keydown", gesture); }
+    let resumeOnShow = false;
+    const visibility = () => {
+      if (document.hidden) {
+        if (mode === "hidden") return;
+        resumeOnShow = mode === "live";
+        clearTimeout(timer); timer = 0; clearTimeout(metaTimer); metaTimer = 0;
+        if (metaAsk) { metaAsk.abort(); metaAsk = null; }
+        dropElement();
+        if (context && context.state === "running") context.suspend().catch(() => {});
+        mode = "hidden";
+      } else {
+        if (mode !== "hidden") return;
+        const resume = resumeOnShow; resumeOnShow = false;
+        mode = resume ? "idle" : "waiting";
+        if (resume) start();
+      }
+    };
+    if (enabled) {
+      document.addEventListener("pointerdown", gesture); document.addEventListener("keydown", gesture);
+      document.addEventListener("visibilitychange", visibility);
+    }
     const offSound = BL.sound.subscribe(() => applyVolume());
     soundChannel.subscribe(() => applyVolume());
     start();
@@ -425,6 +446,7 @@
       const muted = BL.sound.muted ? " · sound muted (M, or the speaker button's Sound on/off)" : "";
       const name = STATION.name;
       if (mode === "off") return "The radio is off on this page";
+      if (mode === "hidden") return `${name} · paused while this tab is hidden`;
       if (mode === "waiting") return `${name} · tap or press a key to tune in`;
       if (mode === "connecting" || mode === "idle") return `Tuning in to ${name}…`;
       if (mode === "offline") return `${name} isn't answering · trying again shortly`;
@@ -470,6 +492,7 @@
         if (metaAsk) metaAsk.abort();
         document.removeEventListener("pointerdown", gesture);
         document.removeEventListener("keydown", gesture);
+        document.removeEventListener("visibilitychange", visibility);
         offSound();
         // Still heard (left any way but walking out): the stream stops, the delay line plays on what it holds while the
         // music fades over TAIL, and then the context closes and the channel goes. Otherwise both go now.

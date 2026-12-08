@@ -26,7 +26,7 @@
   const FOLLOW = { y: 0.9, min: 2.6, max: 6, pitch: [0.2, 0.75] };
   const view = (x, y, z, yaw, pitch, dist) => ({ yaw, pitch, dist, target: { x, y, z } });
   const UPF = L.ROOM.alchemy.floor, ARF = L.ROOM.armory.floor, DNF = L.LEVELS.under.floor;
-  const VIEW_NAMES = { lounge: "Great Lounge", alchemy: "Alchemy Room", armory: "Training", dungeon: "Dungeon", roof: "Founders Hall" };
+  const VIEW_NAMES = { lounge: "Great Lounge", alchemy: "Alchemy Room", armory: "Armory", dungeon: "Dungeon", roof: "Founders Hall" };
   const KC = L.KC;
   const PRESETS = {
     lounge: view(KC.x, 2.4, KC.z - 3, 0, 0.18, 9),
@@ -35,8 +35,9 @@
     dungeon: view(KC.x, DNF + 2, KC.z, Math.PI / 2, 0.25, 6),
     roof: view(KC.x, L.ROOF + 2, KC.z, 0, 0.45, 9)
   };
-  // The candles floating in a ring over the lounge: how many, how far out, how high, how fast the ring turns.
-  const CANDLES = { n: 32, r: 5.2, y: L.ROOF + 7.4, at: { x: KC.x, z: KC.z }, turn: 0.05 };
+  // The candles floating in a ring over the top level: how many, how far out, how high, how fast the ring turns,
+  // their size, and how many of the first are orange candlesticks, not lit.
+  const CANDLES = { n: 33, scale: 1.5, unlit: 5, r: 5.2, y: L.ROOF + 7.4, at: { x: KC.x, z: KC.z }, turn: 0.05 };
   const SEAT_REACH = 1.3;
   // The night outside, seen only through the towers' windows: the Keep's own sky. Inside the halls the moon reaches
   // nothing (`INDOOR`); up a tower its light comes in at the windows (`TOWER`).
@@ -50,8 +51,9 @@
     fog: [0.02, 0.022, 0.03], fogNear: 26, fogFar: 80,
     lights: new Float32Array(BL.glRenderer.POINT_LIGHT_CAPACITY * 8), lightCount: 0, bloomStrength: 0.95
   };
+  const SHADOW_STEP = 8, SHADOW_RISE = 2;
   // The cave's light: its lava's, and each path's rockfall's; and what lava does to whoever stands in it, every `LAVA_S`.
-  const SHARD_TINT = [0.95, 0.45, 1.35], LAVA_TINT = [1.9, 0.62, 0.16], PATH_TINTS = [[1.7, 0.7, 0.2], [0.3, 1.3, 1.15], [1.0, 0.55, 1.6]], LAVA_K = { S: { blow: 1, name: "The lava" } }, LAVA_S = 0.8;
+  const ICE_TINT = [0.45, 0.8, 1.4], ICE_FIRE_TINT = [1.7, 0.85, 0.35], SHARD_TINT = [0.95, 0.45, 1.35], LAVA_TINT = [1.9, 0.62, 0.16], PATH_TINTS = [[1.7, 0.7, 0.2], [0.3, 1.3, 1.15], [1.0, 0.55, 1.6]], LAVA_K = { S: { blow: 1, name: "The lava" } }, LAVA_S = 0.8;
   const LAVA_BITS = ["#ff8a1e", "#ffb347", "#ff5a1a"].map((c) => BL.models.particleGeometry(c, 0.16, 1));
   const INDOOR = { direct: 0.05, ambient: 0.4 }, TOWER = { direct: 0.45, ambient: 0.3 }, ROOFTOP = { direct: 0.5, ambient: 0.32 }, TORCH = 0.75;
   // The halls stand about the great door's wall line; the yard's castle stands this far along z from it.
@@ -60,8 +62,10 @@
   // How far a lamp in another room is held back behind the ones in the visitor's own.
   const ELSEWHERE = 14;
 
-  let renderer, canvas, game, world, go, root, camera, hud, hooks, input, pilot, fx;
-  let people = null, avatar = null, playerWorld = null, scene = null, leaving = false, unsubscribeAccount = null, remotes = null, footsteps = null;
+  let renderer, canvas, game, world, go, root, camera, hud, hooks, input, pilot, fx, strike = null;
+  // What a click in the halls is for rather than a strike (scene-keep.js `BL.keepCarryStrike`).
+  const HALL_TAPPED = new Set(["keep-portal", "keep-piece", "keep-merchant"]);
+  let people = null, avatar = null, playerWorld = null, scene = null, leaving = false, unsubscribeAccount = null, remotes = null, footsteps = null, unRelay = null;
   let here = null, shown = null, audio = null;
   const targets = [];
 
@@ -70,7 +74,7 @@
   const OGRE_POST = { x: KC.x + 1.5, z: KC.z + 2.5, y: L.LEVELS.under.floor, yaw: L.STAIR.start + Math.PI / 2 };
   // The green skeleton keeps the dungeon with the ogre, across the floor from it, facing the stair's foot as it does.
   const GREEN_POST = { x: KC.x - 3, z: KC.z + 1, y: L.LEVELS.under.floor, yaw: L.STAIR.start + Math.PI / 2 };
-  const GREEN_TIP = "The dungeon's green skeleton · twice as hard to bring down";
+  const GREEN_TIP = "The dungeon's green skeleton · its sword strikes hard";
   const leaveTo = (id, place) => {
     if (leaving) return;
     world.pilot = pilot.player ? pilot.player.traits.name : null;
@@ -88,20 +92,23 @@
 
   // The rune wheel's picture on a quad facing +z, a metre across, its outside cut away round it; made once a page.
   // The wheel keeps inside the stair, so the way up through each ceiling stays open.
-  const WHEEL = 2 * (L.STAIR.r0 - 0.5), WHEEL_TURN = 0.045;
+  const WHEEL = 2 * (L.STAIR.r0 - 0.5), WHEEL_TURN = 0.045, WHEEL_ALPHA = 0.85;
   // The hearth's fire: a clump of flames of their own sizes, each flickering on its own, and sparks flying up off it.
   const HEARTH_FIRE = [[0, 0.15, 0, 1.55], [-0.45, 0.05, 0.1, 1.05], [0.5, 0.05, -0.05, 1.1], [-0.15, 0.3, -0.2, 0.85], [0.2, 0, 0.25, 0.8], [0.75, 0, 0.15, 0.55], [-0.8, 0, -0.05, 0.6]];
   // The purple and pink dust rising off the crystal in Shards' chamber and caves, a mote every `every` seconds.
   const SHARD_DUST = { every: 0.06, bits: ["#c77dff", "#ff6ad5", "#e0aaff", "#ff9de6", "#9d4edd"].map((c) => BL.models.particleGeometry(c, 0.07, 1)) };
+  // The pixie dust rising off the top level's fire.
+  const FIRE_DUST = ["#ffd27a", "#fff3c4", "#ffb347", "#ff9de6", "#ffffff"].map((c) => BL.models.particleGeometry(c, 0.06, 1));
   const BREW_DUST = ["#ffb347", "#ff8a1e", "#ffd27a", "#ff9d3a"].map((c) => BL.models.particleGeometry(c, 0.05, 1));
+  // The ceilings' rune circle: the weapons' loadup rune (keep-icon-data.js `rune`, as keep-models.js `runeCircle` lays
+  // on the ground), its white lines a little see-through (`WHEEL_ALPHA`).
   let wheelGeometry = null;
   const runeWheel = () => {
     if (wheelGeometry) return wheelGeometry;
-    const art = BL.keepArt.vegvisir, image = new Image();
-    image.src = art.src;
-    const g = BL.models.panel({ tilesX: 1, tilesY: 1, color: "#000000" });
-    g.castShadow = false;
-    g.imageSurface = { asset: { width: art.width, height: art.height, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, bright: 0.35 };
+    const image = new Image();
+    if (BL.keepIcons && BL.keepIcons.rune) image.src = BL.keepIcons.rune;
+    const g = { verts: [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0], faces: [{ i: [0, 1, 2, 3], color: [0, 0, 0], emissive: 0 }], lines: [], castShadow: false };
+    g.imageSurface = { asset: { width: 1048, height: 1048, load: () => image }, rect: [-0.5, -0.5, 1, 1], cutout: true, soft: true, blend: "alpha", bright: 1 };
     return wheelGeometry = g;
   };
   // The cauldron's brew: its bubbles (`BUBBLES`, `brewLife`), about its rim `RIM` out.
@@ -124,7 +131,7 @@
 
   // ---------- the halls for a visit ----------
   const build = () => {
-    const s = { lamps: [], order: null, flames: [], crows: [], pendulums: [], wheels: [], swingers: [], foes: null, beam: null, lava: 0, brewDust: 0, shardDust: 0, sparkAt: 0, bubbles: [], portal: null, seats: [], candles: null, candleNodes: [], outside: null };
+    const s = { lamps: [], order: null, flames: [], crows: [], pendulums: [], wheels: [], swingers: [], foes: null, beam: null, lava: 0, brewDust: 0, fireDust: 0, shardDust: 0, sparkAt: 0, bubbles: [], portal: null, seats: [], candles: null, candleNodes: [], outside: null };
     addChild(root, createNode({ geometry: HM.halls() }), createNode({ geometry: HM.liner() }), createNode({ geometry: HM.floors() }));
     // Outpost Island's towers' insides are drawn only while the visitor is in one (`s.outposts`).
     s.outposts = [];
@@ -154,6 +161,15 @@
       s.shardSites = [[C.x + H.at, C.z], ...C.tunnels.map((a) => [C.x + H.at + Math.cos(a) * far, C.z + Math.sin(a) * far])];
       C.tunnels.forEach((a) => lamp(s, C.x + H.at + Math.cos(a) * far, deep + 2.5, C.z + Math.sin(a) * far, 9, SHARD_TINT));
     }
+    // Cold Storj's ice caves: the one carved ice stood at each, the night at its mouth, its glyphs, and the fire in its
+    // middle with its glow (its flames below, with the rest); a cold light on the glyphs; the torches are lamps.
+    for (let i = 0; i < L.ICE_CAVES.length; i++) {
+      const C = L.ICE_CAVES[i], F = C.fire, deep = -C.entry.drop;
+      addChild(root, createNode({ geometry: HM.iceCave(), position: { x: C.x - L.ICE_CAVES[0].x, y: 0, z: 0 } }), createNode({ geometry: BL.models.box({ w: 0.1, h: 8, d: 7, color: "#0b1226", emissive: 0.5 }), position: { x: C.x + C.grid.x0 + 0.7, y: 3, z: C.z }, sightHidden: true }));
+      addChild(root, createNode({ geometry: HM.iceGlyphs(i), sightHidden: true }), createNode({ geometry: HM.prop({ k: "firepit", x: 0, z: 0 }), position: { x: F.x, y: deep, z: F.z } }));
+      lamp(s, F.x, deep + 2.2, F.z, 18, ICE_FIRE_TINT);
+      lamp(s, F.x, deep + 5, F.z, 16, ICE_TINT);
+    }
     // What each door shows of the yard outside.
     addChild(root, createNode({ geometry: HM.glimpse(4), position: { x: 0, y: 0, z: 2.2 }, rotation: { x: 0, y: Math.PI, z: 0 }, sightHidden: true }));
     for (const t of L.TOWERS) addChild(root, createNode({ geometry: HM.glimpse(3), position: { x: t.x, y: 0, z: t.z + L.RO + 1.8 }, rotation: { x: 0, y: Math.PI, z: 0 }, sightHidden: true }));
@@ -176,16 +192,36 @@
     s.capes = [];
     for (const p of L.PROPS) if (p.k === "guardian" || p.k === "armorStand") {
       const k = p.s || 1, body = createNode({ geometry: knight.body, position: { x: p.x, y: p.y + (p.s ? 0.12 : 0), z: p.z }, rotation: { x: 0, y: p.turn, z: 0 }, scale: { x: k, y: k, z: k } });
-      if (p.k === "guardian") addChild(body, createNode({ geometry: knight.eyes[1], sightHidden: true }));
+      addChild(body, createNode({ geometry: knight.sword }));
+      if (p.k === "guardian") addChild(body, createNode({ geometry: knight.eyes, sightHidden: true }));
       BL.keepCapes.hang(body, s.capes);
       addChild(root, body);
     }
+    // Aras-Son in his stall in the armory's middle: the knight a little under life size, the light of the stall's
+    // lanterns on its counter, WEAPONS on the board over it, the quest marks over it ("!" with Bones of Shards to
+    // give, "?" once it is met) and the quests' beam on it while a quest's next step is his.
+    {
+      const M = L.MERCHANT, k = M.knight, sn = Math.sin(M.turn), cs = Math.cos(M.turn);
+      const body = createNode({ geometry: knight.body, position: { x: M.x - sn * 0.35, y: M.y + 0.14, z: M.z - cs * 0.35 }, rotation: { x: 0, y: M.turn, z: 0 }, scale: { x: k, y: k, z: k } });
+      addChild(body, createNode({ geometry: knight.eyes, sightHidden: true }), createNode({ geometry: knight.sword }));
+      BL.keepCapes.hang(body, s.capes);
+      addChild(root, body);
+      input.add(body, { kind: "keep-merchant" }, { radius: 2.4 });
+      targets.push(body);
+      s.merchant = body;
+      lamp(s, M.x + sn * 1.6, M.y + 2.6, M.z + cs * 1.6, 9, [1.35, 0.82, 0.36]);
+      addChild(root, createNode({ geometry: KM.wordSign("WEAPONS", 0.55), position: { x: M.x + sn * 1.7, y: M.y + 2.86, z: M.z + cs * 1.7 }, rotation: { x: 0, y: M.turn, z: 0 } }));
+      const glow = (geometry) => { const node = createNode({ geometry, visible: false, sightHidden: true }); addChild(root, node); return node; };
+      s.merchantMarks = ["!", "?"].map((glyph) => { const n = glow(KM.questMark(glyph)); n.scale.x = n.scale.y = 1.25; return n; });
+      s.merchantBeam = { beam: glow(KM.glowBeam()), aura: glow(KM.glowDisc()), ring: glow(KM.glowRing()), on: false, at: 0, k: 0 };
+    }
     // The seats, as the crew sits its player in one: the stand-up spot a pace in front of each.
     for (const q of L.SEATS) s.seats.push({ kind: "chair", x: q.x, y: q.y, z: q.z, floor: q.floor, ry: q.ry, ground: false, sitter: null, walkAt: q.walk || { x: q.x + Math.sin(q.ry) * 1.0, z: q.z + Math.cos(q.ry) * 1.0 } });
-    // The candles floating in a ring over the lounge, each at its own height and bob.
+    // The candles floating in a ring over the top level, each at its own height and bob: the first five orange and
+    // not lit, the rest burning steadily.
     s.candles = createNode({ position: { x: CANDLES.at.x, y: CANDLES.y, z: CANDLES.at.z } });
     for (let k = 0; k < CANDLES.n; k++) {
-      const a = k / CANDLES.n * TAU, node = createNode({ geometry: HM.floatCandle(), position: { x: Math.sin(a) * CANDLES.r, y: 0, z: Math.cos(a) * CANDLES.r }, sightHidden: true });
+      const a = k / CANDLES.n * TAU, node = createNode({ geometry: HM.floatCandle(k < CANDLES.unlit), position: { x: Math.sin(a) * CANDLES.r, y: 0, z: Math.cos(a) * CANDLES.r }, scale: { x: CANDLES.scale, y: CANDLES.scale, z: CANDLES.scale }, sightHidden: true });
       addChild(s.candles, node);
       s.candleNodes.push({ node, lift: Math.sin(k * 2.7) * 0.35, phase: k * 1.37 });
     }
@@ -220,13 +256,13 @@
     for (let i = 0; i < BUBBLES; i++) { const n = createNode({ geometry: KM.brewBubble(), visible: false, sightHidden: true }); addChild(root, n); s.bubbles.push({ n, x: 0, z: 0, t: 1, life: 1, size: 1 }); }
     s.swingers = [];
     BL.keepLanterns.hang(s.outside, s.swingers, (x, y, z) => lamp(s, x, y, z + YARD_SHIFT, 12, [1.35, 0.82, 0.36]), true);
-    // The rune wheel (keep-art-data.js `vegvisir`) across the whole ceiling of every level, the top one's too, turning
+    // The rune circle (`runeWheel`, the weapons' loadup rune) across the whole ceiling of every level, the top one's too, turning
     // slowly.
     s.wheels = [];
     const wheel = runeWheel();
     for (const id of ["dungeon", "lounge", "armory", "alchemy", "roof"]) {
       const r = L.ROOM[id], pivot = createNode({ position: { x: KC.x, y: r.ceil - 0.04, z: KC.z } });
-      addChild(pivot, createNode({ geometry: wheel, rotation: { x: Math.PI / 2, y: 0, z: 0 }, scale: { x: WHEEL, y: WHEEL, z: WHEEL }, sightHidden: true }));
+      addChild(pivot, createNode({ geometry: wheel, rotation: { x: Math.PI / 2, y: 0, z: 0 }, scale: { x: WHEEL, y: WHEEL, z: WHEEL }, smokeOpacity: WHEEL_ALPHA, sightHidden: true }));
       addChild(root, pivot);
       s.wheels.push(pivot);
     }
@@ -277,7 +313,7 @@
       } else lamp(s, x, y, z, reach, tint, null);
     }
     // The hearth's fire, the alchemy cauldron's and the rooftop's firepit.
-    for (const [x, y, z, k] of [...HEARTH_FIRE.map(([dx, dy, dz, k]) => [dx, 0.1 + dy, L.HEARTH_AT.z + 0.4 + dz, k]), [KC.x, UPF + 0.05, KC.z, 1.4], [L.FIRE_AT.x, L.ROOF + 0.35, L.FIRE_AT.z, 3.0]]) addFlame(s, flameGeometry, x, y, z, k);
+    for (const [x, y, z, k] of [...HEARTH_FIRE.map(([dx, dy, dz, k]) => [dx, 0.1 + dy, L.HEARTH_AT.z + 0.4 + dz, k]), [KC.x, UPF + 0.05, KC.z, 1.4], [L.FIRE_AT.x, L.ROOF + 0.35, L.FIRE_AT.z, 3.0], ...L.ICE_CAVES.map((C) => [C.fire.x, 0.35 - C.entry.drop, C.fire.z, 3.0])]) addFlame(s, flameGeometry, x, y, z, k);
     const guard = L.TOWERS.find((t) => t.id === "battlements");
     addFlame(s, flameGeometry, guard.x, guard.top + 1.0, guard.z, 1.1);
     s.order = new Int16Array(s.lamps.length);
@@ -323,7 +359,40 @@
     }
     return best;
   };
-  const useNear = (x, z, reach, feet) => { const seat = seatNear(x, z, feet); return !!seat && people.sitPlayer(seat); };
+  // Whether a body at (x, z) with its feet at `feet` stands before Aras-Son's counter; and this scene's own pilot, HUD
+  // and sound, which his word and his wares open over (scene-keep.js `BL.keepMerchant.trade`).
+  const atMerchant = (x, z, feet) => Math.abs(feet - L.MERCHANT.y) < 0.6 && Math.hypot(x - L.MERCHANT.at.x, z - L.MERCHANT.at.z) < L.MERCHANT.reach;
+  const MERCHANT_HOST = { get pilot() { return pilot; }, get hud() { return hud; }, get audio() { return audio; } };
+  const MERCHANT_MARK = { lift: 4.6 }, MERCHANT_BEAM = { height: 2, near: 5, ease: 3 };
+  const merchantLife = (s, elapsed, dt, who, feet) => {
+    const M = L.MERCHANT, show = BL.keepMerchant.mark();
+    // He breathes.
+    s.merchant.position.y = M.y + 0.14 + Math.sin(elapsed * 1.6) * 0.012;
+    for (let k = 0; k < 2; k++) {
+      const n = s.merchantMarks[k];
+      n.visible = k === show;
+      if (!n.visible) continue;
+      n.position.x = M.x; n.position.y = M.y + MERCHANT_MARK.lift + Math.sin(elapsed * 2.4) * 0.12; n.position.z = M.z;
+      n.rotation.y = Math.atan2(camera.position.x - M.x, camera.position.z - M.z);
+    }
+    // The quests' beam before his counter, fading as the visitor comes up to it.
+    const g = s.merchantBeam, want = BL.keepMerchant.wanted();
+    if (want && !g.on) { g.at = elapsed; g.k = 1; }
+    g.on = want;
+    if (!want) { g.beam.visible = g.aura.visible = g.ring.visible = false; return; }
+    const near = Math.hypot(who.x - M.at.x, who.z - M.at.z) < MERCHANT_BEAM.near && Math.abs(feet - M.y) < 4;
+    g.k = Math.max(0, Math.min(1, g.k + (near ? -dt : dt) * MERCHANT_BEAM.ease));
+    BL.keepMerchant.beam(camera, g, M.at.x, M.y, M.at.z, MERCHANT_BEAM.height, elapsed - g.at, elapsed);
+    if (g.k < 0.02) { g.beam.visible = g.aura.visible = g.ring.visible = false; return; }
+    g.beam.smokeOpacity *= g.k; g.aura.smokeOpacity *= g.k; g.ring.smokeOpacity *= g.k;
+  };
+  const useNear = (x, z, reach, feet) => {
+    // Held still by a loadup (scene-keep.js `loading`): Space neither jumps nor sits (with a jetpack on, it flies).
+    if (scene && scene.foes && scene.foes.loading) return !(pilot.player && pilot.player.jet);
+    if (atMerchant(x, z, feet)) return BL.keepMerchant.trade(MERCHANT_HOST);
+    const seat = seatNear(x, z, feet);
+    return !!seat && people.sitPlayer(seat);
+  };
   const groundFor = (x, z, feet) => L.supportAt(x, z, feet);
   const walkableFor = (ax, az, bx, bz, y, height, actor) => {
     const r = actor.bodyRadius || 0.35, n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.2));
@@ -386,6 +455,9 @@
     if (place === "cave") return { ...L.CAVE.arrive, y: L.supportAt(L.CAVE.arrive.x, L.CAVE.arrive.z, 1) };
     // Down the trench into Shards' caves.
     if (place === "shards") return { ...L.SHARDS_CAVE.arrive, y: L.supportAt(L.SHARDS_CAVE.arrive.x, L.SHARDS_CAVE.arrive.z, 1) };
+    // In at the mouth of one of Cold Storj's ice caves.
+    const ice = L.ICE_CAVES.find((C) => C.id === place);
+    if (ice) return { ...ice.arrive, y: L.supportAt(ice.arrive.x, ice.arrive.z, 1) };
     const top = /^towertop-(\d+)$/.exec(place || "");
     if (top && L.TOWERS[+top[1]]) return L.towerTopArrive(L.TOWERS[+top[1]]);
     const m = /^tower-(\d+)$/.exec(place || "");
@@ -398,7 +470,13 @@
     camera = createCamera({ fov: 58, near: 0.15, far: 140 });
     root = createNode();
     hud = BL.hud.create({ signal: ctx.signal, roster: BL.contributors.activeRoster });
+    // Escape with the mouse captured lets the cursor go without reaching the page: a loadup is cut short then too.
+    document.addEventListener("pointerlockchange", () => { if (!document.pointerLockElement && scene && scene.foes && scene.foes.loading) scene.foes.cancelLoad(); }, { signal: ctx.signal });
     BL.keepHealth.show(world);
+    BL.keepProgressStore.card.show({ beams: () => { if (scene && scene.foes && people) scene.foes.levelBeams(people.player); }, chime: () => { if (audio) audio.quest(); }, toast: (t) => hud.toast(t), player: () => people && people.player, menu: (on) => { if (pilot) pilot.setMenuOpen(on); } });
+    BL.keepLink.onLevelUp = (id) => { const c = remotes && remotes.body(id); if (c && scene && scene.foes) scene.foes.levelBeams(c); };
+    // In the keep the map marks the keep itself, its halls being a frame of their own.
+    BL.keepMap.bind({ pose: () => { const K = BL.keepLayout.KEEP, c = people && people.player; return { x: K.x, z: K.z, yaw: c ? c.root.rotation.y : 0 }; }, menu: (on) => { if (pilot) pilot.setMenuOpen(on); } });
     // The land's object stays connected inside the keep and is told the page is here (scene-keep.js `keepLink`), so
     // what has been opened outside is kept; the state it sends is kept for the yard to load on the way back out.
     BL.keepLink.open((msg) => { world.keepState = msg.s; });
@@ -409,23 +487,32 @@
       carry: true,
       // Tab opens the weapon wheel, the mouse left captured (scene-keep.js `BL.keepArms.wheel`).
       tabKey: () => BL.keepArms.wheel(),
+      holdMove: (cave) => BL.keepLoadupHold(scene && scene.foes, cave),
       renderer, canvas, camera, hud, presets: PRESETS, landing: "lounge", pitch: PITCH, dist: DIST,
       follow: FOLLOW, clampTarget, clampCamera, ceilingAt: () => 60, coarse: COARSE, mayPossess, jetpackStatus,
       close: { eyeHeight: 1.1, eyeRatio: 0.95, eyeForward: 0.16, pitch: [-1.35, 1.35], trailingDist: 3.5, orbitDist: 4.5, maxStep: 0.6, groundAt: groundFor }
     });
+    strike = BL.keepCarryStrike(canvas, ctx.signal, pilot);
     Object.assign(hooks, {
       onHover: (hit, p) => {
         if (hit && hit.owner.kind === "keep-portal") hud.tooltip.show("₿IFRÖST · the way back", p.x, p.y);
-        else if (hit && hit.owner.kind === BL.keepFoes.OGRE.kind) hud.tooltip.show(BL.keepFoes.OGRE.tip, p.x, p.y);
-        else if (hit && hit.owner.kind === BL.keepFoes.GREEN_SKEL.kind) hud.tooltip.show(GREEN_TIP, p.x, p.y);
+        else if (hit && BL.keepFoes.KINDS.has(hit.owner.kind)) hud.tooltip.show(BL.keepFoes.tip(hit.owner.kind, hit.owner.kind === BL.keepFoes.GREEN_SKEL.kind ? GREEN_TIP : null), p.x, p.y);
+        else if (hit && hit.owner.kind === "keep-merchant") hud.tooltip.show("Aras-Son, the merchant · weapons for bananas", p.x, p.y);
         else if (hit && hit.owner.kind === "keep-piece") hud.tooltip.show(hit.owner.piece === "crate" ? "Crate" : "Barrel", p.x, p.y);
         else hud.tooltip.hide();
       },
       onTap: (hit) => {
-        if (hit && hit.owner.kind === "keep-portal") hud.toast("Walk into the portal to go back to ₿IFRÖST");
+        if ((!hit || !HALL_TAPPED.has(hit.owner.kind)) && strike && strike.tap()) return;
+        if (hit && hit.owner.kind === "keep-merchant") {
+          const p = pilot.player && pilot.player.root.position;
+          if (p && atMerchant(p.x, p.z, p.y - pilot.player.baseY)) BL.keepMerchant.trade(MERCHANT_HOST); else hud.toast("Walk up to the merchant's counter to trade");
+        }
+        else if (hit && hit.owner.kind === "keep-portal") hud.toast("Walk into the portal to go back to ₿IFRÖST");
         else if (hit && hit.owner.kind === "keep-piece") hud.toast(["Sloshes. Something strong, by the smell.", "Full to the bung."][hit.owner.next++ % 2]);
       },
-      ...pilot.hooks
+      ...pilot.hooks,
+      // A quick second click (a chain's next cut) is a strike too, not the view's double tap.
+      onDoubleTap: (hit) => { if ((!hit || !HALL_TAPPED.has(hit.owner.kind)) && strike && strike.tap()) return; pilot.hooks.onDoubleTap(hit); }
     });
     hud.setDestinations(Object.keys(VIEW_NAMES), VIEW_NAMES);
     hud.setAreaLabel("Valhodl");
@@ -480,7 +567,9 @@
       else pilot.navigate({ position: { x: at.x, y: at.y || 0, z: at.z }, yaw: at.yaw - Math.PI, pitch: 0.2, dist: 4.5 });
     }
     unsubscribeAccount = BL.net.subscribe(accountChanged);
-    remotes = BL.remotePlayers.create({ root, crew: people, fx, unarmed: true, visible: (rec) => ZM.keepPlace(rec.zone) === "byzantine-keep.halls" });
+    // Other players hold their Keep weapons here as in the yard, and their attacks play for the look alone.
+    remotes = BL.remotePlayers.create({ root, crew: people, fx, visible: (rec) => ZM.keepPlace(rec.zone) === "byzantine-keep.halls", posed: (cave, feet, rec, dt) => BL.keepRemoteArms.pose(cave, rec, dt, people) });
+    unRelay = BL.keepLink.onRelay((id, m) => { if (m.t !== "atk" || !remotes || !scene || !scene.foes) return; const body = remotes.body(id); if (!body) return; BL.keepRemoteArms.strike(body, m); scene.foes.echo(body, m); });
     footsteps = BL.footsteps.create();
     // The ogre in the dungeon (scene-keep.js `BL.keepFoes`), after whoever comes down to it, and back by its post when
     // they go up again. Struck down to no health, the visitor wakes on the islet.
@@ -498,7 +587,7 @@
       ground: (x, z, feet) => L.supportAt(x, z, feet),
       air: (ax, az, bx, bz, y) => L.airAt(bx, y, bz),
       chase: (k, p, feet) => !(here && here.n) && feet < L.LEVELS.ground.floor - 1.5 && Math.hypot(p.x - KC.x, p.z - KC.z) < L.R,
-      down: (cave, k) => { BL.keepHealth.fill(); world.keepFerry = null; hud.toast(k.S.name + " struck you down. You wake on the islet."); leaveTo("keep", "islet"); }
+      down: (cave, k) => { BL.keepHealth.fill(); hud.toast(k.S.name + " struck you down. You wake on the islet."); leaveTo("keep", "islet"); }
     });
     scene.foes.add({ ...BL.keepFoes.OGRE, post: OGRE_POST });
     scene.foes.add({ ...BL.keepFoes.GREEN_SKEL, chase: "dungeon", tip: GREEN_TIP, post: GREEN_POST });
@@ -524,6 +613,7 @@
     BL.keepLink.here(dt);
     pilot.readInput(dt);
     if (people) people.update(dt, elapsed);
+    if (strike) strike.tick(dt);
     pilot.update(dt);
     const drivenHere = people && people.player;
     BL.net.setBody(drivenHere ? drivenHere.traits.name : null);
@@ -557,11 +647,14 @@
     RENDER_OPTS.ambientFloor += (want.ambient - RENDER_OPTS.ambientFloor) * Math.min(1, dt * 3);
     // The yard is seen from the rooftop and through the lounge's and the alchemy room's open windows.
     s.outside.visible = !inTower && !inCave && feet > L.LEVELS.ground.floor - 1;
-    RENDER_OPTS.shadowCenter.x = inTower ? here.x : inCave ? who.x : 0; RENDER_OPTS.shadowCenter.y = inTower ? here.top : onRoof ? L.ROOF : feet + 2; RENDER_OPTS.shadowCenter.z = inTower ? here.z : inCave ? who.z : KC.z;
+    // Kept to a grid (`SHADOW_STEP` across, `SHADOW_RISE` up), so the light holds still and the renderer's baked shadow
+    // of what stands still is kept between steps.
+    const snap = (v, step) => Math.round(v / step) * step;
+    RENDER_OPTS.shadowCenter.x = inTower ? here.x : inCave ? snap(who.x, SHADOW_STEP) : 0; RENDER_OPTS.shadowCenter.y = inTower ? here.top : onRoof ? L.ROOF : snap(feet + 2, SHADOW_RISE); RENDER_OPTS.shadowCenter.z = inTower ? here.z : inCave ? snap(who.z, SHADOW_STEP) : KC.z;
     RENDER_OPTS.shadowExtent = onRoof ? 40 : 34;
-    // The candles over the lounge turn slowly in their ring, each bobbing on its own.
+    // The candles over the top level turn slowly in their ring, each bobbing on its own.
     s.candles.rotation.y = elapsed * CANDLES.turn;
-    for (let i = 0; i < s.candleNodes.length; i++) { const c = s.candleNodes[i]; c.node.position.y = c.lift + Math.sin(elapsed * 0.9 + c.phase) * 0.18; c.node.glow = 0.85 + Math.sin(elapsed * 11 + c.phase * 3) * 0.15; }
+    for (let i = 0; i < s.candleNodes.length; i++) { const c = s.candleNodes[i]; c.node.position.y = c.lift + Math.sin(elapsed * 0.9 + c.phase) * 0.18; c.node.glow = 1; }
     lightUp(s, elapsed, who.x, feet + 1.5, who.z);
     for (let i = 0; i < s.flames.length; i++) { const f = s.flames[i], k = f.base * (1 + BL.blaze.flare(elapsed, f.phase)); f.node.scale.x = f.node.scale.z = k; f.node.scale.y = k * (1.05 + Math.sin(elapsed * 7 + f.phase) * 0.06); f.node.glow = 1; }
     for (let i = 0; i < s.pendulums.length; i++) s.pendulums[i].rotation.z = Math.sin(elapsed * 2.2) * 0.32;
@@ -584,6 +677,11 @@
       fx.spawnParticle(SHARD_DUST.bits[(Math.random() * SHARD_DUST.bits.length) | 0], cx + cs * r, -L.SHARDS_CAVE.entry.drop + Math.random() * 3, cz + sn * r, cs * 0.1, 0.5 + Math.random() * 0.5, sn * 0.1, 1.6 + Math.random() * 1.2, 3, -0.4, -100);
     }
     // Orange fairy dust rising off the brew, near enough to see it.
+    if (onRoof && (s.fireDust -= dt) <= 0) {
+      s.fireDust = 0.04 + Math.random() * 0.05;
+      const a = Math.random() * TAU, r = Math.sqrt(Math.random()) * 1.5;
+      fx.spawnParticle(FIRE_DUST[(Math.random() * FIRE_DUST.length) | 0], L.FIRE_AT.x + Math.cos(a) * r, L.ROOF + 0.9 + Math.random() * 0.5, L.FIRE_AT.z + Math.sin(a) * r, Math.cos(a) * 0.2, 0.9 + Math.random() * 1.1, Math.sin(a) * 0.2, 2 + Math.random() * 1.6, 3, -0.4, -100);
+    }
     if (Math.abs(feet - UPF) < 8 && (s.brewDust -= dt) <= 0) {
       s.brewDust = 0.05 + Math.random() * 0.05;
       const a = Math.random() * Math.PI * 2, r = Math.random() * 1.25;
@@ -603,10 +701,11 @@
     if (audio) audio.listen(who.x, who.y, who.z);
     for (let i = 0; i < s.crows.length; i++) { const c = s.crows[i], t = elapsed + c.phase, flap = (t % 9) < 0.9, pose = KM.crow(flap ? (Math.floor(t * 10) & 1 ? 0 : 2) : 1); if (c.node.geometry !== pose) c.node.geometry = pose; }
 
-    // Beside a free seat the act button reads SIT.
+    merchantLife(s, elapsed, dt, who, feet);
+    // Before Aras-Son's counter the act button reads TRADE, and beside a free seat SIT.
     if (drivenHere) {
       const dp = drivenHere.root.position, near = !drivenHere.camp.seat && seatNear(dp.x, dp.z, feet);
-      const want = near ? "SIT" : "";
+      const want = !drivenHere.camp.seat && atMerchant(dp.x, dp.z, feet) ? "TRADE" : near ? "SIT" : "";
       if (want !== actPrompt) { actPrompt = want; if (want) hud.setAct(want); else pilot.showAct(); }
     }
     if (drivenHere && !leaving) {
@@ -640,7 +739,9 @@
     }
     if (BL.controls.matches(e, "jetpack") && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) return toggleJetpack();
     // 1 to 5 take a weapon in hand as a hotbar's keys do (scene-keep.js).
-    if (!e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !leaving && /^Digit[1-5]$/.test(e.code)) return BL.keepArms.key(+e.code.slice(5));
+    if (!e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && !leaving && /^Digit[1-4]$/.test(e.code)) return BL.keepArms.key(+e.code.slice(5));
+    // Escape cuts a loadup short, the strike never let go.
+    if (scene && scene.foes && scene.foes.loading && BL.controls.matches(e, "escape") && !e.repeat) { scene.foes.cancelLoad(); hud.hint("Loadup cancelled", 1500); return true; }
     if (BL.controls.matches(e, "escape")) {
       // Escape frees the cursor or ends a look, never leaves the land or the room: the way out is walking it.
       pilot.escape();
@@ -655,6 +756,7 @@
   const stay = () => { leaving = false; };
 
   const leave = () => {
+    strike = null;
     if (scene && scene.foes) scene.foes.undarken(RENDER_OPTS);
     if (!leaving) world.pilot = pilot.player ? pilot.player.traits.name : null;
     BL.keepLink.leave();
@@ -662,6 +764,9 @@
     unsubscribeAccount = null;
     BL.keepAudio.music.leave();
     BL.net.setBody(null);
+    if (unRelay) unRelay();
+    unRelay = null;
+    BL.keepRemoteArms.clear();
     remotes.dispose();
     remotes = null;
     footsteps.dispose();
@@ -678,10 +783,12 @@
     while (root.children.length) removeChild(root, root.children[root.children.length - 1]);
     const count = input.targetCount;
     input.dispose();
+    BL.keepMerchant.dispose();
     BL.keepQuests.book.hide();
     BL.keepWeaponReveal.stop();
     BL.keepArea.hide();
     BL.keepHealth.hide();
+    BL.keepProgressStore.card.hide(); BL.keepLink.onLevelUp = null; BL.keepMap.unbind();
     hud.dispose();
     scene = hud = hooks = input = pilot = fx = people = avatar = playerWorld = canvas = here = shown = null;
     hallsScene.input = hallsScene.debug = null;
@@ -705,7 +812,7 @@
     keeps: ["keep"],
     voiceZone: "byzantine-keep.halls",
     micKey: true,
-    controlsHelp: (touch) => { const help = pilot.controlsHelp(touch, ["jetpack"]); help.title = "Valhodl · " + help.title; help.rows.push(BL.controlsHelp.row(["1", "5"], "Choose a weapon (1 to 5)"), BL.controlsHelp.row(["tab"], "Weapon wheel · W A S D switch weapons")); return help; },
+    controlsHelp: (touch) => { const help = pilot.controlsHelp(touch, ["jetpack"]); help.title = "Valhodl · " + help.title; help.rows.push(BL.controlsHelp.row(["1", "4"], "Choose a weapon (1 to 4)"), BL.controlsHelp.row(["tab"], "Weapon wheel · W A S D switch weapons")); return help; },
     controlsHelpHold: (on) => { pilot.controls.reset(); pilot.setMenuOpen(on, false); },
     id: "keephalls", buildSteps: () => HM.buildSteps(), enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,

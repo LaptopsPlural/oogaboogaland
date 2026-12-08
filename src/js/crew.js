@@ -44,6 +44,13 @@
   // the bottom, where it stops dead (`strikeEase`), as a blow lands; the pose and a hit's stop alike, so a contact
   // stops it where it shows.
   const strikeTime = () => MELEE_STRIKE;
+  /** The swing of step `step` of `cave`'s weapon as its own page swings it, for another page to play it on its body
+   *  (scene-keep.js's other players): its kind (a chain's step), how long its strike lasts and its whole time. */
+  const strikeOf = (cave, step) => {
+    const kind = cave.wandChain ? cave.chain[Math.max(0, Math.min(cave.chain.length - 1, step))] : cave.clubSwing;
+    const strike = kind === "combo" ? COMBO[Math.max(0, Math.min(3, step))].strike : kind === "cast" ? CAST.strike : kind === "charge" ? chargeOf(cave).time : MELEE_STRIKE;
+    return { kind, strike, total: strike + MELEE_RECOVER };
+  };
   const strikeEase = (t) => t * (0.6 + 0.4 * t);
   const MELEE_CHARGE_DELAY = 0.24, MELEE_CHARGE_TIME = 1;
   const MELEE_READY_HOLD = 0.5, MELEE_CARRY_BLEND = 0.25;
@@ -1332,7 +1339,7 @@
   // stick's blade) out along the hand, so it lies in the hand's own plane.
   const SWING_LOW = 1.4, SWING_HIGH = 2.6, SWING_ELBOW = Math.PI / 2;
   const SWING_BACK = 0.35, SWING_BACK_CHARGE = 0.3, SWING_BACK_ELBOW = 2.6, SWING_THRUST = 0.22, SWING_THRUST_ELBOW = 0;
-  // A `stab` (the Byzantine Keep's dagger): the fist drawn back to the hip, the elbow folded, then driven straight out
+  // A `stab`, for a short blade: the fist drawn back to the hip, the elbow folded, then driven straight out
   // ahead at chest height with the arm level and the blade pointing on along it.
   const STAB_DRAW = -0.3, STAB_DRAW_CHARGE = 0.2, STAB_DRAW_ELBOW = 2.1, STAB_OUT = 2.05, STAB_OUT_ELBOW = 0.12, STAB_TIP = -Math.PI / 2;
   // A `cast` (the Byzantine Keep's wand) is thrown as a pitcher throws: drawn up, the body leans back and turns its upper
@@ -1357,12 +1364,15 @@
   // the cast's throw, its pulse let go as the thrust lands (the crew's `onSpell(cave, "blast")`, after `"charge"` as it
   // starts), held to `hold` s and lowered back to its carry by `time` s; `shake` the tremble's lift and rate.
   const SPELL = Object.freeze(["cast", "combo", "combo", "charge"]);
-  // A weapon set to swing as `frost` (the Byzantine Keep's sword at its fourth level) chains the same way: the sword's
+  // A weapon set to swing as `frost` (the Byzantine Keep's sword at its top level) chains the same way: the sword's
   // first three cuts, the spin coiled after the backhand as it is in a combo, and the wand's charge for its fourth.
   const FROST_CHAIN = Object.freeze(["combo", "combo", "combo", "charge"]);
   // A weapon set to swing as `staff` (the Byzantine Keep's staff) casts twice, then whirls (the sword's spin taken
   // round `WHIRL_SPIN` instead, fast) and charges as the wand does.
   const STAFF_CHAIN = Object.freeze(["cast", "cast", "whirl", "charge"]);
+  // A weapon set to swing as a `volley` (the Byzantine Keep's wand from its second level) casts three times (the scene
+  // makes the second three balls in a V and the third a ball lobbed in an arc) and charges as the wand does.
+  const VOLLEY = Object.freeze(["cast", "cast", "cast", "charge"]);
   const WHIRL_SPIN = Math.PI * 6;
   const CHARGE = Object.freeze({ raise: 0.2, fire: 0.7, thrust: 0.12, hold: 2.32, time: 2.6, right: [2.95, 0.12, 0.12, -Math.PI / 2], left: [0.45, 0.15, 0.5], look: 0.75, tip: -0.12, shake: [0.05, 38] });
   // The frost chain's charge holds its thrust while its lightning strikes, 5 s past the thrust.
@@ -3664,6 +3674,17 @@
       math.mat4.transformPoint(MUZZLE, node.world, 0, melee ? 0 : GUN_MUZZLE_Y * h, melee ? 0 : GUN_MUZZLE_Z * h);
       return setVec(out, MUZZLE[0], MUZZLE[1], MUZZLE[2]);
     };
+    // The frost chain's charge (the Byzantine Keep's level 3 sword's fourth strike) cut short: its hold over the sky
+    // brought to an end now, the blade lowered back to its carry over the rest of its time, as it would be at `hold`.
+    // False when it is not held there.
+    const endCharge = (cave) => {
+      const w = cave && cave.weapon;
+      if (!w || cave.clubSwing !== "charge" || cave.chain !== FROST_CHAIN || w.meleeTime <= MELEE_RECOVER) return false;
+      const release = w.meleeStrikeTime + MELEE_RECOVER, stroke = (release - w.meleeTime) / w.meleeStrikeTime * FROST_CHARGE.time;
+      if (stroke >= FROST_CHARGE.hold) return false;
+      w.meleeTime = release - FROST_CHARGE.hold / FROST_CHARGE.time * w.meleeStrikeTime;
+      return true;
+    };
     const meleeReach = (cave = player) => Math.hypot(0.625, 0.15) * cave.traits.height + BL.scene.boundsOf(cave.parts.club.geometry).max[1];
     const findMeleeTarget = (cave) => {
       const hit = cave.weapon.meleeTarget;
@@ -4056,8 +4077,8 @@
       const use = club || cave.ownClub;
       parts.club.geometry = use.geometry; cave.clubRest = use.rest; cave.clubCarry = use.carry || use.rest; cave.clubSwing = club ? club.swing : undefined;
       // A `spell` chains its steps (`SPELL`), each swung as its own kind; it starts on the cast.
-      cave.wandChain = cave.clubSwing === "spell" || cave.clubSwing === "frost" || cave.clubSwing === "staff";
-      cave.chain = cave.clubSwing === "frost" ? FROST_CHAIN : cave.clubSwing === "staff" ? STAFF_CHAIN : SPELL;
+      cave.wandChain = cave.clubSwing === "spell" || cave.clubSwing === "frost" || cave.clubSwing === "staff" || cave.clubSwing === "volley";
+      cave.chain = cave.clubSwing === "frost" ? FROST_CHAIN : cave.clubSwing === "staff" ? STAFF_CHAIN : cave.clubSwing === "volley" ? VOLLEY : SPELL;
       if (cave.wandChain) cave.clubSwing = cave.chain[0];
       // `steps`: how many moves of its chain it swings (the first ones, 0 for all), and a held strike goes over to the
       // spin only once the chain reaches it.
@@ -8801,7 +8822,7 @@
       get weaponsEnabled() { return weaponsEnabled; },
       cavemen, list: crewList, fanSlots, stateOf, stateCounts, workingCavemen, refreshStates, resumeFromHost, sleepDiagnostics, refreshRosterRow, updateFan, rush, pokeCave, idleSay, drawDrops,
       throwTomato, clearProjectiles, control, release, relocatePlayer, sleepPlayer, wakePlayer, sitPlayer, standPlayer, clearHeadLook, prepareDragged, recoverDragged, ignite, soot, dropRoll, damage, stun, fillAmmo, setAmmo, fireView, steer: steerPlayer, look: lookPlayer, elevate: elevatePlayer, playerAction, jumpPlayer, poseWeapon, wearJetpack, removeJetpack, setJetpackOwnership, cutJet, thrust, holdRocketJump, update, pause, dispose, stats,
-      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
+      actorClear, outsideSupportAt, builtInJetpack, toggleTint, twirl, pushPose, toggleWeapon, selectWeapon, configureWeapon, parkWeapons, unparkWeapons, setClub, endCharge, swingWeapon, bashWeapon, releaseSwing, fireWeapon, setWeaponTrigger, aimTrigger, canFire, weaponOrigin, meleeReach, meleePower, nearReload, canReload, startReload, stopReload, stopBurst, canSwapMagazine, swapMagazine, collectMagazine, collectGroundMagazine, collectAmmo, removeMagazines, hasMagazine, magazineCount, magazineAmmo, totalAmmo, workSites,
       get sleeping() { return !!(player && player.bedTravel.manual && player.state === "sleeping"); },
       // The driven Ooga's steering as last set, the world direction in `x` and `z`; live, not a copy.
       get steering() { return steer; },
@@ -8810,5 +8831,5 @@
       }
     };
   };
-  BL.crew = { create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
+  BL.crew = { strikeOf, create, createPets, rideBoard, hatRide, refreshHatRide, refreshBody, poseHatRide, poseStomachRide, HAT_RIDE, createMagazineModel, poseMagazine, visualState, VISUAL_SIZE, VISUAL_BODY, GAIT, poseGait, poseCloseWalk, poseGroundSit, seatJetpack, jetSparks, preparePresentation, poseEquipment, poseReload, reachArm, strikeTime, bodyHeightOf, bodyRadiusOf, jetpackNode, jetFlags, weaponFlags, flyCompanion, COMPANION_FLIGHT, COMPANION_FOLLOW, QUAD_GAIT, poseQuadruped, LAND_DUST, JET_SPARKS, EAT_RATE, AMMO_MAX, AMMO_PER_BANANA, RELOAD_PERIOD, BURST_ROUNDS, CHUK_FOLD, layHangers, swingHangers, BURST_STEP, MELEE_CHARGE_DELAY, HEALTH_MAX, HEALTH_REGEN_DELAY, HEALTH_REGEN_RATE, JUMP_SPEED, JET_ACCEL, JET_SPEED, JET_RISE, JET_PUFF, JET_FUEL_SECONDS, JET_MOVE_SECONDS, JET_REFILL_SECONDS, JET_LAUNCH_FUEL };
 })();

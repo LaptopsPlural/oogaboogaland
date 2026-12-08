@@ -12,7 +12,7 @@
 // Nakarada (royalty free), between the silences at its start and end, lowered to the yard's level and faded in over a
 // second and a half and out over its last five, the courtyard's third song; and `armory`, 2:13 to 3:45 of NSHR5lolVsc, "Nordic/Viking Music - A
 // Warrior's Rest", Ivan Duch (royalty free), to where its music ends a little before its close, raised to the yard's level under a limiter, faded in over its first three
-// seconds and out over its last five so it loops, played at the Armory & Forge; and `ivar`, 0:56 to 2:12 of er2l6ZYwCH0,
+// seconds and out over its last five so it loops, played at the Armory; and `ivar`, 0:56 to 2:12 of er2l6ZYwCH0,
 // "Ivar the Boneless", Pawl D Beats, levelled to `row` and faded in over its first second and a half and out over its
 // last five, the second song while a visitor rows a boat or sails a ship, after `row` (keep-audio.js `rowing`). Each is
 // decoded the first time it is wanted.

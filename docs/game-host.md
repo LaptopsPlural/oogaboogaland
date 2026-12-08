@@ -73,12 +73,15 @@ A kind, in `games.js`:
   idle instance has no timer and hibernates, billed only while awake. It comes every `tickMs`, unless the game asks
   for its next one (`nextTickIn`): the island's world does, so each frame goes out just as its world finishes a step;
   the ghost hunt does not, and ticks as it always has.
+- **Handing on.** A game's `message` may answer `{ relay }` instead of `true`: the host then sends
+  `{ t: "r", id, m: relay }` to every other socket of the instance, nothing kept and no state sent. The page's link
+  hands each to its `relay(id, m)` (`gameNet.open`'s option).
 - **What goes out.** Every tick sends the motion frame. The whole state (`{ t: "state", now, s }`) goes every
   `stateEvery` ticks and at once on a change; a page joining gets `welcome { you, kind, now, tickMs }` and the state
   at once.
 - **Saving.** While the game runs, its record is saved every 5 s and on each change. A restarted object (every deploy
-  restarts every object and drops every socket) picks the game up if the record is under 10 minutes old, and deletes
-  it otherwise. A game that has run down deletes its record, and an alarm set with the first save deletes one left
+  restarts every object and drops every socket) picks the game up if the record is under 10 minutes old (or the
+  kind's own `keepMs`), and deletes it otherwise. A game that has run down deletes its record, and an alarm set with the first save deletes one left
   older than that.
 - **Durable kinds.** For a kind with `durable` (the poker tables) the game's record goes in one storage put with the
   accounts' records the game hands over, without `allowUnconfirmed`, and before the state that follows is sent, so the
@@ -195,10 +198,53 @@ that length only for aiming the monkeys and tests the round's whole reach, throu
 (`keep:keep:v1`) holding Valhodl's (the Byzantine Keep's) quest state. It runs `src/js/keep-rules.js` unchanged.
 
 - **Messages.** `act { id, part }` works one part of a puzzle; `here` says a page is still in the land, once a minute.
-- **No tick.** `running` is always false, so the object has no timer: it wakes for a message and sleeps again.
+- **What players do, handed on.** `ship { k, x, z, yaw, v, hp, max, sink, helm, use }` (a player's own ship or rowboat,
+  `k` its kind, `small`, `large`, `galleon` or `row`; `{ k, off: 1 }` once she is gone), `gun { o, k, g }` (the gun
+  `g` of player `o`'s ship of kind `k` they man, `{ off: 1 }` letting go), `mend { o, k, n }` (a crewmate's point of
+  that ship's hull mended, taken on her row up to her `max` and by her owner's page), `shot { x, y, z, vx, vy, vz, f, g }` (a cannon
+  ball fired, for the others to fly for the look alone), `arm { id, level }` (the weapon in hand) and `atk` (an attack:
+  its move `k`, step, charge, held time, where the attacker stood and, for a cast, its direction), each checked and
+  clamped, are handed on to the other pages (`{ relay }`). The state carries every ship (`ships`, a row each,
+  `[owner, kind, x, z, yaw, v, hp, sink, helm, name, max]`, `max` her hull as fitted), every manned gun (`guns`, `[gunner, owner, kind, gun]`, one
+  gunner a gun, the first claim keeping it) and each player's weapon (`arms`), so a page coming in sees them at once.
+- **The ships kept.** One ship and one rowboat a player, at most 80 in all, kept by `owner:kind` past their owner's page
+  closing, for `TTL` (an hour) from their owner's last `helm` or `use`, checked as the land ticks and as a player
+  joins, never on a timer. They are saved with the record, and the kind's `keepMs` (an hour, in place of
+  `RESUME_MS`) keeps that record and its sweep's alarm for as long; a restart picks the ships up within their hour,
+  the quest's open passages only within 10 minutes of the last save (`RULES_MS`, `restore(data, now, at)`). Limits: 320
+  characters a message; `ship` 24 a second, `gun` 2, `mend` 1, `shot` 12, `arm` 1, `atk` 10.
+- **The enemy ships.** While anyone is in the land (`running`: every player who joined or has been heard from), it
+  ticks every 100 ms and runs the raiders of no quest (`src/js/keep-sea-sim.js`, pure and seeded, imported
+  unchanged), sending them in the state every other tick (`sea`: a row a raider, x, z, yaw, speed, hull, sinking and
+  hunting, and the latest 16 events, each numbered: `fire` a ball's start and velocity, `sink` the raider and the
+  player whose own gun sank her, `back` one returned). Their marks are the ships and rowboats somebody steers or rows
+  (`helm`). A page's hit is `hit { r, n, mine }`. With nobody
+  in the land it has no timer and sleeps; about 1% of a CPU while it runs.
+- **The land enemies.** On the same tick it runs Cold Storj's, Shards' and the arena's enemies (`src/js/keep-foes-sim.js`,
+  pure and seeded, imported unchanged: 49 in `posts()`'s order; the islet's skeletons, the dragon and the keep's halls
+  stay each page's own), sending in the state those within 160 m of a player and the fallen (`land`: a row an enemy,
+  f, x, z, y, yaw, speed, swing, cut, health, dead, whom it hunts and leaping or grabbing, and the latest 24 events:
+  `leap` from and to, `grab` whom a wolf took, `shot` the point fired at, `die` whose blow brought it down, `home`).
+  Their marks are the players on foot in the yard (`pos { x, y, z }` four times a second, `{ off: 1 }`, forgotten 3 s
+  after the last). Each page works out what lands on its own visitor from what it shows (a swing coming down, a leap's
+  landing, a shot's flight); a page's blow is `fhit { f, n, push, dx, dz, hold, ash, mine }`, at most 64 a blow,
+  bounded rather than proven. Limits: `pos` 6 a second, `fhit` 20.
 - **What is kept.** While anything has been touched, each change and each `here` saves the rules' snapshot, so the
-  land keeps its open passages while anyone is there and for `RESUME_MS` after the last has gone. `here` also sends
-  the state round again, which puts a page right after the object restarted under it. The record names no account.
+  land keeps its open passages while anyone is there and for 10 minutes after the last has gone. `here` also sends
+  the state round again, which puts a page right after the object restarted under it. With the ships, the record
+  names their owners' accounts and display names, for an hour from each ship's last use.
+- **ShipWars.** On the same tick it runs the faction sea battle of the ShipWars dock (`src/js/keep-shipwars.js`,
+  pure and seeded, imported unchanged). Its lobby is whoever's `pos` stands in a zone on the dock; a page sends
+  `swready { on }`, and in a match `swship { s, x, z, yaw, v }` (a captain's ship), `swhit { s, n }` (a ball that met
+  an enemy ship, checked and taken off her hull here), `swmend { s, n }` and `swgun { s, g }` / `{ off }`. The state
+  carries the match as `sw` (phase, clock, lobby, players, ship rows with hull and effects, score, storm, shards,
+  events, result) and the leaderboard as `swb`. A match's result is written once to D1 through
+  `worker/src/shipwars.js` (`shipwars_factions`, `shipwars_captains`, migration 0021), which also answers the public
+  `GET /api/shipwars` (kept in the edge cache, `caches.default`, for 15 s). A hit counts from the ship whose gun the
+  shooter mans (or let go of within a ball's flight, 8 s; else their own), a player may mend any ship of their faction a point no sooner than every 4.5 s, and a
+  player gone in the countdown is out of the match. A `ship` may carry `sm`, the seconds its page's smoke screen still
+  hides it, and the raiders do not fire on it meanwhile. While a match runs the raiders keep out of its arena. Nothing of a match is saved with the
+  record: a restart mid-match ends it.
 - **One link for the whole land.** The yard and the keep's halls share the page's link to the object
   (scene-keep.js `BL.keepLink`): it stays open across the switch between them and both send `here`, so what has
   been opened is kept however long a visitor stays inside.

@@ -1885,6 +1885,9 @@
         }
       };
       const placeTooltip = (left, top) => {
+        // A scene with a menu along the foot of the view keeps the label over it (`BL.hud.tooltipFloor`, its height).
+        const floor = BL.hud.tooltipFloor ? window.innerHeight - BL.hud.tooltipFloor : Infinity;
+        if (top + tipH > floor) top = floor - tipH;
         left = Math.round(left); top = Math.round(top);
         if (left === tipLeft && top === tipTop) return;
         tipLeft = left; tipTop = top;
@@ -2440,5 +2443,5 @@
     const clear = () => { for (const r of pool) r.li.remove(); pool.length = 0; };
     return { set, clear };
   };
-  BL.hud = { toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
+  BL.hud = { tooltipFloor: 0, toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
 })();

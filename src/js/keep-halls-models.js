@@ -625,9 +625,9 @@
         moved(turnedX(lathe({ profile: [[0, 0], [0.24, 0], [0.22, 0.02], [0, 0.02]], segments: 12, color: k === 1 ? "#d9661c" : "#1c1b1f" }), Math.PI / 2), x, y, 0.065),
         moved(turnedX(lathe({ profile: [[0, 0], [0.11, 0], [0.07, 0.07], [0, 0.09]], segments: 10, color: "#e6dfd3" }), Math.PI / 2), x, y, 0.085)));
       return merge(...parts); },
-    // The merchant's stand (on the Armory & Forge's quay, keep-layout.js `ARMORY.merchant`), its counter toward +z: a timber stall on a plinth, a counter round
+    // The merchant's stand (in the armory's middle, keep-halls-layout.js `MERCHANT`), its counter toward +z: a timber stall on a plinth, a counter round
     // three sides with a panelled front and a shield on it, four posts under an awning striped in the warship's orange
-    // and black with a scalloped valance, a signboard over the counter (WEAPONS, the yard's own carved sign), a plank back hung with
+    // and black with a scalloped valance, a signboard over the counter (WEAPONS, the land's carved sign, hung by the scene), a plank back hung with
     // swords, axes and a shield, a lantern at each front post, and on the counter a sword and an axe laid out, a stack
     // of coin, a bunch of bananas and a candle. The scene stands the knight inside.
     merchant: () => {
@@ -722,8 +722,11 @@
       return merge(...parts); },
     keg: () => BL.keepModels.kit("keg").geometry
   });
-  // A candle that floats over the lounge, a part about its foot.
-  const floatCandle = cached(() => noShadow(merge(B(0.07, 0.34, 0.07, WHITE, 0, 0.17, 0), B(0.08, 0.05, 0.08, "#f4efe0", 0.01, 0.3, 0.01), B(0.04, 0.09, 0.04, "#ffd27a", 0, 0.39, 0, 1))));
+  // A candle that floats over the top level, a part about its foot: lit and white, or with `unlit` an orange candlestick with
+  // only its dark wick.
+  const candleOf = (unlit) => noShadow(merge(B(0.07, 0.34, 0.07, unlit ? "#e06a1f" : WHITE, 0, 0.17, 0), B(0.08, 0.05, 0.08, unlit ? "#f2873a" : "#f4efe0", 0.01, 0.3, 0.01), unlit ? B(0.015, 0.04, 0.015, "#1c1814", 0, 0.365, 0) : B(0.04, 0.09, 0.04, "#ffd27a", 0, 0.39, 0, 1)));
+  const litCandle = cached(() => candleOf(false)), unlitCandle = cached(() => candleOf(true));
+  const floatCandle = (unlit) => unlit ? unlitCandle() : litCandle();
 
   // The keep's wooden sign of its levels (stood in the yard by its door, scene-keep.js): a carved board for each (the island's own, hubModels.caveSign), the
   // highest at the top, on two dark posts with a cap across them. Its foot at the origin, its face toward +z.
@@ -780,7 +783,7 @@
     // two of the cells.
     onWall(72, DNF + 2.9, 10), onWall(110, DNF + 4.4, 10), middle(DNF + 4.2, 13, [1.2, 0.62, 0.3]),
     ...[HL.CELLS[2], HL.CELLS[8]].map((c) => glow(c.x, DNF + 0.5, c.z, 3, CANDLE)),
-    // The training room: torches round its wall and its chandelier.
+    // The armory: torches round its wall and its chandelier.
     ...[30, 90, 150, 205].map((d) => onWall(d, ARF + 3.0, 12)), middle(ARF + 8.2, 16, CANDLE),
     // The top level: its firepit, and a torch on each pier clear of the stair.
     middle(ROOF + 1.4, 17, EMBER), ...[0, 90, 135, 180, 225, 270, 315].map((d) => onWall(d, ROOF + 3.2, 11))
@@ -797,7 +800,8 @@
   };
   // Shards' caves': a torch on each of its places (keep-halls-layout.js `SHARDS_CAVE.torches`), reaching down the
   // tunnel to the next.
-  const lamps = cached(() => [...HALL_LAMPS, ...TOWERS.flatMap(towerLamps), ...HL.SHARDS_CAVE.torches.map(([x, y, z, turnBy]) => wall(x, y, z, turnBy, 8.5))]);
+  // And Cold Storj's ice caves' the same (keep-halls-layout.js `ICE_CAVES`' `torches`).
+  const lamps = cached(() => [...HALL_LAMPS, ...TOWERS.flatMap(towerLamps), ...[HL.SHARDS_CAVE, ...HL.ICE_CAVES].flatMap((C) => C.torches.map(([x, y, z, turnBy]) => wall(x, y, z, turnBy, 8.5)))]);
 
   // ---------- out of the doors ----------
   // What a door shows of the night outside it, a quad facing back in: the yard's flags and the curtain over them with a
@@ -866,6 +870,88 @@
   const shardsCave = cachedSteps(function* (slice = null) {
     return yield* carveCave(HL.SHARDS_CAVE, CAVE_RGB, () => 0, () => 6, () => 4, basalt, slice);
   });
+  // Cold Storj's ice caves (keep-halls-layout.js `ICE_CAVES`), the same way in blue ice streaked white over a frosted
+  // floor under a pale roof, faintly lit of itself. All four are one shape, so the first is carved and the scene stands
+  // it at each (moved by its `x` from the first's).
+  const ICE_RGB = [null, "#244a78", "#3f78b4", "#5891c8", "#6fa6d6", "#dff0fb", "#cfe6f6", "#b9dcf3"].map((c) => c && BL.math.hexToRgb(c));
+  const iceWall = (x, y, z) => (y + (x >> 2) + (z >> 2)) % 7 < 1 ? 5 : 2 + ((y >> 1) + (x >> 2) + (z >> 3)) % 3;
+  const iceCave = cachedSteps(function* (slice = null) {
+    const geo = yield* carveCave(HL.ICE_CAVES[0], ICE_RGB, () => 0, () => 6, () => 7, iceWall, slice);
+    for (const f of geo.faces) f.emissive = 0.08;
+    return geo;
+  });
+  // The glyphs on each ice cave's wall, after what its name means on EntropyLab (entropylab.online): its words
+  // (`ICE_WORDS`) in the carved signs' letters (sign-glyphs.js) and its pictures (`ICE_PICTURES`, rows of cells, a
+  // die's faces, bits, a sprout, a key tree) between them, in two bands round the chamber's smooth wall (`ICE_BANDS`,
+  // over its floor), on the arcs between its torches and never across the way in, blue and white by turns, glowing.
+  // Each cell stands on the wall as its blocks step (the cave's own air, `HL.caveAir`).
+  const ICE_WORDS = {
+    Dice: ["DICE ROLLS", "BASE 6", "BASE 10", "HASHED ROLLS", "SHA256", "D6", "COIN FLIPS", "FAIRNESS"],
+    Entropy: ["ENTROPY", "256 BITS", "128 BITS", "OWN ENTROPY", "BIP39 ENTROPY", "OFFLINE", "NEVER ONLINE", "ENTROPYLAB"],
+    Seed: ["SEED PHRASE", "24 WORDS", "12 WORDS", "BIP39", "MNEMONIC", "PASSPHRASE", "HD SEED", "FINGERPRINT"],
+    Derivation: ["DERIVATION PATH", "M/84'/0'/0'", "BIP32", "BIP88", "HARDENED", "CHILD KEY", "ACCOUNT", "XPUB"]
+  };
+  const DIE = (pips) => ["1111111", ...pips.map((r) => "1" + r + "1"), "1111111"];
+  const ICE_PICTURES = {
+    Dice: [DIE(["00000", "00000", "00100", "00000", "00000"]), DIE(["01000", "00000", "00000", "00000", "00010"]), DIE(["01000", "00000", "00100", "00000", "00010"]),
+      DIE(["01010", "00000", "00000", "00000", "01010"]), DIE(["01010", "00000", "00100", "00000", "01010"]), DIE(["01010", "00000", "01010", "00000", "01010"])],
+    Entropy: [["1011001", "0110100", "1100111", "0011010", "1001101", "0110011", "1010110"], ["0101101", "1101000", "0010111", "1110010", "0100101", "1011100", "0110001"]],
+    Seed: [["0001000", "0011100", "0101010", "1101011", "0001000", "0001000", "0111110"], ["1111111", "1000001", "1011101", "1000001", "1011101", "1000001", "1111111"]],
+    Derivation: [["0001000", "0001000", "0010100", "0100010", "0100010", "1010101", "1010101"], ["0001000", "0011100", "0001000", "0111110", "0100010", "1110111", "0100010"]]
+  };
+  const ICE_BANDS = [1.4, 3.2], ICE_CELL = 0.16, ICE_TALL = 5 * ICE_CELL, ICE_INK = ["#5fb8ff", "#eaf6ff"];
+  const iceGlyphs = variants((i) => {
+    const C = HL.ICE_CAVES[i], H = C.chamber, deep = -C.entry.drop, cx = C.x + H.at, glyphs = BL.signGlyphs.SIGN_GLYPHS, parts = [], DEG = Math.PI / 180;
+    const words = ICE_WORDS[C.name], pictures = ICE_PICTURES[C.name], clear = 0.9, gap = 0.8;
+    // The arcs between the torches, from the first after the way in round to the last before it.
+    const bearings = H.torches.map((d) => d * DEG), arcs = [];
+    for (let k = 0; k + 1 < bearings.length; k++) arcs.push([bearings[k] + clear / H.r, bearings[k + 1] - clear / H.r]);
+    // An item's cells, [column, row from the top, rows], and its width, `cell` a cell across.
+    const itemOf = (it) => {
+      if (Array.isArray(it)) { const cell = ICE_TALL / it.length, cells = []; it.forEach((row, r) => { for (let c = 0; c < row.length; c++) if (row[c] === "1") cells.push([c, r]); }); return { cells, rows: it.length, cell, w: it[0].length * cell }; }
+      const cells = [];
+      let col = 0;
+      for (const ch of it) {
+        if (ch === " ") { col += 3; continue; }
+        const g = glyphs[ch];
+        if (!g) continue;
+        g.forEach((row, r) => { for (let c = 0; c < row.length; c++) if (row[c] === "1") cells.push([col + c, r]); });
+        col += g[0].length + 1;
+      }
+      return { cells, rows: 5, cell: ICE_CELL, w: (col - 1) * ICE_CELL };
+    };
+    // Where the wall stands at a bearing: out from inside the chamber to the last of its air.
+    const wallAt = (a) => { let r = H.r - 1.5; while (r < H.r + 1.5 && HL.caveAir(cx + Math.cos(a) * (r + 0.03), C.z + Math.sin(a) * (r + 0.03))) r += 0.03; return r; };
+    let n = 0;
+    ICE_BANDS.forEach((band, b) => {
+      // Four words a band, a picture after each.
+      const items = [];
+      for (let k = 0; k < 4; k++) { items.push(itemOf(words[b * 4 + k])); items.push(itemOf(pictures[(b * 4 + k) % pictures.length])); }
+      const onArc = arcs.map(() => []);
+      let at = 0, used = 0;
+      for (const it of items) {
+        while (at < arcs.length && used + it.w > (arcs[at][1] - arcs[at][0]) * H.r) { at++; used = 0; }
+        if (at >= arcs.length) break;
+        onArc[at].push(it); used += it.w + gap;
+      }
+      onArc.forEach((list, k) => {
+        const length = (arcs[k][1] - arcs[k][0]) * H.r, total = list.reduce((sum, it) => sum + it.w, 0) + gap * Math.max(0, list.length - 1);
+        let s = (length - total) / 2;
+        for (const it of list) {
+          const ink = ICE_INK[n++ % 2], cols = new Map();
+          for (const [c, r] of it.cells) {
+            const a = arcs[k][0] + (s + (c + 0.5) * it.cell) / H.r;
+            let rw = cols.get(c);
+            if (rw === undefined) { rw = wallAt(a); cols.set(c, rw); }
+            const y = deep + band + (it.rows - 1 - r + 0.5) * it.cell, rr = rw - 0.05;
+            parts.push(moved(turnedY(box({ w: it.cell * 0.9, h: it.cell * 0.9, d: 0.06, color: ink, emissive: 0.85 }), Math.atan2(Math.cos(a), Math.sin(a))), cx + Math.cos(a) * rr, y, C.z + Math.sin(a) * rr));
+          }
+          s += it.w + gap;
+        }
+      });
+    });
+    return noShadow(merge(...parts));
+  });
   // A cluster of Merge Rock's quartz (repo-island-models.js `quartz`) standing in the middle of Shards' chamber and of
   // each of its caves, lit from within, as the island's own are (keep-models.js `shardsCrystals`); WebGL alone.
   const shardsCaveCrystals = cached(() => {
@@ -895,10 +981,12 @@
     yield* cave.steps(slice);
     yield* shardsCave.steps(slice);
     if (BL.repoIslandModels) { yield* pause(slice); shardsCaveCrystals(); }
+    yield* iceCave.steps(slice);
+    for (let i = 0; i < HL.ICE_CAVES.length; i++) { yield* pause(slice); iceGlyphs(i); }
     for (const p of HL.PROPS) { yield* pause(slice); prop(p); }
     for (const t of TOWERS) for (const [k, x, z, turnBy] of t.props) { yield* pause(slice); prop({ k, x, z, turn: turnBy }); }
-    lamps(); torch(); floatCandle();
+    lamps(); torch(); floatCandle(); floatCandle(true);
   };
 
-  BL.keepHallsModels = { cave, shardsCave, shardsCaveCrystals, HEX, buildSteps, halls, liner, floors, towerLiner, towerInside, prop, torch, FLAME, lamps, glimpse, floatCandle };
+  BL.keepHallsModels = { cave, shardsCave, shardsCaveCrystals, iceCave, iceGlyphs, HEX, buildSteps, halls, liner, floors, towerLiner, towerInside, prop, torch, FLAME, lamps, glimpse, floatCandle };
 })();

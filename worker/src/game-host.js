@@ -15,8 +15,10 @@
 // and at once whenever something changed, its state as JSON text (`{ t: "state", now, s }`), which a page joining gets
 // at once too. While the game runs it saves the kind's record every `SAVE_MS` and on every change, so an instance
 // started again (a deploy drops every socket and restarts every object) picks the game up where it stopped; a game that
-// runs down deletes its own, and an alarm set with the first save deletes one left older than `RESUME_MS`, so no record
-// (it names its players' accounts) outlives its game, even when nobody comes back to wake the object.
+// runs down deletes its own, and an alarm set with the first save deletes one left older than `RESUME_MS` (or the
+// kind's own `keepMs`: the Keep's ships outlast their players an hour), so no record (it names its players' accounts)
+// outlives its game, even when nobody comes back to wake the object. A kind's `restore(data, now, at)` hears when its
+// record was saved.
 //
 // Optional, per kind: `stateFor(p)` gives each page a state of its own (a poker table's hole cards go only to their
 // owner), in place of one `state()` for everyone; `watchers` lets a page with no sign-in follow (the Worker vouches for
@@ -78,7 +80,7 @@ export class GameHost extends DurableObject {
       const alarmAt = await ctx.storage.getAlarm();
       this.sweeping = alarmAt !== null;
       this.alarmAt = alarmAt || 0;
-      if (saved && typeof saved === "object" && this.bind(saved.name) && Date.now() - saved.at < (this.kind.keepMs ?? RESUME_MS)) this.game.restore(saved.data, Date.now());
+      if (saved && typeof saved === "object" && this.bind(saved.name) && Date.now() - saved.at < this.keepMs()) this.game.restore(saved.data, Date.now(), saved.at);
       else if (saved) await ctx.storage.delete("game");
       // The sockets that slept with the object join its game again, so a kind that counts who follows it (a poker
       // table, the island's world) runs for them, each account with its record.
@@ -94,7 +96,12 @@ export class GameHost extends DurableObject {
     });
   }
 
-  // The records' sweep: the game's left `RESUME_MS` after its last save goes, and each account's left `ACCOUNT_KEEP_MS`
+  // How long a record outlasts its last save: the kind's own, else `RESUME_MS`.
+  keepMs() {
+    return this.kind && this.kind.keepMs > 0 ? this.kind.keepMs : RESUME_MS;
+  }
+
+  // The records' sweep: the game's left `keepMs()` after its last save goes, and each account's left `ACCOUNT_KEEP_MS`
   // (or one with no stamp); the alarm is set again for the next to come due.
   async alarm() {
     this.sweeping = false;
@@ -109,7 +116,8 @@ export class GameHost extends DurableObject {
     }
     const saved = await this.ctx.storage.get("game");
     if (saved) {
-      const keep = this.kind?.keepMs ?? RESUME_MS;
+      if (saved.name && !this.kind) this.bind(saved.name);
+      const keep = this.keepMs();
       if (now - saved.at >= keep) await this.ctx.storage.delete("game");
       else next = Math.min(next, saved.at + keep);
     }
@@ -239,10 +247,12 @@ export class GameHost extends DurableObject {
     const bucket = p.buckets[name] || (p.buckets[name] = { tokens: b.burst, at: now });
     if (!takeToken(bucket, b.rate, now, b.burst)) return;
     // Saved before the state goes out, so a durable kind's page hears only what storage holds.
-    const changed = this.game.message(p, msg, now);
+    // `{ relay }` hands what one page said on to the others (`relay`), nothing kept and no state sent.
+    const said = this.game.message(p, msg, now), changed = !!said && !said.relay;
     if (changed) this.save(now);
     this.flush();
-    if (changed && !this.kind.stateOnTick) this.broadcastState(now);
+    if (changed) { if (!this.kind.stateOnTick) this.broadcastState(now); }
+    else if (said && said.relay) this.relay(p, said.relay);
     this.schedule();
     return this.work();
   }
@@ -369,6 +379,12 @@ export class GameHost extends DurableObject {
     return this.game.summary(Date.now(), named);
   }
 
+  /** What one page said, handed on to every other page of the instance as `{ t: "r", id, m }`: nothing kept. */
+  relay(from, m) {
+    const msg = JSON.stringify({ t: "r", id: from.id, m });
+    for (const p of this.sockets.values()) if (p !== from) this.send(p.ws, msg);
+  }
+
   schedule() {
     if (this.timer || !this.game || !this.game.running(Date.now())) return;
     const asked = this.game.nextTickIn ? this.game.nextTickIn(Date.now()) : NaN;
@@ -427,7 +443,7 @@ export class GameHost extends DurableObject {
     if (this.kind.durable) { if (Object.keys(put).length) jobs.push(this.ctx.storage.put(put)); }
     else if (data !== null) jobs.push(this.ctx.storage.put("game", put.game, { allowUnconfirmed: true }));
     if (gone.length) jobs.push(this.ctx.storage.delete(gone.length === 1 ? gone[0] : gone));
-    if (data !== null && this.kind.keepMs !== Infinity) this.sweep(now + (this.kind.keepMs ?? RESUME_MS));
+    if (data !== null && this.keepMs() !== Infinity) this.sweep(now + this.keepMs());
     return Promise.all(jobs).then(() => true, (error) => {
       if (!this.kind.durable) return false;
       this.inspect.event("save failed", null, { error: String((error && error.message) || error || "") });

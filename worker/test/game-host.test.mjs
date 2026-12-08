@@ -19,13 +19,13 @@ const echo = {
   id: "echo", code: 9, version: 1, venues: ["here"], tickMs: 50, stateEvery: 2,
   limits: { sockets: 3, chars: 64 },
   buckets: { say: { rate: 2, burst: 2 } }, bucketOf: () => "say",
-  parse: (m) => !m || typeof m !== "object" || typeof m.t !== "string" ? false : ["say", "run", "stop"].includes(m.t) ? m : null,
+  parse: (m) => !m || typeof m !== "object" || typeof m.t !== "string" ? false : ["say", "run", "stop", "tell"].includes(m.t) ? m : null,
   create: () => {
     let running = false, steps = 0, restored = null;
     const heard = [];
     return {
       join: (p) => heard.push(`join ${p.id}`), leave: (p) => heard.push(`leave ${p.id}`),
-      message: (p, m) => { heard.push(`${m.t} ${p.id}`); if (m.t !== "say") running = m.t === "run"; return m.t !== "say"; },
+      message: (p, m) => { if (m.t === "tell") return { relay: { said: m.said } }; heard.push(`${m.t} ${p.id}`); if (m.t !== "say") running = m.t === "run"; return m.t !== "say"; },
       step: () => { steps++; return false; }, running: () => running,
       state: () => ({ heard: heard.slice(), steps, running, restored }),
       motion: (f, now) => {
@@ -95,6 +95,17 @@ const harness = ({ stored = new Map(), env = {}, late = () => 0 } = {}) => {
   return { host, join, send, run, timers, stored, clock, alarm, ready: () => ready };
 };
 const states = (ws) => ws.sent.filter((m) => m.t === "state");
+
+test("a message the game hands on reaches every other page as { t: \"r\", id, m }, not its sender, and sends no state", async () => {
+  const h = harness();
+  const a = (await h.join(1)).ws, b = (await h.join(2)).ws, c = (await h.join(3)).ws;
+  const before = states(b).length;
+  await h.send(a, { t: "tell", said: 7 });
+  assert.deepEqual(b.sent.at(-1), { t: "r", id: 1, m: { said: 7 } });
+  assert.deepEqual(c.sent.at(-1), { t: "r", id: 1, m: { said: 7 } });
+  assert.equal(a.sent.filter((m) => m.t === "r").length, 0, "not back to whoever said it");
+  assert.equal(states(b).length, before, "a relay is not a change of state");
+});
 
 test("an instance is one game's, named by the Worker; a newer socket replaces the older, a full one refuses, a joiner hears the game at once", async () => {
   const h = harness();

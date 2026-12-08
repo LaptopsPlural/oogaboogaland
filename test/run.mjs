@@ -33111,7 +33111,59 @@ const modelResidencyChecks = BL => {
 // second on a grid of 100 onsets a second favoured some tempos (a house track at 126 read as 150); a bassline's
 // off-beat figure read as 4/3 of the beat; and beatless noise could pass for one. Kicks at 128 BPM through the page's
 // own low-pass, meter and tracker lock to the same beat at 60 and 144 frames a second, and noise and silence never do.
+const partyRadioVisibilityChecks = async () => {
+  let nextTimer = 1;
+  const timers = new Map(), elements = [], metadata = [];
+  const fakeSetTimeout = (fn, ms) => { const id = nextTimer++; timers.set(id, { fn, ms }); return id; };
+  const fakeClearTimeout = (id) => { timers.delete(id); };
+  const timerCount = (ms) => [...timers.values()].filter((timer) => timer.ms === ms).length;
+  const listeners = {};
+  const document = { hidden: false, addEventListener: (name, fn) => { (listeners[name] ||= []).push(fn); }, removeEventListener: (name, fn) => { listeners[name] = (listeners[name] || []).filter((f) => f !== fn); } };
+  const visibility = () => { for (const fn of [...(listeners.visibilitychange || [])]) fn(); };
+  const param = () => ({ value: 0, setTargetAtTime() {}, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {} });
+  const node = () => ({ gain: param(), frequency: {}, delayTime: {}, connect() {}, disconnect() {} });
+  const audio = { currentTime: 0, sampleRate: 48000, state: "running", destination: {}, suspends: 0, resumes: 0,
+    createGain: node, createBiquadFilter: node, createDelay: node, createMediaElementSource: node, close: async () => {},
+    suspend: async () => { audio.suspends++; audio.state = "suspended"; }, resume: async () => { audio.resumes++; audio.state = "running"; },
+    createAnalyser: () => ({ ...node(), getFloatTimeDomainData(a) { a.fill(0); }, getByteFrequencyData() {} }) };
+  const page = {
+    window: { BL: { sound: { muted: false, subscribe: () => () => {}, channel: () => ({ gain: 1, node: (ctx, to) => to || audio.destination, subscribe: () => () => {}, show() {}, release() {} }) } } },
+    location: { search: "" }, navigator: { userActivation: { hasBeenActive: true } }, URLSearchParams, Date, performance, document,
+    setTimeout: fakeSetTimeout, clearTimeout: fakeClearTimeout,
+    AbortController: class { constructor() { this.signal = { aborted: false }; } abort() { this.signal.aborted = true; } },
+    fetch: (url, options) => { metadata.push(options.signal); return new Promise(() => {}); },
+    AudioContext: function () { return audio; },
+    Audio: function () {
+      const element = { currentTime: 0, pauses: 0, plays: 0, play: async () => { element.plays++; }, pause() { element.pauses++; },
+        removeAttribute(name) { if (name === "src") element.src = ""; }, load() {} };
+      elements.push(element); return element;
+    }
+  };
+  runGame(await readFile(new URL("../src/js/timechain-party-radio.js", import.meta.url), "utf8"), page);
+  const radio = page.window.BL.timechainPartyRadio.create();
+  elements[0].onplaying();
+  document.hidden = true; visibility();
+  const hidden = { pauses: elements[0].pauses, suspends: audio.suspends, aborted: metadata[0]?.aborted,
+    metadata: metadata.length, watchdog: timerCount(12000), metaTimer: timerCount(20000), stats: radio.stats };
+  document.hidden = false; visibility(); visibility();
+  const shown = { elements: elements.length, resumes: audio.resumes, metadata: metadata.length, watchdog: timerCount(12000), metaTimer: timerCount(20000) };
+  elements[1]?.onplaying();
+  const resumed = { metadata: metadata.length, watchdog: timerCount(12000), metaTimer: timerCount(20000), starts: radio.stats.starts };
+  radio.dispose();
+  const waiting = page.window.BL.timechainPartyRadio.create(), beforeWaiting = elements.length;
+  document.hidden = true; visibility(); document.hidden = false; visibility();
+  const notPlaying = { newElements: elements.length - beforeWaiting, starts: waiting.stats.starts, watchdog: timerCount(12000), metaTimer: timerCount(20000) };
+  waiting.dispose();
+  record("lifecycle media: hidden party radio aborts metadata and suspends its stream, resuming once only after it was playing",
+    hidden.pauses === 1 && hidden.suspends === 1 && hidden.aborted === true && hidden.metadata === 1
+      && hidden.watchdog === 0 && hidden.metaTimer === 0 && hidden.stats.elements === 0
+      && shown.elements === 2 && shown.resumes === 1 && shown.metadata === 1 && shown.watchdog === 1 && shown.metaTimer === 0
+      && resumed.metadata === 2 && resumed.watchdog === 0 && resumed.metaTimer === 1 && resumed.starts === 2
+      && notPlaying.newElements === 0 && notPlaying.starts === 1 && notPlaying.watchdog === 0 && notPlaying.metaTimer === 0,
+    JSON.stringify({ hidden, shown, resumed, notPlaying }));
+};
 const partyRadioChecks = async () => {
+  await partyRadioVisibilityChecks();
   const context = { window: { BL: {} } };
   runInNewContext(await readFile(new URL("../src/js/timechain-party-radio.js", import.meta.url), "utf8"), context);
   const P = context.window.BL.timechainPartyRadio, SR = 48000, BPM = 128, T0 = 0.2, SECS = 12;
@@ -37678,7 +37730,7 @@ const KEEP_FRAME_PROBE = `(spots, keep) => { const B = window.__ooga, P = B.pilo
     out.push({ at: [x, z], zone: s.zone, x: +s.self.x.toFixed(2), z: +s.self.z.toFixed(2), off: Math.hypot(s.self.x + o.x - p.x, s.self.z + o.z - p.z) });
   }
   return out; }`;
-const keepFrames = { name: "keep frames", why: "regression: Valhodl sent raw world positions past the room's ±160 m bound (Portal Island at z 308, CBDC at x 950, Cold Storj at x −1012, the tower interiors from x 200), so other players and voice saw everyone there pinned to its edge", run: async (b) => {
+const keepFrames = { name: "keep frames", why: "regression: Valhodl sent raw world positions past the room's ±160 m bound (Portal Island at z 308, BIG BTC at x 950, Cold Storj at x −1012, the tower interiors from x 200), so other players and voice saw everyone there pinned to its edge", run: async (b) => {
   const yard = await b.evaluate(`(${KEEP_FRAME_PROBE})([[0, -48], [0, 300], [930, -50], [-1012, -50, -6]], true)`);
   await keepGo(b, "keephalls");
   const halls = await b.evaluate(`(() => { const T = BL.keepHallsLayout.TOWERS, C = BL.keepHallsLayout.CAVE; return (${KEEP_FRAME_PROBE})([[0, -14], [T[0].x, T[0].z], [T[5].x, T[5].z], [C.arrive.x, C.arrive.z]], false); })()`);
@@ -43485,9 +43537,14 @@ for (const ready of [false, true]) scene("dsb", { label: "entrance audio " + rea
         AudioContext.prototype.createBufferSource = function() { if (__ooga.scene === "dsb" && !__ooga.transitioning) window.__entranceLeave.context = this; return original.call(this); };
         audio.fade = seconds => { window.__entranceLeave.fade = seconds; fade(seconds); };
       })()`);
+      const skipAt = `(() => { const r = document.querySelector('[data-action="dsb-skip-entry"]').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`;
+      const before = await b.evaluate(skipAt);
       const p = await b.evaluate(`(() => { const r = document.getElementById("dsb-start-audio").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
       await b.click(p.x, p.y);
       record("dsb entrance: Enter with sound decodes audio", await untilPage(b, "B.audio.ready && B.audio.musicDuration > 0", 10000));
+      // The sound button goes once the recordings are ready; Skip must not move out from under a finger on its way.
+      const after = await b.evaluate(skipAt);
+      record("dsb entrance: Skip stays put when the recordings become ready", before.x === after.x && before.y === after.y, JSON.stringify({ before, after }));
     } else {
       // Fault injection: decoding never becomes ready and playback never finishes.
       await b.evaluate(`Object.defineProperty(__ooga.audio, "ready", { get: () => false });`);
@@ -59274,8 +59331,33 @@ const emberDenStyles = () => {
   }
   record("Ember Den styles: every poker panel, dialog and button takes its corners (--ui-r*) and its chosen look (--ui-on*) from the one set in style.css", off.length === 0, off.join("\n"));
 };
+// rule: Valhodl's levels (src/js/keep-progress.js), as the page and the Worker both run them: the curve stops at its
+// cap, weak enemies pay less and then nothing, the level gates and mastery hold, a quest pays once, and a bad save is
+// refused whole.
+const keepProgressProof = async () => {
+  const context = {};
+  context.window = context;
+  runInNewContext(await readFile(join(root, "src/js/keep-progress.js"), "utf8"), context);
+  const P = context.BL.keepProgress, s = P.fresh();
+  const capped = P.levelOf(P.MAX_XP) === P.CAP && P.levelOf(P.MAX_XP - 1) === P.CAP - 1 && P.shipLevelOf(P.MAX_SHIP_XP) === P.SHIP_CAP;
+  s.xp = P.TOTAL[10];
+  const falloff = P.kill(s, 3).xp === P.FOE_XP[3] && P.kill(s, 1).xp === 0 && P.kill(s, 2).xp > 0 && P.kill(s, 2).xp < P.FOE_XP[2];
+  const t = P.fresh(), gates = !P.canBuy(t, "sword").ok && (t.xp = P.TOTAL[2], P.canBuy(t, "sword").ok) && !P.canRaise(t, "sword", 1).ok;
+  for (let i = 0; i < 20; i++) P.practise(t, "sword", 2, true);
+  t.xp = P.TOTAL[4];
+  const mastery = t.mastery.sword === 100 && P.canRaise(t, "sword", 1).ok;
+  const q = P.fresh(), once = P.quest(q, "sails").xp === P.QUEST_XP.sails && P.quest(q, "sails").xp === 0 && q.shipXp === P.QUEST_XP.sails;
+  const refused = P.load({ xp: P.MAX_XP + 1, shipXp: 0 }) === null && P.load({ xp: 1, shipXp: 0, ships: ["raft"] }) === null && P.load({ xp: 1, shipXp: 0, mastery: { sword: -1 } }) === null && P.load(JSON.parse(JSON.stringify(q))) !== null;
+  const f = P.fresh(), shot = !P.firesFire(f, "ship") && !P.canFireShot(f, "ship").ok && (f.shipXp = P.SHIP_TOTAL[P.FIRE_SHOT.ship.ship], P.canFireShot(f, "ship").ok) && !P.enemyFires("small") && P.enemyFires("galleon") && P.load({ xp: 1, shipXp: 0, shot: ["sails"] }) === null;
+  // Old Gunnar's quests wait on their ship level, and the small longship's upgrades open to whoever sails her.
+  const g = P.fresh(), gunnar = !P.canTakeQuest(g, "lanes").ok && (g.shipXp = P.SHIP_TOTAL[P.QUEST_GATE.lanes], P.canTakeQuest(g, "lanes").ok) && !P.canTakeQuest(g, "redgalleon").ok
+    && P.QUEST_BANANAS.redgalleon > P.QUEST_BANANAS.lanes && !P.nextUpgrade(g, "small", "hull").ok && P.nextUpgrade(g, "small", "hull", true).ok;
+  return { capped, falloff, gates, mastery, once, refused, shot, gunnar };
+};
 const sourceChecks = async () => {
   emberDenStyles();
+  const keepLevels = await keepProgressProof();
+  record("Valhodl levels: the curve stops at 21, weak enemies pay less then nothing, level and mastery gate weapons, a quest pays once, fireballs and Old Gunnar's quests wait on their level, a bad save is refused", Object.values(keepLevels).every(Boolean), JSON.stringify(keepLevels));
   await lecturePlayerChecks();
   dsbIslandWadingChecks();
   const caves = caveDirectoryProof();

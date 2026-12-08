@@ -95,6 +95,8 @@
   "ratelimits": [
     // Equipment reads and saves per signed-in account, counted on separate method keys.
     { "name": "EQUIPMENT_LIMITER", "namespace_id": "2017", "simple": { "limit": 30, "period": 60 } },
+    // Valhodl progress reads and saves per signed-in account (worker/src/keep-progress.js).
+    { "name": "KEEP_PROGRESS_LIMITER", "namespace_id": "2019", "simple": { "limit": 30, "period": 60 } },
     // Opt-in dropout reports per signed-in account, with additional D1 retention and volume caps.
     { "name": "CONNECTION_REPORT_LIMITER", "namespace_id": "2008", "simple": { "limit": 6, "period": 60 } },
     // Poker API and worker delivery per signed-in account.
