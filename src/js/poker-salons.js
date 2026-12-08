@@ -417,7 +417,7 @@
       if (i === 1) { targets.push(vaultDoor); return; }
       const p = origin(from);
       if (i === 6) {
-        const card = add(root, BL.pokerSpeakeasy.passCard(), p.x + x, .539, p.z + z);
+        const card = add(root, BL.pokerSpeakeasy.passCard(), p.x + x, p.y + .539, p.z + z);
         card.rotation.x=-Math.PI/2;card.rotation.y=.20;
         targets.push(card); return;
       }

@@ -40684,7 +40684,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const use = i => {
       const d = BL.pokerSalons.DOORS[i], r = BL.pokerSalons.ROOMS[d[0]], t = P.salons.targets[i].position;
       D.pilot.navigate({ position: { x: t.x, y: r ? r.y : 0, z: t.z + (i === 3 || i === 4 || i === 6 ? -1.45 : 1.45) }, yaw: 0, pitch: 0.17, dist: 3 });
-      D.pilot.action();
+      __ooga.advance(.1,1/30);D.pilot.action();
       __ooga.advance(0.1, 1 / 30);
       if(i===5 || i===2 && __ooga.game.state.emberDen.visits>=21){
         __ooga.advance(2.25,1/30);
@@ -40828,7 +40828,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const deck=P.salons.heirlooms.items[0].node,cam=D.camera;
     const oldEye={...cam.position},oldTarget={...cam.target};
     Object.assign(cam.position,{x:feet.x+.16*Math.sin(c.rotation.y),y:feet.y-walker.baseY+walker.headOffset*.95+walker.viewLift,z:feet.z+.16*Math.cos(c.rotation.y)});
-    Object.assign(cam.target,{x:r.x+deck.position.x,y:deck.position.y+.16,z:r.z+deck.position.z});
+    Object.assign(cam.target,{x:r.x+deck.position.x,y:r.y+deck.position.y+.16,z:r.z+deck.position.z});
     const size=__ooga.renderer.size;
     BL.scene.updateWorld(BL.scenes.poker.root);
     const hit=BL.scenes.poker.input.pick(size.width/2,size.height/2,null,true);
@@ -41042,6 +41042,108 @@ scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace 
   record("rule: Escape on foot asks before leaving the Ember Den, Stay focused; Escape, Stay or a press outside keeps the player in the room with focus back, and Leave goes to ₿IFRÖST",
     asked.open && asked.stay && asked.room && [escaped, stayed, outside].every(s => !s.open && s.room && s.back) && left === "bifrost", JSON.stringify({ asked, escaped, stayed, outside, left }));
 } }] });
+scene("poker", {label:"vault stair circuit",steps:[{name:"Walk the two vault stair cores",why:"playthrough: both terrace stairs connect through the dry gallery and their switchbacks reach both private floor landings",run:async b=>{
+  const water=await b.evaluate(`(()=>{
+    const tank=BL.scenes.poker.debug.poker.room.hall.aquarium.root;
+    const mesh=tank.children.map(n=>n.geometry).find(g=>g?.glass===.53 && g.verts[0]<-100);
+    if(!mesh)return {surface:false};
+    const dry=BL.pokerVaultStairs.shells, wet=-45.5, sampleZ=-30;
+    let cross=0,beside=false;
+    for(const face of mesh.faces){
+      let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+      for(const k of face.i){const v=mesh.verts,x=v[3*k],z=v[3*k+2];x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);}
+      if(dry.some(h=>Math.min(x1,h.x1)-Math.max(x0,h.x0)>.001 && Math.min(z1,h.z1)-Math.max(z0,h.z0)>.001))cross++;
+      if(x0<=wet && x1>=wet && z0<=sampleZ && z1>=sampleZ)beside=true;
+    }
+    return {surface:true,cross,beside};
+  })()`);
+  record("Whale Watch: the water reaches the outer stair wall and leaves the two dry cores clear",water.surface && !water.cross && water.beside,JSON.stringify(water));
+  const route=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,avatar=d.pilot.player,p=avatar.root.position,trace=[];
+    d.pilot.navigate({position:{x:27.6,y:.04,z:-25.5},yaw:0,pitch:.15,dist:3});
+    const go=(key,x,z,y)=>{
+      const horizontal=key==="a" || key==="d", axis=horizontal?"x":"z",dest=horizontal?x:z;
+      const dir=key==="a" || key==="w"?-1:1,code="Key"+key.toUpperCase();
+      window.dispatchEvent(new KeyboardEvent("keydown",{key,code}));
+      for(let i=0;i<600 && dir*(dest-p[axis])>.02;i++)__ooga.advance(.04,.04);
+      window.dispatchEvent(new KeyboardEvent("keyup",{key,code}));
+      __ooga.advance(.12,.04);
+      const feet=p.y-avatar.baseY;
+      trace.push([key,+p.x.toFixed(2),+p.z.toFixed(2),+feet.toFixed(2)]);
+      return Math.abs(p.x-x)<.45 && Math.abs(p.z-z)<.45 && Math.abs(feet-y)<.2;
+    };
+    const east=go("w",27.6,-38.5,-3.2);
+    const gallery=east && go("a",-39.6,-38.5,-3.2);
+    const lower=gallery && go("s",-39.6,-34.4,-3.2) && go("a",-43,-34.4,-3.2) &&
+      go("s",-43,-28,-5.5) && go("d",-39.6,-28,-5.5) && go("w",-39.6,-34.4,-7.8) &&
+      go("a",-43,-34.4,-7.8) && go("s",-43,-26,-11.1) && go("d",-39.6,-26,-11.1) && go("w",-39.6,-34.4,-14.4);
+    const lounge=lower && go("d",-34.1,-34.4,-14.4) && go("s",-34.1,-18,-14.4) &&
+      go("d",-8,-18,-14.4) && go("s",-8,2,-14.4) && go("w",-8,-18,-14.4) &&
+      go("a",-34.1,-18,-14.4) && go("w",-34.1,-34.4,-14.4) && go("a",-39.6,-34.4,-14.4);
+    const back=lounge && go("s",-39.6,-26,-11.1) && go("a",-43,-26,-11.1) && go("w",-43,-34.4,-7.8) &&
+      go("d",-39.6,-34.4,-7.8) && go("s",-39.6,-28,-5.5) && go("a",-43,-28,-5.5) &&
+      go("w",-43,-34.4,-3.2) && go("d",-39.6,-34.4,-3.2) && go("s",-39.6,-25.5,.04);
+    const eastUpper=back && go("w",-39.6,-38.5,-3.2) && go("d",27.6,-38.5,-3.2) &&
+      go("s",27.6,-34.4,-3.2) && go("d",31,-34.4,-3.2) && go("s",31,-28,-5.5) &&
+      go("a",27.6,-28,-5.5) && go("w",27.6,-34.4,-7.8) && go("a",22,-34.4,-7.8) &&
+      go("s",22,-18,-7.8) && go("w",22,-34.4,-7.8);
+    const eastLower=eastUpper && go("d",31,-34.4,-7.8) && go("s",31,-26,-11.1) &&
+      go("a",27.6,-26,-11.1) && go("w",27.6,-34.4,-14.4) && go("a",22,-34.4,-14.4) &&
+      go("s",22,-18,-14.4);
+    return {east,gallery,lower,lounge,back,eastUpper,eastLower,trace};
+  })()`);
+  record("Ember Den: a walker descends from the east terrace, crosses the underwater gallery, descends both west private levels, walks into the public aquarium lounge and climbs back",route.back,JSON.stringify(route));
+  record("Ember Den: the east stair serves both dry poker floor entrances from the gallery",route.eastLower,JSON.stringify(route));
+  const views=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,views=[];
+    for(const feet of [-7.8,-14.4])for(const east of [false,true]){
+      const x=east?21:-33,yaw=east?-Math.PI/2:Math.PI/2;
+      d.pilot.navigate({position:{x,y:feet,z:0},yaw,pitch:.02,dist:2.3});
+      __ooga.advance(.3,.05);
+      const c=d.camera,eye=c.position,look=c.target;
+      views.push({distance:Math.hypot(look.x-eye.x,look.y-eye.y,look.z-eye.z),
+        facing:(east?1:-1)*(look.x-eye.x), label:document.getElementById("detached-destination-name").textContent});
+    }
+    return views;
+  })()`);
+  const stairHops=await b.evaluate(`(()=>{
+    const d=BL.scenes.poker.debug,a=d.pilot.player,rows=[];
+    for(const [x,z,feet] of [[-6,-38.5,-3.2],[27.6,-36.5,-3.2],[-39.6,-30,BL.pokerVaultStairs.heightAt(-39.6,-30,-1.4)]]){
+      d.pilot.navigate({position:{x,y:feet,z},yaw:0,pitch:.95,dist:6});
+      __ooga.advance(.2,.04);a.hopV=BL.crew.JUMP_SPEED;let peak=feet,eye=-Infinity;
+      for(let i=0;i<50;i++){__ooga.advance(.025,.025);peak=Math.max(peak,a.root.position.y-a.baseY);eye=Math.max(eye,d.camera.position.y);}
+      rows.push({feet,peak,head:peak+a.bodyHeight,eye,land:a.root.position.y-a.baseY});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: jumps in the dry gallery and on a stair tread return to the original support",
+    stairHops.every(v=>v.peak>v.feet+.42 && v.peak<v.feet+2 && Math.abs(v.land-v.feet)<.03),JSON.stringify(stairHops));
+  record("Ember Den: the Ooga and trailing camera stay under the gallery and connector roofs during a jump",
+    stairHops.slice(0,2).every(v=>v.head<=-.5+.001 && v.eye<=-.5-.21),JSON.stringify(stairHops));
+  const hops=await b.evaluate(`(()=>{
+    const scene=BL.scenes.poker,d=scene.debug,a=d.pilot.player,rows=[];
+    for(const floor of [-7.8,-14.4]){
+      d.pilot.navigate({position:{x:21,y:floor,z:0},yaw:-Math.PI/2,pitch:.95,dist:6});
+      __ooga.advance(.2,.04);
+      a.hopV=BL.crew.JUMP_SPEED;
+      let peak=floor,eye=-Infinity,lamps=true;
+      for(let i=0;i<50;i++){
+        __ooga.advance(.025,.025);
+        peak=Math.max(peak,a.root.position.y-a.baseY);eye=Math.max(eye,d.camera.position.y);
+        const active=scene.renderOpts.lights,expected=BL.pokerBasement.lighting(floor);
+        for(let k=0;k<expected.length;k++)if(active[k]!==expected[k])lamps=false;
+      }
+      rows.push({floor,peak,eye,land:a.root.position.y-a.baseY,lamps});
+    }
+    return rows;
+  })()`);
+  record("Ember Den: jumping in either east suite lands on its own floor and keeps its underground lamps",
+    hops.every(v=>v.peak>v.floor+.4 && v.peak<v.floor+2 && Math.abs(v.land-v.floor)<.03 && v.lamps),JSON.stringify(hops));
+  record("Ember Den: a high trailing camera stays below each fixed suite ceiling during a jump",
+    hops.every(v=>v.eye<=v.floor+6-.21),JSON.stringify(hops));
+  record("Ember Den: all four suite windows can be viewed from beside the table with a stable outward camera",
+    views.every((v,i)=>v.distance>.05 && v.facing>.05 && v.label==="Poker Suite P"+(i+1)),JSON.stringify(views));
+}}]});
 scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfront", why: "playthrough: the marble promenade makes a continuous circuit from either end of the terrace", run: async b => {
   const lap=await b.evaluate(`(()=>{
     const D=BL.scenes.poker.debug,player=D.pilot.player,p=player.root.position,G=BL.pokerGlazing;
@@ -41054,7 +41156,7 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
       return dir*(destination-p[axis])<=.01;
     };
     const grounded=()=>player.hop===0 && Math.abs(p.y-player.baseY-G.TERRACE.top)<.015;
-    const east=step("d","x",26.35),north=step("w","z",-38.85);
+    const east=step("d","x",25.55),north=step("w","z",-38.85);
     const atVault=step("a","x",0) && grounded() && D.poker.salon===-1 && D.poker.room.hall.aquarium.root.visible;
     __ooga.advance(.4,.04);
     const viewAtVault=D.camera.target.z < -36;
@@ -41062,7 +41164,7 @@ scene("poker", { label: "waterfront", steps: [{ name: "Walk the casino waterfron
     const C=BL.pokerCrossing,toHead=step("a","x",C.X),onDeck=step("w","z",C.HEAD_Z-1.5) && D.poker.crossing.zone===1 && grounded(),
       offDeck=step("s","z",-38.85) && D.poker.crossing.zone===0 && grounded();
     const deck=toHead && onDeck && offDeck;
-    const west=step("a","x",-26.45-BL.pokerFloor.WEST_EXTENSION),alongWater=step("s","z",0) && grounded();
+    const west=step("a","x",-25.55-BL.pokerFloor.WEST_EXTENSION),alongWater=step("s","z",0) && grounded();
     __ooga.advance(.4,.04);
     const viewAtWater=D.camera.target.x < -24-BL.pokerFloor.WEST_EXTENSION;
     const front=step("s","z",38.8),pastMirror=step("d","x",26.4) && grounded() && D.poker.salon===-1;
@@ -57858,6 +57960,10 @@ const pokerAquariumChecks = BL => {
       wet(C.X,-60) && wet(C.X+4,-60) && I.z1<C.WATER_EDGE_Z &&
       [[(I.x0+I.x1)/2,(I.z0+I.z1)/2],[I.x0+.01,I.z0+.01],[I.x1-.01,I.z1-.01]].every(([x,z])=>!wet(x,z)) &&
       !wet(vault.x,vault.z));
+    record("Whale Watch: the same water reaches both suite sides and the front gallery, with the two poker floors dry",
+      wet(westWall-2,0) && wet(BL.pokerGlazing.SIDE_X+2,0) && wet(-6,42) && !wet(-6,30) &&
+      wet(36,18) && wet(-47,50) && !wet(50,18) && !wet(-6,81));
+    let galleryClear=true,westPass=0,eastPass=0,frontPass=false;
     let sequence = true, previous = 0, liveFish = 0, fed = 0;
     let pastWest = false, clear = true, firstContact = null, cloudX=cloud.position.x, cloudZ=cloud.position.z;
     const strikes=new Set();
@@ -57894,8 +58000,25 @@ const pokerAquariumChecks = BL => {
           Math.abs(spill.position.z+whale.offsetZ-whale.spillZ-Math.sign(whale.spillZ+50-whale.offsetZ)*.10)<.01;
         if (since === 29) sequence &&= !school.visible && !crown.visible && !spill.visible;
       }
+      if(time<=288){
+        const p=tank.galleryWhale.body.position, level=p.y>top-7?1:p.y<top-11?2:0;
+        if(Math.abs(p.z)<2){if(p.x<westWall)westPass|=level;if(p.x>BL.pokerGlazing.SIDE_X)eastPass|=level;}
+        if(Math.abs(p.x+6)<3 && p.z>40)frontPass=true;
+      }
       if (time % 2) continue;
       BL.scene.updateWorld(tank.root, null);
+      if(time<=288){
+        const w=tank.galleryWhale;
+        // Check all eight corners of each moving mesh's bounds against the actual
+        // wet cells, including the tips of the fins and tail at every turn.
+        for(const n of [w.body,w.stock,w.tail,w.jaw,...w.fins]){
+          const {min,max}=BL.scene.boundsOf(n.geometry);
+          for(const x of [min[0],max[0]])for(const y of [min[1],max[1]])for(const z of [min[2],max[2]]){
+            BL.math.mat4.transformPoint(point,n.world,x,y,z);
+            if(point[1]>=top || point[1]<=top-26 || !wet(point[0],point[2]))galleryClear=false;
+          }
+        }
+      }
       for (const n of residents) {
         if (n.position.x < west && n.position.z < vault.z - vault.d / 2) pastWest = true;
         // Check the skin as well as the centre. A broadside turn can send a nose or fluke through the wall.
@@ -57913,6 +58036,8 @@ const pokerAquariumChecks = BL => {
         }
       }
     }
+    record("Whale Watch: the gallery whale passes both suites and the public window and stays submerged around its full circuit ("+
+      (lite?"lite":"full")+")",galleryClear && westPass===3 && eastPass===3 && frontPass,JSON.stringify({galleryClear,westPass,eastPass,frontPass}));
     record("Whale Watch: residents swim past the far side of the vault and clear its dry chamber (" +
       (lite ? "lite" : "full") + ")", residents.length >= 2 && pastWest && clear, JSON.stringify({ pastWest, firstContact }));
     record("Whale Watch: one continuous storm track brings each resident a feeding, breach and spill on its minute (" +

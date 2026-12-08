@@ -162,13 +162,22 @@
   // What lies outside a long side, built at +x: the terrace slab with a gold nosing, the podium under it with a gold
   // band, and the balustrade with its corner newels.
   const terraceSide = (lite, east = false) => once("terrace-side:" + lite + ":" + east, () => {
-    const T = TERRACE, w = T.out - SILL.outer, len = T.endOut * 2, pw = T.podiumOut - T.podiumIn;
-    const parts = [M.merge(K.slab({ w, h: T.top - T.under, d: len, seed: 61, veins: 10, on: "top", offset: { x: (SILL.outer + T.out) / 2, y: (T.top + T.under) / 2, z: 0 } })),
-      box(0.05, 0.1, len + 0.1, GOLD, T.out + 0.02, T.top - 0.05, 0),
-      box(pw, T.under - T.podium, T.podiumEnd * 2, SHADE, (T.podiumIn + T.podiumOut) / 2, (T.under + T.podium) / 2, 0),
-      box(pw + 0.06, 0.05, T.podiumEnd * 2 + 0.06, GOLD, (T.podiumIn + T.podiumOut) / 2, T.under - 0.12, 0)];
-    if (east) for (const s of [-1, 1]) run(parts, lite, true, RAIL.x, s * BL.pokerTerrace.halfSpan, s * RAIL.z, 5, true);
-    else run(parts, lite, true, RAIL.x, -RAIL.z, RAIL.z, RAIL.sideSegments, true);
+    const T=TERRACE,parts=[],sign=east?1:-1;
+    const left=east?-35.9:24.9,right=east?-24.9:35.9;
+    // Keep the full terrace beside each stair core, cutting only the strip above its descending flight.
+    const section=(a,b,outer,trim)=>{
+      const mid=(a+b)/2,d=b-a,w=outer-SILL.outer;
+      parts.push(M.merge(K.slab({w,h:T.top-T.under,d,seed:61,veins:10,on:"top",
+        offset:{x:(SILL.outer+outer)/2,y:(T.top+T.under)/2,z:mid}})));
+      if(trim)parts.push(box(.05,.1,d,GOLD,outer+.02,T.top-.05,mid));
+      const end=Math.min(outer,T.podiumOut),start=Math.max(a,-T.podiumEnd),stop=Math.min(b,T.podiumEnd);
+      if(stop>start)parts.push(box(end-T.podiumIn,T.under-T.podium,stop-start,SHADE,(T.podiumIn+end)/2,(T.under+T.podium)/2,(start+stop)/2));
+    };
+    section(-T.endOut,left,T.out,true);section(left,right,26.3,false);section(right,T.endOut,T.out,true);
+    const rail=(a,b)=>run(parts,lite,true,RAIL.x,sign*a,sign*b,Math.max(1,Math.round(RAIL.sideSegments*(b-a)/(2*RAIL.z))),true);
+    rail(-RAIL.z,-35.9);
+    if(east){rail(-24.9,-BL.pokerTerrace.halfSpan);rail(BL.pokerTerrace.halfSpan,RAIL.z);}
+    else rail(-24.9,RAIL.z);
     return noShadow(moonlit(M.merge(...parts)));
   });
   // What lies outside an end wall, built at +z, fitted between the long sides' pieces.

@@ -15,7 +15,7 @@
     const dialog = document.querySelector('[data-poker="chips-board"]');
     const list = dialog.querySelector("ol"), status = dialog.querySelector('[role="status"]');
     const total = dialog.querySelector("output"), note = dialog.querySelector("small");
-    let request = null, frame = 0, timer = 0, shown = "", own = null, heard = null, saving = false, agreed = 0;
+    let request = null, presented = null, frame = 0, timer = 0, shown = "", own = null, heard = null, saving = false, agreed = 0;
     const cell = (tag, text, kind = "") => { const n = document.createElement(tag); n.textContent = text; n.className = kind; return n; };
     // One face a frame, so the list is up at once.
     const paint = (missing) => {
@@ -79,7 +79,11 @@
     };
     const stop = () => { if (request) request.abort(); request = null; clearTimeout(timer); cancelAnimationFrame(frame); frame = 0; };
     const close = () => dialog.close();
-    const closed = () => { stop(); document.activeElement?.blur(); };
+    const closed = () => {
+      // A queued close event from the previous presentation can arrive during a new read or after it reopened.
+      if (dialog.open || presented !== request) return;
+      presented = null; stop(); document.activeElement?.blur();
+    };
     const pressed = (e) => { if (e.target.closest("button")) close(); };
     dialog.addEventListener("close", closed); dialog.addEventListener("click", pressed);
     hud.dismissOutside(dialog, close);
@@ -92,7 +96,7 @@
         own = chips; showOwn(); shown = ""; heard = null;
         if (!list.children.length) status.textContent = "Counting chips…";
         await Promise.race([read(mine), new Promise((done) => setTimeout(done, WAIT_MS))]);
-        if (request === mine && !dialog.open) { dialog.showModal(); dialog.focus(); }
+        if (request === mine && !dialog.open) { presented = mine; dialog.showModal(); dialog.focus(); }
       },
       // The visitor's chips have changed: shown at once.
       changed() {

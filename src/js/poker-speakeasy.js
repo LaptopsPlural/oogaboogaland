@@ -1,7 +1,7 @@
-// Cabinet at the Whitepaper Bar and the joinery and cipher table behind it.
+// Cypherpunk Lounge wall finishes, hearth joinery and the founder’s pass.
 (() => {
   "use strict";
-  const BL = window.BL, M = BL.models, S = BL.scene;
+  const BL = window.BL, M = BL.models;
   const brass = "#bd894d", copper = "#dd975c";
   const ink = "#28201f";
   const box = (x,y,z,w,h,d,color,emissive=0) => M.box({w,h,d,color,emissive,offset:{x,y,z}});

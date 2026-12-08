@@ -55,7 +55,7 @@
     handle: "YellowBrokeIt",
     joined: 1789677925,
     lastCommit: 1788225311,
-    look: { bald: true, cleanShaven: true, wideEyes: true, cigarette: true, face: "none", skin: "#ffe36a", hair: "#21160e", fur: "#ed9b24" },
+    look: { bald: true, cleanShaven: true, wideEyes: true, cigarette: true, face: "none", skin: "#ffe36a", hair: "#21160e", fur: "#ed9b24", height: 0.964, bodyShape: "beer-belly" },
     dress: {
       torso(k, v) {
         v.fill(0, 8, 0, 7, 0, 5, k.color("#e89423"));
@@ -66,11 +66,12 @@
       },
       model(k, wear) {
         const H = BL.heroBody, body = wear(), S = H.trunk(false), geo = BL.models.geometry(), cloth = "#e89423", bound = "#c4761a", bare = "#ffe36a";
-        const OFF = 0.2, HEM = S.low + 0.3, BASE = 4, NECK = 7.05, SHOULDER = 7.85, TOP = 8.04, IN = 2.75, OUT = 3.6;
+        const OFF = 0.2, HEM = S.low + 0.3, BASE = 4, NECK = 7.05, SHOULDER = 7.85, TOP = 8.04, IN = 2.75;
+        const OUT = 3.6 + S.ring(SHOULDER)[0] - S.own.ring(SHOULDER)[0];
         const HY = 6.45, HZ = 0.3, HR = 2.15;
         const shell = (y) => { const [hx, hz, cut, cz] = S.ring(y); return [y, hx + OFF, hz + OFF, cut + OFF * 0.5, 0, cz]; };
         H.loft(geo, [shell(HEM), shell(HEM + 0.28)], bound, [false, false]);
-        H.loft(geo, [HEM + 0.28, 1, 2, BASE].map(shell), cloth, [false, false]);
+        H.loft(geo, [HEM + 0.28, ...S.heights.filter(y => y > HEM + 0.28 && y < BASE), BASE].map(shell), cloth, [false, false]);
         const both = (pts, color, out) => { H.poly(geo, pts, color, out); H.poly(geo, pts.map((p) => [-p[0], p[1], p[2]]).reverse(), color, [-out[0], out[1], out[2]]); };
         const flat = (y) => { const [hx, , cut] = S.ring(y); return hx - cut; };
         const onSide = (y, z, d = OFF) => { const [, hz, cut, cz] = S.ring(y); return S.lift([S.side(y, z), y, z], [1, y >= SHOULDER ? 1 : 0, Math.abs(z - cz) > hz - cut - 0.01 ? Math.sign(z - cz) : 0], d); };
@@ -118,7 +119,12 @@
           return S.lift([x, Math.max(SHOULDER, S.over(x, z) || 0), z], [0.2, 1, t < 0.5 ? 0.4 : -0.4], OFF);
         }));
         for (let i = 0; i + 1 < ACROSS.length; i++) for (let n = 0; n + 1 < ALONG.length; n++) both([crown[i][n], crown[i + 1][n], crown[i + 1][n + 1], crown[i][n + 1]], cloth, [0, 1, 0]);
-        body.torso = merge(body.torso, H.scaled(geo, k.u));
+        const B = H.buildOf(!!k.traits.slim, k.traits.bodyShape), [hx, hz, cut, cz] = S.ring(HEM);
+        const rear = Math.max(hz - cz, B.leg[0][2], B.leg[1][2]) + 0.18;
+        const fringe = H.fur(BL.models.geometry(), [HEM + 0.08, hx + 0.04, rear, cut],
+          [[2.3, "#ed9b24", "#db8a20", 0.05, "#4a310f"]], 1.15, 3);
+        fringe.faces = fringe.faces.filter(f => f.i.every(i => fringe.verts[i * 3 + 2] < -0.05));
+        body.torso = merge(body.torso, H.scaled(merge(geo, fringe), k.u));
         return body;
       },
       club: (k) => modelled() ? { default: wrappedCanGeometry(k.h), rest: { x: 0, z: 0 } }

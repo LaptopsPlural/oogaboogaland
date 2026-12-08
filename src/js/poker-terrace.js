@@ -581,6 +581,7 @@
     const install = () => {
       const g=K.staticMesh(M.merge(...p));g.castShadow=false;add(root,g);p.length=0;
     };
+    S.addChild(root,BL.pokerVaultStairs.build());
     const floor=BL.pokerFloor.tiles(lite);
     // Reuse full-size casino marble. At the two chamfers only the outermost tile is tapered.
     const rows=14, dz=2*halfSpan/rows, columns=Math.ceil((far-inner)/4);
