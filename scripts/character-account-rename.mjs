@@ -21,8 +21,11 @@ export const onlyAccountLoginChanged = (before, after) => {
 export const inspectAccountRename = async (gh, pr, rock, onIdentified = () => {}) => {
   if (!pr || pr.state !== "open" || pr.base.ref !== "rock" || pr.draft) return null;
   const diff = await gh.api(`compare/${rock}...${pr.head.sha}`);
-  if (!Array.isArray(diff.files) || diff.files.length >= 300 || !diff.merge_base_commit?.sha) throw new Error("Incomplete account-rename comparison");
-  const pinned = diff.files.filter((file) => touchesCharacters(file)
+  if (!Array.isArray(diff.files) || !diff.merge_base_commit?.sha) throw new Error("Incomplete account-rename comparison");
+  // A comparison lists at most 300 files; the PR's own list goes to 3,000, past
+  // which `list` refuses. A rename is one file, so a long list only rules it out.
+  const files = diff.files.length >= 300 ? await gh.list(`pulls/${pr.number}/files`, 30) : diff.files;
+  const pinned = files.filter((file) => touchesCharacters(file)
     && globalThis.BL.accountIdentities.accountForHandle(file.filename.slice("src/characters/".length, -3)));
   if (!pinned.length) return null;
   const file = pinned[0], path = file.filename;
@@ -33,7 +36,7 @@ export const inspectAccountRename = async (gh, pr, rock, onIdentified = () => {}
   // Discovery errors must not overwrite required checks on unrelated PRs.
   onIdentified();
   const account = globalThis.BL.accountIdentities.accountForHandle(previous.handle);
-  if (!account || path !== `src/characters/${account.handle}.js` || diff.files.length !== 1
+  if (!account || path !== `src/characters/${account.handle}.js` || files.length !== 1
     || file.status !== "modified" || file.previous_filename || !onlyAccountLoginChanged(base.source, next.source)) {
     reject("An account rename must change only the existing pinned character's literal github line.");
   }

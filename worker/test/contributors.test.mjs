@@ -362,6 +362,16 @@ test("same-ID account rename rejects mixed diffs, reverted code changes and stal
   f.commits.shift();
   f.lookup = async () => { f.pr = { ...f.pr, head: { ...f.pr.head, sha: "f".repeat(40) } }; return f.account; };
   await assert.rejects(inspect, /changed during verification/);
+  const clips = Array.from({ length: 300 }, (_, i) => ({ filename: `src/media/clip-${i}.mp3`, status: "added" }));
+  const list = f.gh.list, capped = (extra) => async (url, limit) => {
+    if (url === "pulls/7/files") { assert.equal(limit, 30); return [...clips, ...clips.map((row) => ({ ...row, filename: row.filename + "x" })), ...extra]; }
+    return list(url, limit);
+  };
+  f.diffFiles = clips; f.gh.list = capped([]);
+  assert.equal(await inspect(), null, "a comparison capped at 300 files with no character file is no rename");
+  f.gh.list = capped([{ filename: f.path, status: "modified" }]);
+  await assert.rejects(inspect, /only.*github line/, "a pinned character past the first 300 files is still found");
+  f.diffFiles = null; f.gh.list = list;
   assert.throws(() => checkOwner({ handle: "Bitcoin-Bill", github: "Bitclank-Bill" },
     { handle: "Bitcoin-Bill", github: "Bitcoin-Bill" }, OPERATORS[0].login, true), /separate maintainer-reviewed PR/);
 });
