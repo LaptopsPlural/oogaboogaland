@@ -216,7 +216,9 @@
     const g=M.merge(...parts);g.twoSided=true;
     // The carved surround is one pale stone, including the raised Bitcoin face.
     for(const f of g.faces)f.emissive+=.14;
-    if(typeof Image!=="undefined")mineral(g,[-2.9,0,-2.9],[2.9,height,2.9]);
+    // The carved relief has arbitrary faces. Canvas shades them directly; the
+    // triplanar mineral atlas is sampled by the WebGL mesh shader.
+    if(!lite && typeof Image!=="undefined")mineral(g,[-2.9,0,-2.9],[2.9,height,2.9]);
     return g;
   };
   const fire=lite=>{
@@ -242,9 +244,7 @@
     const plumes=[plume(.18,1.14,.77,.19,1,0),plume(-.63,1.25,.65,.23,.82,2.3),plume(.56,1.35,.69,.18,.67,4.8)];
     // The face and both counters mask this flame bed. Its depth exposes less of the
     // bright core from a grazing view, just as a cut channel in stone would.
-    const behind=M.geometry();
-    M.face(behind,[[-1.3,-1.5],[1.3,-1.5],[1.3,1.5],[-1.3,1.5]].map(([x,y])=>M.pushVert(behind,x,y,0)),
-      [255,228,201],{emissive:1});
+    const behind=M.panel({w:2.6,h:3,tilesX:lite?4:1,tilesY:lite?16:1,color:"#ffe4c9",emissive:1});
     behind.castShadow=false;
     if(typeof CanvasRenderingContext2D==="undefined")return {plumes,behind,update:()=>0};
     // Reuse the noise tile and interpolation scratch across all three plumes.

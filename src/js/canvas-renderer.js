@@ -972,7 +972,7 @@
               rec.mirrorNode = mirrorFace ? node : null;
               rec.imageNode = node.geometry.imageSurface ? node : null;
               if (node.geometry.imageSurface?.canvas) {
-                rec.imageA = face.i[0]; rec.imageB = face.i[1]; rec.imageC = face.i[2]; rec.imageD = face.i[3];
+                rec.imageA = face.i[0]; rec.imageB = face.i[1]; rec.imageC = face.i[2]; rec.imageD = count === 3 ? rec.imageC : face.i[3];
               }
               rec.scrMinX = minX; rec.scrMinY = minY; rec.scrMaxX = maxX; rec.scrMaxY = maxY;
               if (mirrorFace) {

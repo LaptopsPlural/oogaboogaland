@@ -4,7 +4,7 @@
   const BL = window.BL, M = BL.models, S = BL.scene;
   const GOLD = "#b8893b", LACQUER = "#191713", IVORY = "#efe6d2", WALNUT = "#3c271e", ICE = "#9cc9e3";
   const ROOMS = [
-    { name: "Cypherpunk Lounge", x: BL.pokerCrossing.X, z: BL.pokerCrossing.CHAPEL_Z, y: 0, w: 32.5, d: 35.2, h: 27 },
+    { name: "Cypherpunk Lounge", x: BL.pokerCrossing.X, z: BL.pokerCrossing.CHAPEL_Z, y: 0, ...BL.pokerCrossing.CHAPEL },
     { name: "Cold Storage", x: 1, z: -43, y: 0, w: 13, d: 11, h: 5 },
     { name: "21 Club", x: 10, z: -28, y: 17, w: 18, d: 15, h: 6 }
   ];
@@ -102,7 +102,9 @@
       slab(0, 0.008, k * (b - 0.32), r.w - 0.6, 0.012, 0.045, trim);
     }
     if (!open && !ice) {
-      slab(0, r.h / 2, -b, r.w, r.h, 0.22, wall);
+      // The two-sided hearth mural covers the back wall. A room-height backing
+      // face sorts over half that painting when Canvas sees it through the door.
+      if(!lite)slab(0, r.h / 2, -b, r.w, r.h, 0.22, wall);
       // The front wall stands separately so the bar shelf can look into the same room.
       for (const s of [-1, 1]) {
         slab(s * a, r.h / 2, 0, 0.22, r.h, r.d, wall);
@@ -269,7 +271,7 @@
   };
   const origin = i => i < 0 ? { x: 0, y: 0, z: 0 } : ROOMS[i];
   const build = (lite, vaultDoor, den, onLoungeReady, prepare) => {
-    let iceExhibit, glyph, figure, frozen, hearth, heirlooms, entry, wind, landscapes, exterior, canvasInterior;
+    let iceExhibit, glyph, figure, frozen, hearth, heirlooms, entry, wind, landscapes, exterior, gardenLife;
     const glasswork={};
     const chairs=[],roofSeats=[],windowLight=S.createNode({visible:false});
     windowLight.lights=new Float32Array(2*BL.pokerCathedral.bayCount*8);
@@ -281,7 +283,7 @@
       entry=BL.pokerLoungeDoor.build(entrance,r,DOORS[0][3]-r.z-r.d/2);
       // The shut front leaves occlude the whole nave from the bridge and the forecourt. Keep the
       // doorway and its moving leaves drawable while Canvas skips the room behind them.
-      const room=lite ? (canvasInterior=add(entrance,null)) : entrance;
+      const room=lite ? add(entrance,null) : entrance;
       room.geometry=g.geometry;solids[0]=g.solids;
       S.addChild(room,windowLight);
       if(!g.lawn)g.lawn=yield* BL.pokerLoungeGrass.buildSteps(r,lite,g.solids,slice);
@@ -319,15 +321,19 @@
       const {table,toys,blanket}=BL.pokerLoungeStone.firesideTable(room,r);
       yield* BL.buildTasks.pause(slice);
       heirlooms=yield* BL.pokerLoungeHeirlooms.createSteps(room,r,lite,g.solids,blanket,slice,windowLight);
+      const gardens=S.createNode({position:{x:r.x,y:r.y,z:r.z}});
+      gardenLife=yield* BL.pokerLoungeExterior.gardenSteps(gardens,r,lite,slice);
       const occluders=chairs.concat(table,toys,heirlooms.treeOccluders,heirlooms.items.filter(prop=>prop.footprint).map(prop=>prop.node));
       landscapes=BL.pokerTimelineGlass.install(room,r,windowLight,windows,rect,occluders,lite,g.lawn.ground,lighting.signal,glasswork);
       // The chapel's outside and its island stand in the world with the nave, seen from the hall and the bridge.
       // Built after the glass install: it hangs copies of the finished glasswork (windows, end murals, vault) and the entry's leaves.
       if(exterior)S.removeChild(root,exterior);
-      exterior=BL.pokerLoungeExterior.build(r,glasswork,entry,lite).root;S.addChild(root,exterior);
+      exterior=BL.pokerLoungeExterior.build(r,glasswork,entry,lite).root;
+      S.addChild(exterior,gardens);S.addChild(root,exterior);
+      const surfaces=new Set();
+      const gather=node=>{if(node.geometry)surfaces.add(node.geometry);for(const child of node.children)gather(child);};
       gather(entrance);gather(exterior);
-      // Pack and upload each mesh now, a slice a frame: the first frame to draw the room otherwise does them all at once.
-      for(const set of [surfaces,interiorSurfaces])for(const geometry of set){
+      for(const geometry of surfaces){
         prepare(geometry);
         yield* BL.buildTasks.pause(slice);
       }
@@ -442,40 +448,23 @@
       for (let i = 0; i < 2; i++) rooms[i].visible = i === id;
       for (let i = 0; i < targets.length; i++) targets[i].visible = i !== 0 && i !== 3 && DOORS[i][0] === id && (i !== 6 || !den.pass);
     };
-    // Every mesh of the lounge, gathered once it is built so each is packed and uploaded a slice at a time.
-    const surfaces=new Set(),interiorSurfaces=new Set();
-    const gather=(n,set=surfaces)=>{
-      if(n===windowLight)return;
-      if(n===canvasInterior)set=interiorSurfaces;
-      if(n.geometry)set.add(n.geometry);
-      for(const child of n.children)gather(child,set);
-    };
-    // The chapel is built a slice a frame from 8 m short of the bridge head on, and whatever is left in one step at the
-    // crossing's SWAP, under the thickest fog, so it stands complete before the veil shows it.
+    // Build in slices even if a flying visitor reaches the far end before the chapel is ready.
     const approach=(position,id)=>{
-      if(lounge.ready || id!==-1 || BL.offlineLoungePack || Math.abs(position.y)>=6)return;
+      if(lounge.ready || id!==-1 || BL.offlineLoungePack)return;
       const C=BL.pokerCrossing,out=C.zoneAt(position.x,position.z)!==C.ZONE.HALL;
-      if(out && C.progress(position.z)>=C.SWAP)lounge.step(Infinity);
-      else if(out || Math.hypot(position.x-C.X,position.z-C.HEAD_Z)<8)lounge.step(4);
+      if(out || Math.abs(position.y)<6 && Math.hypot(position.x-C.X,position.z-C.HEAD_Z)<8)lounge.step(4);
     };
     // The chapel built at once, for a spawn inside it or out on the crossing.
     const finish=()=>{if(!lounge.ready && !BL.offlineLoungePack)lounge.step(Infinity);};
     // The nave drawn with the hall's view of it: inside, or through the open doors from the island.
-    const nave=on=>{rooms[0].visible=on;};
+    const nave=on=>{rooms[0].visible=windowLight.visible=on;};
     // The rooftop and its telescope, hidden with the rest of the hall's side behind the fog bank.
     const roofShown=on=>{rooms[2].visible=roofScope.root.visible=on;};
-    // Whether the eye stands inside the nave. The window light and the heirlooms' view follow it in the chapel.
-    const insideChapel=(eye,id)=>{
-      const r=ROOMS[0],x=Math.abs(eye.x-r.x),y=eye.y-r.y;
-      const inside=y>=0 && y<=r.h && x<=r.w/2 && eye.z>=r.z-r.d/2 && eye.z<=r.z+r.d/2;
-      windowLight.visible=id===0 && inside;
-      if(windowLight.visible)heirlooms?.view(eye);
-      return inside;
-    };
+    const chapelView=eye=>{if(windowLight.visible)heirlooms?.view(eye);};
     show(-1);
     const dispose=()=>{lighting.abort();lounge.reset();heirlooms?.dispose();};
-    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;},
-      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, insideChapel, iceExhibit, glyph, figure, frozen, roofScope, roofWins, sighting, refreshGate, show };
+    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
+      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, chapelView, iceExhibit, glyph, figure, frozen, roofScope, roofWins, sighting, refreshGate, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.
   const clear = (set, r, ax, az, bx, bz, radius, bounds = true) => {

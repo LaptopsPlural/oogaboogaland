@@ -204,6 +204,25 @@
     veins(lines, BL.math.mulberry32(seed * 7919 + count), 0, 0, w / 2 - bevel, d / 2 - bevel, TILE_H / 2 + LIFT, count, tones, null, look);
     return M.merge(K.slab({ w, h: TILE_H, d, seed, color, veins: 0 }), lines);
   });
+  // The chapel grounds use the same branching veins as the casino, in cool white stone.
+  const chapelFlag=(w,d,x,z,seed,lite)=>{
+    const source=tile(w,d,seed,"#f0f1f1",["#b9bec2","#cdd0d1","#acb1b7"],lite?2:6,FINE);
+    return M.moved(M.merge(source),x,-TILE_H/2,z);
+  };
+  // A span of the chapel walk. The marble ribbon uses the runner's forked veins with ivory
+  // shoulders and a flush brass joint. Each strip has its own stone underneath the polish.
+  const bridgeSlab = (w,h,d,seed,lite) => {
+    const y=h/2, hw=w/2, hd=d/2, runner=hw*.66, seam=.025;
+    const g=M.merge(K.slab({w,h,d,seed,color:WHITE,veins:0})), rand=BL.math.mulberry32(seed*7919);
+    rect(g,-runner,-hd+.018,runner,hd-.018,y+LIFT,NERO);
+    veins(g,rand,0,0,runner-.04,hd-.06,y+2*LIFT,lite?4:14,DARK_VEINS,null,lite?BOLD:FINE);
+    for(const side of [-1,1]){
+      const x=side*(runner+seam);
+      rect(g,x-seam,-hd+.018,x+seam,hd-.018,y+LIFT,GOLD);
+      veins(g,rand,side*(hw+runner)/2,0,(hw-runner)/2-.07,hd-.08,y+LIFT,lite?2:6,VEINS.field,null,lite?BOLD:FINE);
+    }
+    return g;
+  };
   // Canvas 2D's field tile: the pattern cut into its top side by side (a white octagon, or a diamond, and the four dark
   // corner triangles), since its painter's sort cannot draw a flat laid over a larger one; plain sides, no veins.
   const liteTile = (w, d) => once(["lite-tile", w, d, REACH].join(":"), () => {
@@ -546,5 +565,5 @@
     const dispose = () => { while (root.children.length) S.removeChild(root, root.children[root.children.length - 1]); };
     return { root, gloss, medallions, dispose };
   };
-  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, MEDALLIONS, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, loungeZ, build, tiles, mark, rosette });
+  BL.pokerFloor = Object.freeze({ gallery, lakeSectors, bridgeSlab, chapelFlag, LOCK_WELL, WEST_EXTENSION, GLOSS, Y, TOP, CLOTH, MEDALLIONS, INLAYS, STRIP, ORANGE, TILE, MARK, REACH, loungeZ, build, tiles, mark, rosette });
 })();

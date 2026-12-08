@@ -1,4 +1,4 @@
-// A single jewel-toned hummingbird ranging between the lounge windows and the hearth.
+// Jewel-toned hummingbirds in the lounge and its flowering exterior gardens.
 (() => {
   "use strict";
   const BL=window.BL,M=BL.models,S=BL.scene,tau=2*Math.PI;
@@ -66,7 +66,7 @@
     sweep.glassOpacity=.075;sweep.glassGrazing=.1;sweep.castShadow=false;
     return {body:M.shaded(parts),tail,wing,sweep};
   });
-  const create=(room,r)=>{
+  const rig=room=>{
     const g=plumage(),bird=S.createNode({geometry:g.body}),fan=S.createNode({geometry:g.tail});
     S.addChild(room,bird);S.addChild(bird,fan);
     const wings=[],blurs=[];
@@ -75,6 +75,20 @@
       const wing=S.createNode({geometry:g.wing}),blur=S.createNode({geometry:g.sweep});
       S.addChild(bird,shoulder);S.addChild(shoulder,blur,wing);wings.push(wing);blurs.push(blur);
     }
+    const flap=(beat,perched)=>{
+      const stroke=Math.sin(beat),twist=Math.cos(beat);
+      for(const blur of blurs)blur.visible=!perched;
+      for(const wing of wings){
+        if(perched){wing.rotation.y=1.48;wing.rotation.x=.14;wing.rotation.z=-.28;continue;}
+        wing.rotation.y=.12+1.04*stroke;
+        wing.rotation.x=.50*twist;
+        wing.rotation.z=.16+.18*Math.sin(2*beat);
+      }
+    };
+    return {bird,fan,flap};
+  };
+  const create=(room,r)=>{
+    const {bird,fan,flap}=rig(room);
     const seat=BL.pokerLoungeStone.seatZ(r),x=r.w*.38,z=r.d*.39;
     // Near visits alternate with long traverses. Only the centreline climbs into the vault.
     const stops=[[.75,1.65,2.15],[-.52,1.85,1.45],[-2.2,1.52,seat-1.35],
@@ -88,7 +102,7 @@
     let index=0,age=0,flight=false,duration=3.8,time=0,beat=0,detour=-1,visited=false;
     const rand=BL.math.mulberry32(8271);
     const p=bird.position;[p.x,p.y,p.z]=stops[0];bird.rotation.y=Math.PI*.67;
-    for(const wing of wings)wing.rotation.y=.35;
+    flap(0,false);
     const update=(dt,calm)=>{
       update.wingHz=0;
       if(calm||document.hidden||!room.visible)return;
@@ -113,14 +127,7 @@
       fan.rotation.y=.13*Math.sin(time*3.1);fan.rotation.x=.11*arc;
       update.wingHz=perched?0:47+2.7*Math.sin(time*2.3);
       beat=(beat+dt*tau*update.wingHz)%tau;
-      const stroke=Math.sin(beat),twist=Math.cos(beat);
-      for(const blur of blurs)blur.visible=!perched;
-      for(const wing of wings){
-        if(perched){wing.rotation.y=1.48;wing.rotation.x=.14;wing.rotation.z=-.28;continue;}
-        wing.rotation.y=.12+1.04*stroke;
-        wing.rotation.x=.50*twist;
-        wing.rotation.z=.16+.18*Math.sin(2*beat);
-      }
+      flap(beat,perched);
       if(t===1){
         age=0;
         if(flight){index=detour>=0?detour:(index+1)%stops.length;detour=-1;duration=1.2+rand()*2.8;}
@@ -130,5 +137,38 @@
     };
     update.position=p;update.wingHz=0;return update;
   };
-  BL.pokerLoungeHummingbird={create};
+  // A feeding station is the open end of a trumpet. Track its wind displacement at
+  // both ends of a flight so the beak meets the flower while the stalk is moving.
+  const amongFlowers=(parent,stops,seed)=>{
+    const {bird,fan,flap}=rig(parent),rand=BL.math.mulberry32(seed);
+    const scale=1.45,bill=.177*scale,reach=bill+.035;
+    bird.scale.x=bird.scale.y=bird.scale.z=scale;
+    let index=seed%stops.length,age=0,time=rand()*tau,beat=time,duration=1.5+rand()*2,flying=false;
+    const update=(dt,calm,wind)=>{
+      if(!calm){age+=dt;time+=dt;}
+      const a=stops[index],b=stops[(index+1)%stops.length];
+      const t=Math.min(1,age/duration),u=flying?t*t*(3-2*t):0,arc=4*u*(1-u);
+      const da=a.bend(wind),db=b.bend(wind);
+      const ax=a.x+reach*a.dx+.8*da,az=a.z+reach*a.dz+.6*da;
+      const bx=b.x+reach*b.dx+.8*db,bz=b.z+reach*b.dz+.6*db;
+      const dip=.030*Math.sin(time*4.3),yaw=Math.atan2(-a.dx,-a.dz);
+      const p=bird.position;
+      p.x=ax+(bx-ax)*u+a.dx*dip*(1-arc);
+      p.y=a.y+(b.y-a.y)*u-.054*scale+.86*arc+.022*Math.sin(time*3.8);
+      p.z=az+(bz-az)*u+a.dz*dip*(1-arc);
+      const heading=flying?Math.atan2(bx-ax,bz-az):yaw;
+      if(!dt || calm)bird.rotation.y=heading;
+      else bird.rotation.y+=Math.atan2(Math.sin(heading-bird.rotation.y),Math.cos(heading-bird.rotation.y))*(1-Math.exp(-9*dt));
+      bird.rotation.x=-.07+.29*arc;fan.rotation.x=.12*arc;
+      if(!calm)beat=(beat+dt*tau*(46+2*Math.sin(time)))%tau;
+      flap(beat,false);
+      if(t===1 && !calm){
+        if(flying){index=(index+1)%stops.length;duration=2.1+rand()*2;}
+        else duration=Math.max(.65,Math.hypot(bx-ax,bz-az)/3.6);
+        flying=!flying;age=0;
+      }
+    };
+    update(0,true,0);return update;
+  };
+  BL.pokerLoungeHummingbird={create,amongFlowers};
 })();

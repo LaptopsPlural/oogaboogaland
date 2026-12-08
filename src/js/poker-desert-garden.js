@@ -431,5 +431,5 @@
     }
     return plants;
   };
-  BL.pokerDesertGarden=Object.freeze({inBed,depthAt,plantSteps});
+  BL.pokerDesertGarden=Object.freeze({inBed,depthAt,plantSteps,geometryOf});
 })();

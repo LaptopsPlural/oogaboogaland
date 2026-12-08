@@ -14,7 +14,7 @@
     if(read)c.getContext("2d",{willReadFrequently:true});
     return c;
   };
-  const fitGlass=(surface,kind)=>BL.buildTasks.run(BL.pokerGlassMaterial.fitSteps(surface,kind,{budget:5,until:0,work:0}),"poker");
+  const fitGlass=(surface,kind,signal)=>BL.buildTasks.run(BL.pokerGlassMaterial.fitSteps(surface,kind,{budget:5,until:0,work:0}),"poker",signal);
   // One set of texture coordinates across the whole elevation. The real passage
   // cuts only the robe at the foot of the composition.
   const doorwayWall=(width,height,bottom,emissive)=>{
@@ -68,11 +68,25 @@
     S.addChild(root,S.createNode({geometry:wall,position:{x:0,y:0,z}}));
     return root;
   };
-  const wallGlass=(room,r,entrance,surfaces)=>{
+  // UVs measured on the painted portrait, from its upper left. Both eyes are inside the hood.
+  const portrait = Object.freeze({ eyeU: .516, eyeV: .339, faceZ: .065 });
+  const outsideTiles = new WeakMap();
+  const exteriorTile = tile => {
+    if (outsideTiles.has(tile)) return outsideTiles.get(tile);
+    const w = tile.width, h = tile.height, copy = canvas(w,h), c = copy.getContext("2d");
+    c.drawImage(tile,0,0);
+    // The outer wall sees the back of the glass. Reverse just the lettering inside the book's gold rim.
+    const x = .565 * w, y = .636 * h;
+    c.save(); c.beginPath(); c.ellipse(x,y,.0207*w,.024*h,0,0,Math.PI*2); c.clip();
+    c.translate(2*x,0); c.scale(-1,1); c.drawImage(tile,0,0); c.restore();
+    outsideTiles.set(tile,copy);
+    return copy;
+  };
+  const wallGlass=(room,r,entrance,surfaces,signal,lite)=>{
     const width=r.w-.24,height=r.h-.12,base=.02;
-    const glass=entrance?doorwayWall(width,height,base,.58):M.panel({w:width,h:height-base,tilesX:1,tilesY:1,color:"#ffffff",emissive:.54});
+    const glass=entrance?doorwayWall(width,height,base,.58):M.panel({w:width,h:height-base,tilesX:lite?8:1,tilesY:lite?16:1,color:"#ffffff",emissive:.54});
     if(!entrance)M.moved(glass,0,(base+height)/2,0);
-    // Both elevations draw the same glass sheet and share its uploaded textures.
+    // Two-sided glass lets the same doorway cutout serve the nave and the facade.
     for(const face of glass.faces.slice())M.face(glass,face.i.slice().reverse(),face.color,{emissive:face.emissive});
     glass.castShadow=false;
     const sign=entrance?1:-1,art=entrance?BL.satoshiGlassArt:BL.hearthGlassArt;
@@ -91,25 +105,28 @@
       }
     }
     const bars=S.createNode({geometry:M.merge(...supports)});S.addChild(node,bars);
-    const image=wallTile(art);
-    const install=async tile=>{
-      if(!tile)return;
-      const surface={canvas:tile,rect:[-width/2,base,width,height-base],smooth:true,version:1};
-      await fitGlass(surface,entrance?"entrance":"hearth");
-      glass.imageSurface=surface;
-      node.visible=true;
-    };
-    const installed=image.then(install);
-    if(entrance){
-      // Both elevations use the same fitted glass. If decoding or fitting fails,
-      // reveal the masonry and let visitors pass in either direction.
-      const settled=()=>{
-        if(surfaces.outerPortrait)surfaces.outerPortrait.visible=node.visible;
-        surfaces.entranceSettled=true;
-      };
-      installed.then(settled,settled);
-    }
-    return image;
+    const outside=entrance?{...glass}:null;
+    if(outside)surfaces.exteriorEntrance=outside;
+    return wallTile(art).then(async tile=>{
+      try {
+        if(!tile)return null;
+        const surface={canvas:tile,rect:[-width/2,base,width,height-base],smooth:true,tessellated:lite && !entrance,version:1};
+        if(outside){
+          const outer={...surface,canvas:exteriorTile(tile)};
+          await fitGlass(outer,"entrance",signal);
+          outside.imageSurface=outer;
+        }
+        await fitGlass(surface,entrance?"entrance":"hearth",signal);
+        glass.imageSurface=surface;
+        node.visible=true;
+        return tile;
+      } finally {
+        if(entrance){
+          if(surfaces.outerPortrait)surfaces.outerPortrait.visible=node.visible;
+          surfaces.entranceSettled=true;
+        }
+      }
+    });
   };
   // Transmission follows the opaque profile of the hearth and the rose above it.
   const hearthFilter=(tile,r)=>{
@@ -157,9 +174,9 @@
   };
   // Local x/y unwrap onto the ceiling plan. The luminous ribs and the glazing
   // follow the same groin vault, with the glass set just above the rib crowns.
-  const ceilingGlass=(room,r,surfaces)=>{
+  const ceilingGlass=(room,r,surfaces,signal,lite)=>{
     const width=r.w-.24,depth=r.d-.24;
-    const glass=M.panel({w:width,h:depth,tilesX:32,tilesY:48,color:"#ffffff",emissive:.72});
+    const glass=M.panel({w:width,h:depth,tilesX:lite?20:32,tilesY:lite?32:48,color:"#ffffff",emissive:.72});
     for(let i=0;i<glass.verts.length;i+=3){
       glass.verts[i+2]=BL.pokerLoungeStone.ceilingAt(r,glass.verts[i],-glass.verts[i+1])+.16;
     }
@@ -169,7 +186,7 @@
     node.visible=false;S.addChild(room,node);
     surfaces.vault=glass;
     if(!vaultImage)vaultImage=readImage(BL.vaultGlassArt).then(image=>{
-      if(!image)return null;
+      if(!image){vaultImage=null;return null;}
       const tile=canvas(image.naturalWidth,image.naturalHeight);
       tile.getContext("2d").drawImage(image,0,0);return tile;
     });
@@ -185,12 +202,12 @@
       }
     }
     S.addChild(room,S.createNode({geometry:M.merge(...braces)}));
-    vaultImage.then(tile=>{
-      if(!tile)return;
+    return vaultImage.then(async tile=>{
+      if(!tile)return null;
       glass.imageSurface={canvas:tile,rect:[-width/2,-depth/2,width,depth],smooth:true,tessellated:true,version:1};
-      return fitGlass(glass.imageSurface,"roof").then(()=>{node.visible=true;});
+      await fitGlass(glass.imageSurface,"roof",signal);
+      node.visible=true;return tile;
     });
-    return vaultImage;
   };
   // Broad overhead sky casts a softer, vertical image than the low moon.
   // Use the same transmission map on moving bodies and on the fixed paving.
@@ -468,13 +485,13 @@
   };
   const install=(room,r,group,windows,rect,occluders,lite,groundMesh,signal,surfaces={})=>{
     if(typeof Image==="undefined")return [];
-    if(!atlas)atlas=readImage(BL.pokerTimelineArt);
-    const entrance=wallGlass(group,r,true,surfaces),hearth=wallGlass(group,r,false,surfaces),vault=ceilingGlass(group,r,surfaces);
+    if(!atlas)atlas=readImage(BL.pokerTimelineArt).then(image=>{if(!image)atlas=null;return image;});
+    const entrance=wallGlass(group,r,true,surfaces,signal,lite),hearth=wallGlass(group,r,false,surfaces,signal,lite),vault=ceilingGlass(group,r,surfaces,signal,lite);
     const width=r.w-.36,depth=r.d-.36,front=depth/2,height=r.h-.20,floorY=BL.pokerFloor.Y;
     const slice={budget:5,until:0,work:0};
     const illuminate=function* ([img,portrait,transfer,ceiling,landscape]){
       slice.until=performance.now()+slice.budget;
-      if(!img)return;
+      if(!img || !landscape)return;
       let maps=layouts.get(room.geometry);
       if(!maps){
         const panes=[];
@@ -536,5 +553,5 @@
       }};
     });
   };
-  BL.pokerTimelineGlass={install,facade,hazePanel};
+  BL.pokerTimelineGlass={install,facade,hazePanel,portrait};
 })();

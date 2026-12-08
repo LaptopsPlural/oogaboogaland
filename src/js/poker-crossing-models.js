@@ -26,7 +26,7 @@
     return Object.freeze({ x: C.X + s * (EDGE - 0.16), z: C.HEAD_Z - k * SPAN });
   }));
   // The deck in two parts, split at the fog bank's front face (`BANK.z1`, a span boundary): `far` false the part out
-  // of the bank, true the part inside it, which is drawn only once the view stands in the bank's fog.
+  // of the bank, true the part inside it. Both parts meet under the same distance haze.
   const SPLIT = C.BANK.z1, NEAR_BAYS = Math.round((C.HEAD_Z - SPLIT) / SPAN);
   // The bents' lines: every other span over the water, each wholly short of the water's edge (a bent is 0.8 m deep).
   const PIERS = Object.freeze(Array.from({ length: SEGMENTS }, (_, k) => k).filter(k => k >= 2 && !(k & 1) && C.HEAD_Z - k * SPAN - 0.4 > C.WATER_EDGE_Z)
@@ -38,7 +38,7 @@
     const parts = [], y = C.DECK_Y, h = y - UNDER;
     for (let k = far ? NEAR_BAYS : 0; k < (far ? SEGMENTS : NEAR_BAYS); k++) {
       const z0 = k ? C.HEAD_Z - k * SPAN : START, z1 = C.HEAD_Z - (k + 1) * SPAN, d = z0 - z1, z = (z0 + z1) / 2;
-      parts.push(K.slab({ w: 2 * C.HALF, h, d, seed: 83 + k, veins: 5, on: "top", offset: { x: C.X, y: y - h / 2, z } }));
+      parts.push(M.moved(BL.pokerFloor.bridgeSlab(2 * C.HALF,h,d,83+k,lite),C.X,y-h/2,z));
       for (const s of [-1, 1]) parts.push(K.slab({ w: KERB - C.HALF, h, d, seed: 97 + k, color: K.SHADE, veins: 2, on: "top", offset: { x: C.X + s * (C.HALF + KERB) / 2, y: y - h / 2, z } }));
     }
     const from = far ? SPLIT : START, to = far ? C.LAND_Z : SPLIT, len = from - to, mid = (from + to) / 2;
@@ -98,12 +98,35 @@
     return g;
   });
   // `root` holds the deck, rails, piers and cages as two nodes and a node a flame; `far` is the group of the part inside
-  // the fog bank (its stone and flames), for the scene to show only from inside the bank; `lanterns` are the flame
+  // the fog bank (its stone and flames), fading into the same haze as the near spans; `lanterns` are the flame
   // nodes, in LANTERNS' order, for a later dimming or flicker.
   // Canvas 2D sorts faces by their centres, and the pool's cells under the deck run 9 m deep: on the lite set the
   // bridge sorts LITE_BIAS nearer, so the water it stands over cannot paint across it (and the scene sorts the Ooga walking
   // it as much nearer with it, or the slab under its feet paints over its legs).
   const LITE_BIAS = 3;
+  // One coplanar capture serves the outside walkway and the bridge. Each bay takes a smaller
+  // share as the marble passes into the bank, even when the eye is still on the clear spans.
+  const promenadePolish = () => once("polished-path", () => {
+    const g=M.geometry(), T=G.TERRACE, sill=G.SILL, wing=BL.pokerFloor.WEST_EXTENSION;
+    const strip=(x0,x1,z0,z1,strength)=>{
+      const ids=[[x0,z1],[x1,z1],[x1,z0],[x0,z0]].map(([x,z])=>M.pushVert(g,x,-z,0));
+      M.face(g,ids,[0,0,0]); g.faces[g.faces.length-1].glossScale=strength;
+    };
+    strip(-T.out-wing,-sill.outer-wing,-T.endOut,T.endOut,.75);
+    strip(sill.outer,T.out,-T.endOut,-BL.pokerTerrace.halfSpan,.75);
+    strip(sill.outer,T.out,BL.pokerTerrace.halfSpan,T.endOut,.75);
+    for(const side of [-1,1]){
+      const a=side*T.endOut,b=side*sill.endOuter;
+      strip(-sill.outer-wing,sill.outer,Math.min(a,b),Math.max(a,b),.75);
+    }
+    for(let k=0;k<SEGMENTS;k++){
+      const z1=k?C.HEAD_Z-k*SPAN:START,z0=C.HEAD_Z-(k+1)*SPAN;
+      const clear=smooth((z0+z1)/2,SPLIT-12,SPLIT+18);
+      if(clear>0)strip(C.X-C.HALF+.04,C.X+C.HALF-.04,z0+.018,z1-.018,clear);
+    }
+    g.reflector=true; g.gloss=BL.pokerFloor.GLOSS; g.trimReflectionInstances=true; g.castShadow=false;
+    return g;
+  });
   const bridge = lite => {
     const root = S.createNode(), far = S.createNode(), lanterns = [], bias = lite ? -LITE_BIAS : 0;
     for (const inside of [false, true]) {
@@ -115,22 +138,16 @@
       const n = S.createNode({ geometry: flame(), position: { x: p.x, y: C.DECK_Y + 0.06, z: p.z } });
       n.glow = 1; n.depthBias = bias; S.addChild(p.z <= SPLIT ? far : root, n); lanterns.push(n);
     }
-    return { root, far, lanterns };
+    const polish = lite ? null : S.createNode({ geometry: { ...promenadePolish() }, position: {x:0,y:C.DECK_Y+.012,z:0},
+      rotation:{x:-Math.PI/2,y:0,z:0}, sightHidden:true });
+    if(polish)S.addChild(root,polish);
+    return { root, far, lanterns, polish };
   };
 
-  // The fog bank over the far bridge and the island (`pokerCrossing.BANK`): from the hall only a standing mass of fog
-  // past the water's edge shows, from high over the deck down past the island's hanging roots, the bridge running into
-  // it and the chapel's light inside. Three parts, each one draw:
-  // - sheets: soft fog pictures stood upright in layers through the bank, denser at its front, along its sides and at
-  //   its front corners, feathered at their edges and tops, in FOG_RGB. One batch on one quad; they drift slowly side
-  //   to side, and fade out within NEAR of the eye, so a walker inside meets the scene's own fog, not quads.
-  // - beams: long additive wedges of warm light, six from the rose's height on the chapel's front and four from its
-  //   doorway, fanning out toward the bridge head and fading out before the bank's front face. Each beam is two
-  //   panels crossed along its axis, so it reads from any side. WebGL only.
-  // - glow: a soft warm disc just inside the front face on the line from the eye to the rose window, turned to the eye.
-  // Canvas 2D (`lite`) draws four flat fog shapes stacked through the front instead of the sheets, no beams, and the
-  // glow as three stacked discs. Nothing here casts a shadow, is picked or lights anything.
-  const FOG = "#3d4552", FOG_RGB = Object.freeze(BL.math.hexToRgb(FOG)), LIGHT = "#ffd69a";
+  // Deep layers enclose the island. Detached banks roll over the water closer to the casino.
+  // The mural's two eyes project complementary fans of amber light into the mist.
+  // Canvas shares the banks, projected mark and eye lights and uses four layers for the deep fog.
+  const FOG = "#444d58", FOG_RGB = Object.freeze(BL.math.hexToRgb(FOG));
   const B = C.BANK, BX = C.X, NEAR = Object.freeze({ from: 3, to: 12 }), FLOATS = 20;
   // A sheet: x, z, yaw (0 faces the hall, +z), width, height (a share of TALL over the deck's level, so the bank swells
   // to its middle and falls away to its sides, plus DROP under it), drift amplitude (m), period (s), phase. Every
@@ -157,20 +174,13 @@
   const COUNTS = Object.freeze({ high: 28, medium: 16, low: 8 }), BACK = 14;
   // The four Canvas 2D shapes, front to back: z, width, height over the deck's level (each also reaches DROP under it), opacity.
   const SHAPES = Object.freeze([[F - 1, 78, 33, 0.55], [F - 6, 76, 35, 0.6], [F - 13, 74, 36, 0.7], [F - 22, 72, 37, 0.9]].map(Object.freeze));
-  // The beams: from (x, y, z) to (x, y, z), and the width at the far end. Their far ends stop short of the
-  // bank's front face. The rose window itself looks out of the hearth end, away from the bridge; the beams start on
-  // the line of its height and middle at the chapel's front end, whose glass the light comes through.
-  const ROSE_Y = 20.66, DOOR_Y = 2.6, BEAM_END = F - 2, FRONT = C.FRONT_Z + 0.6;
-  const BEAMS = Object.freeze([
-    ...[[-15, 6.5], [-9, 9.5], [-3, 11.5], [3, 11.5], [9, 9.5], [15, 6.5]].map(([dx, y], i) =>
-      [BX + (i - 2.5) * 2.6, ROSE_Y + (i === 2 || i === 3 ? 1.5 : i === 1 || i === 4 ? 0.4 : -1.2), FRONT, BX + dx, y, BEAM_END, 6]),
-    ...[[-7, 0.9], [-2.5, 1.4], [2.5, 1.4], [7, 0.9]].map(([dx, y], i) =>
-      [BX + (i - 1.5) * 1.1, DOOR_Y, FRONT, BX + dx, y, BEAM_END, 3.6])
-  ].map(Object.freeze));
-  // The glow stands GLOW.z in, where the line from the eye to the rose window (on the hearth end, high in its gable)
-  // crosses: so from every vantage it lies over where the rose would be seen, were the fog not there.
-  const ROSE = Object.freeze({ x: BX, y: ROSE_Y, z: C.BACK_Z - 2.02 });
-  const GLOW = Object.freeze({ z: F - 7, size: 30, opacity: 1 });
+  // The front portrait fills the same painted rectangle as the interior glass. Looking from
+  // the bridge reverses its horizontal axis. The two shafts leave the eyes just above the paint.
+  const portrait = BL.pokerTimelineGlass.portrait;
+  const FRONT = FZ + portrait.faceZ + .025;
+  const EYE_Y = .02 + (1 - portrait.eyeV) * (C.CHAPEL.h - .14);
+  const EYE_X = (portrait.eyeU - .5) * (C.CHAPEL.w - .24);
+  const THROW = 17, FIELD = 37, SWEEP_RATE = Math.PI * 2 / 24;
   const smooth = (t, a, b) => { const k = Math.min(1, Math.max(0, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
   // Pictures as ImageData, made the first time the renderer asks: uploaded exactly as written, so a pixel's colour
   // stays the fog's however faint its alpha (a canvas's premultiplied black would ring the soft edges dark).
@@ -179,72 +189,150 @@
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) paint(d, (y * w + x) * 4, (x + 0.5) / w, 1 - (y + 0.5) / h);
     return image;
   };
-  // A sheet: its upper UPPER of the height (its share over the deck's level on the tallest sheet) dense to 70%, its top
-  // a heap of round billows feathering out above that, a faint moonlit lift toward the top; the DROP under it dense
-  // through. Its sides feathered over their outer sixth, and soft puffs of more and less density through it all (two
-  // seeded scatters, the lower one kept off the upper picture). Billows are round in the metres of a typical sheet
-  // (about 5 wide to 4 high over the deck). Crests only matter over 70% of the upper picture, where `top` can fall below 1.
+  // A seeded lattice sampled at several scales. Bend the broad banks first, then carry thinner
+  // horizontal filaments through them. Density and feathering vary continuously on all four edges.
   const UPPER = TALL / (TALL + DROP);
+  const makeNoise = seed => {
+    const rand = BL.math.mulberry32(seed), field = Float32Array.from({length:1024}, () => rand());
+    return (x,y) => {
+      const i=Math.floor(x), j=Math.floor(y), u=smooth(x-i,0,1), v=smooth(y-j,0,1);
+      const a=field[(i&31)+((j&31)<<5)], b=field[((i+1)&31)+((j&31)<<5)];
+      const c=field[(i&31)+(((j+1)&31)<<5)], e=field[((i+1)&31)+(((j+1)&31)<<5)];
+      return (a+(b-a)*u)*(1-v)+(c+(e-c)*u)*v;
+    };
+  };
   const sheetImage = () => once("fog:sheet", () => {
-    const random = BL.math.mulberry32(5021), puffs = [], crests = [], low = BL.math.mulberry32(5023), deep = [];
-    for (let i = 0; i < 40; i++) puffs.push([random(), random() * 0.9, 0.06 + 0.12 * random(), random() < 0.5 ? -1 : 1]);
-    for (let i = 0; i < 34; i++) crests.push([0.08 + 0.84 * random(), 0.68 + 0.24 * random(), 0.05 + 0.08 * random()]);
-    for (let i = 0; i < 24; i++) deep.push([low(), (1 - UPPER) * low(), 0.06 + 0.12 * low(), low() < 0.5 ? -1 : 1]);
-    return picture(256, Math.round(160 / UPPER), (d, o, u, w) => {
-      const v = (w - 1 + UPPER) / UPPER;
-      let crest = 0, billow = 0;
-      if (v > 0.7) for (const [cu, cv, r] of crests) { const du = (u - cu) / (0.8 * r), dv = (v - cv) / r; crest = Math.max(crest, Math.exp(-2 * (du * du + dv * dv))); }
-      if (v > -1) for (const [pu, pv, r, sign] of puffs) { const du = (u - pu) / r, dv = (v - pv) / (r * 1.6); billow += sign * Math.exp(-du * du - dv * dv); }
-      if (v < 1) for (const [pu, pw, r, sign] of deep) { const du = (u - pu) / r, dw = (w - pw) / (r * 1.6 * UPPER); billow += sign * Math.exp(-du * du - dw * dw); }
-      const top = Math.min(1, 1 - smooth(v, 0.7, 0.9) + crest), side = smooth(u, 0, 0.15) * smooth(1 - u, 0, 0.15);
-      const lift = (0.82 + 0.34 * Math.max(0, v)) * (0.95 + 0.08 * billow), dense = Math.min(1, Math.max(0.9, 0.98 + 0.1 * billow));
-      d[o] = Math.min(255, FOG_RGB[0] * lift); d[o + 1] = Math.min(255, FOG_RGB[1] * lift); d[o + 2] = Math.min(255, FOG_RGB[2] * lift);
-      d[o + 3] = Math.round(255 * 0.96 * top * side * dense);
+    const noise = makeNoise(5021);
+    return picture(192,384,(d,o,u,w)=>{
+      const v=(w-1+UPPER)/UPPER, bend=noise(3*u,2*v+5)-.5;
+      const base=noise(3*u+.7*bend,4*v+1.2*bend);
+      const curl=noise(7*u+1.6*base,11*v+1.3*bend);
+      const wisp=noise(15*u+2*curl,25*v+2*base);
+      const mass=.56*base+.31*curl+.13*wisp;
+      const top=1-smooth(v,.03+.32*base,.55+.4*curl);
+      const edge=smooth(u,0,.24)*smooth(1-u,0,.24)*smooth(w,0,.17);
+      const density=top*edge*(.12+.82*smooth(mass,.19,.84));
+      const value=.84+.42*mass;
+      for(let c=0;c<3;c++)d[o+c]=FOG_RGB[c]*value;
+      d[o+3]=Math.round(255*density);
     });
   });
-  // A beam along u from its source (u 0) to its end: a wedge widening from 30% of the panel's width, soft across,
-  // faint where it leaves the glass, fullest near halfway out and dying away toward its end.
-  const beamImage = () => once("fog:beam", () => picture(128, 64, (d, o, u, v) => {
-    const rgb = BL.math.hexToRgb(LIGHT), half = 0.15 + 0.35 * u, across = Math.abs(v - 0.5) / half;
-    const a = across >= 1 ? 0 : (1 - across * across) ** 2 * smooth(u, 0.05, 0.45) * (1 - smooth(u, 0.45, 1));
-    d[o] = rgb[0]; d[o + 1] = rgb[1]; d[o + 2] = rgb[2]; d[o + 3] = Math.round(255 * 0.2 * a);
-  }));
-  const glowImage = () => once("fog:glow-image", () => picture(64, 64, (d, o, u, v) => {
-    const rgb = BL.math.hexToRgb(LIGHT), r = Math.hypot(u - 0.5, v - 0.5) * 2;
-    d[o] = rgb[0]; d[o + 1] = rgb[1]; d[o + 2] = rgb[2]; d[o + 3] = Math.round(255 * 0.26 * Math.exp(-3 * r * r) * (1 - smooth(r, 0.75, 1)));
-  }));
+  // Canvas needs a drawable source. Share the exact WebGL density field for its four layers.
+  const mistCanvas = () => once("fog:canvas",()=>{
+    const image=sheetImage(), canvas=document.createElement("canvas");
+    canvas.width=image.width; canvas.height=image.height;
+    canvas.getContext("2d").putImageData(image,0,0);
+    return canvas;
+  });
+  // Both pupils and every illuminated wisp use the same warm white core and honey-coloured fringe.
+  const lampBrush = () => once("fog:lamp-brush", () => {
+    const c = document.createElement("canvas"); c.width = c.height = 96;
+    const ctx = c.getContext("2d"), glow = ctx.createRadialGradient(48,48,0,48,48,48);
+    for (const [at,color] of [[0,"#fff0c7"],[.16,"rgba(255,222,159,.85)"],
+      [.4,"rgba(255,193,112,.38)"],[.72,"rgba(245,163,89,.09)"],[1,"rgba(245,163,89,0)"]]) glow.addColorStop(at,color);
+    ctx.fillStyle = glow; ctx.fillRect(0,0,96,96);
+    return c;
+  });
+  // Sample the filled aperture shared with the chapel hearth. Integrating its area
+  // lets wider scattering kernels soften both edges of a stroke while retaining its mass.
+  const beamAperture = () => once("fog:aperture", () => {
+    const size=256, c=document.createElement("canvas"); c.width=c.height=size;
+    const ctx=c.getContext("2d");
+    ctx.translate(size/2,size/2); ctx.scale(size*.245,-size*.245);
+    ctx.beginPath();
+    for(const ring of BL.factoryModels.bitcoinOutline()){
+      ctx.moveTo(ring[0][0],ring[0][1]);
+      for(let i=1;i<ring.length;i++)ctx.lineTo(ring[i][0],ring[i][1]);
+      ctx.closePath();
+    }
+    ctx.fill("evenodd");
+    const pixels=ctx.getImageData(0,0,size,size).data, stride=size+1;
+    const integral=new Uint32Array(stride*stride);
+    for(let y=0;y<size;y++){
+      let row=0;
+      for(let x=0;x<size;x++){
+        row+=pixels[(y*size+x)*4+3];
+        integral[(y+1)*stride+x+1]=integral[y*stride+x+1]+row;
+      }
+    }
+    return (x,y,radius)=>{
+      const left=Math.max(0,Math.min(size,Math.round(x-radius))),right=Math.max(left,Math.min(size,Math.round(x+radius)));
+      const top=Math.max(0,Math.min(size,Math.round(y-radius))),bottom=Math.max(top,Math.min(size,Math.round(y+radius)));
+      if(left===right || top===bottom)return 0;
+      return (integral[bottom*stride+right]-integral[top*stride+right]-integral[bottom*stride+left]+integral[top*stride+left]) /
+        (255*(right-left)*(bottom-top));
+    };
+  });
+  const scatterImage = (side, diffuse) => once("fog:scatter:"+side+":"+diffuse, () => {
+    const size=256,c=document.createElement("canvas"); c.width=c.height=size;
+    const ctx=c.getContext("2d"), raster=ctx.createImageData(size,size), data=raster.data;
+    const sample=beamAperture(), noise=makeNoise(731);
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const u=(x+.5)/size,v=(y+.5)/size;
+      const curl=noise(5*u,4*v), roll=noise(3*u+.8*curl,8*v+.7*curl);
+      const fold=noise(9*u+1.7*roll,13*v+curl);
+      const air=.65*roll+.35*fold;
+      const spread=diffuse?30:8;
+      const px=x+.5+spread*(curl-.5), py=y+.5+spread*(fold-.5);
+      const radius=(diffuse?13:3.2)*(1.3-.55*air);
+      const body=.56*sample(px,py,radius)+.44*sample(px,py,2.1*radius);
+      // Forward scatter carries a soft fringe away from the emitting eye.
+      const dx=u-(.5+(side?1:-1)*EYE_X/FIELD),dy=v-.5;
+      const fringe=.59*sample(px-30*dx,py-30*dy,10)+.41*sample(px-72*dx,py-72*dy,18);
+      const ribbon=noise(5*u+1.4*curl,19*v+2*curl);
+      const density=diffuse ? .018+1.45*smooth(air,.45,.70) :
+        .49+.58*smooth(air,.35,.68)+.13*ribbon;
+      const light=1-Math.exp(-density*((diffuse?.75:.93)*body+.52*fringe));
+      // The fans overlap across the stem and bowls. Their shares sum to one as
+      // they meet, so the middle of the mark never becomes a double-bright seam.
+      const right=.10+.80*smooth(u+.24*(v-.5),.35,.59), share=side?right:1-right;
+      const i=(y*size+x)*4;
+      data[i]=255;data[i+1]=185+49*light;data[i+2]=111+78*light;
+      data[i+3]=Math.round(255*light*share);
+    }
+    ctx.putImageData(raster,0,0);return c;
+  });
+  // Seen obliquely beside the mural, each fan has a continuous, softly feathered profile
+  // between the pupil and the last illuminated mist. Its axis follows the same sweep as the rays.
+  const shaftImage = () => once("fog:lamp-shaft", () => {
+    const c=document.createElement("canvas"); c.width=192; c.height=96;
+    const ctx=c.getContext("2d"), brush=lampBrush();
+    ctx.globalCompositeOperation="lighter";
+    for (let i=0;i<72;i++) {
+      const t=i/71, radius=1.7+42*t, x=4+160*t;
+      ctx.globalAlpha=(.105+.35*Math.exp(-9*t))*(1-smooth(t,.40,1));
+      ctx.drawImage(brush,x-4-14*t,48-radius,8+28*t,2*radius);
+    }
+    return c;
+  });
   const panel = (key, image, blend, bright) => once(key, () => {
     const g = BL.pokerTimelineGlass.hazePanel(1, 1);
     g.castShadow = false;
     g.imageSurface = { rect: [-0.5, -0.5, 1, 1], blend, cutout: true, soft: true, bright, fallback: image };
     return g;
   });
-  const sheetGeometry = () => panel("fog:sheets", sheetImage, "alpha", 0);
-  const lit = g => { g.fogPierce = 1; g.fogKeep = true; return g; };
-  const beamGeometry = () => lit(panel("fog:beams", beamImage, "add", 0.35));
-  const glowGeometry = () => lit(panel("fog:glow", glowImage, "add", 0.2));
-  // Canvas 2D: a flat fog-coloured shape a unit wide, in metres up from the world's y 0: its top in lumps rising h over
-  // the deck's level (y -1), and under that a skirt the full width down to SKIRT, in a column of faces a lump's width
-  // (so the depth sort meets faces of a lump's size, not one sheet the height of the bank); and a flat warm disc.
-  const shapeGeometry = h => once("fog:shape:" + h, () => {
-    const g = M.geometry(), N = 16, bottom = [], foot = [], top = [];
-    for (let i = 0; i <= N; i++) {
-      const u = i / N, x = u - 0.5, lump = 0.06 * Math.sin(u * 19 + 1.3) + 0.04 * Math.sin(u * 41 + 0.4);
-      const edge = Math.sin(Math.PI * u) ** 0.35;
-      bottom.push(M.pushVert(g, x, SKIRT, 0));
-      foot.push(M.pushVert(g, x, -1, 0));
-      top.push(M.pushVert(g, x, -1 + h * edge * (0.92 + lump), 0));
-    }
-    for (let i = 0; i < N; i++) M.face(g, [bottom[i], bottom[i + 1], foot[i + 1], foot[i]], FOG_RGB, { emissive: 1 }), M.face(g, [foot[i], foot[i + 1], top[i + 1], top[i]], FOG_RGB, { emissive: 1 });
-    g.twoSided = true; g.castShadow = false; g.fogPierce = 1;
-    return g;
+  // Backlit strands carried across the deck. Large eddies bend the narrow streaks inside them.
+  const streamerImage = () => once("fog:streamer-image", () => {
+    const noise = makeNoise(73);
+    const image = picture(192,96,(d,o,u,v) => {
+      const bend = noise(u*3, v*2), eddy = noise(6*u+2*bend, 6*v+2*bend);
+      const grain = noise(15*u+2*eddy, 17*v+4*bend);
+      const height = (v-.47-.34*(bend-.5)-.14*Math.sin(u*9+2*eddy))/.45;
+      const fringe = Math.max(0,1-height*height) * smooth(u,0,.3) * smooth(1-u,0,.3);
+      const filaments = smooth(.43*eddy+.32*grain+.25*bend,.22,.8);
+      d[o]=126; d[o+1]=141; d[o+2]=155; d[o+3]=Math.round(135*fringe*filaments);
+    });
+    const canvas = document.createElement("canvas"); canvas.width=image.width; canvas.height=image.height;
+    canvas.getContext("2d").putImageData(image,0,0); return canvas;
   });
-  const discGeometry = () => once("fog:disc", () => {
-    const g = M.geometry(), c = M.pushVert(g, 0, 0, 0), rim = [], rgb = BL.math.hexToRgb(LIGHT);
-    for (let i = 0; i < 20; i++) rim.push(M.pushVert(g, 0.5 * Math.cos(i * Math.PI / 10), 0.5 * Math.sin(i * Math.PI / 10), 0));
-    for (let i = 0; i < 20; i++) M.face(g, [c, rim[i], rim[(i + 1) % 20]], rgb, { emissive: 1 });
-    g.twoSided = true; g.castShadow = false; g.fogPierce = 1; g.fogKeep = true;
-    return g;
+  const sheetGeometry = () => lit(panel("fog:sheets", sheetImage, "alpha", 0));
+  const lit = g => { g.fogPierce = 1; g.fogKeep = true; return g; };
+  const shapeGeometry = h => once("fog:shape:"+h,()=>{
+    const height=h+DROP, g=BL.pokerTimelineGlass.hazePanel(1,height);
+    M.moved(g,0,SKIRT+height/2,0);
+    g.imageSurface={rect:[-.5,SKIRT,1,height],blend:"alpha",cutout:true,soft:true,fallback:mistCanvas};
+    g.castShadow=false;
+    return lit(g);
   });
   // The distance from the eye to a w by h rectangle centred at (x, y, z), its face turned by yaw; `RECT.facing` keeps
   // how squarely the eye sees its nearest point (1 straight in front, 0 edge on).
@@ -256,12 +344,6 @@
     const l = Math.sqrt(ou * ou + ov * ov + n * n);
     RECT.facing = l > 1e-6 ? Math.abs(n) / l : 1;
     return l;
-  };
-  // The distance from the eye to the segment a-b.
-  const toSegment = (eye, ax, ay, az, bx, by, bz) => {
-    const vx = bx - ax, vy = by - ay, vz = bz - az, wx = eye.x - ax, wy = eye.y - ay, wz = eye.z - az;
-    const t = Math.min(1, Math.max(0, (wx * vx + wy * vy + wz * vz) / (vx * vx + vy * vy + vz * vz)));
-    return Math.hypot(wx - vx * t, wy - vy * t, wz - vz * t);
   };
   // Writes a batch slot: the turn yaw, the scale (w, h, 1) and the centre, into the matrix a slot carries, plus its
   // glow 1 and its opacity (the renderer's per-slot `-1 - opacity`).
@@ -278,105 +360,158 @@
   // `sheets` and `beams` the strengths 0 to 1 (`pokerCrossing.veil`'s), `calm` reduced motion, which holds the drift,
   // `back` 0 to 1 the front layers (the sheets facing the hall within `BACK` of the front face, every Canvas 2D shape)
   // held at least that strong once the hall is hidden behind them, so from the island the bridge runs back into fog.
-  const bank = (tier, lite) => {
+  const bank = (tier, lite, phase = 0) => {
     const root = S.createNode({ sightHidden: true }), count = lite ? 0 : COUNTS[tier] || COUNTS.low;
-    let sheets = null, beams = null, last = 0, clock = 0;
-    const shapes = [], discs = [];
-    let glow = null;
+    let sheets = null, last = 0, clock = phase;
+    const shapes = [];
     if (lite) {
       for (const [z, w, h] of SHAPES) {
         const n = S.createNode({ geometry: shapeGeometry(h), position: { x: BX, y: 0, z }, scale: { x: w, y: 1, z: 1 }, sightHidden: true });
         n.glow = 1; n.smokeOpacity = 1; S.addChild(root, n); shapes.push(n);
       }
-      for (const k of [1, 0.66, 0.4]) {
-        const n = S.createNode({ geometry: discGeometry(), position: { x: ROSE.x, y: ROSE.y, z: GLOW.z }, scale: { x: GLOW.size * k, y: GLOW.size * k, z: 1 }, sightHidden: true });
-        n.glow = 1; n.smokeOpacity = 1; S.addChild(root, n); discs.push(n);
-      }
+
     } else {
       sheets = S.createNode({ geometry: sheetGeometry(), instanceData: new Float32Array(count * FLOATS), instanceCount: count, instanceVersion: 0,
         fixedInstanceCapacity: true, sightHidden: true });
-      beams = S.createNode({ geometry: beamGeometry(), instanceData: new Float32Array(BEAMS.length * 2 * FLOATS), instanceCount: BEAMS.length * 2,
-        instanceVersion: 0, fixedInstanceCapacity: true, sightHidden: true });
-      glow = S.createNode({ geometry: glowGeometry(), position: { x: ROSE.x, y: ROSE.y, z: GLOW.z }, scale: { x: GLOW.size, y: GLOW.size, z: 1 }, sightHidden: true });
-      glow.glow = 1; glow.smokeOpacity = 1;
-      // Sheets first: the lights add over the fog they shine through.
-      S.addChild(root, sheets, glow, beams);
+      S.addChild(root, sheets);
     }
-    // Each beam's axis, crossing axes and length, fixed: only the opacity moves.
-    const beamAxes = new Float32Array(BEAMS.length * 9);
-    BEAMS.forEach(([ax, ay, az, bx, by, bz], i) => {
-      const vx = bx - ax, vy = by - ay, vz = bz - az, l = Math.hypot(vx, vy, vz), dx = vx / l, dy = vy / l, dz = vz / l;
-      // Across: level and square to the beam; up: square to both. The crossed panels lie 45 degrees either side.
-      const hl = Math.hypot(dx, dz), sx = dz / hl, sz = -dx / hl;
-      const ux = dy * sz, uy = dz * sx - dx * sz, uz = -dy * sx;
-      beamAxes.set([dx, dy, dz, sx, 0, sz, ux, uy, uz], i * 9);
-    });
-    const writeBeams = (eye, strength) => {
-      const d = beams.instanceData;
-      for (let i = 0; i < BEAMS.length; i++) {
-        const b = BEAMS[i], ax = b[0], ay = b[1], az = b[2], bx = b[3], by = b[4], bz = b[5], wide = b[6], a = i * 9, l = Math.hypot(bx - ax, by - ay, bz - az);
-        const opacity = strength * smooth(toSegment(eye, ax, ay, az, bx, by, bz), 1.5, 6);
-        for (let k = 0; k < 2; k++) {
-          const o = (i * 2 + k) * FLOATS, sign = k ? -1 : 1, r = Math.SQRT1_2;
-          // Across this panel: across and up, turned 45 degrees about the axis; its normal the other way round.
-          const cx = r * (beamAxes[a + 3] + sign * beamAxes[a + 6]), cy = r * sign * beamAxes[a + 7], cz = r * (beamAxes[a + 5] + sign * beamAxes[a + 8]);
-          const nx = r * (beamAxes[a + 6] - sign * beamAxes[a + 3]), ny = r * beamAxes[a + 7], nz = r * (beamAxes[a + 8] - sign * beamAxes[a + 5]);
-          d[o] = beamAxes[a] * l; d[o + 1] = beamAxes[a + 1] * l; d[o + 2] = beamAxes[a + 2] * l; d[o + 3] = 0;
-          d[o + 4] = cx * wide; d[o + 5] = cy * wide; d[o + 6] = cz * wide; d[o + 7] = 0;
-          d[o + 8] = nx; d[o + 9] = ny; d[o + 10] = nz; d[o + 11] = 0;
-          d[o + 12] = (ax + bx) / 2; d[o + 13] = (ay + by) / 2; d[o + 14] = (az + bz) / 2; d[o + 15] = 1;
-          d[o + 16] = 1; d[o + 17] = 0; d[o + 18] = -1 - opacity; d[o + 19] = 0;
-        }
+    // Near strands take the atmospheric colour at the same depth as the stone they cross.
+    // Otherwise even a fully obscured rail cuts a sharp silhouette out of distant texture.
+    const streamers = [], ribbon = panel("fog:streamer", streamerImage, "alpha", 0);
+    const layers = lite ? 5 : 9;
+    for (let i = 0; i < layers; i++) {
+      const z = F + 16 - i * (F - LZ + 9) / (layers - 1);
+      const n = S.createNode({ geometry: ribbon, position: { x: BX, y: 1.6 + 1.5 * Math.sin(i*4), z },
+        rotation: { x: 0, y: .39 * Math.sin(i*8), z: .08 * Math.cos(i*5) },
+        scale: { x: i < 2 ? (i ? -86 : 123) : i % 2 ? -24 : 22, y: i < 2 ? 12 : 7 + i%3, z: 1 }, sightHidden: true });
+      n.glow = 1; S.addChild(root,n); streamers.push(n);
+    }
+    // Broad detached banks roll over the water in front of the deep mist. Each has its own
+    // crest, wind phase and depth, so their overlap and parallax change as the player walks.
+    const rollers = [], rollerGeo = panel("fog:rollers",streamerImage,"alpha",0);
+    rollerGeo.fogPierce=1;
+    const rollerCount=lite?5:8;
+    for (let i=0;i<rollerCount;i++) {
+      const t=i/(rollerCount-1), width=42+58*t;
+      const n=S.createNode({geometry:rollerGeo,position:{x:BX,y:0,z:C.HEAD_Z-35-t*(C.HEAD_Z-F-30)},
+        scale:{x:i%2?-width:width,y:9+10*t,z:1},sightHidden:true});
+      n.glow=1; S.addChild(root,n); rollers.push(n);
+    }
+    const emitters = [-1,1].map((sign,side) => {
+      const x = BX+sign*EYE_X, lamp = S.createNode({position:{x,y:EYE_Y,z:FRONT},sightHidden:true});
+      S.addChild(root,lamp);
+      const pupil = S.createNode({geometry:lit(panel("fog:pupil",lampBrush,"add",1)),
+        scale:{x:1.35,y:.78,z:1},sightHidden:true});
+      pupil.glow=1; S.addChild(lamp,pupil);
+      // Reflected amber on the recessed face stays against the glass as the shaft sweeps out.
+      const bounce=S.createNode({geometry:lit(panel("fog:hood-spill",lampBrush,"add",.24)),
+        position:{x:-sign*.12,y:-.12,z:-.012},scale:{x:2.28,y:1.43,z:1},sightHidden:true});
+      bounce.glow=1; S.addChild(lamp,bounce);
+      const planes = [], fan = S.createNode({sightHidden:true}); S.addChild(lamp,fan);
+      // The longitudinal image runs from -X to +X; turn that length out along +Z.
+      for (let i=0;i<2;i++) {
+        const plane=S.createNode({geometry:lit(panel("fog:shaft",shaftImage,"add",.25)),
+          position:{x:0,y:0,z:THROW*.5},rotation:{x:0,y:-Math.PI/2,z:0},
+          scale:{x:THROW,y:FIELD*.49,z:1},sightHidden:true});
+        const cross=S.createNode({rotation:{x:0,y:0,z:i*Math.PI/2},sightHidden:true});
+        plane.glow=1; planes.push(plane); S.addChild(cross,plane); S.addChild(fan,cross);
       }
-      beams.instanceVersion++;
-    };
-    const update = (elapsed, eye, strength, light, calm, back = 0) => {
+      const layers = [];
+      // A few depth samples are enough because the wisps overlap. The sharpest scattering
+      // happens in the deep bank. Closer to the pupils clear air leaves a broad warm fan.
+      for (const depth of [.26,.61,.98,1]) {
+        const diffuse=depth<1;
+        const geometry=lit(panel("fog:fan:"+side+":"+diffuse,()=>scatterImage(side,diffuse),"add",.33));
+        const node=S.createNode({geometry,sightHidden:true});
+        node.glow=1; S.addChild(root,node); layers.push({node,depth});
+      }
+      return {x,pupil,bounce,fan,planes,layers};
+    });
+    const update = (elapsed, eye, strength, light, calm, back = 0, density = 0) => {
       // The drift's own clock, held while calm; a restarted scene clock never runs it back.
       const dt = elapsed - last; last = elapsed;
       if (!calm && dt > 0) clock += Math.min(dt, 0.25);
       if (lite) {
         for (let i = 0; i < shapes.length; i++) {
-          const n = shapes[i], p = SHAPES[i], z = p[0], w = p[1], h = p[2], x = BX + 1.6 * Math.sin(clock * 6.2832 / (90 + 17 * i) + i * 1.7);
+          const n = shapes[i], p = SHAPES[i], z = p[0], w = p[1], h = p[2], x = BX + 4 * Math.sin(clock * 6.2832 / (90 + 17 * i) + i * 1.7);
           n.position.x = x;
-          n.smokeOpacity = Math.max(strength, back) * p[3] * smooth(toRect(eye, x, SKIRT + (h + DROP) / 2, z, 0, w, h + DROP), NEAR.from, NEAR.to);
+          n.smokeOpacity = Math.min(1, strength + back) * p[3] * smooth(toRect(eye, x, SKIRT + (h + DROP) / 2, z, 0, w, h + DROP), NEAR.from, NEAR.to);
           n.visible = n.smokeOpacity > 0.002;
         }
       } else {
         const d = sheets.instanceData;
         for (let i = 0; i < count; i++) {
           const p = SHEETS[i], x = p[0], z = p[1], yaw = p[2], w = p[3], h = p[4], period = p[6], phase = p[7];
-          const swing = p[5] * Math.sin(clock * 6.2832 / period + phase);
+          const swing = 2.5 * p[5] * Math.sin(clock * 6.2832 / period + phase);
           const sx = x + swing * Math.cos(yaw), sz = z - swing * Math.sin(yaw), y = SKIRT + h / 2 + 0.3 * Math.sin(clock * 6.2832 / (period * 1.3) + phase * 2);
           // Seen edge on, a sheet would show as a streak: it fades as the eye comes round past its nearest edge.
           const near = smooth(toRect(eye, sx, y, sz, yaw, w, h), NEAR.from, NEAR.to);
-          const opacity = (yaw === 0 && z >= F - BACK ? Math.max(strength, back) : strength) * smooth(RECT.facing, 0.08, 0.4) * near;
+          const frontView = Math.abs(eye.z - z) / (Math.hypot(eye.x - sx, eye.z - sz) || 1);
+          const sideWeight = Math.abs(yaw) === H ? 1 - .95 * frontView : 1;
+          const opacity = sideWeight * (yaw === 0 && z >= F - BACK ? Math.min(1, strength + back) : strength) * smooth(RECT.facing, 0.08, 0.4) * near;
           // Every other sheet mirrored, so neighbours do not repeat the picture.
           writeUpright(d, i * FLOATS, sx, y, sz, yaw, i & 1 ? -w : w, h, opacity);
         }
         sheets.instanceVersion++;
         sheets.visible = Math.max(strength, back) > 0.002;
-        beams.visible = light > 0.002;
-        if (beams.visible) writeBeams(eye, light);
       }
-      // On the rose's bearing, for an eye in front of the glow's plane; from inside the bank it stays where it was.
-      const k = eye.z > GLOW.z + 1 ? (eye.z - GLOW.z) / (eye.z - ROSE.z) : -1;
-      const gx = k < 0 ? -1 : eye.x + (ROSE.x - eye.x) * k, gy = k < 0 ? -1 : eye.y + (ROSE.y - eye.y) * k, turn = Math.atan2(eye.x - gx, eye.z - GLOW.z);
-      if (glow) {
-        glow.smokeOpacity = strength * GLOW.opacity; glow.visible = glow.smokeOpacity > 0.002;
-        if (k >= 0) { glow.position.x = gx; glow.position.y = gy; glow.rotation.y = turn; }
+      for (let i = 0; i < streamers.length; i++) {
+        const n = streamers[i], p = n.position;
+        p.x = BX + 6 * Math.sin(i * 4.7 + clock * (.029 + .003 * (i % 4)));
+        const distance = toRect(eye, p.x, p.y, p.z, n.rotation.y, n.scale.x, n.scale.y);
+        n.smokeOpacity = smooth(distance, 1, 5) * (1 - (i < 2 ? .52 : 1) * smooth(distance, 19, 46)) * smooth(RECT.facing,.06,.35);
+        n.visible = n.smokeOpacity > .005;
       }
-      for (let i = 0; i < discs.length; i++) {
-        const n = discs[i];
-        n.smokeOpacity = 0.22 * strength; n.visible = n.smokeOpacity > 0.002;
-        if (k >= 0) { n.position.x = gx; n.position.y = gy; n.rotation.y = turn; }
+      for (let i=0;i<rollers.length;i++) {
+        const n=rollers[i], phase=i*2.39+clock*(.044+.004*(i%3)), side=i%2?1:-1;
+        n.position.x=BX+side*(12+i%3*5)+11*Math.sin(phase);
+        n.position.y=1.8+i%3*1.45+1.65*Math.cos(phase*.83+i);
+        n.rotation.y=.22*Math.sin(i*4.2); n.rotation.z=.065*Math.sin(phase);
+        n.scale.y=(10+1.55*i)*(1+.15*Math.sin(phase*.72));
+        const distance=toRect(eye,n.position.x,n.position.y,n.position.z,n.rotation.y,n.scale.x,n.scale.y);
+        n.smokeOpacity=(.71+.17*Math.cos(phase)) * smooth(distance,1,9) * smooth(RECT.facing,.07,.4);
+        n.visible=n.smokeOpacity>.005;
+      }
+      const dz=eye.z-FRONT, distance=Math.hypot(eye.x-BX,eye.y-EYE_Y,dz);
+      const clarity=1-smooth(distance,76,208), phase=clock*SWEEP_RATE;
+      const yaw=.34*Math.sin(phase), wind=Math.sin(.39*phase);
+      const pitch=.16, dx=Math.sin(yaw)*Math.cos(pitch), dy=-Math.sin(pitch), dzFan=Math.cos(yaw)*Math.cos(pitch);
+      const bearing=Math.atan2(eye.x-BX,dz), onAxis=Math.exp(-3*(bearing-yaw)**2);
+      const power=(.74+.26*light)*(.67+.33*onAxis);
+      for (const source of emitters) {
+        source.fan.rotation.y=yaw;
+        source.fan.rotation.x=pitch;
+        source.pupil.visible=dz>0;
+        source.pupil.smokeOpacity=.90+.10*onAxis;
+        source.bounce.visible=dz>0;
+        source.bounce.smokeOpacity=.52+.14*onAxis;
+        // End-on the scattering layers carry the light. Seen from the side the same
+        // rotating fan shows in profile, including from the chapel forecourt.
+        const profile=power*(1-smooth(distance,55,110));
+        source.fan.visible=profile>.002;
+        for (const plane of source.planes) plane.smokeOpacity=profile*.92;
+        for (const layer of source.layers) {
+          const n=layer.node, t=layer.depth, span=THROW*t;
+          const z=FRONT+span*dzFan, gap=eye.z-z;
+          // Near-eye scattering keeps the chapel bearing visible in optically thick fog.
+          const k=1-density*(1-Math.min(1,10/Math.max(1,gap)));
+          const drift=Math.sin(phase*.53+t*4)*(t===1?.25:1.2)*t;
+          const x=source.x*(1-t)+BX*t+span*dx+drift;
+          const y=EYE_Y+span*dy+wind*.26*t;
+          n.position.x=eye.x+(x-eye.x)*k; n.position.y=eye.y+(y-eye.y)*k;
+          n.position.z=eye.z-gap*k; n.scale.x=n.scale.y=FIELD*t*k;
+          const focus=t===1 ? .78*clarity : t===.98 ? .62-.28*clarity : .16*(1-t);
+          n.smokeOpacity=focus*power*smooth(gap,1.5,14);
+          n.visible=n.smokeOpacity>.002;
+        }
       }
     };
     const dispose = () => {
       if (root.parent) S.removeChild(root.parent, root);
       for (const n of root.children.slice()) S.removeChild(root, n);
-      shapes.length = discs.length = 0; sheets = beams = glow = null;
+      shapes.length = 0; sheets = null;
     };
-    return { root, update, dispose };
+    return { root, update, dispose, get clock(){return clock;} };
   };
   BL.pokerCrossingModels = Object.freeze({ SPAN, EDGE, LANTERNS, PIERS, TRUSS_Y, LITE_BIAS, bridge, FOG, FOG_RGB, SHEETS, SHAPES, SKIRT, COUNTS, bank });
 })();

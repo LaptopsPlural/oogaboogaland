@@ -19,7 +19,7 @@
   // The island's outline, |dx/a|^n + |dz/b|^n <= 1 about (cx, cz), its north rim at LAND_Z; the parapet stands on it,
   // `t` thick inside the rim and `h` high.
   const ISLE = Object.freeze({ cx: X, cz: LAND_Z - 41.5, a: 40, b: 41.5, n: 4 }), PARAPET = Object.freeze({ h: 0.9, t: 0.5 });
-  const CHAPEL = Object.freeze({ w: 32.5, d: 35.2 }), CHAPEL_Z = ISLE.cz;
+  const CHAPEL = Object.freeze({ w: 32.5, d: 35.2, h: 27 }), CHAPEL_Z = ISLE.cz;
   const FRONT_Z = CHAPEL_Z + CHAPEL.d / 2, BACK_Z = CHAPEL_Z - CHAPEL.d / 2, DOOR_HALF = G.BRIDGE_HALF, FORECOURT = LAND_Z - FRONT_Z;
   const ISLAND = Object.freeze({ x0: ISLE.cx - ISLE.a, x1: ISLE.cx + ISLE.a, z0: ISLE.cz - ISLE.b, z1: ISLE.cz + ISLE.b });
   const GAP_HALF = HALF;
@@ -165,8 +165,11 @@
     if (!ready && t > OPEN) t = OPEN;
     const shut = ease(t, START, ENTER), open = ease(t, OPEN, LIFTED);
     out.near = t < OPEN ? hall.near + (THICK.near - hall.near) * shut : THICK.near + (OPEN_NEAR - THICK.near) * open;
-    out.far = t < OPEN ? hall.far + (THICK.far - hall.far) * shut : THICK.far + (OPEN_FAR - THICK.far) * open;
-    out.mix = shut;
+    // Interpolate extinction (inverse visibility) so the last few metres of approach do not suddenly go opaque.
+    out.far = t < OPEN ? hall.far * THICK.far / (THICK.far + (hall.far - THICK.far) * shut)
+      : THICK.far * OPEN_FAR / (OPEN_FAR + (THICK.far - OPEN_FAR) * open);
+    // Leave the hall's warm ambient haze on the first spans. The bank has one colour throughout the approach.
+    out.mix = ease(t, 0, .12);
     out.sky = t < OPEN ? shut : 1 - open;
     out.sheets = 1 - shut;
     out.chapel = ready && t >= SWAP;
