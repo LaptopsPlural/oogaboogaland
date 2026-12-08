@@ -3,7 +3,7 @@ import { load as loadLectures } from "../scripts/lecture-check.mjs";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import { getHeapStatistics, setFlagsFromString } from "node:v8";
@@ -3981,11 +3981,17 @@ const RATES = [1 / 20];
 if (!process.env.UNIT_CHILD) writeCharacters();
 // Invited guests' files (contributor-identities.js) are bundled but stay off the roster until their owner arrives, so
 // CAST, the roster and the crew it builds, leaves them out; CHARACTER_FILES counts every file.
-const CHARACTER_FILES = readdirSync(join(root, "src", "characters")).filter((f) => f.endsWith(".js"));
+// A character moved to its owner's repository (docs/character-repos.md) is a baked file in src/characters-baked/ instead.
+const CHARACTER_FILES = [...readdirSync(join(root, "src", "characters")).filter((f) => f.endsWith(".js")),
+  ...(existsSync(join(root, "src", "characters-baked")) ? readdirSync(join(root, "src", "characters-baked"))
+    .filter((f) => f.endsWith(".json") && f !== "sources.json" && !existsSync(join(root, "src", "characters", f.replace(/\.json$/, ".js")))) : [])];
 const identityContext = { window: {} };
 runInNewContext(readFileSync(join(root, "src", "js", "contributor-identities.js"), "utf8"), identityContext);
 // An invited guest is known by the file's GitHub login, which can differ from its handle (joecarlasare is jcarlasare2186).
-const ownerLogin = (f) => readFileSync(join(root, "src", "characters", f), "utf8").match(/\bgithub:\s*"([^"]+)"/)?.[1] || f.slice(0, -3);
+const ownerLogin = (f) => {
+  if (f.endsWith(".json")) { const c = JSON.parse(readFileSync(join(root, "src", "characters-baked", f), "utf8")).character; return c.github || c.handle; }
+  return readFileSync(join(root, "src", "characters", f), "utf8").match(/\bgithub:\s*"([^"]+)"/)?.[1] || f.slice(0, -3);
+};
 const CAST = CHARACTER_FILES.filter((f) => !identityContext.window.BL.contributorIdentities.invited(ownerLogin(f))).length;
 // HTTP media acceptance needs a real same-origin server, never a relaxed file security flag.
 const testOrigin = process.env.TEST_ORIGIN ? new URL(process.env.TEST_ORIGIN) : null;
@@ -4648,7 +4654,7 @@ const scene = (id, { query = "", steps, perf = false, opts = {}, label = "", url
   } });
 };
 // contributors.js reads the roster from the character files, which build on math, scene and models.
-const CONTRIBUTOR_SOURCES = ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters", "characters.gen", "roster-panel", "contributors"];
+const CONTRIBUTOR_SOURCES = ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters", "character-baked", "characters.gen", "roster-panel", "contributors"];
 const contributorActivityChecks = async () => {
   const context = { window: {}, URLSearchParams, location: { search: "" } };
   for (const name of CONTRIBUTOR_SOURCES) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
@@ -5352,6 +5358,12 @@ const hudNoticeChecks = async () => {
     previous && seen && counted && keyed && chatted && capped && expired && persistent && singleReload && accurate && cleared,
     JSON.stringify({ previous, seen, counted, keyed, chatted, capped, expired, persistent, singleReload, accurate, cleared, lines: lines() }));
 };
+// A character's source as the page joins it: its file in src/characters/, or, once it has moved to its owner's
+// repository (docs/character-repos.md), its baked registration from src/characters-baked/.
+const characterSourceFor = async (handle) => {
+  try { return await readFile(new URL(`../src/characters/${handle}.js`, import.meta.url), "utf8"); }
+  catch { return `window.BL.characters.add(window.BL.characterBaked.entry(${await readFile(new URL(`../src/characters-baked/${handle}.json`, import.meta.url), "utf8")}));`; }
+};
 // Every file in src/characters/ must register once and build a whole Ooga, so a
 // new contributor is covered without editing this suite.
 const characterChecks = async () => {
@@ -5384,7 +5396,7 @@ const characterChecks = async () => {
     const palette = [...geometries].every(geo => geo.faces.every(face => face.color && face.color.length === 3 && face.color.every(Number.isFinite)));
     BL.models.release("character-rebuild", []); BL.models.setScope(null);
     return { palette, handle: c.handle, joined: c.joined > 1.7e9 && c.joined < 4e9, built: m.headOpen.faces.length > 0 && m.headClosed.faces.length > 0 && m.headOpen !== m.headClosed,
-      parts: ["legR", "legL", "torso", "armR", "armL", "head", "club", "gun"].every((key) => m.parts[key]), hooks: Object.keys(c.dress || {}).every((key) => hooks.includes(key) && typeof c.dress[key] === "function"),
+      parts: ["legR", "legL", "torso", "armR", "armL", "head", "club", "gun"].every((key) => m.parts[key]), hooks: Object.keys(c.dress || {}).every((key) => hooks.includes(key) && (c.baked && !c.source ? c.dress[key] === true : typeof c.dress[key] === "function")),
       tint, voice: !c.voice || typeof c.voice.poke === "string" && Array.isArray(c.voice.idle),
       display: c.display === undefined || typeof c.display === "string" && !!c.display.trim() && c.display.length <= 39 };
   });
@@ -8778,9 +8790,8 @@ const hammockChecks = async () => {
   const a = remote(), b = remote();
   ham.poseRemote(a, feet); a.root.parent = null; ham.poseRemote(b, feet);
   const pruned = !a.hammockRest && !a.root.quaternion;
-  runGame(await readFile(new URL("../src/js/characters.js", import.meta.url), "utf8"), real);
-  for (const handle of ["w-s-bitcoin", "MrHodlX", "2140data"])
-    runGame(await readFile(new URL(`../src/characters/${handle}.js`, import.meta.url), "utf8"), real);
+  for (const name of ["characters", "character-baked"]) runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
+  for (const handle of ["w-s-bitcoin", "MrHodlX", "2140data"]) runGame(await characterSourceFor(handle), real);
   R.contributors = { roster: [] };
   // This fixture runs the real equipment poser, without creating movement or NPC systems.
   R.pilot = { WALK: { speed: 0, gravity: 1, step: 0 } };
@@ -8878,7 +8889,7 @@ const hammockChecks = async () => {
     const definition = R.characters.get(handle), look = definition?.look || {};
     const cave = R.models.caveman({ ...look, name: handle, height: 1.1, belly: 1,
       skin: look.skin || "#c98a5b", hair: look.hair || "#2b1b10", fur: look.fur || "#d98a2e",
-      rand: R.math.mulberry32(R.math.fnv1a(handle + "/hammock")), dress: definition?.dress });
+      rand: R.math.mulberry32(R.math.fnv1a(handle + "/hammock")), dress: definition?.dress, baked: definition?.baked });
     const parts = cave.parts;
     if (parts.chukTrail) {
       R.crew.preparePresentation(cave);
@@ -8995,6 +9006,8 @@ const hammockChecks = async () => {
   // club, rifle and jetpack), its own pack or the hub's put on as the crew puts it on, stowed by a resting peer's pose.
   for (const file of readdirSync(new URL("../src/characters/", import.meta.url)))
     if (!R.characters.get(file.replace(/\.js$/, ""))) runGame(await readFile(new URL(`../src/characters/${file}`, import.meta.url), "utf8"), real);
+  for (const file of readdirSync(new URL("../src/characters-baked/", import.meta.url)))
+    if (file.endsWith(".json") && file !== "sources.json" && !R.characters.get(file.replace(/\.json$/, ""))) runGame(await characterSourceFor(file.replace(/\.json$/, "")), real);
   for (const name of ["caves", "contributor-identities", "activity-repos", "roster-panel", "contributors"])
     runGame(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), real);
   const roster = R.characters.all().map((definition) => {
@@ -55035,8 +55048,8 @@ ${extract("buildRigPart", "    const LINE_CORNERS =")}
 };
 const raceRigChecks = async () => {
   const context = { window: {}, location: { search: "?debug=1&rain=0" }, URLSearchParams, crypto: webcrypto };
-  for (const name of ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters"]) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
-  for (const name of readdirSync(join(root, "src", "characters")).filter(name => name.endsWith(".js")).sort()) runInNewContext(readFileSync(join(root, "src", "characters", name), "utf8"), context);
+  for (const name of ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters", "character-baked"]) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
+  for (const name of CHARACTER_FILES.slice().sort()) runInNewContext(await characterSourceFor(name.replace(/\.(js|json)$/, "")), context);
   for (const name of ["roster-panel", "contributors", "sign-glyphs", "hub-models", "dressing", "daylight", "race-models", "race-track", "racers", "mirror-ripples", "mirror-body", "dsb-water", "gl-renderer"]) runInNewContext(await readFile(new URL(`../src/js/${name}.js`, import.meta.url), "utf8"), context);
   const BL = context.window.BL, scene = BL.scene.createNode(), released = [];
   const renderer = { createRig: BL.glRenderer.createRig, releaseGeometry: geometry => released.push(geometry) };

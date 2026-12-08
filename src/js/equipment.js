@@ -185,10 +185,15 @@
   };
   const apply = (cave, value) => {
     if (!cave || !BL.characterEquipment) return;
+    // A character published anew from its owner's repository rebuilds this body first (character-live.js), and then
+    // everything it wears goes back on.
+    const renewed = BL.characterLive?.refresh(cave);
     const old = applied.get(cave);
     // A body still waiting on the wardrobe's chunk asks again once its retry step has passed (`loadWardrobe` keeps it).
-    if (old && old.value === value && old.geometryEpoch === geometryEpoch) { if (old.wardrobe) loadWardrobe(); return; }
-    const s = value ? value.selection : null, wardrobe = value ? value.wardrobe || null : null;
+    if (!renewed && old && old.value === value && old.geometryEpoch === geometryEpoch) { if (old.wardrobe) loadWardrobe(); return; }
+    // A character published from its owner's repository wears the look kept there, the account's equipment over it.
+    const s = value ? value.selection : null, saved = value ? value.wardrobe || null : null;
+    const wardrobe = BL.characterWardrobe ? BL.characterWardrobe.compose(cave, saved) : saved;
     if (!wardrobeReady(wardrobe)) {
       applied.set(cave, { value, geometryEpoch, pending: true, wardrobe: true });
       loadWardrobe(); return;

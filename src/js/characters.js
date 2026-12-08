@@ -24,6 +24,28 @@
     list.sort((a, b) => a.joined - b.joined || (a.handle < b.handle ? -1 : 1));
   };
   const get = (handle) => byHandle.get(String(handle).toLowerCase()) || null;
+  // A character published from its owner's repository in place of the one this page was built with (character-live.js):
+  // the same handle and owner, in the same roster place.
+  const replace = (character) => {
+    const old = get(character.handle);
+    if (!old || old.handle !== character.handle || (old.github || old.handle).toLowerCase() !== (character.github || character.handle).toLowerCase())
+      throw new Error(`characters: ${character.handle} cannot replace another character`);
+    character.joined = old.joined; character.lastCommit = old.lastCommit;
+    for (const [key, value] of byHandle) if (value === old) byHandle.set(key, character);
+    list[list.indexOf(old)] = character;
+    return old;
+  };
+  // A character file's source hash (scripts/characters.mjs), which a bake made from it records: the island can make that
+  // bake again from this file (character-baked.js `reproducible`) and dress it anew.
+  const setSource = (handle, source) => { const c = get(handle); if (c && c.handle.toLowerCase() === String(handle).toLowerCase()) c.source = source; };
+  // A baked revision its owner published for a character this page has the code of (scripts/characters.mjs): shown in
+  // its place, worn over that code where it was made from it.
+  const publish = (published) => {
+    const c = get(published.handle);
+    if (!c || c.handle !== published.handle || (c.github || c.handle).toLowerCase() !== (published.github || published.handle).toLowerCase())
+      throw new Error(`characters: ${published.handle} is published for a character this cast does not have`);
+    c.baked = published.baked; c.digest = published.digest;
+  };
   // External activity is keyed by current GitHub login, never by a permanent art handle.
   const ownedBy = (login) => { const c = get(login); return c && (c.github || c.handle).toLowerCase() === String(login).toLowerCase() ? c : null; };
   const displayOfLogin = (login) => { const c = ownedBy(login); return (c && (c.display || c.handle)) || String(login); };
@@ -95,12 +117,16 @@
       height: 0.92 + rand() * 0.24,
       belly: (0.9 + rand() * 0.35) * (slim ? 0.8 : 1),
       rand: mulberry32(fnv1a(name + "/body")),
-      dress: character?.dress
+      dress: character?.dress,
+      // A baked character (character-baked.js) is shown from its data; its hooks are names only.
+      baked: character?.baked,
+      // The hash of the code it has (characters.mjs), against which a baked revision is `reproducible`.
+      source: character?.source
     };
     // An explicit stature replaces the hashed one after every draw, so the
     // other hashed traits keep their sequence.
     if (look.height) traits.height = look.height;
     return traits;
   };
-  BL.characters = { add, get, ownedBy, all, displayOf, displayOfLogin, applyCatalog, traitsFor };
+  BL.characters = { add, replace, setSource, publish, get, ownedBy, all, displayOf, displayOfLogin, applyCatalog, traitsFor };
 })();

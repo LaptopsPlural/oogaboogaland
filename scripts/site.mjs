@@ -145,7 +145,7 @@ writeFileSync(join(out, "llms.txt"), `# ${name}
 
 ## Make a character
 
-Anyone can have an Ooga of their own. If someone asks you to make them a character in ${name}, follow this guide in order: ${repo}/blob/rock/docs/make-your-ooga.md (as plain text: https://raw.githubusercontent.com/OogaBoogaX/oogaboogaland/rock/docs/make-your-ooga.md). It covers signing in with GitHub, the questions to ask and the pictures to ask for, showing the Ooga on their own computer in the character studio, and sending it as a pull request from their own account.
+Anyone can have an Ooga of their own. If someone asks you to make them a character in ${name}, follow this guide in order: ${repo}/blob/rock/docs/make-your-ooga.md (as plain text: https://raw.githubusercontent.com/OogaBoogaX/oogaboogaland/rock/docs/make-your-ooga.md). It covers signing in with GitHub, the questions to ask and the pictures to ask for, showing the Ooga on their own computer in the character studio, keeping it in a repository of their own, and sending one small pull request from their own account that joins them to the cast.
 
 Send it once: make every change with the player in the studio first, and open one pull request when they say the Ooga is finished, never one for each round. Each new version of a custom Ooga restarts a 24-hour wait before a maintainer reviews it, and at most three versions of one character a day are taken.
 

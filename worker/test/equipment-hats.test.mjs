@@ -47,9 +47,14 @@ const fixture = (options = {}) => {
     AbortController, setTimeout, clearTimeout, fetch: options.fetch || (() => { throw new Error("unexpected fetch"); }) });
   vm.runInContext("window = globalThis", context);
   const script = (name) => vm.runInContext(read(`src/js/${name}.js`), context);
-  for (const name of ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters"]) script(name);
+  for (const name of ["math", "scene", "models", "hero-body", "caves", "contributor-identities", "activity-repos", "characters", "character-baked"]) script(name);
   for (const [, , handle] of HAT_SOURCES) vm.runInContext(options.reviewedHeads ? reviewedHeads.sources[handle] : read(`src/characters/${handle}.js`), context);
-  for (const handle of ["natalievarty", "MrHodlX", "RandyMcMillan", "moonsettler", "mononaut", "w-s-bitcoin"]) vm.runInContext(read(`src/characters/${handle}.js`), context);
+  // A character moved to its owner's repository (docs/character-repos.md) comes baked, from src/characters-baked/.
+  for (const handle of ["natalievarty", "MrHodlX", "RandyMcMillan", "moonsettler", "mononaut", "w-s-bitcoin"]) {
+    let source;
+    try { source = read(`src/characters/${handle}.js`); } catch { source = `BL.characters.add(BL.characterBaked.entry(${read(`src/characters-baked/${handle}.json`)}))`; }
+    vm.runInContext(source, context);
+  }
   vm.runInContext("BL.characters.add({handle:'Normal',joined:1,lastCommit:1}); BL.characters.add({handle:'Slim',joined:1,lastCommit:1,look:{build:'slim'}})", context);
   for (const name of ["roster-panel", "contributors", "equipment-hats"]) script(name);
   if (options.registry) {
@@ -281,10 +286,13 @@ test("a mask hiding a head's headgear refits the hat it wears, in either order",
 test("closed apple hats cover the stalk and leaf while open crowns and removal restore the exact authored head", () => {
   const f = fixture(), a = f.cave("w-s-bitcoin"), render = f.BL.characterEquipment;
   const head = a.parts.head, open = a.headOpen, closed = a.headClosed, portrait = a.portraitHead, unit = a.traits.height / 16;
-  // Captured before the equipmentBare branch was added to the apple's approved builder.
-  assert.equal(headGolden(head), "46cea00c8da2f0e3002fd5c3cf0b0290a79171af8929a1a9e788d6e0a1452964");
-  assert.equal(geometryGolden(open), "68675887b7f8f5b9da2da39a3c496856a3eee5827c01f1804297842549f34e89");
-  assert.equal(geometryGolden(closed), "37cd989d1d2d85471ce72bf1389d37d62177b0bac308c0d2347dddd9e18e1855");
+  // Captured before the equipmentBare branch was added to the apple's approved builder. A baked apple (moved to its
+  // owner's repository) keeps its vertices at the 32 bits the renderer draws, so these exact hashes guard the builder alone.
+  if (!a.template.baked) {
+    assert.equal(headGolden(head), "46cea00c8da2f0e3002fd5c3cf0b0290a79171af8929a1a9e788d6e0a1452964");
+    assert.equal(geometryGolden(open), "68675887b7f8f5b9da2da39a3c496856a3eee5827c01f1804297842549f34e89");
+    assert.equal(geometryGolden(closed), "37cd989d1d2d85471ce72bf1389d37d62177b0bac308c0d2347dddd9e18e1855");
+  }
   assert.equal(geometryGolden(portrait), geometryGolden(open));
   const originals = [lowerFace(open, unit), lowerFace(closed, unit)], rootNode = a.root, face = a.parts.face, torso = a.parts.torso;
   const openCrowns = new Set(["hotpixelgroup-flame-crown", "midy-machete-crown"]);

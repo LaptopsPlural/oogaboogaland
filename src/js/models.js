@@ -2327,6 +2327,14 @@
   const WARDROBE_TEMPLATES = 32, wardrobeRecent = new Set();
   const templateFor = (traits) => {
     const key = traits.name + (traits.equipmentBare ? "\0bare-head" : "") + (traits.wardrobeKey ? "\0" + traits.wardrobeKey : "");
+    // A baked character is restored, never built: its one template stands for every build of it and its bare heads come
+    // with it. Only a worn wardrobe of one made from this page's own code of it (`reproducible`) is built, from that code.
+    if (traits.baked && !(traits.wardrobeKey && BL.characterBaked.reproducible(traits))) {
+      const name = traits.name + "\0baked";
+      let baked = cavemen.get(name);
+      if (!baked) cavemen.set(name, baked = BL.characterBaked.restore(traits.baked, { ...traits, wardrobeKey: undefined, equipmentBare: undefined }));
+      return baked;
+    }
     let found = cavemen.get(key);
     if (!found) cavemen.set(key, found = buildCaveman(traits));
     if (traits.wardrobeKey) {
@@ -2340,6 +2348,8 @@
   };
   const caveman = (traits) => {
     const template = templateFor(traits);
+    // A baked one is drawn at the height and build it was baked at (a worn height in its owner's repository).
+    if (template.baked && (template.traits.height !== traits.height || !!template.traits.slim !== !!traits.slim)) traits = { ...traits, height: template.traits.height, slim: template.traits.slim };
     const copies = new Map(), root = cloneNode(template.root, copies), parts = {};
     // A legged companion names its own limbs (`legs`, `tail`); the clone's must be its own nodes, not the template's.
     for (const [node, copy] of copies) {
@@ -2360,6 +2370,7 @@
       // Only the same character's approved builder runs here; borrowed hats are archived geometry, never hooks.
       // The bare head of the build this clone shows, a worn wardrobe's (its height, its hair) included.
       bareHead() {
+        if (this.template.baked) return this.template.bare || { headOpen: this.template.headOpen, headClosed: this.template.headClosed, portraitHead: this.template.portraitHead };
         const worn = this.template.traits, key = traits.name + (worn.wardrobeKey ? "\0" + worn.wardrobeKey : "");
         let bare = bareHeads.get(key);
         if (!bare) {
@@ -3025,5 +3036,5 @@
     for (const geo of set) if (geo.foliageLods?.owner === geo) { set.add(geo.foliageLods.medium); set.add(geo.foliageLods.far); }
     return set;
   };
-  BL.models = { STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, track, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, QUAD_GAIT, poseQuadruped, templateFor, templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
+  BL.models = { STYLE, GUN_BANANA_SCALE, BODY, characterGeometry, foliageLods, paintFoliageAtlas, addLods, beam, forwardLathe, turn, shaded, torus, along, chain, railParts, columnParts, deckGrid, deckPosts, deckParts, deckRailSpans, stairParts, stairTreads, lanternParts, LANTERN_GLASS, geometry, pushVert, face, cutCylinder, voxCoords, box, bevelBox, panel, lathe, glassVessel, attachGlassShell, tube, ring, polyline, merge, forward, moved, turnedX, turnedY, turnedZ, prism, cached, cachedSteps, variants, scopedMap, track, setScope, withScope, release, assertReleased, noShadow, makeVox, voxelGeometry, voxelGeometrySteps, voxelFaces, banana, bananaGeometry, bananaTileGeometry, bananaPileCoreGeometry, bananaPileRadiusScale, bananaPileHeightOffset, BANANA_AMMO_SCALE, BANANA_PILE_PROFILE, particleGeometry, spareMagazine, caveman, QUAD_GAIT, poseQuadruped, templateFor, forgetBaked: (name) => cavemen.delete(name + "\0baked"), templateNode: (node) => TEMPLATE_NODE.get(node) || null, CLUB_PALETTE, GOLD_CLUB_PALETTE, labRoom, buildableGeos, die, dieRotationFor };
 })();

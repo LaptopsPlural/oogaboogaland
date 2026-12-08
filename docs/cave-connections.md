@@ -229,6 +229,25 @@ only when opened and removed with the chamber. The registry adds no network
 requests while browsing. No measured FPS, real-phone, live voice or heap saving
 is claimed. Current verification and remaining gates are recorded in the PR.
 
+## 8. Drawing players' Oogas
+
+A land need not draw OBL's characters at all. One that does (an integrated scene, or an
+independent land reading the public published files) follows Body versions and lands in
+[character-repos.md](character-repos.md), the same rule as every place on the island:
+
+- **Declare** the body versions it draws (`oldest`, `newest`) and its two choices for a
+  character outside them (`older`: `upgrade` or `default`; `newer`: `previous` or `default`).
+  An integrated scene sets `bodies` on its scene object; an independent land puts it in its
+  `cave-connection.json` and its directory row.
+- **Resolve** every Ooga through the shared `resolve(shelf, land)` and draw what it returns.
+  Never pick a revision, a fallback or a default look any other way, so a player looks the
+  same in every land whose range is the same.
+- **Keep up, or say so.** A land behind the island's newest body still works: players who
+  have moved on show their previous Ooga there. A land that drops an old body version shows
+  those players upgraded or as their default Ooga; announce it with the date, as the island
+  does.
+- **Tell the player** when it draws a fallback, as the island does.
+
 Sources: [cave slots](../src/js/caves.js),
 [₿IFRÖST windows](../src/js/bifrost-models.js),
 [routes](../src/js/routes.js), [router](../src/js/router.js),

@@ -20,6 +20,7 @@ donation page is out of scope, and so is a page that mainly links on to one.
 - Mode: independent land (separate origin) or integrated OBL scene:
 - Requested parent/placement; leave physical slot unassigned until agreed:
 - Proposed existing OBL return route:
+- Draws OBL players' Oogas? If so, its body versions (`oldest`, `newest`) and its `older` and `newer` choices ([Body versions and lands](../character-repos.md#body-versions-and-lands)):
 
 ## Minimal independent repository
 

@@ -20,7 +20,8 @@ somewhere else.
 No permission needed. Open a draft PR.
 
 - **Your own Ooga.** [docs/make-your-ooga.md](docs/make-your-ooga.md) is the
-  whole path, and plain-data characters merge automatically.
+  whole path: your Ooga lives in a repository of your own, and the one small
+  file that joins you to the cast merges automatically.
 - **Bug fixes**, with what was wrong and how to see it.
 - **Performance and accessibility fixes** that leave behaviour as it was.
 - **Corrections to docs.**
@@ -130,10 +131,12 @@ a draft until it is finished, as the [README](README.md#contributing) describes.
 The PR form and the **Proposal** issue form ask for what a maintainer needs.
 
 Your own Ooga is the same: finish it on your machine in the character studio and
-send it once. The bot closes a character PR when it takes the file, so a later
-change is a new PR, and it replaces your version still waiting. Each new version
-of a custom Ooga restarts a 24-hour wait before review, and at most three a day
-are taken ([make-your-ooga.md](docs/make-your-ooga.md), section 8).
+send it once. It goes to your own `ooga-characters` repository, and later changes
+go there too, with no PR. The PR that joins you to the cast is one small file;
+the bot closes it when it takes the file, and at most three a day are taken. A
+whole character file sent without a repository still works: each new version of
+a custom Ooga restarts a 24-hour wait before review
+([make-your-ooga.md](docs/make-your-ooga.md), section 8).
 
 ## When a PR is closed
 

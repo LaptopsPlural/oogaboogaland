@@ -21,6 +21,9 @@
     const slot = W.SLOT.get(id), dress = own(cave);
     if (!slot || id === "hat" || !cave?.template || !cave.parts?.head) return false;
     if (id === "pet") return !!cave.parts.dog;
+    // A baked character (character-baked.js) made from code this page does not have can be built no other way, so it
+    // wears only what goes on over it: a pet's size, and a mask on a head it did not shape itself.
+    if (cave.template.baked && !BL.characterBaked.reproducible(cave.traits)) return id === "mask" && !(dress.model || dress.skull);
     if (id === "body" || id === "height") return !dress.model || REVIEWED_BODIES.has(cave.traits.name.toLowerCase());
     // An Ooga's own colours, where its file does not paint its body itself; eyes only where it draws none of its own.
     if (id === "skin" || id === "hairColor") return !dress.model;
@@ -208,24 +211,49 @@
       addChild(head, state.mask = node);
     }
   };
+  // A baked revision made from this page's code of its character (character-baked.js `reproducible`) is that code wearing
+  // `made.worn`: the look its owner keeps in their repository, the base any other wardrobe is worn from. Anything
+  // else's base is its own look. `OWN` names the code's own look where the base wears something.
+  const OWN = "own";
+  const bakedWorn = (cave) => {
+    const made = cave?.traits && BL.characterBaked.reproducible(cave.traits) ? cave.traits.baked.made : null;
+    if (!made) return null;
+    const out = {};
+    for (const id of W.WORN) if (made.worn[id]) { try { out[id] = W.choice(id, made.worn[id]); } catch { /* not this page's piece */ } }
+    return out;
+  };
+  // The key of the look a body was built in, or null while a piece of it is not on this page yet.
+  const keyOfBase = (cave) => { const look = cave.template.baked ? bakedWorn(cave) : null; if (!look) return ""; const r = resolve(cave, look); return r ? r.key : null; };
+  // The slots that go on over a body, saved with the account whoever publishes the Ooga; the rest are its look, which a
+  // character published from its owner's repository keeps there (equipment.js `compose`, the studio's Save).
+  const EQUIPPED = Object.freeze(["pet", "mask", "weapon"]);
+  const split = (value, equipped) => {
+    if (!value) return null;
+    const out = {};
+    for (const id of W.WORN) if (value[id] && EQUIPPED.includes(id) === equipped) out[id] = value[id];
+    return Object.keys(out).length ? out : null;
+  };
+  // What a body of a published character wears: its repository's look under the account's equipment.
+  const compose = (cave, value) => { const look = bakedWorn(cave); return look ? { ...look, ...split(value, true) } : value; };
   // Dresses the body in a saved wardrobe (null: its own look). False while a piece is not on this page yet, or when the
   // body cannot be built again the same way (a likeness made otherwise), which leaves it as it was.
   const apply = (cave, value) => {
     if (!cave?.template) return value === null;
     let state = worn.get(cave);
-    const r = resolve(cave, value);
-    if (!r) return false;
-    if (!state && !r.key && !r.maskKey && !r.pet) return true;
+    const r = resolve(cave, value), baseKey = state ? state.baseKey : keyOfBase(cave);
+    if (!r || baseKey === null) return false;
+    if (!state && r.key === baseKey && !r.maskKey && !r.pet) return true;
     if (state && state.key === r.key && state.maskKey === r.maskKey && state.pet === r.pet) return true;
-    if (!state) worn.set(cave, state = { base: cave.template, current: cave.template, key: "", maskKey: "", mask: null, nativeVisible: null, axe: cave.traits.stoneAxe, pet: 0, petScale: null });
+    if (!state) worn.set(cave, state = { base: cave.template, current: cave.template, key: baseKey, baseKey, maskKey: "", mask: null, nativeVisible: null, axe: cave.traits.stoneAxe, pet: 0, petScale: null });
     let target = null;
     if (state.key !== r.key) {
       target = state.base;
-      if (r.key) {
+      if (r.key !== state.baseKey) {
         // The roster's, or the cast's where a page has no roster (Ooga Chat's island view).
         const fresh = (BL.contributors || BL.characters).traitsFor(cave.traits.name);
-        if (fresh.height !== state.base.traits.height || !!fresh.slim !== !!state.base.traits.slim) return false;
-        target = BL.models.templateFor({ ...fresh, ...(r.body || null), wardrobe: r.traits, wardrobeKey: r.key, ...(r.axe === undefined ? null : { stoneAxe: r.axe }) });
+        // (A baked base was drawn wearing its repository's look, and is made again from the same code.)
+        if (!state.base.baked && (fresh.height !== state.base.traits.height || !!fresh.slim !== !!state.base.traits.slim)) return false;
+        target = BL.models.templateFor({ ...fresh, ...(r.body || null), wardrobe: r.traits, wardrobeKey: r.key || OWN, ...(r.axe === undefined ? null : { stoneAxe: r.axe }) });
       }
     }
     // The hat is fitted to the head under it and to the headgear left showing, which a mask hides: it comes off while
@@ -245,6 +273,32 @@
     BL.crew?.refreshBody(cave);
     return true;
   };
-  const wearing = (cave) => { const state = worn.get(cave); return state && (state.key || state.maskKey || state.pet) ? state.key + "|" + state.maskKey + (state.pet ? "|pet@" + state.pet : "") : ""; };
-  BL.characterWardrobe = { apply, clear: (cave) => apply(cave, null), supports, wearing };
+  const wearing = (cave) => { const state = worn.get(cave); return state && (state.key !== state.baseKey || state.maskKey || state.pet) ? state.key + "|" + state.maskKey + (state.pet ? "|pet@" + state.pet : "") : ""; };
+  // A body rebuilt from a new revision of its character (character-live.js): `base` the template its nodes were cloned
+  // from, false where the two builds differ in shape.
+  const rebuild = (cave, base, target) => swap(cave, { base, current: cave.template }, target);
+  // Back to the build the body was made in, all it wore taken off, and forgotten (a new revision is coming).
+  const reset = (cave) => {
+    const state = worn.get(cave);
+    if (!state) return true;
+    const hat = BL.characterEquipment?.detach(cave);
+    if (state.current !== state.base && !swap(cave, state, state.base)) { if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size); return false; }
+    cave.template = state.base; cave.traits.stoneAxe = state.axe;
+    setMask(cave, state, null); setPet(cave, state, 0);
+    worn.delete(cave);
+    if (hat) BL.characterEquipment.apply(cave, hat.selection, hat.size);
+    return true;
+  };
+  // The Ooga wearing `look` as a baked revision for its owner's repository (the studio's Save): built from this page's
+  // code of it, so only a character this page has the code of. Null while a piece is not on this page yet.
+  const bake = (cave, look) => {
+    const fresh = (BL.contributors || BL.characters).traitsFor(cave.traits.name), character = BL.characters.get(cave.traits.name);
+    if (!character?.source) throw new Error("This Ooga is not built from code this page has");
+    const r = resolve(cave, split(look, false));
+    if (!r) return null;
+    const traits = { ...fresh, baked: undefined, ...(r.body || null), wardrobe: r.traits, wardrobeKey: r.key || undefined, ...(r.axe === undefined ? null : { stoneAxe: r.axe }) };
+    const body = BL.models.caveman(traits);
+    return BL.characterBaked.bake(body.template, body.bareHead(), character, split(look, false) || {});
+  };
+  BL.characterWardrobe = { apply, clear: (cave) => apply(cave, null), supports, wearing, rebuild, reset, bake, compose, split, bakedWorn, EQUIPPED };
 })();

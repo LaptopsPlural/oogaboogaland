@@ -38,7 +38,7 @@ export const SHARED = ["../js/microphone-picker.js", "../js/sign-glyphs.js", "..
   // wardrobe's pieces (`wardrobe`) and the island's props for a jetpack (`gear`).
   "../js/island-view-data.js", "../js/island-view.js", "../js/math.js", "../js/daylight.js", "../js/scene.js", "../js/compact-geometry.js",
   "../js/mirror-ripples.js", "../js/mirror-body.js", "../js/dsb-water.js", "../js/gl-renderer.js", "../js/build-tasks.js", "../js/models.js", "../js/blaze.js",
-  "../js/hero-body.js", "../js/characters.js", "../js/characters.gen.js", "../js/character-catalog-schema.js", "../js/island-scene.js", "../js/equipment-hats.js",
+  "../js/hero-body.js", "../js/characters.js", "../js/character-baked.js", "../js/characters.gen.js", "../js/character-catalog-schema.js", "../js/island-scene.js", "../js/equipment-hats.js",
   "../js/equipment-hats.gen.js", "../js/character-equipment.js", "../js/equipment-wardrobe.js", "../js/equipment-wardrobe.gen.js",
   "../js/character-wardrobe.js", "../js/island-view-live.js", "../js/equipment-hat-data.gen.js", "../js/equipment-wardrobe-data.gen.js",
   "../js/hub-models.js"];

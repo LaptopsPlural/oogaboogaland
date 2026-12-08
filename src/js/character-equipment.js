@@ -13,6 +13,9 @@
   // A new hat creator does not implicitly approve their replacement head for every other hat.
   const REVIEWED_HEADS = new Set(["bitcoin-bill", "global-dsb", "bc1gui", "hotpixelgroup", "itsliran",
     "johnstackton21m", "midy-machete", "rules-without-rulers", "timechainb", "w-s-bitcoin"]);
+  // Those fittings were reviewed on each owner's own code: a baked revision made from other code (character-baked.js
+  // `reproducible`) may have another head, so its hats are measured like anyone's.
+  const reviewed = (cave) => REVIEWED_HEADS.has(cave.traits.name.toLowerCase()) && !(cave.template?.baked && !BL.characterBaked.reproducible(cave.traits));
   const freeze = (value) => {
     if (value && typeof value === "object" && !Object.isFrozen(value)) {
       for (const child of Object.values(value)) freeze(child);
@@ -215,7 +218,7 @@
     const dress = cave.traits.dress || {}, look = cave.traits;
     // Ten authored hat owners have reviewed head fittings; every other replacement head is measured. A gas mask
     // closes over the face and stays its own.
-    if (REVIEWED_HEADS.has(look.name.toLowerCase()) || stockHead(dress, look)) return true;
+    if (reviewed(cave) || stockHead(dress, look)) return true;
     return !look.gasMask && !!measure(cave.headOpen, look.height, cave.parts.nativeHeadgear || []);
   };
   // A cap on the apple stretches its rim, the band just over the apple's crown short of a bill, to the apple's 9 x 8 shell
@@ -310,17 +313,17 @@
     const own = old || { open: cave.headOpen, closed: cave.headClosed, portrait: cave.portraitHead, visible: native.map((node) => node.visible), selection: null, node: null };
     const closed = head.geometry === cave.headClosed;
     // Prepare the complete replacement before changing any live node.
-    const apple = cave.traits.name.toLowerCase() === "w-s-bitcoin" && BL.models.STYLE === "R";
+    const apple = cave.traits.name.toLowerCase() === "w-s-bitcoin" && BL.models.STYLE === "R" && reviewed(cave);
     const profile = selected && selected.item !== "none" ? hats.get(selected.item, selected.version).profile : null;
     const covered = apple && selected && selected.item !== "none" && !OPEN_CROWNS.has(profile);
-    const measured = !REVIEWED_HEADS.has(cave.traits.name.toLowerCase()) && !stockHead(cave.traits.dress || {}, cave.traits);
+    const measured = !reviewed(cave) && !stockHead(cave.traits.dress || {}, cave.traits);
     const bare = selected && (cave.traits.dress?.hat || covered) ? cave.bareHead() : own;
     let node = null, fit = null;
     if (selected && selected.item !== "none") {
       const content = recipes.get(selected.version).content, archive = contents.get(content), shared = meshes(content), h = cave.traits.height;
       node = createNode({ scale: { x: h, y: h, z: h } });
       // The crown author's own model has a reviewed 0.85-width head and a raised neck.
-      if (cave.traits.name.toLowerCase() === "midy-machete" && BL.models.STYLE === "R") {
+      if (cave.traits.name.toLowerCase() === "midy-machete" && BL.models.STYLE === "R" && reviewed(cave)) {
         node.scale.x *= 0.85; node.scale.y *= 0.85; node.scale.z *= 0.85; node.position.y = -(0.85 - 0.7) * h / 16;
       }
       if (apple) {
@@ -335,7 +338,7 @@
         }
       }
       // Bill's lift sets the hats drawn for other heads on his; his mail helm was drawn on his own head, as his own is.
-      if (cave.traits.name.toLowerCase() === "bitcoin-bill" && BL.models.STYLE === "R" && selected.item !== "bitcoin-bill-mail-helm") node.position.y = 2 * h / 16;
+      if (cave.traits.name.toLowerCase() === "bitcoin-bill" && BL.models.STYLE === "R" && reviewed(cave) && selected.item !== "bitcoin-bill-mail-helm") node.position.y = 2 * h / 16;
       const seat = measured && measure(bare.headOpen || bare.open, h, cave.parts.nativeHeadgear || []);
       if (seat) {
         // Seat the crown on the measured top, centred over it, grown or narrowed to its width and depth.
@@ -351,7 +354,7 @@
         addChild(node, createNode({ position: vector(source.position), rotation: vector(source.rotation), scale: vector(source.scale), geometry: shared[i], visible }));
       }
       const name = cave.traits.name.toLowerCase(), u = h / 16;
-      const crown = apple ? 8 : BL.models.STYLE !== "R" ? 7 : name === "bitcoin-bill" ? 9 : name === "midy-machete" ? 5.8 : 7;
+      const crown = apple ? 8 : BL.models.STYLE !== "R" || !reviewed(cave) ? 7 : name === "bitcoin-bill" ? 9 : name === "midy-machete" ? 5.8 : 7;
       const fitted = measured && measure(bare.headOpen || bare.open, h, cave.parts.nativeHeadgear || []);
       const anchor = fitted ? { x: fitted.x * u, y: fitted.top * u, z: fitted.z * u } : { x: 0, y: crown * u, z: apple ? -0.5 * u : 0 };
       if (profile === "space-helmet") {

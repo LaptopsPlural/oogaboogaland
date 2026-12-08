@@ -28,6 +28,7 @@
     "test:unit": "node test/run.mjs unit",
     "test": "node scripts/build.mjs && node test/run.mjs",
     "test:perf": "node scripts/build.mjs && node test/run.mjs perf",
-    "test:full": "node scripts/build.mjs && node test/run.mjs full"
+    "test:full": "node scripts/build.mjs && node test/run.mjs full",
+    "character:bake": "node scripts/character-bake.mjs"
   }
 }

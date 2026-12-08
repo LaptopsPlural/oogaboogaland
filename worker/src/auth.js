@@ -4,6 +4,7 @@
 
 import { cookieNames, isSecureOrigin, parseCookies, serializeCookie } from "./cookies.js";
 import { randomToken, sameString } from "./crypto.js";
+import { characterReposEnabled } from "./character-repos.js";
 import { createSession, deleteAllSessions, deleteSession, SESSION_SECONDS, upsertPlayerFromGitHub } from "./db.js";
 import { allowed, clientIp, fromSite, getSessionForRemoval, redirect, safeNext, text } from "./http.js";
 import { revokeChats } from "./chat-revoke.js";
@@ -98,6 +99,8 @@ const callback = async (request, env, url) => {
   }
   if (player.banned_at) return text("This account cannot sign in.", 403, { "set-cookie": clearState });
   const session = await createSession(env.DB, player.id, request.headers.get("user-agent"));
+  // A fresh sign-in looks for the player's character repository on the page's first /api/me (character-repos.js).
+  if (characterReposEnabled(env)) await env.DB.prepare("UPDATE character_repos SET checked_at = 0 WHERE player_id = ?").bind(player.id).run();
   return redirect(next, [clearState, serializeCookie(names.session, session, { maxAge: SESSION_SECONDS, secure })]);
 };
 

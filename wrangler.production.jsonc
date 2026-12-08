@@ -25,6 +25,12 @@
     "ENVIRONMENT": "production",
     // Account equipment: a hat and the wardrobe beside it, saved per account in the hosted studio and worn in the world.
     "EQUIPMENT_ENABLED": "1",
+    // Characters read from contributors' own repositories (worker/src/character-repos.js, docs/character-repos.md).
+    "CHARACTER_REPOS": "1",
+    // The island's GitHub App for saving from the studio (worker/src/character-app.js), github.com/apps/obl-characters;
+    // its private key is the CHARACTER_APP_KEY secret.
+    "CHARACTER_APP_ID": "6122782",
+    "CHARACTER_APP_SLUG": "obl-characters",
     // Independent character catalogs stay off until the runtime and publisher acceptance checks pass.
     // Enabling also requires CHARACTER_CATALOGS, CHARACTER_CATALOG_ENGINE and CHARACTER_CATALOG_BASELINE.
     "CHARACTER_CATALOG_ENABLED": "0",
@@ -101,6 +107,8 @@
     { "name": "EQUIPMENT_LIMITER", "namespace_id": "1017", "simple": { "limit": 30, "period": 60 } },
     // Valhodl progress reads and saves per signed-in account (worker/src/keep-progress.js).
     { "name": "KEEP_PROGRESS_LIMITER", "namespace_id": "1019", "simple": { "limit": 30, "period": 60 } },
+    // Character repository push nudges per address (worker/src/character-repos.js); GitHub's own deliveries are far fewer.
+    { "name": "CHARACTER_PUSH_LIMITER", "namespace_id": "1020", "simple": { "limit": 60, "period": 60 } },
     // Opt-in dropout reports per signed-in account, with additional D1 retention and volume caps.
     { "name": "CONNECTION_REPORT_LIMITER", "namespace_id": "1008", "simple": { "limit": 6, "period": 60 } },
     // Poker API and worker delivery per signed-in account.

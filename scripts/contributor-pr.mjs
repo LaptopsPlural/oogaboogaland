@@ -1,5 +1,5 @@
 // PR metadata comes from GitHub, never from commit author strings or display names.
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EXCLUDED, LOGIN } from "../worker/src/contributor-policy.js";
@@ -93,6 +93,13 @@ export const checkCharacterIdentities = async (pr, apply = false) => {
   for (const file of readdirSync(join(root, "src", "characters")).filter((file) => file.endsWith(".js"))) {
     if (override && replaced.has(`src/characters/${file}`)) continue;
     rows.push({ file, character: declaredIdentity(readFileSync(join(root, "src", "characters", file), "utf8")) });
+  }
+  // Characters published from their owners' repositories (docs/character-repos.md) hold their handles and owners too.
+  const baked = join(root, "src", "characters-baked");
+  // One beside its code file is that character's published revision, already counted.
+  if (existsSync(baked)) for (const file of readdirSync(baked).filter((file) => file.endsWith(".json") && file !== "sources.json" && !existsSync(join(root, "src", "characters", file.replace(/\.json$/, ".js"))))) {
+    const { handle, github } = JSON.parse(readFileSync(join(baked, file), "utf8")).character || {};
+    rows.push({ file: `../characters-baked/${file}`, character: { handle, ...(github ? { github } : null) } });
   }
   const sources = new Map(), previous = new Map();
   const readAt = async (path, sha) => {
