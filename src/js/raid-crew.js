@@ -149,6 +149,7 @@
     parts.club.visible = false;
     parts.snack.visible = false;
     gun.visible = true;
+    const headScale = { ...parts.head.scale }, armScale = parts.armR.scale.y;
     const hand = parts.armR.quaternion = quat.create(), handL = parts.armL.quaternion = quat.create();
     const scale = node.scale.x, ballLift = AIR_UP / scale - TUCK_Y * h, squeeze = AIR_R / (TUCK_R * h * scale);
     gun.scale.x = gun.scale.y = gun.scale.z = GUN.SCALE;
@@ -235,7 +236,7 @@
       // The arm drawn out or in along its length (as if bent at the elbow, within REACH) to span the shoulder to the
       // grip, faded with the hold; a.gap keeps how far short (above 0) or long (below) it stays, in metres.
       const want = d * k, st = Math.min(Math.max(want / arm, REACH[0]), REACH[1]);
-      parts.armR.scale.y = 1 + (st - 1) * a.hold;
+      parts.armR.scale.y = armScale + (st - armScale) * a.hold;
       a.gap = want - arm * st;
     };
     const barrelTip = (out) => {
@@ -385,7 +386,7 @@
       // The rifle's tip on the sim's muzzle point for this pose and aim (`TUNE.MUZZLE`, mirrored facing left; in a room
       // an up or up-forward shot starts at the forward point's height, its reach along the aim), eased with its aim.
       gun.visible = armed;
-      if (!armed) parts.armR.scale.y = 1;
+      if (!armed) parts.armR.scale.y = armScale;
       if (armed) {
         const at = (kind * 8 + (room && elev > 0 ? 0 : face > 0 ? aim : (12 - aim) & 7)) * 2;
         const kA = snap ? 1 : 1 - Math.exp(-AIM * dt);
@@ -410,7 +411,10 @@
     // How far the right hand falls short of the rifle's grip (above 0) or reaches past it (below), in metres.
     const holdGap = () => a.gap;
     const bigHead = (on) => {
-      parts.head.scale.x = parts.head.scale.y = parts.head.scale.z = on ? BIG_HEAD : 1;
+      const factor = on ? BIG_HEAD : 1;
+      parts.head.scale.x = headScale.x * factor;
+      parts.head.scale.y = headScale.y * factor;
+      parts.head.scale.z = headScale.z * factor;
     };
     return { node, pose, barrelTip, holdGap, bigHead, liveGeometry, dispose };
   };

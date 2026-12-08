@@ -38607,6 +38607,36 @@ const raidMusic = { name: "raid music", why: "rule: the music follows the campai
 } };
 // A stage that places a type with no look throws as it is prepared (under the stage card), naming the type: a fixture
 // copy of Bifrost Pass under its own art entry (a fresh look table) with the ICICLE look taken out of the registry.
+const raidCharacterScale = { name: "raid character scale", why: "regression: a pose and the big-head toggle must preserve an authored rig's dimensions", run: async b => {
+  const result = await b.evaluate(`(() => {
+    const make = BL.models.caveman, root = BL.scene.createNode();
+    let parts, crew;
+    try {
+      BL.models.caveman = traits => {
+        const model = make(traits);
+        parts = model.parts;
+        Object.assign(parts.head.scale, { x: .8, y: 1.2, z: 1.4 });
+        parts.armR.scale.y = .75;
+        return model;
+      };
+      crew = BL.raidCrew.create({ root, name: "hotpixelgroup" });
+      crew.bigHead(true);
+      const head = parts.head.scale, enlarged = [head.x, head.y, head.z];
+      crew.bigHead(false);
+      const state = Object.create(__ooga.raid.sim.state);
+      state.pState = [BL.raidSim.PSTATE.DROP];
+      crew.pose(1/60, state, 0, { time: 0 }, false);
+      return { enlarged, restored: [head.x, head.y, head.z], arm: parts.armR.scale.y };
+    } finally {
+      BL.models.caveman = make;
+      crew?.dispose();
+    }
+  })()`);
+  const scales = [.8, 1.2, 1.4], factor = result.enlarged[0] / scales[0];
+  record("raid character scale: a big head keeps its proportions and the unarmed pose restores the authored arm",
+    factor > 1 && scales.every((v,i) => Math.abs(result.enlarged[i] - v * factor) < 1e-6 && result.restored[i] === v)
+      && result.arm === .75, JSON.stringify(result));
+} };
 const raidLooks = { name: "raid looks", why: "rule: a stage holding a type with no look must fail as it starts, naming the type, not minutes into play when one is first drawn; and a printer's wind-up and its dollar bills, and every attacker's wind-up, which warn a player of its shots, must show", run: async (b) => {
   const r = await b.evaluate(`(() => { const A = BL.raidArt, st = BL.raidStages.STAGES.find((x) => x.id === "bifrost"), icicle = A.types.ICICLE; let message = "";
     A.stages["fixture-no-icicle"] = Object.assign({}, A.stages.bifrost);
@@ -39025,7 +39055,7 @@ const raidTrip = { ...trip("raid"), run: async (b) => {
   const r = await b.evaluate(`(() => { const c = window.__raidMusicContext; delete window.__raidMusicContext; return { taken: !!c, state: c ? c.state : null, fresh: __ooga.raid.audio.context !== c }; })()`);
   record("raid music: leaving closes the music's audio context", r.taken && r.state === "closed" && r.fresh, JSON.stringify(r));
 } };
-scene("raid", { steps: [raidPlay, raidMusic, raidLooks,raidKeys, raidPause, raidPad, raidHeap, raidContinue, raidGate, raidSecrets, raidPadConnect, raidPadRetry, raidTrip, raidTwo, raidIdle] });
+scene("raid", { steps: [raidCharacterScale, raidPlay, raidMusic, raidLooks,raidKeys, raidPause, raidPad, raidHeap, raidContinue, raidGate, raidSecrets, raidPadConnect, raidPadRetry, raidTrip, raidTwo, raidIdle] });
 scene("skee", { steps: [carnivalPlay("skee", 0.5), trip("skee")] });
 scene("hoops", { steps: [carnivalPlay("hoops", 0.2), trip("hoops")] });
 scene("shy", { steps: [carnivalPlay("shy", 0.7), trip("shy")] });
