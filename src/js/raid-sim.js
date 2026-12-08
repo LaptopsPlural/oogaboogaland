@@ -187,7 +187,7 @@
   const { FLAG, TYPES, close, bossBreak } = BL.raidEnemies;
   const { TUNE: TERRAIN, GUST, CRUMBLE, TIDE, TIDE_PERIOD, gustPhase, gustDir, liftTop, tidePhase, tideLevel, bind: bindTerrain } = BL.raidTerrain;
 
-  const FIXED = 1 / 120, MAX_SUBSTEPS = 4;
+  const FIXED = 1 / 120, MAX_SUBSTEPS = 6;
   // Bullet slots: every player's widest cap at once (two fans, PLAYERS * max(RULES.CAPS)), since the rule sheet gives each
   // player's weapon its own cap.
   const PLAYERS = 2, BULLETS = 20, ENEMY_SLOTS = 16;

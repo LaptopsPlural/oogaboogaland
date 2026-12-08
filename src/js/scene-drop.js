@@ -34,7 +34,7 @@
   const latitudeParam = DEBUG ? parseFloat(params.get("latitude")) : NaN;
   const islandLatitude = Number.isFinite(latitudeParam) ? Math.max(-90, Math.min(90, latitudeParam)) : daylight.ISLAND_LATITUDE_DEG;
   const SEED = 1;
-  const FIXED = 1 / 120, MAX_SUBSTEPS = 4;
+  const FIXED = 1 / 120, MAX_SUBSTEPS = 6;
   // Climb: a roll along the roof, then a helix round the island up to jump height, blended from the straight run.
   // The jump sits well above the first ring, so there is time in the air to line up on the column.
   const JUMP_ALT = 430, HELIX_R = 40, PLANE_SPEED = 20, HELIX_W = PLANE_SPEED / HELIX_R, ROLL_T = 1.3, CLIMB_T = 17, BLEND_T = 4, SKIP_SCALE = 4;

@@ -3364,11 +3364,12 @@ const { autoQualityProbe } = (() => {
     const cacheMemory = [0.25, 1, 2, 4].every(gb => !terrainCache(gb, false) && !terrainCache(gb, true)) && [8, 16].every(gb => terrainCache(gb, false) && terrainCache(gb, true))
       && terrainCache(undefined, false) && !terrainCache(undefined, true) && terrainCache(4, true, "1") && !terrainCache(32, false, "0");
     const opening = source.slice(source.indexOf("  const COARSE ="), source.indexOf("  const $ ="));
-    const initial = (deviceMemory, coarse = false) => runInNewContext(`${opening}\nINITIAL_QUALITY`, { navigator: { deviceMemory }, window: { matchMedia: () => ({ matches: coarse }) } });
+    const initial = (deviceMemory, coarse = false) => runInNewContext(`${opening}\nINITIAL_QUALITY`, { navigator: { deviceMemory }, window: { matchMedia: () => ({ matches: coarse }) }, params: new URLSearchParams() });
     const create = (quality = "high", renderedFrames = 100, deviceMemory) => {
       const changes = [], state = { focused: true, now: 0 };
       const renderer = { kind: "webgl2", quality, setQuality(value) { this.quality = value; changes.push(value); } };
-      const context = { renderer, navigator: { deviceMemory }, window: { matchMedia: () => ({ matches: false }) }, document: { hasFocus: () => state.focused }, transition: null, active: { warming: false }, renderedFrames, showQuality() {} };
+      // `fpsCap` 0: the governor judged uncapped, against its fixed `TIER_INTERVAL`.
+      const context = { renderer, navigator: { deviceMemory }, window: { matchMedia: () => ({ matches: false }) }, params: new URLSearchParams(), fpsCap: 0, document: { hasFocus: () => state.focused }, transition: null, active: { warming: false }, renderedFrames, showQuality() {} };
       const tier = runInNewContext(`${opening}\n${controller}\n({ autoTier, tierFromBoot, BOOT_MEDIUM, BOOT_LOW })`, context);
       // The governor reads delivered intervals only, so a frame costs the probe nothing but the interval it took.
       const frames = (count, interval = 1000 / 60) => { for (let n = 0; n < count; n++) tier.autoTier(interval, state.now += interval); };
@@ -4013,7 +4014,8 @@ const mediaSourceServer = async () => {
   return { origin: `http://127.0.0.1:${server.address().port}`, close: () => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }) };
 };
 // Checks pin the clock at noon (hour=12, day=80) unless they ask for another hour.
-const clock = (query = "") => `${query.includes("hour=") ? "" : "&hour=12"}${query.includes("day=") ? "" : "&day=80"}${query ? "&" + query : ""}`;
+// Every page runs with the director's frame cap off (`fps=0`), as the suite measured before it, unless a query names one.
+const clock = (query = "") => `${query.includes("hour=") ? "" : "&hour=12"}${query.includes("day=") ? "" : "&day=80"}${query.includes("fps=") ? "" : "&fps=0"}${query ? "&" + query : ""}`;
 const page = (base, query) => `${base}?debug=1&nosim=1&scene=lab${clock(query)}`;
 // Without scene= the page lands on the hub.
 const hubPage = (base, query) => `${base}?debug=1&nosim=1${clock(query)}`;
@@ -5281,12 +5283,14 @@ const hudNoticeChecks = async () => {
     const timers = new Map(); let serial = 0, reloads = 0;
     const element = () => {
       const classes = new Set(), listeners = new Map();
-      return { hidden: true, children: [],
+      return { hidden: true, children: [], dataset: {}, style: {}, parent: null,
+        removeAttribute(name) { if (name.startsWith("data-")) delete this.dataset[name.slice(5)]; },
+        remove() { if (this.parent) this.parent.children = this.parent.children.filter(value => value !== this); this.parent = null; },
         classList: { add: name => classes.add(name), remove: name => classes.delete(name), contains: name => classes.has(name) },
         get textContent() { return this.children.map(child => typeof child === "string" ? child : child.textContent).join(""); },
         set textContent(text) { this.children = [text]; },
         replaceChildren(...children) { this.children = children; },
-        append(child) { this.children = this.children.filter(value => value !== child); this.children.push(child); },
+        append(...list) { for (const child of list) { this.children = this.children.filter(value => value !== child); this.children.push(child); if (child && typeof child === "object") child.parent = this; } },
         addEventListener(name, fn, options) { listeners.set(name, { fn, options }); },
         click() {
           const listener = listeners.get("click");
@@ -5296,8 +5300,8 @@ const hudNoticeChecks = async () => {
         }
       };
     };
-    const nodes = Object.fromEntries(["toast", "reload-notice", "message-stack"].map(id => [id, element()]));
-    nodes["message-stack"].children = [nodes["reload-notice"], nodes.toast];
+    const nodes = Object.fromEntries(["message-log", "reload-notice", "message-stack"].map(id => [id, element()]));
+    nodes["message-stack"].children = [nodes["reload-notice"]];
     const BL = { game: {}, scene: {}, signGlyphs: { lettering() {}, letter() {} }, nativeIcons: { fill() {}, voice: () => ({ cloneNode: () => ({}) }) } };
     const context = {
       window: { BL, matchMedia: () => ({ matches: false }), setTimeout: (fn, ms) => { timers.set(++serial, { fn, ms }); return serial; }, clearTimeout: id => timers.delete(id) },
@@ -5307,34 +5311,46 @@ const hudNoticeChecks = async () => {
     };
     runInNewContext(rosterSource, context);
     runInNewContext(source, context);
-    const expire = () => { const [id, timer] = timers.entries().next().value; timers.delete(id); timer.fn(); return timer.ms; };
+    // The oldest timer still set, or with `ms` the oldest of that length (a line's fade, set behind every other line's life).
+    const expire = (ms) => { const [id, timer] = [...timers.entries()].find(([, t]) => ms === undefined || t.ms === ms) || [...timers.entries()][0]; timers.delete(id); timer.fn(); return timer.ms; };
     return { hud: BL.hud, nodes, timers, expire, reloads: () => reloads };
   };
-  const f = fixture(), toast = f.nodes.toast, notice = f.nodes["reload-notice"];
+  const f = fixture(), log = f.nodes["message-log"], notice = f.nodes["reload-notice"], lines = () => log.children.map(li => li.textContent);
   f.hud.toast("A message before the reload offer");
   f.hud.offerReload();
-  const previous = toast.textContent === "A message before the reload offer" && toast.classList.contains("show") && f.timers.size === 1;
+  const previous = lines().join("|") === "A message before the reload offer" && f.timers.size === 1;
   const reload = notice.children[1], words = notice.textContent;
   f.hud.toast("Your on-chain tip is on its way · waiting for a block");
-  const seen = toast.textContent === "Your on-chain tip is on its way · waiting for a block" && !toast.hidden && toast.classList.contains("show")
-    && notice.textContent === words && notice.classList.contains("show") && !notice.hidden;
-  const fading = f.expire() === 2800 && !toast.classList.contains("show") && !toast.hidden;
-  // A confirmed payment replaces a fading notice without its old hide timer hiding the new one.
-  f.hud.toast("Your on-chain tip confirmed · 1,000 sats");
-  const confirmed = toast.textContent === "Your on-chain tip confirmed · 1,000 sats" && !toast.hidden
-    && toast.classList.contains("show") && f.timers.size === 1;
-  const expired = f.expire() === 2800 && f.expire() === 300 && toast.hidden && !f.timers.size;
+  const seen = lines().length === 2 && lines()[1] === "Your on-chain tip is on its way · waiting for a block" && notice.textContent === words && notice.classList.contains("show") && !notice.hidden;
+  // The same again counts up on the newest line; a keyed line is written over in place.
+  f.hud.toast("Your on-chain tip is on its way · waiting for a block");
+  const counted = lines().length === 2 && lines()[1] === "Your on-chain tip is on its way · waiting for a block ×2";
+  f.hud.toast("Bea is online", "joins"); f.hud.toast("Bea and Cy are online", "joins");
+  const keyed = lines().length === 3 && lines()[2] === "Bea and Cy are online" && f.hud.toastShown("joins", "Bea and Cy are online");
+  f.hud.chat("Ann", "hello");
+  const chatted = lines()[3] === "Ann: hello";
+  // Ten at most: twelve lines in all, so the two oldest have gone.
+  for (let i = 0; i < 8; i++) f.hud.toast("line " + i);
+  const capped = log.children.length === 10 && lines()[0] === "Bea and Cy are online" && lines()[9] === "line 7";
+  // Each line fades after its life and is gone.
+  const life = f.expire(), fade = f.expire(300);
+  const expired = life === 8000 && fade === 300 && log.children.length === 9;
   f.hud.offerReload();
   const persistent = notice.textContent === words && words === "Ooga Booga Land was updated · Reload" && !notice.hidden
-    && notice.classList.contains("show") && notice.children[1] === reload && f.nodes["message-stack"].children.length === 2;
+    && notice.classList.contains("show") && notice.children[1] === reload && f.nodes["message-stack"].children.length === 1;
   reload.click(); reload.click();
   const singleReload = reload.type === "button" && reload.textContent === "Reload" && f.reloads() === 1;
+  // Signing out takes the Commons' lines out of the list, and their words out of the pooled elements.
+  f.hud.chat("Ann", "bye");
+  const chatLi = log.children[log.children.length - 1];
+  f.hud.clearChat();
+  const cleared = !lines().some((l) => l.startsWith("Ann:")) && chatLi.children.every((c) => c.textContent === "") && lines().length > 0;
   const failed = fixture();
   failed.hud.offerReload("Ooga Booga Land could not be opened");
   const accurate = failed.nodes["reload-notice"].textContent === "Ooga Booga Land could not be opened · Reload" && !failed.timers.size;
-  record("HUD reload notice: a lasting reload offer preserves preceding, seen and confirmed payment toasts and their fade timers, keeps one Reload action, and accepts accurate entry-failure wording",
-    previous && seen && fading && confirmed && expired && persistent && singleReload && accurate,
-    JSON.stringify({ previous, seen, fading, confirmed, expired, persistent, singleReload, accurate }));
+  record("HUD messages: notices go to the message list (newest at the foot, a repeat counted on its line, a keyed line written over in place, chat lines with their speaker and gone at sign-out, ten at most, each gone after its life) beside a lasting reload offer with one Reload action and accurate entry-failure wording",
+    previous && seen && counted && keyed && chatted && capped && expired && persistent && singleReload && accurate && cleared,
+    JSON.stringify({ previous, seen, counted, keyed, chatted, capped, expired, persistent, singleReload, accurate, cleared, lines: lines() }));
 };
 // Every file in src/characters/ must register once and build a whole Ooga, so a
 // new contributor is covered without editing this suite.
@@ -12040,7 +12056,7 @@ const raidChecks = async () => {
     record("raid sim: a seed replays the same run and another seed does not", a.hash() === b.hash() && a.hash() !== c.hash());
     const late = M.create({ seed: 7 });
     const steps = late.tick(10), after = late.tick(0);   // the rest of the long frame is dropped, not owed
-    record("raid sim: a frame of any length runs at most four steps", steps > 0 && steps <= M.MAX_SUBSTEPS && after === 0, JSON.stringify({ steps, after }));
+    record("raid sim: a frame of any length runs at most MAX_SUBSTEPS steps", steps > 0 && steps <= M.MAX_SUBSTEPS && after === 0, JSON.stringify({ steps, after }));
   }
   // Two screens: flat floor at 1.5 m to column 21, a ledge 1 m up over the floor (columns 14 to 17), a second ledge
   // from column 20 out over a 2 m pit (columns 22 to 25), a step of floor and a wall. No placed enemies and no edge spawner.
@@ -19749,7 +19765,7 @@ const cloudHopperRecordChecks = async () => {
     <script src="../../src/js/cloud-hopper-levels.js"></script><script src="../../src/js/cloud-hopper-hud.js"></script>`);
   const b = await launch();
   try {
-    await b.open(pathToFileURL(page).href + "?debug=1&nosim=1&hour=12&day=80");
+    await b.open(pathToFileURL(page).href + "?debug=1&nosim=1&fps=0&hour=12&day=80");
     for (let i = 0; i < 40 && !await b.evaluate("!!window.BL?.cloudHopperHud"); i++) await b.sleep(25);
     const state = await b.evaluate(`(() => {
       BL.net = { state: { me: null } }; BL.cloudHopperArt = { levels: Array(5).fill("../../src/art/cloud-hopper-intro.webp") };
@@ -22731,7 +22747,7 @@ const factoryHostedShield = { name: "factory hosted shield", refuse: "/js/factor
   const inKey = await b.evaluate(`(() => { const m = window.__mouth; return [-Math.sin(m.ry), -Math.cos(m.ry)]; })()`);
   const asked = () => site.fetched.filter(chunkOf("factory-scene")).length;
   await walkToward(b, inKey[0], inKey[1], 0.8);
-  const notified = await untilPage(b, 'B.scene === "hub" && !B.transitioning && document.getElementById("toast").textContent.includes("could not be opened")', 15000);
+  const notified = await untilPage(b, 'B.scene === "hub" && !B.transitioning && ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent.includes("could not be opened")', 15000);
   await b.sleep(4000);
   const refused = { asked: asked(), ...await b.evaluate(`({ scene: __ooga.scene, transitioning: __ooga.transitioning, driving: !!__ooga.pilot.player })`) };
   site.refused.length = 0;
@@ -22747,7 +22763,7 @@ const hubHostedOptionalGame = { name: "hub hosted optional game", refuse: "/js/c
   await b.evaluate(`(() => { const B=__ooga,a=B.cavemen.get("portlandhodl"),slot=BL.caves.slots.find(s=>s.scene==="arcade"),m=B.mouths.find(m=>m.id===slot.id);
     if(B.crew.player!==a)B.pilot.possess(a); B.pilot.navigate({position:{x:m.x-Math.sin(m.ry)*4.5,y:m.floorY,z:m.z-Math.cos(m.ry)*4.5},yaw:m.ry,pitch:.4,dist:10}); B.advance(.5,1/60); })()`);
   await b.key(" ");
-  if (!await untilPage(b, 'B.scene === "arcade" && !B.transitioning', 30000)) throw Error("Arcade did not open: " + JSON.stringify(await b.evaluate('({scene:__ooga.scene,transitioning:__ooga.transitioning,notice:document.getElementById("toast").textContent})')));
+  if (!await untilPage(b, 'B.scene === "arcade" && !B.transitioning', 30000)) throw Error("Arcade did not open: " + JSON.stringify(await b.evaluate('({scene:__ooga.scene,transitioning:__ooga.transitioning,notice:({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent})')));
   const approach = `(() => { const B=__ooga,a=B.pilot.player,s=BL.arcadeModels.CABINETS[0].play;
     if(a.weapon.aiming)B.pilot.modeAction("mode-toggle"); B.pilot.freeCursor();
     B.pilot.navigate({position:{x:s.x,y:BL.arcadeModels.STAGE.high,z:s.z},yaw:0,pitch:.2,dist:5}); B.advance(.2,1/60); })()`;
@@ -22775,9 +22791,9 @@ const hubHostedOptionalGame = { name: "hub hosted optional game", refuse: "/js/c
 const orbitHostedDeploy = { name: "orbit hosted deploy", gone: "/js/drop", why: "regression: after a deploy replaced the chunks, an open tab asked again and again for its old chunk and said try again, which could never work", run: async (b, site) => {
   await b.evaluate(`__ooga.go("drop")`);
   const offered = await untilPage(b, 'B.scene === "orbit" && !B.transitioning && document.getElementById("reload-notice").textContent.includes("was updated")', 15000);
-  const payment = await b.evaluate(`(() => { BL.hud.toast("Your on-chain tip confirmed · 1,000 sats"); const t = document.getElementById("toast"), r = document.getElementById("reload-notice"), a = t.getBoundingClientRect(), b = r.getBoundingClientRect(); return { text: t.textContent, shown: t.classList.contains("show") && !t.hidden, separate: a.bottom <= b.top || b.bottom <= a.top }; })()`);
-  await b.sleep(4000);
-  const toast = await b.evaluate(`(() => { const t = document.getElementById("reload-notice"), r = t.querySelector("button"); return { text: t.textContent, reload: !!r && r.textContent === "Reload", shown: t.classList.contains("show") && !t.hidden, pointer: getComputedStyle(t).pointerEvents, stale: BL.deferred.stale, scene: __ooga.scene, paymentHidden: document.getElementById("toast").hidden }; })()`);
+  const payment = await b.evaluate(`(() => { BL.hud.toast("Your on-chain tip confirmed · 1,000 sats"); const t = ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}), r = document.getElementById("reload-notice"), a = t.getBoundingClientRect(), b = r.getBoundingClientRect(); return { text: t.textContent, shown: t.classList.contains("show") && !t.hidden, separate: a.bottom <= b.top || b.bottom <= a.top }; })()`);
+  await b.sleep(8600);
+  const toast = await b.evaluate(`(() => { const t = document.getElementById("reload-notice"), r = t.querySelector("button"); return { text: t.textContent, reload: !!r && r.textContent === "Reload", shown: t.classList.contains("show") && !t.hidden, pointer: getComputedStyle(t).pointerEvents, stale: BL.deferred.stale, scene: __ooga.scene, paymentHidden: ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).hidden }; })()`);
   const heads = site.fetched.filter(chunkOf("drop")).length, probes = site.probed.filter(chunkOf("drop")).length;
   dropRefusals(b);
   // Drop's scene chunk was preloaded beside its removed base, so Chrome says it went unused: that is the deploy, not noise.
@@ -22791,7 +22807,7 @@ const orbitHostedDeploy = { name: "orbit hosted deploy", gone: "/js/drop", why: 
 // here). Space goes down the real key path.
 const SECRET_LINES = { SEALED: "Cold Storage is still sealed", FAILED: "Cold Storage could not be opened · try again" };
 const secretSpace = (b) => (down) => b.send("Input.dispatchKeyEvent", down ? { type: "keyDown", key: " ", code: "Space", text: " " } : { type: "keyUp", key: " ", code: "Space" });
-const secretToastWatch = `(() => { window.__secretToasts = []; new MutationObserver((rows) => { for (const r of rows) for (const n of r.addedNodes) if (n.nodeType === 3) window.__secretToasts.push(n.data); }).observe(document.getElementById("toast"), { childList: true }); })()`;
+const secretToastWatch = `(() => { window.__secretToasts = []; new MutationObserver((rows) => { for (const r of rows) for (const n of r.addedNodes) { if (n.nodeType === 3) window.__secretToasts.push(n.data); else if (n.classList && n.classList.contains("message-line")) window.__secretToasts.push(n.children[1].textContent); } }).observe(document.getElementById("message-log"), { childList: true, subtree: true }); })()`;
 const secretToasts = (b) => (text) => b.evaluate(`(async () => { await 0; return window.__secretToasts.filter((t) => t === ${JSON.stringify(text)}).length; })()`);
 // Under the ring's middle, 1.7 m below it, hanging over the abyss; thrust carries the body's middle up through it. A
 // debug go back to the island drives nobody, so the visitor takes portlandhodl again first; J puts its jetpack on once
@@ -22876,7 +22892,7 @@ for (const [id, step, path] of [["hub", hubHostedOptionalGame, "/"], ["hub", hub
     const site = await hostedSite();
     if (step.refuse) site.refused.push(step.refuse);
     if (step.gone) site.gone.push(step.gone);
-    try { await fold(`${site.origin}${path}?debug=1&nosim=1&net=0&hour=12&day=80&character=portlandhodl${step.query ? "&" + step.query : ""}`, [[step.name, (b) => step.run(b, site)]]); }
+    try { await fold(`${site.origin}${path}?debug=1&nosim=1&net=0&fps=0&hour=12&day=80&character=portlandhodl${step.query ? "&" + step.query : ""}`, [[step.name, (b) => step.run(b, site)]]); }
     finally { await site.close(); }
   } });
 }
@@ -25432,7 +25448,7 @@ const hubChalkboardReach = { name: "chalkboard reach", why: "rule: only an Ooga 
   // The room checks a writer's pose against chalk-board.js AT: it must be where the hub stands the board.
   const spot = await b.evaluate(`(() => { const c = BL.scenes.hub.debug.chalkboardAt, A = BL.chalkBoard.AT; return { at: [c.x, c.y, c.z, c.frontX, c.frontZ].map(v => +v.toFixed(3)), off: Math.hypot(c.x - A.x, c.z - A.z), rise: Math.abs(c.y - A.y), turn: Math.hypot(c.frontX - A.frontX, c.frontZ - A.frontZ) }; })()`);
   const placed = spot.off < 0.05 && spot.rise < 0.05 && spot.turn < 0.01;
-  const look = () => b.evaluate(`(() => ({ open: document.getElementById("chalk-modal").open, toast: document.getElementById("toast").textContent, act: document.getElementById("act").textContent.trim() }))()`);
+  const look = () => b.evaluate(`(() => ({ open: document.getElementById("chalk-modal").open, toast: ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent, act: document.getElementById("act").textContent.trim() }))()`);
   const tapAt = async (point) => { await b.click(point.x, point.y); await b.sleep(50); return look(); };
   const farTap = await tapAt(await stand(5));
   await stand(1.3);
@@ -28135,7 +28151,7 @@ const hubAk = { name: "hub ak", why: "regression: R did nothing unless the playe
       && Math.hypot(heldAim.first.target.x - heldAim.target.x, heldAim.first.target.z - heldAim.target.z) < 0.01, JSON.stringify(heldAim));
   await b.evaluate(removeWeaponTarget);
 } };
-const JET_STATE = `(() => { const c = window.__ooga.crew.player, J = window.__ooga.jetpack; return { worn: !!c.jet, owned: J.owned, fuel: +c.jetFuel.toFixed(3), feet: +(c.root.position.y - c.baseY).toFixed(2), pickup: !!(J.pickup && J.pickup.host), toast: (document.getElementById("toast") || {}).textContent }; })()`;
+const JET_STATE = `(() => { const c = window.__ooga.crew.player, J = window.__ooga.jetpack; return { worn: !!c.jet, owned: J.owned, fuel: +c.jetFuel.toFixed(3), feet: +(c.root.position.y - c.baseY).toFixed(2), pickup: !!(J.pickup && J.pickup.host), toast: (({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}) || {}).textContent }; })()`;
 const hubJetpack = { name: "hub jetpack", outsideRing: true, why: "rule: every Ooga permanently owns a J-toggleable jetpack, its fuel climbs and refills, and abyss respawns remove only loaded and spare AK ammo", run: async (b) => {
   await b.evaluate(`(() => { const B = window.__ooga; B.pilot.navigate({ position: { x: -8, y: B.crew.player.root.position.y, z: 16 }, yaw: -Math.PI / 2, pitch: 0.3, dist: 5 }); B.advance(0.4, 1 / 60); })()`);
   await tapKey(b, "j");
@@ -31833,7 +31849,7 @@ const hostedChatsIsland = (phone) => ({ name: phone ? "hosted chats island phone
       foot: shown("#cloud-panel .cloud-foot-actions > *").map((e) => e.textContent).join(), invite: shown(".hc-invite").length, focus: (document.activeElement?.textContent || "").trim().slice(0, 40),
       menu: [...document.querySelectorAll('.hc-pop [role="menuitem"]:not(.hc-pop-cancel)')].map((e) => e.textContent).join(), cancel: !!document.querySelector(".hc-pop .hc-pop-cancel"), queue: [...document.querySelectorAll(".hc-queue-row button")].map((e) => e.getAttribute("aria-label")).join(),
       popInside: !r || r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1, layer: !!(BL.padFocus && BL.padFocus.open()), call: BL.net.state.call,
-      toast: q("#toast")?.textContent || "", tiles: [...document.querySelectorAll("#cloud-roster .cloud-tile")].map((t) => t.getAttribute("aria-label")).join(" | "), wide: document.documentElement.scrollWidth > innerWidth + 1,
+      toast: q("#message-log li:last-child:not([data-gone]) span")?.textContent || "", tiles: [...document.querySelectorAll("#cloud-roster .cloud-tile")].map((t) => t.getAttribute("aria-label")).join(" | "), wide: document.documentElement.scrollWidth > innerWidth + 1,
       names: [...document.querySelectorAll("#cloud-roster .cloud-name-text")].map((t) => t.textContent).join(),
       chipBeside: !!q(".hc-requests") && q(".hc-requests").parentElement === q("#cloud-panel .panel-title") && q(".hc-requests").previousElementSibling === q("#cloud-zone"),
       allow: [...document.querySelectorAll(".hc-pop .hc-queue-row button")].filter((e) => /^Allow/.test(e.getAttribute("aria-label"))).map((e) => e.getAttribute("aria-label")).join(),
@@ -32751,7 +32767,7 @@ const hubBootDonationReplay = { name: "hub boot donation replay", why: "regressi
   if (captured) await b.evaluate(`__bootDonation.fn({id:"boot-tip",sats:1200,handle:"boot-test",message:"",at:Date.now()},null)`);
   await b.evaluate(`__bootDonationState.released=true`);
   const ready = await bootWait(b, 'window.__ooga?.scene==="hub"', 30000);
-  const state = await b.evaluate(`({ready:${ready},captured:!!window.__bootDonation?.fn,seen:__bootDonationState.seen,donations:__ooga.game.state.donations,toast:document.getElementById("toast").textContent})`);
+  const state = await b.evaluate(`({ready:${ready},captured:!!window.__bootDonation?.fn,seen:__bootDonationState.seen,donations:__ooga.game.state.donations,toast:({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent})`);
   record("hub boot donation replay: the real subscription replays a boot tip to the arriving scene exactly once", paused && captured && ready && state.seen === 1 && state.donations === 1 && /1\.2K|1,200/.test(state.toast), JSON.stringify(state));
 } };
 scene("hub", { label: "renderer failure", steps: [hubRendererFailure] });
@@ -32909,7 +32925,7 @@ scene("hub", { label: "room sign", query: "pos=0", steps: [{ name: "room sign co
   const point = await b.evaluate(`(() => { const B = __ooga, sign = B.headquarters.roomSigns[0], n = sign.node; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (value) => { window.__roomHash = value; return Promise.resolve(); } } }); window.__roomSignBefore = sign.hits; B.pilot.release(true); B.pilot.navigate({ position: { x: n.position.x, y: n.position.y, z: n.position.z }, target: { x: n.position.x, y: n.position.y - 0.2, z: n.position.z }, yaw: n.rotation.y, pitch: 0, dist: 4 }); B.advance(0.6, 1 / 60); return B.project(n.position.x, n.position.y - 0.2, n.position.z, {}); })()`);
   await b.click(point.x, point.y);
   for (let i = 0; i < 20 && !(await b.evaluate(`!!window.__roomHash`)); i++) await b.sleep(10);
-  const state = await b.evaluate(`(() => { const B = __ooga, sign = B.headquarters.roomSigns[0], meta = sign.node.geometry.roomLifehashSign; B.advance(0.08, 1 / 60); return { expected: meta.lines[0], copied: window.__roomHash || "", angle: sign.node.rotation.x, velocity: sign.velocity, hits: sign.hits, before: window.__roomSignBefore, toast: document.getElementById("toast").textContent, code: meta.lines[0] }; })()`);
+  const state = await b.evaluate(`(() => { const B = __ooga, sign = B.headquarters.roomSigns[0], meta = sign.node.geometry.roomLifehashSign; B.advance(0.08, 1 / 60); return { expected: meta.lines[0], copied: window.__roomHash || "", angle: sign.node.rotation.x, velocity: sign.velocity, hits: sign.hits, before: window.__roomSignBefore, toast: ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent, code: meta.lines[0] }; })()`);
   record("room sign: a pointer tap drives the hanging spring, copies its displayed eight-character code, and confirms it in the toast", state.copied === state.expected && state.expected.length === 8 && state.hits === state.before + 1 && Math.abs(state.angle) > 0.01 && Math.abs(state.velocity) > 0.01 && state.toast === `Room hash ${state.code} copied to clipboard`, JSON.stringify(state));
 } }] });
 // Contract fixtures cover all six public API shapes without live network dependencies.
@@ -36963,7 +36979,7 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
           const resetKept = keyboard.controlled && error(keyboard.actor, keyboardBefore.actor) < 1e-6
             && keyboard.view === view && keyboard.combat === combat && keyboard.eye.concat(keyboard.target).every(Number.isFinite);
           mapRows.push({ signedIn, combat, view, prepared: before.controlled && before.view === view && before.combat === combat,
-            arrived, refusal: P.travelRefusal(), toast: document.getElementById("toast").textContent, label: label.textContent,
+            arrived, refusal: P.travelRefusal(), toast: ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent, label: label.textContent,
             delta, resetKept, resetChanged: error(keyboard.eye.concat(keyboard.target), keyboardBefore.eye.concat(keyboardBefore.target)) > 1e-5 });
         }
         // Start away from the Lab so a successful arrival has visible travel.
@@ -36978,7 +36994,7 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
             B.hud.setDetachedView("pile"); const before = mapState(); choose("lab");
             const after = mapState(), moved = error(after.actor, before.actor) > 1;
             if (!moved) {
-              refused = document.getElementById("toast").textContent === "That arrival is blocked. Choose another destination.";
+              refused = ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent === "That arrival is blocked. Choose another destination.";
               unchanged = after.controlled && after.view === before.view && after.combat === before.combat
                 && error(after.actor.concat(after.eye, after.target), before.actor.concat(before.eye, before.target)) < 1e-6
                 && document.getElementById("destination-map").open;
@@ -37049,7 +37065,7 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
           && P.view === selectionView && P.combat === selectionCombat && P.focused === selectionFocus
           && ["x", "y", "z"].every(k => B.camera.position[k] === selectionEye[k] && B.camera.target[k] === selectionTarget[k]);
         const ownerState = e.owner.state, ownerRemote = e.owner.remoteControlled, pairAccount = BL.net.state.me;
-        const toast = document.getElementById("toast");
+        const toast = ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}});
         try {
           e.owner.state = "away";
           canvas.focus(); tap("t");
@@ -37118,7 +37134,7 @@ scene("hub", { label: "gorilla traversal", query: "status=chillin&gorillamove=1&
       } finally { B.pilot.release(true); P.release(); BL.net.state.me = account; BL.net.state.backend = backend; }
       const retakes = [], accountAfter = BL.net.state.me, backendAfter = BL.net.state.backend;
       try {
-        const character = BL.characters.get(e.owner.traits.name), toast = document.getElementById("toast");
+        const character = BL.characters.get(e.owner.traits.name), toast = ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}});
         for (const signedIn of [false, true]) {
           BL.net.state.backend = true;
           BL.net.state.me = signedIn ? { id: 71, login: character.github || character.handle } : null;
@@ -38070,7 +38086,7 @@ const cleanroomStations = { name: "cleanroom stations", why: "playthrough: an Oo
     space(); B.advance(1.2, 1 / 30); pieces.stool.stood = !B.pilot.player.camp.seat;
     // A station's pieces answer to its own state: an unshuffled deck is not dealt, a shuffled one is, a card at a
     // time in its own bits; and the application's selector changes the child's path.
-    const named = (id, name) => items.find((i) => i.id === id && i.name === name), toast = () => document.getElementById("toast").textContent;
+    const named = (id, name) => items.find((i) => i.id === id && i.name === name), toast = () => document.querySelector("#message-log li:last-child:not([data-gone]) span")?.textContent || "";
     named("entropy", "Card shuffler").press(); pieces.deck = { refused: S.state().entropy.cards, why: toast() };
     named("entropy", "Orbital shaker").press(); B.advance(5, 1 / 30); named("entropy", "Card shuffler").press(); pieces.deck.dealt = S.state().entropy;
     named("bip85", "Application selector").press(); pieces.app = S.state().bip85.app;
@@ -38706,7 +38722,7 @@ const raidContinue = { name: "raid continue", why: "rule: a continue at game ove
 const raidGate = { name: "raid gate", why: "rule: on a site with accounts only a signed-in visitor plays; a signed-out one, or one whose account look did not come back, is told why and sent home", run: async (b) => {
   // A scene change settles between tasks, so the wait yields after each frame (as tourGo does).
   const feed = (account, wait) => b.evaluate(`(async () => { const B = window.__ooga, R = B.raid; R.account(${JSON.stringify(account)}); B.advance(0.1, 1 / 60);
-    const refusal = R.refusal, toast = document.getElementById("toast").textContent;
+    const refusal = R.refusal, toast = ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent;
     for (let i = 0; i < ${wait} && (B.transitioning || B.scene === "raid"); i++) { B.advance(1 / 30, 1 / 30); await new Promise((r) => setTimeout(r, 0)); }
     return { refusal, toast, scene: B.scene }; })()`);
   const signedIn = await feed({ resolved: true, backend: true, me: { login: "tester" } }, 60);
@@ -42494,7 +42510,9 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
       const rows = detail ? [...detail.children].filter((row) => !row.hidden) : [];
       const list = rows.map((row) => row.textContent), kinds = rows.map((row) => row.dataset.kind).join("|");
       const players = String(BL.players.stats.unread), chat = String(BL.chat.stats.unread);
-      const total = bell?.querySelector(".tab-count"), toast = document.getElementById("toast");
+      // The joins' own line in the message list, by its key (it is written over in place, so not always the last).
+      const joins = () => [...document.querySelectorAll("#message-log li")].find((l) => l.key === "joins" && !l.dataset.gone) || null;
+      const total = bell?.querySelector(".tab-count"), line = joins(), toast = { hidden: !line, textContent: line ? line.children[1].textContent : "", children: line ? line.children[1].children : [] };
       const tab = document.querySelector("#players-tab .tab-count");
       return { list, kinds, players: players === "0" ? "" : players, chat: chat === "0" ? "" : chat, tabBadge: tab.hidden ? "" : tab.textContent,
         total: !total || total.hidden ? "" : total.textContent, breakdown: !!detail && !detail.hidden, bell: bell?.getAttribute("aria-label"),
@@ -42572,8 +42590,8 @@ const hubJoinAlerts = { name: "join alerts", why: "rule: a player who comes onli
     return { closed: !details.open, x: r.x + r.width / 2, y: r.y + r.height / 2, grouped: details.contains(range) && details.contains(document.getElementById("players-speak-input")), step: range.step, min: range.min, max: range.max };
   })()`);
   await b.click(settings.x, settings.y);
-  // Another message on screen ends the shared one, so Dee starts a new one.
-  const box = await b.evaluate(`(() => { const r = document.getElementById("players-speak-input").getBoundingClientRect(); BL.hud.toast("Something else"); __joins.join(5, "Dee");
+  // The shared message fading out of the list ends it (as it does once its life is up), so Dee starts a new one.
+  const box = await b.evaluate(`(() => { const r = document.getElementById("players-speak-input").getBoundingClientRect(); const j = [...document.querySelectorAll("#message-log li")].find((l) => l.key === "joins"); if (j) j.dataset.gone = "true"; __joins.join(5, "Dee");
     return { x: r.x + r.width / 2, y: r.y + r.height / 2, shown: document.getElementById("players-settings").open && !document.getElementById("players-speak").hidden, said: __joins.said.length }; })()`);
   await b.click(box.x, box.y);
   await b.sleep(50);
@@ -42965,7 +42983,7 @@ const hubInOogaChat = (phone) => ({ name: phone ? "in ooga chat phone" : "in oog
   const untilPop = async (test) => { let at; for (let t = 0; t < 4000 && !test(at = await pop()); t += 100) await b.sleep(100); return at; };
   const room = () => b.evaluate(`(() => { const d = document.querySelector("dialog.hosted-switch"), r = d && d.open ? d.getBoundingClientRect() : null;
     return { room: BL.chatCall.room?.id || "", cloud: BL.sheet.visible(document.getElementById("cloud-panel")), players: BL.sheet.visible(document.getElementById("players-panel")), title: document.querySelector("#cloud-panel .hc-room-title")?.textContent || "",
-      toast: document.getElementById("toast")?.textContent || "", preview: !!document.querySelector("dialog.hc-preview")?.open, ask: r ? { head: d.querySelector("h2").textContent, text: d.querySelector(".hosted-switch-text").textContent, note: d.querySelector(".hosted-switch-note").textContent,
+      toast: ({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent || "", preview: !!document.querySelector("dialog.hc-preview")?.open, ask: r ? { head: d.querySelector("h2").textContent, text: d.querySelector(".hosted-switch-text").textContent, note: d.querySelector(".hosted-switch-note").textContent,
         focus: document.activeElement?.textContent || "", inside: r.left >= 0 && r.right <= innerWidth + 1 && r.top >= 0 && r.bottom <= innerHeight + 1 } : null,
       focus: document.activeElement?.classList.contains("players-chat-open") ? document.activeElement.querySelector(".players-chat-title").textContent : "" }; })()`);
   const untilRoom = async (test) => { let at; for (let t = 0; t < 4000 && !test(at = await room()); t += 100) await b.sleep(100); return at; };
@@ -60852,7 +60870,7 @@ scene("dsb",{label:"rescue checkpoint",query:"&view=rescue-door&weather=clear&ti
   await rescueClick(b,'.rescue-menu button[data-breed="3"]');await rescueClick(b,".rescue-menu button[data-adopt]");await rescueStep(b);
   const adopted=await b.evaluate(`(()=>{const D=__ooga.dsb,d=D.rescue.dogs.dog(),p=D.avatar.root.position,c=BL.characters.get(D.avatar.traits.name);return {open:D.rescue.menu.isOpen,state:d?.state,breed:d?.breed,near:d?Math.hypot(d.x-p.x,d.z-p.z):null,logins:Object.keys(D.rescue.store.dogs),login:(c.github||c.handle).toLowerCase(),saved:${RESCUE_SAVED}};})()`);
   await b.key(" ");await rescueStep(b);
-  const again=await b.evaluate(`({open:__ooga.dsb.rescue.menu.isOpen,toast:document.getElementById("toast").textContent,logins:Object.keys(__ooga.dsb.rescue.store.dogs).length})`);
+  const again=await b.evaluate(`({open:__ooga.dsb.rescue.menu.isOpen,toast:({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}}).textContent,logins:Object.keys(__ooga.dsb.rescue.store.dogs).length})`);
   record("Rescue browser: signed in, Space at the dog houses opens the adoption for the visitor's own Ooga with no other to choose; a real pick and Adopt give it that corgi at its side, saved at once as its login's one dog, and a second adoption is refused",
     dialog.open&&dialog.pups===6&&dialog.engaged&&!dialog.selects&&/Yellow/.test(dialog.ooga)&&!adopted.open&&adopted.state==="follow"&&adopted.breed==="corgi"&&adopted.near<3&&adopted.logins.length===1&&adopted.logins[0]===adopted.login&&adopted.saved?.dogs[adopted.login]?.breed===3&&!again.open&&again.toast.includes("already with you")&&again.logins===1,JSON.stringify({dialog,adopted,again}));
   await b.evaluate('__ooga.pilot.navigate({position:__ooga.dsb.interiors.active.room.exit,yaw:Math.PI,pitch:.12,dist:3})');await rescueStep(b);await b.key(" ");await rescueStep(b);
@@ -60960,7 +60978,7 @@ scene("dsb",{label:"wallets",query:"&view=wallets-door&weather=clear&time=1200",
   await b.evaluate('__ooga.pilot.navigate(__ooga.dsb.interiors.active.room.reviews["wallets-machine"])');await walletsStep(b);await b.key(" ");await walletsStep(b);
   const dialog=await b.evaluate('(()=>{const p=document.querySelector(".wallets-menu");return {open:__ooga.dsb.walletsMenu.isOpen,engaged:p.classList.contains("dsb-menu-engaged"),names:[...p.querySelectorAll(".wallets-pick b")].map(n=>n.textContent).join(),said:p.querySelector(".wallets-content").innerText.replace(/\\s+/g," ").trim().toLowerCase()};})()');
   await walletsClick(b,'.wallets-pick[data-wallet="0"]');await walletsClick(b,".wallets-take");await walletsStep(b,6);
-  const taken=await b.evaluate('(()=>{const D=__ooga.dsb,t=document.getElementById("toast");return {open:D.walletsMenu.isOpen,list:D.wallets.list().map(d=>d.look+":"+d.state).join(),line:D.walletLine,shown:!document.querySelector(".wallet-carry").hidden,toast:t&&!t.hidden?t.textContent:null};})()');
+  const taken=await b.evaluate('(()=>{const D=__ooga.dsb,t=({get textContent(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].textContent:""},set textContent(v){},get hidden(){return !document.querySelector("#message-log li:last-child:not([data-gone])")},get children(){const l=document.querySelector("#message-log li:last-child:not([data-gone])");return l?l.children[1].children:[]},classList:{contains:(c)=>c==="show"&&!!document.querySelector("#message-log li:last-child:not([data-gone])")},getBoundingClientRect(){return (document.querySelector("#message-log li:last-child")||document.getElementById("message-log")).getBoundingClientRect()}});return {open:D.walletsMenu.isOpen,list:D.wallets.list().map(d=>d.look+":"+d.state).join(),line:D.walletLine,shown:!document.querySelector(".wallet-carry").hidden,toast:t&&!t.hidden?t.textContent:null};})()');
   record("Wallets browser: Space at the machine offers all six wallets by picture and name alone; Take hands over the Rektdger with its countdown line and, on a desktop, Y and the ground",dialog.open&&dialog.engaged&&dialog.names==="ClownCard,Rektdger,BrickBox02,Passpoor,Jaded,SeedSnitcher"&&dialog.said==="clowncard rektdger brickbox02 passpoor jaded seedsnitcher take"&&!taken.open&&taken.list==="rektdger:carried"&&taken.line==="Carrying Rektdger · 21 s · Click the ground to place ·"&&taken.shown&&taken.toast==="Press Y to throw · Click the ground to place",JSON.stringify({dialog,taken}));
   await b.evaluate('__ooga.pilot.navigate(__ooga.dsb.interiors.active.room.reviews["wallets-wide"])');await walletsStep(b);
   const spot=await b.evaluate(WALLETS_SPOT);await walletsTap(b,spot.x,spot.y,spot.z);

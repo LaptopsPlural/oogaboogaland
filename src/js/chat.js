@@ -54,6 +54,8 @@
     if (epoch !== logoutEpoch) {
       logoutEpoch = epoch;
       conversation.clear();
+      // The Commons' lines in the page's message list go too (hud.js `clearChat`).
+      if (BL.hud && BL.hud.clearChat) BL.hud.clearChat();
       setUnread(0);
       conversation.announce("Signed out. Local chat and draft cleared.");
     }
@@ -148,5 +150,18 @@
     .observe(panel, { attributes: true, attributeFilter: ["data-view"] });
   net.subscribe(account);
   net.subscribeChat(heard);
+  // Each line said while this page is in the room also shows in the page's message list (hud.js `chat`), the
+  // Commons keeping it as ever; the lines held for a join are not shown there again.
+  // Another player's lines in a colour of their own, from their login (never white or black); the visitor's own white.
+  const colorOf = (login) => {
+    let h = 2166136261;
+    for (let i = 0; i < login.length; i++) { h ^= login.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return `hsla(${(h >>> 0) % 360}, 85%, 70%, 0.92)`;
+  };
+  net.subscribeChat((list, joined, receipt) => {
+    if (joined || receipt || !list || !BL.hud || !BL.hud.chat) return;
+    const me = net.state.me && net.state.me.login;
+    for (const line of list) BL.hud.chat(line.name || line.login, line.text, line.login && line.login !== me ? colorOf(String(line.login)) : "");
+  });
   BL.chat = { account, heard, get stats() { return { ...conversation.stats, unread }; } };
 })();

@@ -32,7 +32,10 @@
   // The signal is approximate and optional; absent or invalid values leave the boot-time probe in charge.
   const DEVICE_MEMORY = navigator.deviceMemory;
   const MEMORY_LIMITED = Number.isFinite(DEVICE_MEMORY) && DEVICE_MEMORY > 0 && DEVICE_MEMORY <= 8;
-  const INITIAL_QUALITY = COARSE || MEMORY_LIMITED ? "medium" : "high";
+  // A Retina screen (two or more pixels a point) starts at medium too, since high draws it at 1.5 times; `?quality=`
+  // names the starting tier outright, and the boot probe and the auto-tier can still only step down from it.
+  const ASKED_QUALITY = ["high", "medium", "low"].includes(params.get("quality")) ? params.get("quality") : null;
+  const INITIAL_QUALITY = ASKED_QUALITY || (COARSE || MEMORY_LIMITED || (window.devicePixelRatio || 1) >= 2 ? "medium" : "high");
   const $ = (id) => document.getElementById(id);
   // One opt-in override makes both policies measurable. Memory reports are approximate and browser/version-dependent:
   // at least 8 GiB keeps the built island; exactly 8 still starts the renderer at medium (`MEMORY_LIMITED`, which
@@ -639,7 +642,8 @@
   const perf = { frames: 0, total: 0, since: 0, bad: 0 };
   const QUALITY_ORDER = ["high", "medium", "low"];
   // Window ends on frames or ms, whichever comes first: at 8 fps that steps down in about a second.
-  const TIER_FRAMES = 45, TIER_MS = 900, TIER_INTERVAL = 19, TIER_WARMUP = 12;
+  // A window counts as slow when its frames take longer than the frame cap allows, by `TIER_SLACK` (19 ms uncapped).
+  const TIER_FRAMES = 45, TIER_MS = 900, TIER_INTERVAL = 19, TIER_SLACK = 1.12, TIER_WARMUP = 12;
   const autoTier = (intervalMs, now) => {
     if (renderer.kind !== "webgl2" || renderedFrames <= TIER_WARMUP) return;
     const idx = QUALITY_ORDER.indexOf(renderer.quality);
@@ -657,7 +661,7 @@
     perf.since = now;
     // Two bad windows required: one slow window can be another program, and a step down lasts the session.
     // A genuinely slow machine still drops a tier inside two seconds.
-    if (avg <= TIER_INTERVAL) { perf.bad = 0; return; }
+    if (avg <= (fpsCap > 0 ? 1000 / fpsCap * TIER_SLACK : TIER_INTERVAL)) { perf.bad = 0; return; }
     if (++perf.bad < 2) return;
     perf.bad = 0;
     renderer.setQuality(QUALITY_ORDER[idx + 1]);
@@ -675,10 +679,25 @@
     renderer.setQuality(wanted);
   };
 
-  // Full rate while focused; 30 fps only when another window is in front.
+  // At most `FPS` frames a second while focused (`ON_BATTERY` on a laptop running on its battery, where the browser
+  // says so); 30 when another window is in front. A 120 Hz screen otherwise asks for frames no scene can keep up with,
+  // and the GPU never rests. `?fps=N` sets the cap for the page, `?fps=0` takes it off.
   const WARMUP = 8;
   const UNFOCUSED_INTERVAL = 1000 / 30;
-  let lastRender = 0;
+  const FPS = 60, ON_BATTERY = 30;
+  const FPS_ASKED = params.has("fps") && Number.isFinite(+params.get("fps")) ? Math.max(0, +params.get("fps")) : null;
+  let fpsCap = FPS_ASKED ?? FPS;
+  if (FPS_ASKED === null && navigator.getBattery) {
+    navigator.getBattery().then((battery) => {
+      const follow = () => { fpsCap = battery.charging ? FPS : ON_BATTERY; perf.frames = perf.total = perf.since = perf.bad = 0; };
+      follow();
+      battery.addEventListener("chargingchange", follow);
+    }).catch(() => {});
+  }
+  // `capAt`: when the next frame is due under the cap. It moves on by the interval, keeping the remainder, so a display
+  // whose refresh does not divide the cap still averages it (a 144 Hz screen draws on its second or third callback by
+  // turns, 60 a second, rather than every third, 48); one that falls behind starts again from now.
+  let lastRender = 0, capAt = 0;
   let renderedFrames = 0;
   let firstDraw = false, firstPlayable = false;
   // A first visit opens the Bananas panel a beat after the black curtain (0.9 s) has faded (`sheet.welcome`),
@@ -693,7 +712,7 @@
     });
     curtain.dataset.open = "true";
   };
-  const frameInterval = () => (elapsed > WARMUP && !document.hasFocus() && !(active && active.inMotion) ? UNFOCUSED_INTERVAL : 0);
+  const frameInterval = () => (elapsed > WARMUP && !document.hasFocus() && !(active && active.inMotion) ? UNFOCUSED_INTERVAL : fpsCap > 0 ? 1000 / fpsCap : 0);
 
   const housekeep = () => { if (active) renderer.releaseUnused(liveGeometry()); };
 
@@ -816,7 +835,10 @@
   const frame = (now) => {
     raf = window.requestAnimationFrame(frame);
     const interval = frameInterval();
-    if (interval && now - lastRender < interval - 1) return;
+    if (interval) {
+      if (now < capAt - 1) return;
+      capAt = now - capAt > interval ? now + interval : capAt + interval;
+    }
     const delivered = now - lastRender;
     lastRender = now;
     renderedFrames++;
@@ -827,8 +849,9 @@
     skipTime(now);
     lastTime = now;
     // Only a displayed frame carries a real interval; `advance` must not tier. A step resizes the canvas, which
-    // clears it, so it comes before this frame's draw: after it, the browser presented one black frame.
-    if (!interval) autoTier(delivered, now);
+    // clears it, so it comes before this frame's draw: after it, the browser presented one black frame. Every displayed
+    // frame is judged (an unfocused one `autoTier` itself sets aside), so a laptop capped at 30 on battery still steps down.
+    autoTier(delivered, now);
     // A throw every frame stops the picture while the panels, chat and voice carry on: report it once, and after a
     // moment offer the way out rather than leave the visitor with a frozen screen.
     try { step(dt, now); frameErrors = 0; }
@@ -1271,6 +1294,9 @@
       },
       get frameInterval() {
         return frameInterval();
+      },
+      get fpsCap() {
+        return fpsCap;
       },
       get mirror() {
         return renderer.mirror;

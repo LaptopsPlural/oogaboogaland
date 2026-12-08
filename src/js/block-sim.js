@@ -3254,10 +3254,10 @@
       }
     }
   };
-  // Advance by any frame time in fixed substeps (at most four a call, as the other games do). Stops when the round is
-  // decided.
+  // Advance by any frame time in fixed substeps (at most six a call, as the other games do, so a capped 40 ms frame
+  // loses no time). Stops when the round is decided.
   const step = (sim, dt, input) => {
-    sim.acc = Math.min(sim.acc + dt, CONFIG.STEP * 4);
+    sim.acc = Math.min(sim.acc + dt, CONFIG.STEP * 6);
     while (sim.acc >= CONFIG.STEP && !sim.over) {
       sim.acc -= CONFIG.STEP;
       tick(sim, CONFIG.STEP, input);

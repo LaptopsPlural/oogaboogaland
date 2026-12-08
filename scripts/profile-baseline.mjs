@@ -88,7 +88,7 @@ const run = async (name, counts) => {
   try {
     await b.send("Page.addScriptToEvaluateOnNewDocument", { source: timing });
     await b.focus(true);
-    await b.open(`${page}?debug=1&nosim=1&hour=12&day=80&scene=${scene}${scene === "race" ? "&wip=race" : ""}${counts ? "&glstats=1" : ""}`);
+    await b.open(`${page}?debug=1&nosim=1&fps=0&hour=12&day=80&scene=${scene}${scene === "race" ? "&wip=race" : ""}${counts ? "&glstats=1" : ""}`);
     const t0 = Date.now();
     if (!await settle(b, scene)) return { name, error: "did not settle" };
     const settleMs = Date.now() - t0;

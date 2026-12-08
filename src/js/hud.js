@@ -44,23 +44,70 @@
   const MESSAGE_FADE_MS = 300;
   // The window width from which the top buttons stand as large as the equipment row's, each named inside it.
   const WIDE_BANNER = 1100;
-  // The page's one toast, which every scene's HUD and the director share: a new one replaces the last.
-  let toastTimer = 0, toastHideTimer = 0;
-  const toast = (text) => {
-    const box = $("toast");
-    window.clearTimeout(toastTimer);
-    window.clearTimeout(toastHideTimer);
-    box.textContent = text;
-    box.hidden = false;
-    $("message-stack").append(box);
-    box.classList.add("show");
-    toastTimer = window.setTimeout(() => {
-      box.classList.remove("show");
-      toastHideTimer = window.setTimeout(() => {
-        if (!box.classList.contains("show")) box.hidden = true;
-      }, MESSAGE_FADE_MS);
-    }, 2800);
+  // The page's one message list (`#message-log`), which every scene's HUD, the director and The Commons share: plain
+  // text at the lower left, each new line coming in at the bottom and pushing the older up, at most `LOG_MAX` at once
+  // (the oldest going as another comes), each fading after `LOG_LIFE_MS`. The same text as the newest line counts up
+  // on it (×2) instead of adding one, and a line given a `key` (`toast(text, key)`) is written over in place while it
+  // shows (`toastShown`). Its elements are a pool of `LOG_MAX`, reused.
+  const LOG_MAX = 10, LOG_LIFE_MS = 8000;
+  const logFree = [], logLive = [];
+  const logLine = () => {
+    let li = logFree.pop();
+    if (!li) {
+      li = document.createElement("li");
+      li.className = "message-line";
+      li.append(document.createElement("b"), document.createElement("span"), document.createElement("i"));
+      li.timer = 0; li.gone = 0;
+    }
+    return li;
   };
+  const logDrop = (li) => {
+    window.clearTimeout(li.timer); window.clearTimeout(li.gone);
+    const i = logLive.indexOf(li);
+    if (i >= 0) logLive.splice(i, 1);
+    li.remove();
+    li.removeAttribute("data-gone");
+    // Its words go with it, so a pooled line keeps nobody's chat.
+    li.key = ""; li.text = ""; li.name = ""; li.count = 0; li.chat = false; li.style.color = "";
+    for (const c of li.children) c.textContent = "";
+    logFree.push(li);
+  };
+  const logLife = (li) => {
+    window.clearTimeout(li.timer); window.clearTimeout(li.gone);
+    li.removeAttribute("data-gone");
+    li.timer = window.setTimeout(() => { li.dataset.gone = "true"; li.gone = window.setTimeout(() => logDrop(li), MESSAGE_FADE_MS); }, LOG_LIFE_MS);
+  };
+  const logWrite = (li, name, text) => {
+    li.children[0].textContent = name ? name + ": " : "";
+    li.children[0].hidden = !name;
+    li.children[1].textContent = text;
+    li.children[2].textContent = li.count > 1 ? ` ×${li.count}` : "";
+  };
+  const logPush = (name, text, key, color = "") => {
+    const box = $("message-log");
+    if (!box) return;
+    const label = String(text == null ? "" : text), last = logLive[logLive.length - 1];
+    if (key) {
+      const was = logLive.find((li) => li.key === key);
+      if (was) { was.text = label; was.count = 1; logWrite(was, name, label); logLife(was); return; }
+    } else if (last && !last.key && last.text === label && last.name === name) {
+      last.count++; logWrite(last, name, label); logLife(last); return;
+    }
+    while (logLive.length >= LOG_MAX) logDrop(logLive[0]);
+    const li = logLine();
+    li.key = key || ""; li.text = label; li.name = name; li.count = 1;
+    li.style.color = color;
+    logWrite(li, name, label);
+    box.append(li);
+    logLive.push(li);
+    logLife(li);
+  };
+  const toast = (text, key) => logPush("", text, key);
+  const toastShown = (key, text) => logLive.some((li) => li.key === key && li.text === text && !li.dataset.gone);
+  /** A Commons line in the list too, its speaker's name before it, in `color` (another player's own, chat.js). */
+  const chatLine = (name, text, color) => { logPush(String(name || ""), text, "", color || ""); const li = logLive[logLive.length - 1]; if (li) li.chat = true; };
+  /** Every Commons line out of the list at once, timers and words and all (a sign-out clears this page's transcript). */
+  const clearChat = () => { for (let i = logLive.length - 1; i >= 0; i--) if (logLive[i].chat) logDrop(logLive[i]); };
   // Page-owned recovery stays through scene visits, beside ordinary toasts such as payment notices.
   let reloadOffered = false;
   const offerReload = (message = "Ooga Booga Land was updated") => {
@@ -287,7 +334,6 @@
       jetpackCompactFuel: $("jetpack-fuel-compact"),
       jetpackCompactFill: $("jetpack-fuel-compact-fill"),
       messageStack: $("message-stack"),
-      toast: $("toast"),
       tooltip: $("tooltip"),
       tooltipText: $("tooltip-text"),
       tooltipHealth: $("tooltip-health"),
@@ -2020,8 +2066,6 @@
       sheet.dispose();
       finishPrimary(true);
       finishWeapon(true);
-      window.clearTimeout(toastTimer);
-      window.clearTimeout(toastHideTimer);
       window.clearTimeout(hintTimer);
       window.clearTimeout(hintHideTimer);
       window.clearTimeout(copyTimer);
@@ -2031,8 +2075,6 @@
       if (liveRows === rosterRows) liveRows = liveOnline = null;
       if (liveDonors === bananas.refresh) liveDonors = null;
       // Page-owned roster and donation rows remain attached; the next visit reconciles their contents.
-      el.toast.classList.remove("show");
-      el.toast.hidden = true;
       el.hint.classList.remove("show");
       el.hint.hidden = true;
       tooltip.hide();
@@ -2064,7 +2106,7 @@
         Object.defineProperties(this, Object.getOwnPropertyDescriptors(next));
         return this;
       },
-      el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setPrimary, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, tooltip, hint, hideHint, letterSign, selectTab, onPreset, setPileValueVisible, dispose };
+      el, genesis, showGenesisPortal, openReader, closeReader, openFeed, openRecipe, closeRecipe, dismissOutside, openBoard, closeBoard, updateBoard, restoreBoards, setPanelsHidden, foldPanels, setRosterRow, setStats, setAct, setMode, setWeaponSkin, setDestinations, setGorilla, setGorillaSmashPower, setDetachedView, fadeDetachedName, setAreaLabel, setPrimary, setWeapon, setMagazine, setJetpack, setSubtitle, onAction, toast, toastShown, chat: chatLine, tooltip, hint, hideHint, letterSign, selectTab, onPreset, setPileValueVisible, dispose };
   };
   // Detached panels can be visible together. Each has a view of the same account and voice state.
   const ROOM_WORDS = { replaced: "open in another tab", full: "island full" };
@@ -2398,5 +2440,5 @@
     const clear = () => { for (const r of pool) r.li.remove(); pool.length = 0; };
     return { set, clear };
   };
-  BL.hud = { create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
+  BL.hud = { toastShown, chat: chatLine, clearChat, create, renderIcon, renderFaceIcon, renderBodyIcon, faceScores, signLettering, showAccount, openRecipe: showRecipe, showMic, showVoices, showLevels, setDonationStats, donationValueText, toast, offerReload, offerUpdate, holdRow, leaveTo, STATE_LABELS, statusFor, voiceWords };
 })();

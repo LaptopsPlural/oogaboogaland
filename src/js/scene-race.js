@@ -14,7 +14,7 @@
   const { createNode, addChild, removeChild, createCamera, stepTweens, tweenCount, traverseVisible } = BL.scene;
   const { CONFETTI } = fxMod;
   const COARSE = window.matchMedia("(pointer: coarse)").matches;
-  const FIXED = 1 / 120, MAX_SUBSTEPS = 4;
+  const FIXED = 1 / 120, MAX_SUBSTEPS = 6;
   const COUNTDOWN = 3.4, RESULTS_AFTER = 1.4;
   const CHASE = { dist: 6.4, up: 2.1, ahead: 2.2, lookUp: 1.1, distMin: 3.5, distMax: 11, yawRate: 7, eyeRate: 14, targetRate: 18 };
   const FOV_BASE = 50 * Math.PI / 180, FOV_FAST = 64 * Math.PI / 180;

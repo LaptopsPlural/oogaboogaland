@@ -468,7 +468,7 @@
     };
     // Fog toward a colour; fogNear/fogFar start at 1e8/1e8+1 so it stays off until a frame sets one.
     const fogRgb = [0, 0, 0];
-    let fogNear = 1e8, fogFar = 1e8 + 1;
+    let fogNear = 1e8, fogFar = 1e8 + 1, fogCulling = false;
     // The fog veil (`fogVeil`, only with `fog`): the background gives up that share to the fog's colour, painted over
     // it in `veilStyle` (the fog's colour, kept as well for `pictureFog`), and so does every face's fogPierce but a `fogKeep` geometry's.
     let fogVeil = 0, veilStyle = "";
@@ -583,6 +583,18 @@
       return outside !== 0;
     };
     const outsideView = node => canCullBox(node) && boxOutsideView(node.world, BL.scene.boundsOf(node.geometry), node.geometry.lines?.length ? 8 : 3);
+    // As the WebGL renderer: with fog on and the frame asking (`fogCull: true`), a node whose bound lies wholly deeper
+    // than the fog's end is the fog's own colour, and is not drawn (one that shows through the fog, or a picture, still is).
+    const FOG_CENTER = [0, 0, 0];
+    const pastFog = (node) => {
+      const g = node.geometry;
+      if (!fogCulling || fogNear >= 1e8 || environmentCapture || g.fogPierce || g.imageSurface) return false;
+      const b = BL.scene.boundsOf(g), w = node.world;
+      mat4.transformPoint(FOG_CENTER, w, b.center[0], b.center[1], b.center[2]);
+      const scale = Math.sqrt(Math.max(w[0] * w[0] + w[1] * w[1] + w[2] * w[2], w[4] * w[4] + w[5] * w[5] + w[6] * w[6], w[8] * w[8] + w[9] * w[9] + w[10] * w[10]));
+      const depth = -(view[2] * FOG_CENTER[0] + view[6] * FOG_CENTER[1] + view[10] * FOG_CENTER[2] + view[14]);
+      return depth - b.radius * scale > fogFar;
+    };
     // The terrace and hall each merge hundreds of props into a single mesh.
     // Adjacent faces in these immutable meshes still belong to nearby pieces.
     // Their small bounds reject whole offscreen runs without reordering faces.
@@ -1379,7 +1391,7 @@
       }
       if (!hiddenFromCutaway(node) && (environmentCapture || !hiddenFromCamera(node))) {
         if (node.instanceData) shadeBatch(node);
-        else if (node.geometry && !outsideView(node)) shadeNode(node);
+        else if (node.geometry && !outsideView(node) && !pastFog(node)) shadeNode(node);
       }
     };
     // Integrate each voxel face over the sample footprint: keeps small distant pixels, no screen-size cutoff.
@@ -2251,6 +2263,7 @@
       matrixLivingGlobal = matrix ? matrix.livingGlobal ?? 1 : 1;
       matrixSurfaces = matrixLivingSurfaces = matrixArea = matrixSamples = matrixCulled = 0;
       matrixFrame++;
+      fogCulling = opts.fogCull === true;
       if (fog) {
         fogRgb[0] = fog[0] * 255;
         fogRgb[1] = fog[1] * 255;

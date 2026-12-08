@@ -10,7 +10,7 @@
   "use strict";
   const BL = window.BL;
   const MAX_BODIES = 64, MAX_CONTACTS = 1536, MAX_ACTORS = 48;
-  const STEP = 1 / 120, MAX_SUBSTEPS = 4, ITERATIONS = 10;
+  const STEP = 1 / 120, MAX_SUBSTEPS = 6, ITERATIONS = 10;
   const GRAVITY = -9.81, LINEAR_DAMP = 0.04, ANGULAR_DAMP = 0.12, MAX_SPEED = 30, MAX_SPIN = 40;
   const SLOP = 0.008, BAUMGARTE = 0.25, MAX_BIAS = 3, BOUNCE_MIN = 1.2, WARM_MATCH = 0.06;
   const SLEEP_V = 0.05, SLEEP_W = 0.1, SLEEP_TIME = 0.5;

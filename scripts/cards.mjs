@@ -41,7 +41,7 @@ try {
       // ticker after it, so the card is taken in the quiet before the next one.
       for (const showing of [true, false]) {
         const t2 = Date.now();
-        while ((await b.evaluate(`!document.getElementById("toast").hidden`)) !== showing && Date.now() - t2 < 12000) await b.sleep(250);
+        while ((await b.evaluate(`!!document.querySelector("#message-log li:not([data-gone])")`)) !== showing && Date.now() - t2 < 12000) await b.sleep(250);
       }
       await b.sleep(2500);
     }

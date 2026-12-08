@@ -45,7 +45,7 @@
   const $ = (id) => document.getElementById(id);
   const sheet = $("sheet"), panel = $("players-panel"), list = $("players-list"), status = $("players-status"), count = $("players-count");
   const hearing = $("players-hearing"), range = $("players-hearing-range"), rangeValue = $("players-hearing-value"), V = BL.voice;
-  const speak = $("players-speak"), speakBox = $("players-speak-input"), synth = window.speechSynthesis || null, toastBox = $("toast");
+  const speak = $("players-speak"), speakBox = $("players-speak-input"), synth = window.speechSynthesis || null;
   const muteDuels = $("players-mute-duels");
   muteDuels.addEventListener("change", () => V.setMuteDuels(muteDuels.checked));
   net.subscribeDuel(V.duel);
@@ -617,10 +617,10 @@
     }
     if (!BL.sheet.attending(panel)) note(`${rec.display} signed in`, "in");
     // A join adds to the message only while it is still the one on screen.
-    if (now - shownAt > TOAST_MS || toastBox.hidden || toastBox.textContent !== shownText) { shown.names.length = 0; shown.extra = 0; }
+    if (now - shownAt > TOAST_MS || !BL.hud.toastShown("joins", shownText)) { shown.names.length = 0; shown.extra = 0; }
     add(shown, rec.display);
     shownAt = now; shownText = words(shown);
-    BL.hud.toast(shownText);
+    BL.hud.toast(shownText, "joins");
     say(rec.display);
   });
   BL.sheet.watchViews(panel, () => { if (unread) setUnread(0); });

@@ -826,14 +826,14 @@
     // so a reading is shown again until it has been up long enough for its length (about seventeen letters a second,
     // nine seconds at most), unless something else has taken the toast's place meanwhile.
     let told = "", toldFor = 0, toldAt = 0;
-    const toast = (text) => { told = text; toldFor = Math.min(9, text.length * 0.058) - 2.8; toldAt = 0; hud.toast(text); };
+    const toast = (text) => { told = text; toldFor = Math.min(9, text.length * 0.058) - 2.8; toldAt = 0; hud.toast(text, "cleanroom"); };
     ticks.push((dt) => {
       if (toldFor <= 0) return;
       toldAt += dt;
       if (toldAt < 2.4) return;
       toldAt = 0; toldFor -= 2.4;
-      const box = document.getElementById("toast");
-      if (box && box.textContent === told) hud.toast(told); else toldFor = 0;
+      // Still the line in the message list (hud.js `toastShown`): written over again so it stays up.
+      if (BL.hud.toastShown("cleanroom", told)) hud.toast(told, "cleanroom"); else toldFor = 0;
     });
     // A place to stand and press: the act button's word for it, what the press does (`tip`, for the hint), and the press.
     // (`use` and `order`: how a member of staff stands working it, and where it comes in the bay's workflow)
