@@ -873,26 +873,7 @@
       }
       ctx.restore();
     };
-    const drawNames = (ctx, project, showHealth = false) => {
-      const ownHand = net.state && net.state.hand ? (net.state.handEmoji || BL.reactionPolicy.HANDS[net.state.handTone]) : "";
-      // The visitor's own line stands over their raised hand, on whichever body they drive now.
-      const own = player ? player() : crew && crew.player, speaker = ownHand && own || null;
-      if (lifted !== speaker) {
-        if (lifted) lifted.speechLift = 0;
-        lifted = speaker;
-        if (lifted) lifted.speechLift = HAND_ROOM;
-      }
-      if (!bodies.size && selfReactT <= 0 && !ownHand) return;
-      ctx.save();
-      if (selfReactT > 0 || ownHand) {
-        const rig = own && (own.parts ? own : own.gorilla);
-        headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
-        if (rig && rig.parts && rig.parts.head && rig.root.visible) projectHead(rig.visualHead || rig.parts.head, project);
-        if (headTop !== Infinity) {
-          const x = Math.round((headMinX + headMaxX) / 2), y = Math.round(headTop);
-          drawReaction(ctx, x, y, selfReact, selfReactT, ownHand);
-        }
-      }
+    const setPlateType = ctx => {
       if (!nameFont) {
         const mono = getComputedStyle(document.documentElement).getPropertyValue("--mono").trim() || "ui-monospace, monospace";
         nameFont = `bold ${NAME_SIZE}px ${mono}`;
@@ -915,7 +896,28 @@
       ctx.textBaseline = "alphabetic";
       ctx.lineWidth = 3;
       ctx.lineJoin = "round";
-      const boxH = showHealth ? NAME_BOX_HEALTH : NAME_BOX, exact = fx && fx.projectRaw || project, viewW = window.innerWidth, viewH = window.innerHeight;
+    };
+    const drawNames = (ctx, project, showHealth = false) => {
+      const ownHand = net.state && net.state.hand ? (net.state.handEmoji || BL.reactionPolicy.HANDS[net.state.handTone]) : "";
+      // The visitor's own line stands over their raised hand, on whichever body they drive now.
+      const own = player ? player() : crew && crew.player, speaker = ownHand && own || null;
+      if (lifted !== speaker) {
+        if (lifted) lifted.speechLift = 0;
+        lifted = speaker;
+        if (lifted) lifted.speechLift = HAND_ROOM;
+      }
+      if (!bodies.size && selfReactT <= 0 && !ownHand) return;
+      if (selfReactT > 0 || ownHand) {
+        const rig = own && (own.parts ? own : own.gorilla);
+        headMinX = Infinity; headMaxX = -Infinity; headTop = Infinity;
+        if (rig && rig.parts && rig.parts.head && rig.root.visible) projectHead(rig.visualHead || rig.parts.head, project);
+        if (headTop !== Infinity) {
+          const x = Math.round((headMinX + headMaxX) / 2), y = Math.round(headTop);
+          drawReaction(ctx, x, y, selfReact, selfReactT, ownHand);
+        }
+      }
+      const boxH = showHealth ? NAME_BOX_HEALTH : NAME_BOX, exact = fx && fx.projectRaw || project;
+      let viewW, viewH;
       placedN = 0;
       for (const entry of bodies.values()) {
         // Until laid out again, a body has no plate to report.
@@ -930,7 +932,10 @@
         if (headTop === Infinity) continue;
         // A speaker seated on a cloud whose head is wholly out of the view has no plate: clamped to the edge, a bench's
         // names would float there in a stack over nobody. (A walking player's plate keeps to the edge, as an NPC's does.)
+        if (viewW === undefined) { viewW = window.innerWidth; viewH = window.innerHeight; }
         if (entry.cloud && (headMaxX < 0 || headMinX > viewW || headTop > viewH)) continue;
+        // Setting a canvas font can force style resolution. Wait until a plate will actually draw.
+        if (!placedN) { ctx.save(); setPlateType(ctx); }
         // Over the box as over an NPC's name tooltip (hud.js speechSpace), and over a raised hand.
         entry.cave.speechLift = boxH + SPEECH_GAP + (rec.hand ? HAND_ROOM : 0);
         // Measured once a name: measureText allocates.
@@ -985,7 +990,7 @@
         BL.nativeIcons.drawMic(ctx, Math.round(textX + entry.labelW + ICON_GAP), Math.round(lineMid - MIC / 2), MIC,
           muted ? ICON_MUTED : talking ? ICON_SPEAKING : ICON_IDLE, muted, talking ? BL.voice.level(voiceId) : 0, NAME_STROKE);
       }
-      ctx.restore();
+      if (placedN) ctx.restore();
     };
 
     // A line of Ooga Chat as it is said (never the history a join brings), over its speaker if they are here.

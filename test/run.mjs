@@ -19265,7 +19265,7 @@ const oogaChatAppChecks = async () => {
     // a contributor's Join voice captures once and lands muted, M and the footer agree, Leave voice keeps listening, a
     // zone change ends speaking and hears the new zone, and a refused microphone leaves a listener saying why.
     const voiceNow = (b) => b.evaluate(`(() => {
-      const foot = document.querySelector("#oc-view-chat .cloud-foot"), [mute, join] = foot.querySelectorAll(".foot-button"), s = BL.oogaChatFixtures.rtc.stats;
+      const foot = document.querySelector("#oc-view-chat .cloud-foot"), mute = foot.querySelector(".cloud-mute"), join = foot.querySelector(".cloud-voice"), s = BL.oogaChatFixtures.rtc.stats;
       const me = document.querySelector('#oc-view-chat .cloud-tile[data-role="speaker"] .cloud-name-text')?.textContent || "";
       const said = document.querySelector("#oc-view-chat .cloud-status");
       return { mute: mute.textContent, muteOff: mute.disabled, join: join.textContent, joinOff: join.disabled, why: foot.textContent, said: said && !said.hidden ? said.textContent : "",
@@ -19281,24 +19281,24 @@ const oogaChatAppChecks = async () => {
     try {
       await open(b, "chat", 1500);
       voice.before = await voiceNow(b);
-      await b.evaluate(`document.querySelectorAll("#oc-view-chat .cloud-foot .foot-button")[1].click()`);
+      await b.evaluate(`document.querySelector("#oc-view-chat .cloud-foot .cloud-voice").click()`);
       await b.sleep(1200);
       voice.joined = await voiceNow(b);
       await b.send("Input.dispatchKeyEvent", { type: "keyDown", key: "m", code: "KeyM", windowsVirtualKeyCode: 77 });
       await b.send("Input.dispatchKeyEvent", { type: "keyUp", key: "m", code: "KeyM", windowsVirtualKeyCode: 77 });
       await b.sleep(400);
       voice.unmuted = await voiceNow(b);
-      await b.evaluate(`document.querySelectorAll("#oc-view-chat .cloud-foot .foot-button")[0].click()`);
+      await b.evaluate(`document.querySelector("#oc-view-chat .cloud-foot .cloud-mute").click()`);
       await b.sleep(400);
       voice.muted = await voiceNow(b);
-      await b.evaluate(`document.querySelectorAll("#oc-view-chat .cloud-foot .foot-button")[1].click()`);
+      await b.evaluate(`document.querySelector("#oc-view-chat .cloud-foot .cloud-voice").click()`);
       await b.sleep(800);
       voice.left = await voiceNow(b);
     } finally { b.close(); }
     b = await page(390, "state=contributor&roster=mixed&voice=denied");
     try {
       await open(b, "chat", 1500);
-      await b.evaluate(`document.querySelectorAll("#oc-view-chat .cloud-foot .foot-button")[1].click()`);
+      await b.evaluate(`document.querySelector("#oc-view-chat .cloud-foot .cloud-voice").click()`);
       await b.sleep(800);
       voice.denied = await voiceNow(b);
       await b.screenshot(join(shots, "voice-denied-390.png"));
@@ -40666,7 +40666,7 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
     const gone = !("shelf" in BL.pokerSpeakeasy) && !("bookcase" in P.salons);
     const controlNear = () => P.salons.targets.some(n => n.visible && Math.hypot(n.position.x - x, n.position.z - z) < 3);
     const feet = D.pilot.player.root.position, r = D.pilot.player.bodyRadius;
-    D.pilot.navigate({ position: { x, y: 0, z: z + 3.4 }, yaw: 0, pitch: .17, dist: 3 });
+    D.pilot.navigate({ framed: true, position: { x, y: 0, z: z + 3.4 }, yaw: 0, pitch: .17, dist: 3 });
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "w", code: "KeyW" }));
     __ooga.advance(2, 1 / 30);
     window.dispatchEvent(new KeyboardEvent("keyup", { key: "w", code: "KeyW" })); __ooga.advance(.1, 1 / 30);
@@ -54072,7 +54072,13 @@ const integrationChecks = async BL => {
   const pool=BL.remotePlayers.create({root:sceneRoot,crew,visible:r=>r.zone==="dsb-outside"});
   records.set(72,{id:72,login:"peer",display:"Peer",body:"w-s-bitcoin",zone:"outside",x:1,y:0,z:2,yaw:0});pool.update(.1);
   record("integration remotes: hub actors stay out of DSB",pool.stats().remotePlayers===0&&sceneRoot.children.every(n=>!n.visible));
+  // A reserved peer can be hidden by the scene or have no head in the camera's view.
+  let fontWrites = 0;
+  const quietOverlay = { save() {}, restore() {}, set font(value) { fontWrites++; } };
+  pool.drawNames(quietOverlay, () => null);
   records.get(72).zone="dsb-outside";pool.update(.1);
+  pool.drawNames(quietOverlay, () => null);
+  record("remote nameplates: hidden and unprojectable peers leave the canvas font alone", fontWrites === 0 && !pool.nameplate(72));
   record("integration remotes: exterior shares one body and collision actor",pool.stats().remotePlayers===1&&pool.actors().length===1);
   const jetNodes=()=>{const out=[],walk=n=>{if(n.geometry===BL.hubModels.jetpack())out.push(n);for(const c of n.children)walk(c);};walk(sceneRoot);return out;};
   records.get(72).jet=5;pool.update(.1);
