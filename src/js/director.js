@@ -712,7 +712,10 @@
     });
     curtain.dataset.open = "true";
   };
-  const frameInterval = () => (elapsed > WARMUP && !document.hasFocus() && !(active && active.inMotion) ? UNFOCUSED_INTERVAL : fpsCap > 0 ? 1000 / fpsCap : 0);
+  const frameInterval = () => {
+    const interval = fpsCap > 0 ? 1000 / fpsCap : 0;
+    return elapsed > WARMUP && !document.hasFocus() && !active?.inMotion ? Math.max(interval, UNFOCUSED_INTERVAL) : interval;
+  };
 
   const housekeep = () => { if (active) renderer.releaseUnused(liveGeometry()); };
 

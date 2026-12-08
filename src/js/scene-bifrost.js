@@ -1223,7 +1223,7 @@
     id: "bifrost", enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, stay, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
     get inMotion() {
-      return !!scene;
+      return !!scene && !!(leaving || gateWalk?.active || pilot?.controls.axes.x || pilot?.controls.axes.y || pilot?.player?.hop);
     }
   };
   BL.scenes = BL.scenes || {};

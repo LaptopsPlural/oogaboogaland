@@ -2179,7 +2179,7 @@
     id: "hangar", enter, update, overlay, onDonation, onKey, renderOpts: RENDER_OPTS, leave, stats, liveGeometry,
     root: null, camera: null, input: null, debug: null, agent: null, agentView: null, agentControls: null, agentHandoff: null,
     get inMotion() {
-      return !!scene;
+      return !!scene && !!(walk.phase || leaving || scene.fire?.t >= 0 || scene.anomaly?.playing || scene.meltdown?.active || scene.network?.active || scene.shimmer?.holding || pilot?.controls.axes.x || pilot?.controls.axes.y || pilot?.player?.hop);
     }
   });
 })();

@@ -33256,6 +33256,58 @@ const modelResidencyChecks = BL => {
 // second on a grid of 100 onsets a second favoured some tempos (a house track at 126 read as 150); a bassline's
 // off-beat figure read as 4/3 of the beat; and beatless noise could pass for one. Kicks at 128 BPM through the page's
 // own low-pass, meter and tracker lock to the same beat at 60 and 144 frames a second, and noise and silence never do.
+const dsbRecordingChecks = async () => {
+  const dsbSource = await readFile(new URL("../src/js/dsb-audio.js", import.meta.url), "utf8");
+  const dsbCase = async (muted, saveData, activate, startAt) => {
+    const requests = [], decodes = [];
+    let contexts = 0, soundChanged = null, pointer;
+    const param = () => ({ value: 0, setTargetAtTime() {}, cancelScheduledValues() {}, setValueAtTime() {}, linearRampToValueAtTime() {}, exponentialRampToValueAtTime() {} });
+    const node = () => ({ gain: param(), frequency: param(), connect() {}, disconnect() {}, start() {}, stop() {} });
+    const audio = { currentTime: 0, sampleRate: 48000, state: "running", destination: {}, createGain: node, createOscillator: node,
+      createBufferSource: () => ({ ...node(), buffer: null, loop: false, onended: null }), close: async () => {},
+      decodeAudioData: async (bytes) => { decodes.push(bytes.byteLength); return { duration: 1 }; } };
+    const AudioContext = function () { contexts++; return audio; };
+    const connection = { saveData };
+    const context = {
+      window: { BL: {
+        sound: { muted, output: () => audio.destination, subscribe: (fn) => { soundChanged = fn; return () => {}; },
+          channel: () => ({ gain: 1, node: (ctx, to) => to || audio.destination, release() {} }) },
+        dsbAudioData: { external: true, voices: ["/voice-0", "/voice-1", "/voice-2", "/voice-3"], music: "/music" }
+      }, AudioContext, addEventListener(name, fn) { if (name === "pointerdown") pointer = fn; }, removeEventListener() {} },
+      navigator: { userActivation: { hasBeenActive: true }, connection }, AudioContext,
+      fetch: async (url) => { requests.push(url); return { ok: true, arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer }; },
+      AbortController: class { constructor() { this.signal = { aborted: false }; } abort() { this.signal.aborted = true; } },
+      setTimeout, clearTimeout, Date, Map, Set, Promise, Uint8Array
+    };
+    runInNewContext(dsbSource, context);
+    const player = context.window.BL.dsbAudio.create();
+    pointer({ type: "pointerdown" });
+    const initial = { requests: requests.length, decodes: decodes.length, contexts };
+    player.update(startAt, 1);
+    if (activate === "unmute") { context.window.BL.sound.muted = false; soundChanged(false); }
+    else player.gesture();
+    await new Promise(setImmediate); await new Promise(setImmediate);
+    player.gesture(); await new Promise(setImmediate);
+    const after = { requests: [...requests], decodes: decodes.length, contexts };
+    player.update(startAt, 2);
+    const firstCue = player.cue, skipped = [...player.fired];
+    player.update(1, 3);
+    const lastCue = player.cue;
+    player.dispose();
+    return { initial, after, firstCue, lastCue, skipped };
+  };
+  const muted = await dsbCase(true, false, "unmute", .7), saver = await dsbCase(false, true, "gesture", 1);
+  const lazy = (row) => row.initial.requests === 0 && row.initial.decodes === 0 && row.initial.contexts === 0
+    && row.after.requests.length === 5 && new Set(row.after.requests).size === 5
+    && row.after.requests.slice(0, 4).join() === "/voice-0,/voice-1,/voice-2,/voice-3" && row.after.requests[4] === "/music"
+    && row.after.decodes === 5 && row.after.contexts === 1;
+  record("lifecycle media: DSB recordings and decoding respect mute and data saver until sound is requested, then load once",
+    lazy(muted) && lazy(saver), JSON.stringify({ muted, saver }));
+  record("DSB narration: starting sound partway plays only the remaining cue, and starting on arrival plays none",
+    muted.firstCue === -1 && muted.skipped.join() === "1,1,1,0" && muted.lastCue === 3 &&
+    saver.firstCue === -1 && saver.skipped.join() === "1,1,1,1" && saver.lastCue === -1, JSON.stringify({ muted, saver }));
+};
+
 const partyRadioVisibilityChecks = async () => {
   let nextTimer = 1;
   const timers = new Map(), elements = [], metadata = [];
@@ -38079,6 +38131,23 @@ const hangarFire = { name: "hangar static fire", why: "playthrough: the static f
   record("hangar static fire: a press runs armed, spool-up, fire, warning, blast, out cold and result, the presser's W does nothing until the result hands the controls back, and the booth is ready after its cooldown",
     r.pressed && order.every((phase, i) => r.seen[i] === phase) && r.held < 0.05 && r.free > 1 && r.ready === "ready", JSON.stringify(r));
 } };
+// Exercise the director's actual pacing decision on a visible tab after it loses focus.
+for (const fps of [60, 20]) {
+  scene("hangar", { label: "unfocused pacing " + fps, query: "fps=" + fps + "&character=portlandhodl",
+    steps: [{ name: "unfocused static-fire pacing " + fps, why: "regression: the idle room saves frames and an active engine test respects the visitor's cap", run: async b => {
+      const timing = await b.evaluate(`(() => {
+        const B = __ooga;
+        B.advance(9, .1);
+        document.hasFocus = () => false;
+        try {
+          const idle = B.frameInterval, pressed = B.hangar.fire.press();
+          return { idle, pressed, running: B.frameInterval };
+        } finally { delete document.hasFocus; }
+      })()`);
+      record("hangar: idle and static-fire intervals at " + fps + " fps", timing.pressed &&
+        Math.abs(timing.idle - 1000 / Math.min(30, fps)) < .01 && Math.abs(timing.running - 1000 / fps) < .01, JSON.stringify(timing));
+    } }] });
+}
 scene("factory", { query: "character=portlandhodl", steps: [factoryWalking, factoryGreeter, factoryLadders, factoryRailingJump, factoryWeapons, factoryForward, factoryForge, factoryShields, factoryKortik, trip("factory")] });
 scene("factory", { label: "cooker", query: "character=portlandhodl", steps: [donation("factory", { stat: "cooker.out", seconds: 14, where: "the cooker sends its bananas up through the ceiling tube" }), donationDetails, factoryCooker, trip("factory")] });
 scene("factory", { label: "entrance", url: hubPage(src, "character=portlandhodl"), opts: { motion: true }, steps: [factoryFloor, factoryEntrance] });
@@ -41362,6 +41431,32 @@ scene("poker", { label: "salons", query: "character=portlandhodl", opts: { initS
   const walking=await b.evaluate(`document.querySelector('[data-poker="focus"]').hidden`);
   record("poker floor: Action jumps past tables, and an empty chair faced offers its seat until the visitor walks on",floor.aisle && floor.offered && floor.jumped && floor.passed && walking,JSON.stringify({floor,walking}));
 } }, coldStorageExit] });
+scene("poker", { label: "terrace frame pacing", query: "fps=60&character=portlandhodl", steps: [{
+  name: "terrace frame pacing", why: "regression: idle practice hands on the floor must let the quiet terrace use the unfocused frame cap", run: async b => {
+    const result = await b.evaluate(`(() => {
+      const B = __ooga, D = BL.scenes.poker.debug, P = D.poker;
+      const move = (x, z) => D.pilot.navigate({position:{x, y:0, z}, yaw:0, pitch:.2, dist:4});
+      move(BL.pokerTerrace.inner + 2, 0);
+      B.advance(15, .1);
+      document.hasFocus = () => false;
+      try {
+        const terrace = { interval: B.frameInterval, played: P.played, warm: P.session.tables.filter(t => t.playing).length };
+        const table = BL.pokerModels.TABLES[0];
+        P.room.tables[0].deal.chipGesture("push", 0, table.x, table.z, .3);
+        const dealing = B.frameInterval;
+        B.advance(1, .05);
+        const settled = B.frameInterval;
+        move(table.x, table.z + 2);
+        B.advance(.2, .04);
+        return { terrace, dealing, settled, floor: B.frameInterval, played: P.played };
+      } finally { delete document.hasFocus; }
+    })()`);
+    record("poker: frozen practice hands allow 30 fps on the unfocused terrace and the played table gets 60 fps",
+      result.terrace.played === -1 && result.terrace.warm > 0 && Math.abs(result.terrace.interval - 1000/30) < .01 &&
+      Math.abs(result.dealing - 1000/60) < .01 && Math.abs(result.settled - 1000/30) < .01 &&
+      result.played >= 0 && Math.abs(result.floor - 1000/60) < .01, JSON.stringify(result));
+  }
+}] });
 scene("poker", { label: "terrace booths", steps: [{ name: "Sit at every terrace firepit", why: "playthrough: the terrace seats face circular firepits and return their visitor to clear floor", run: async b => {
   const booths=await b.evaluate(`(()=>{
     const D=BL.scenes.poker.debug,T=BL.pokerTerrace,terrace=D.poker.terrace,player=D.pilot.player,p=player.root.position;
@@ -60021,7 +60116,7 @@ const unitChecks = async () => {
   const clearance = claimClearanceProof();
   record("hub footprint clearance: conservative rejection preserves circular boundaries, live reservations and exceptional numbers", clearance.failures === 0 && clearance.cases >= 4000, JSON.stringify(clearance));
   await unitPart("hopper", BL);
-  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await timechainDataChecks(); await timechainRoomChecks(); await genesisVoiceChecks(); await genesisShowChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
+  await deferredLoadingChecks(); await doorReadyChecks(); await propSyncChecks(); await hudNoticeChecks(); await characterChecks(); await contributorActivityChecks(); await mempoolFeedChecks(); await oogatronReplayChecks(); await mirrorRippleChecks(); await unitPart("sky", BL); await debugActivityStatusChecks(); await soloDebugChecks(); await adaptiveQualityChecks(); await chainSnapshotChecks(); await dsbSharedDataChecks(); await dsbRecordingChecks(); await timechainDataChecks(); await timechainRoomChecks(); await genesisVoiceChecks(); await genesisShowChecks(); await partyRadioChecks(); await timechainBlockChecks(); await environmentSoundChecks(); await weatherStepChecks(); await hammockChecks(); await poolLayoutChecks(); await unitPart("games", BL); await highscoreClientChecks(); await ghostHuntChecks(); await donationClientChecks(); await donationResumeCheck(); await poolWildlifeChecks(); await totemFeedChecks(); await unitPart("raid", BL);
 
   // Scene state built directly instead of booted; seed 1 matches scene-hub.js.
   // Sealed cave guides need the hub's seal nodes, so probes reading them stay in the browser tier.

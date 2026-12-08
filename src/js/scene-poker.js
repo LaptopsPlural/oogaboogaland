@@ -4345,7 +4345,17 @@
       game.recordDonation(donation, counted && counted.exact);
       world.level = Math.min(BL.pile.MAX_BANANAS, world.level + (counted ? counted.exact : BL.game.bananasFor(donation.sats)));
     }, root: null, camera: null, input: null, debug: null,
-    agent: null, agentView: null, agentControls: null, agentHandoff: null, get inMotion() { return !!room; },
+    agent: null, agentView: null, agentControls: null, agentHandoff: null, get inMotion() {
+      if (!room) return false;
+      if (leaving || entranceView || liftRide || tubeRise || bridgeTime || seated || watching || blackjack?.active || scripted() ||
+          pilot?.controls.axes.x || pilot?.controls.axes.y || avatar?.hop) return true;
+      for (let i = 0; i < TABLE_N; i++) {
+        const hand = snapshots[i];
+        if (hand && !hand.result && hand.phase !== "waiting" && ((i === played && !session.paused) || !localTable(i))) return true;
+        if (room.tables[i].deal.animating) return true;
+      }
+      return false;
+    },
     // A live table goes on in a hidden tab for someone playing at it, its dealer, chips, clock and sounds in step with
     // the server's hand.
     get runsHidden() { return !!panel && !!session?.live && !localTable(selected) && session.live.connection !== "failed" && seatTable >= 0 && !pendingStand && session.live.playing !== false; },
