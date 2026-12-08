@@ -2,17 +2,6 @@
   "format": 1,
   "items": [
     {
-      "id": "bitcoin-bill-straw",
-      "label": "Straw hat",
-      "creator": "Bitcoin-Bill",
-      "profile": "straw",
-      "parent": null,
-      "source": {
-        "kind": "character",
-        "handle": "Bitcoin-Bill"
-      }
-    },
-    {
       "id": "bc1gui-green-beanie",
       "label": "Green Bitcoin beanie",
       "creator": "bc1gui",
@@ -164,6 +153,17 @@
       "source": {
         "kind": "character",
         "handle": "rot13maxi"
+      }
+    },
+    {
+      "id": "bitcoin-bill-mail-helm",
+      "label": "Mail helm",
+      "creator": "Bitcoin-Bill",
+      "profile": "hood",
+      "parent": null,
+      "source": {
+        "kind": "character",
+        "handle": "Bitcoin-Bill"
       }
     }
   ]

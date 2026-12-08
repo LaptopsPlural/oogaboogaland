@@ -253,16 +253,20 @@
     }
     return found;
   };
-  // A hood closes round the whole head, so hair standing out past it is pressed in under it: a copy of the head, made once,
-  // with what lies outside the hood's lining moved inside (in the hat's own cells). The face and what hangs below stay.
+  // A hood closes round the whole head, so hair standing out past it is pressed in under it: a copy of the head, made once
+  // for each fit it is worn at, with what lies outside the hood's lining moved inside (in the hat's own cells). The face
+  // and what hangs below stay.
   const tucked = new WeakMap();
   const tuck = (source, node) => {
-    let found = tucked.get(source);
+    const p = node.position, s = node.scale, key = p.x + "," + p.y + "," + p.z + "," + s.x + "," + s.y + "," + s.z;
+    let fits = tucked.get(source);
+    if (!fits) tucked.set(source, fits = new Map());
+    let found = fits.get(key);
     if (found) return found;
     found = BL.models.merge(source);
     found.smooth = source.smooth; found.characterPart = true;
     if (source.normals) found.normals = source.normals;
-    const v = found.verts, p = node.position, sx = node.scale.x / 16, sy = node.scale.y / 16, sz = node.scale.z / 16;
+    const v = found.verts, sx = s.x / 16, sy = s.y / 16, sz = s.z / 16;
     for (let i = 0; i < v.length; i += 3) {
       const x = (v[i] - p.x) / sx, y = (v[i + 1] - p.y) / sy, z = (v[i + 2] - p.z) / sz;
       if (y < -2 || z > 4.5) continue;
@@ -271,7 +275,7 @@
       v[i + 1] = p.y + top * sy;
       v[i + 2] = p.z + Math.max(z, -3.6) * sz;
     }
-    tucked.set(source, found);
+    fits.set(key, found);
     return found;
   };
   const selection = (cave) => worn.get(cave)?.selection || null;
@@ -330,7 +334,8 @@
           node.rotation.x = 0.55; node.position.y = -0.7 * h / 16; node.position.z = 0.45 * h / 16;
         }
       }
-      if (cave.traits.name.toLowerCase() === "bitcoin-bill" && BL.models.STYLE === "R") node.position.y = 2 * h / 16;
+      // Bill's lift sets the hats drawn for other heads on his; his mail helm was drawn on his own head, as his own is.
+      if (cave.traits.name.toLowerCase() === "bitcoin-bill" && BL.models.STYLE === "R" && selected.item !== "bitcoin-bill-mail-helm") node.position.y = 2 * h / 16;
       const seat = measured && measure(bare.headOpen || bare.open, h, cave.parts.nativeHeadgear || []);
       if (seat) {
         // Seat the crown on the measured top, centred over it, grown or narrowed to its width and depth.

@@ -160,6 +160,16 @@
       "versions": [
         "d2b3397c8c0d7151a6eb1ebf9518b3646f29d72ff157d2ed00885dbca5e624a1"
       ]
+    },
+    {
+      "id": "bitcoin-bill-mail-helm",
+      "label": "Mail helm",
+      "creator": "Bitcoin-Bill",
+      "parent": null,
+      "current": "58af8c74fd3f797954c135ec34b0965a33a1da0885621031bd341f27aab49220",
+      "versions": [
+        "58af8c74fd3f797954c135ec34b0965a33a1da0885621031bd341f27aab49220"
+      ]
     }
   ],
   "sources": {
@@ -178,6 +188,7 @@
     "joecarlasare-red-trapper": "896919aa065f4fbd6da943449506ffe6f332a7ad8262ff8e19907d3b1f35c143",
     "reardencode-black-hood": "1f94b06d8980ffe8bef2fc8da1da6885124ae3f868540c31f707584c785e1da7",
     "rob1ham-big-bitcoin-snapback": "f59c6d63e7b3c54b68e9b15cf27f5ab8a240391006bdbd557029152a5e4e0b67",
-    "rot13maxi-wizard-hat": "7875d4e9e08c7b977b370b36fe3e17b2e29f9700b1e13dae275bfa6a4aa3234e"
+    "rot13maxi-wizard-hat": "7875d4e9e08c7b977b370b36fe3e17b2e29f9700b1e13dae275bfa6a4aa3234e",
+    "bitcoin-bill-mail-helm": "d83e7085e6f4467d336a198da809df463c588d273bfc144fb11f327e333b9564"
   }
 }
