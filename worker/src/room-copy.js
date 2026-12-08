@@ -62,6 +62,9 @@ export const copyRoom = {
   /** May GitHub account `id` walk this copy: the chat's answer, `{ ok: true }` or `{ ok: false, reason }`, a kick's. */
   async admit(room, id) {
     if (room.copy.ending || !room.env || !room.env.AUDIENCE) return { ok: false, reason: "chat-ended" };
+    // An empty copy receives no roster updates. Refresh it for the returning walker,
+    // unless a newer live roster arrived while the membership lookup was pending.
+    const empty = !room.players.size, revision = room.copy.cloudsRev;
     let answer;
     try { answer = await copyRoom.chatOf(room).copyMember(self(id)); } catch { return { ok: false, reason: "unavailable" }; }
     if (!answer || answer.ok !== true) {
@@ -72,8 +75,10 @@ export const copyRoom = {
     const first = room.copy.zone === null;
     room.copy.zone = answer.zone;
     if (typeof answer.title === "string") room.copy.title = answer.title;
-    if (Array.isArray(answer.clouds) && room.copy.clouds === null) { room.copy.clouds = copyRoom.cleanClouds(answer.clouds); room.copy.cloudsRev++; }
-    if (first) await copyRoom.keep(room);
+    const refresh = Array.isArray(answer.clouds) && room.copy.cloudsRev === revision &&
+      (room.copy.clouds === null || (empty && !room.players.size));
+    if (refresh) { room.copy.clouds = copyRoom.cleanClouds(answer.clouds); room.copy.cloudsRev++; }
+    if (first || refresh) await copyRoom.keep(room);
     return { ok: true };
   },
 

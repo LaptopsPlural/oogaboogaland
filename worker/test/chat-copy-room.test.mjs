@@ -99,6 +99,35 @@ const welcomeOf = (ws) => ws.sent.find((m) => m.t === "welcome");
 const heard = (ws, t) => ws.sent.filter((m) => m.t === t);
 const say = (r, ws, msg) => r.webSocketMessage(ws, JSON.stringify(msg));
 
+test("returning to an empty copy receives the current cloud roster on the first frame", async () => {
+  const clouds = [{ id: "gh:2", seat: "main-cloud-2", lease: 1 }];
+  const chat = chatStub({ clouds });
+  const h = host(`chat:${CHAT}`, { AUDIENCE: chat.AUDIENCE, OOGA_CHAT_FEATURES: ALL });
+  const r = h.room(), first = await h.join(r, 1);
+  assert.equal(heard(first, "clouds")[0].clouds[0].id, "gh:2");
+  first.closed = { code: 1000 };
+  await r.webSocketClose(first, 1000, "", true);
+  await flush();
+  clouds.length = 0;
+  const back = await h.join(h.room(), 1);
+  assert.deepEqual(heard(back, "clouds")[0].clouds, []);
+  assert.deepEqual(h.stored.get("copy").clouds, []);
+});
+
+test("a live cloud update wins over an older membership reply in flight", async () => {
+  const chat = chatStub(), stub = chat.AUDIENCE.getByName(`chat:${CHAT}`);
+  const h = host(`chat:${CHAT}`, { AUDIENCE: chat.AUDIENCE, OOGA_CHAT_FEATURES: ALL }), r = h.room();
+  const requested = Promise.withResolvers(), reply = Promise.withResolvers();
+  stub.copyMember = () => { requested.resolve(); return reply.promise; };
+  const arriving = h.join(r, 1);
+  await requested.promise;
+  const latest = [{ id: "gh:3", seat: "main-cloud-3", lease: 2 }];
+  await r.copyClouds(latest);
+  reply.resolve({ ok: true, zone: "main", title: "Ooga talk", clouds: [] });
+  const walker = await arriving;
+  assert.deepEqual(heard(walker, "clouds")[0].clouds, latest);
+});
+
 test("a copy admits the chat's speakers alone, and says to the chat who walks it", async () => {
   const chat = chatStub({ clouds: [{ id: "gh:9", character: "guest/x-amy", zone: "main", seat: "main-cloud-1", seatRevision: "cloud-seats-v2", lease: 3, mic: "on", hand: "", login: "amy", display: "Amy" }] });
   const h = host(`chat:${CHAT}`, { AUDIENCE: chat.AUDIENCE, OOGA_CHAT_FEATURES: ALL }), r = h.room();
