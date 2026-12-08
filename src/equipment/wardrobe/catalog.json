@@ -1454,15 +1454,6 @@
       "version": "e9cdebf1add4e6271ae50f67d085bc7e8c1c24c08a1bec00e3984c718fab4d0c"
     },
     {
-      "id": "weapon-c0cbe0659e6a5f18",
-      "slot": "weapon",
-      "label": "Acoustic guitar (Bitclank-Bill)",
-      "creators": [
-        "Bitcoin-Bill"
-      ],
-      "version": "c0cbe0659e6a5f18f88cba90003ea65e1937573314a99814fd1c852120bd695b"
-    },
-    {
       "id": "weapon-f5cdd21ab4c0de8c",
       "slot": "weapon",
       "label": "Acoustic guitar",
@@ -1470,6 +1461,16 @@
         "Bitcoin-Bill"
       ],
       "version": "f5cdd21ab4c0de8c4e8c3eb7102c84b4dbf9daa8fafd69b1eb2be2ceb65dcabf",
+      "retired": true
+    },
+    {
+      "id": "weapon-c0cbe0659e6a5f18",
+      "slot": "weapon",
+      "label": "Acoustic guitar (Bitclank-Bill)",
+      "creators": [
+        "Bitcoin-Bill"
+      ],
+      "version": "c0cbe0659e6a5f18f88cba90003ea65e1937573314a99814fd1c852120bd695b",
       "retired": true
     },
     {
@@ -1597,6 +1598,15 @@
         "joecarlasare"
       ],
       "version": "68369ae210645cf7808927c55dbd6e62703334a5c2ec3d8d3be0e36c27d90679"
+    },
+    {
+      "id": "weapon-db5114ba69096bcf",
+      "slot": "weapon",
+      "label": "Longsword",
+      "creators": [
+        "Bitcoin-Bill"
+      ],
+      "version": "db5114ba69096bcf191dd3cb2111cac94f56cf45e3197b962ac2d6bd9b84057f"
     },
     {
       "id": "weapon-09b2fa171e7248b8",
