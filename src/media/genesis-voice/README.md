@@ -2,7 +2,7 @@
 
 Every caption of every Genesis Museum show (`src/js/timechain-genesis-shows.js` and `timechain-genesis-shows-*.js`), said by two voices of the open-source [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) text-to-speech model (Apache-2.0; credit in `CREDITS.md`): `george/` is `bm_george`, the voice a visitor starts with, and `heart/` is `af_heart`. The show's READ ALOUD toggle plays them, and its VOICE button changes between the two. The voices are the model's own; no clip imitates a person.
 
-As recorded for the 32 shows: 287 clips a voice, MP3 (mono, 24 kHz, 32 kbps). George's run 30 minutes in 7.2 MB, Heart's 27 minutes in 6.5 MB; a clip is 2 to 16 seconds and 7 to 63 KB.
+As recorded for the 32 shows: 287 clips a voice, MP3 (mono, 24 kHz, 40 kbps). George's run 30 minutes in 9.0 MB, Heart's 27 minutes in 8.2 MB; a clip is 2 to 16 seconds and 9 to 79 KB.
 
 ## Names
 
@@ -31,7 +31,8 @@ What it does:
 1. The text of a line is its caption through the engine's own `said` clean-up, then the spoken forms below (`scripts/genesis-voice-speech.mjs`).
 2. Kokoro-82M says it: the ONNX export `onnx-community/Kokoro-82M-v1.0-ONNX`, 8-bit quantized (`q8`), on the CPU, through `kokoro-js`, at the model's own speed, 24 kHz mono.
 3. Silence under 1.2% of full scale is cut from both ends, leaving 30 ms before the first sound and 120 ms after the last, the last 30 ms faded out.
-4. It is encoded as MP3 (MPEG-2 Layer III, mono, 24 kHz, 32 kbps constant) with `@breezystack/lamejs`.
+4. Its loudest sample is brought to -3 dBFS, the same for every line.
+5. It is encoded as MP3 (MPEG-2 Layer III, mono, 24 kHz, 40 kbps constant) with `@breezystack/lamejs`. Not less than 40 kbps: below it lamejs resamples 24 kHz to 22.05 kHz, and its resampler leaves the line all but silent (the first recordings, at 32 kbps, decoded to a peak of a few steps in 32767). The script refuses a clip whose frames are not at 24 kHz, and the unit check `genesis voice` reads every clip's frames: mono 24 kHz Layer III at 40 kbps, and loud enough to hear.
 
 ## Spoken forms
 

@@ -1,5 +1,5 @@
 // Record the Genesis Museum shows' read-aloud clips: every caption of every show (src/js/timechain-genesis-shows*.js)
-// said by Kokoro-82M's two voices and written as MP3 (mono, 24 kHz, 32 kbps) to
+// said by Kokoro-82M's two voices and written as MP3 (mono, 24 kHz, 40 kbps) to
 // src/media/genesis-voice/<voice>/<show>-<hash>.mp3. An authoring tool, never part of a build: the game gains no
 // dependency. The model's runner and the MP3 encoder are installed somewhere outside this repository and found by
 // the folder passed in:
@@ -20,9 +20,13 @@ import { spoken } from "./genesis-voice-speech.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const VOICES = { george: "bm_george", heart: "af_heart" };
-const MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX", RATE = 24000, KBPS = 32;
+// 40 kbps, not less: under it lamejs resamples 24 kHz to 22.05 kHz, and its resampler leaves the line all but silent
+// (every clip made at 32 kbps decoded to a peak of a few steps in 32767). A clip whose frames are not at `RATE` is refused.
+const MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX", RATE = 24000, KBPS = 40;
 // Silence under `floor` is cut from both ends, `lead` and `tail` seconds kept, the tail faded over `fade`.
 const TRIM = { floor: 0.012, lead: 0.03, tail: 0.12, fade: 0.03 };
+// Every line is brought to the same loudest sample, `PEAK` of full scale (-3 dBFS), before it is encoded.
+const PEAK = 0.708;
 const FILES = ["timechain-genesis-shows.js", "timechain-genesis-shows-keys.js", "timechain-genesis-shows-cash.js", "timechain-genesis-shows-chain.js"];
 const USAGE = "usage: node scripts/genesis-voice.mjs --tools <folder with kokoro-js and @breezystack/lamejs installed> [--voice george|heart] [--only <show>] [--force] [--list] [--out <folder>]";
 
@@ -84,13 +88,19 @@ if (todo.length) {
     return cut;
   };
   const mp3 = (pcm) => {
-    const ints = new Int16Array(pcm.length);
-    for (let i = 0; i < pcm.length; i++) ints[i] = Math.max(-32768, Math.min(32767, Math.round(pcm[i] * 32767)));
+    let top = 0;
+    for (let i = 0; i < pcm.length; i++) top = Math.max(top, Math.abs(pcm[i]));
+    if (top < 0.01) fail(`Kokoro said a line all but silently (peak ${top})`);
+    const ints = new Int16Array(pcm.length), gain = PEAK / top * 32767;
+    for (let i = 0; i < pcm.length; i++) ints[i] = Math.max(-32768, Math.min(32767, Math.round(pcm[i] * gain)));
     const encoder = new Mp3Encoder(1, RATE, KBPS), parts = [];
     for (let i = 0; i < ints.length; i += 1152) { const part = encoder.encodeBuffer(ints.subarray(i, i + 1152)); if (part.length) parts.push(Buffer.from(part)); }
     const last = encoder.flush();
     if (last.length) parts.push(Buffer.from(last));
-    return Buffer.concat(parts);
+    const data = Buffer.concat(parts);
+    // MPEG-2 Layer III's sampling rates: 22.05, 24 and 16 kHz.
+    if (data[0] !== 0xff || (data[1] & 0xfe) !== 0xf2 || [22050, 24000, 16000][(data[2] >> 2) & 3] !== RATE) fail(`The encoder wrote frames that are not MPEG-2 Layer III at ${RATE} Hz`);
+    return data;
   };
   say = async (text, voice) => {
     const audio = await tts.generate(text, { voice: VOICES[voice] });

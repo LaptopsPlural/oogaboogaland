@@ -33536,13 +33536,36 @@ const partyRadioChecks = async () => {
 
 // Rule: every caption of every Genesis Museum show has its recorded clip in each voice, named as the engine names it
 // (`clipOf`: the show's key and the caption's hash), an MP3 of a sane length; no clip is left that no caption names.
+// Regression: every clip of #1079 decoded all but silent (a peak of a few steps in 32767), since at 32 kbps lamejs
+// resampled 24 kHz to 22.05 kHz and its resampler lost the line. Each clip's frames are read: all MPEG-2 Layer III,
+// mono, 24 kHz, 40 kbps, and the global gain (about 1.5 dB a step) of its loudest frame that holds sound at a spoken
+// line's level. A frame with no sound in it (part2_3_length 0) carries the encoder's default gain, so it is not counted.
 const genesisVoiceChecks = async () => {
   const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => 0 : any), apply: () => any });
   const BL = { scene: any, models: any, math: any }, context = { window: { BL }, location: { pathname: "/", protocol: "https:" } };
   for (const file of ["timechain-genesis-shows.js", "timechain-genesis-shows-keys.js", "timechain-genesis-shows-cash.js", "timechain-genesis-shows-chain.js"]) runInNewContext(await readFile(join(root, "src/js", file), "utf8"), context);
-  const { SHOWS, VOICE, clipOf } = BL.timechainGenesisShows, folder = join(root, "src/media/genesis-voice"), missing = [], odd = [], stray = [], sizes = {};
+  const { SHOWS, VOICE, clipOf } = BL.timechainGenesisShows, folder = join(root, "src/media/genesis-voice"), missing = [], odd = [], quiet = [], stray = [], sizes = {};
+  // An MP3's frames: how many, how many are not MPEG-2 Layer III mono at 24 kHz and 40 kbps, and the largest global
+  // gain of those that hold sound (side information: main_data_begin 8 bits, private 1, part2_3_length 12, big_values
+  // 9, global_gain 8); 0 when none does.
+  const mp3Frames = (b) => {
+    let i = 0, frames = 0, wrong = 0, gain = 0;
+    while (i + 6 < b.length) {
+      if (b[i] !== 0xff || (b[i + 1] & 0xe0) !== 0xe0) return { frames, wrong: wrong + 1, gain };
+      const crc = !(b[i + 1] & 1), bits = 1000 * ([0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160][b[i + 2] >> 4] || 8), rate = [22050, 24000, 16000][(b[i + 2] >> 2) & 3] || 1, length = Math.floor(72 * bits / rate) + ((b[i + 2] >> 1) & 1);
+      if ((b[i + 1] & 0xfe) !== 0xf2 || b[i + 2] >> 4 !== 5 || rate !== 24000 || b[i + 3] >> 6 !== 3) wrong++;
+      const at = i + 4 + (crc ? 2 : 0) + 3, g = ((b[at] & 0x03) << 6) | (b[at + 1] >> 2), sound = ((b[at - 2] & 0x7f) << 5) | (b[at - 1] >> 3);
+      if (sound) gain = Math.max(gain, g);
+      frames++; i += length;
+    }
+    return { frames, wrong, gain };
+  };
+  // The reading itself, on frames made here: a clip of silence (every frame empty, at the encoder's default gain of
+  // 210) reads 0, and a spoken one its loudest sounding frame.
+  const frame = (sound, gain) => { const f = Buffer.alloc(120); f.set([0xff, 0xf3, 0x54, 0xc4, 0, sound >> 5, (sound & 31) << 3, gain >> 6, (gain & 63) << 2]); return f; };
+  const fixtures = { silent: mp3Frames(Buffer.concat(Array.from({ length: 50 }, () => frame(0, 210)))), spoken: mp3Frames(Buffer.concat([frame(0, 210), frame(900, 195), frame(400, 170), frame(0, 210)])) };
   // What a caption's editor does about a failure here.
-  const fix = "record them: node scripts/genesis-voice.mjs --tools <a folder outside the repository with kokoro-js and @breezystack/lamejs installed> (src/media/genesis-voice/README.md), then commit the new clips and the deletions";
+  const fix = "record them: node scripts/genesis-voice.mjs --tools <a folder outside the repository with kokoro-js and @breezystack/lamejs installed> (src/media/genesis-voice/README.md), with --force for clips that are there but wrong or quiet, then commit the new clips and the deletions";
   let lines = 0;
   for (const voice of VOICE.voices) {
     const want = new Set();
@@ -33554,15 +33577,17 @@ const genesisVoiceChecks = async () => {
       let bytes = null;
       try { bytes = readFileSync(join(folder, voice, name)); } catch (_) { missing.push(`${voice}/${name}`); continue; }
       sizes[voice] += bytes.length;
-      // MPEG audio's frame sync, and 32 kbps (4000 bytes a second): between 1 and 30 seconds, and no faster than 30 letters a second.
-      const seconds = bytes.length / 4000;
-      if (bytes[0] !== 0xff || (bytes[1] & 0xe0) !== 0xe0 || seconds < 1 || seconds > 30 || text.length / seconds > 30) odd.push(`${voice}/${name} ${seconds.toFixed(1)}s for ${text.length} letters`);
+      // Its frames (576 samples each at 24 kHz): between 1 and 30 seconds, and no faster than 30 letters a second.
+      const { frames, wrong, gain } = mp3Frames(bytes), seconds = frames * 576 / 24000;
+      if (!frames || wrong || seconds < 1 || seconds > 30 || text.length / seconds > 30) odd.push(`${voice}/${name} ${frames} frames, ${wrong} not mono 24 kHz 40 kbps Layer III, ${seconds.toFixed(1)}s for ${text.length} letters`);
+      if (frames && gain < 180) quiet.push(`${voice}/${name} loudest frame's global gain ${gain}`);
     }
     for (const name of readdirSync(join(folder, voice))) if (!want.has(name)) stray.push(`${voice}/${name}`);
   }
-  record("genesis voice: every caption of every show has its clip in each voice under the name the engine asks for, each an MP3 of 1 to 30 seconds no faster than speech, no clip left over, and no voice over 12 MB",
-    VOICE.voices.join() === "george,heart" && lines === 2 * Object.values(SHOWS).reduce((n, script) => n + script.captions.length, 0) && lines > 400 && !missing.length && !odd.length && !stray.length && Object.values(sizes).every((n) => n > 1e6 && n < 12e6),
-    JSON.stringify({ ...(missing.length || stray.length ? { fix } : null), lines, sizes, missing: missing.slice(0, 8), odd: odd.slice(0, 8), stray: stray.slice(0, 8) }));
+  record("genesis voice: every caption of every show has its clip in each voice under the name the engine asks for, each an MP3 of 1 to 30 seconds no faster than speech, mono 24 kHz MPEG-2 Layer III at 40 kbps in every frame and loud enough to hear (a silent clip reads as silent), no clip left over, and no voice over 12 MB",
+    VOICE.voices.join() === "george,heart" && lines === 2 * Object.values(SHOWS).reduce((n, script) => n + script.captions.length, 0) && lines > 400 && !missing.length && !odd.length && !quiet.length && !stray.length && Object.values(sizes).every((n) => n > 1e6 && n < 12e6)
+      && fixtures.silent.frames === 50 && !fixtures.silent.wrong && fixtures.silent.gain === 0 && fixtures.spoken.frames === 4 && !fixtures.spoken.wrong && fixtures.spoken.gain === 195,
+    JSON.stringify({ ...(missing.length || stray.length || odd.length || quiet.length ? { fix } : null), lines, sizes, fixtures, missing: missing.slice(0, 8), odd: odd.slice(0, 8), quiet: quiet.slice(0, 8), stray: stray.slice(0, 8) }));
 };
 
 // Rule: every exhibit of the Genesis Museum has its show, and every show plays to its end by its own clock alone: the
@@ -34747,7 +34772,7 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
     const B = window.__ooga, G = BL.timechainGenesis, S = BL.timechainGenesisShows, V = S.VOICE, C = S.SHOWS.merkle.captions, RealAudio = window.Audio, RealUtterance = window.SpeechSynthesisUtterance, made = [], spoken = [];
     const RealFetch = window.fetch, RealCreate = URL.createObjectURL, RealRevoke = URL.revokeObjectURL, RealBlob = window.Blob, asked = [], signals = [], owed = [], refuse = new Map(), blobs = new Map(), types = [], revoked = [];
     const kept = { aloud: localStorage.getItem(V.key), who: localStorage.getItem(V.who), muted: BL.sound.muted, found: V.found, fetched: V.fetched }, who = document.getElementById("genesis-show-who"), toggle = document.getElementById("genesis-show-voice");
-    let sets = 0, cancels = 0, slow = false, refuseAll = "", voices = [{ localService: true, default: true, lang: "en-GB", name: "the device's" }];
+    let sets = 0, cancels = 0, slow = false, voices = [{ localService: true, default: true, lang: "en-GB", name: "the device's" }];
     class Clip extends EventTarget {
       constructor() { super(); this.plays = []; this.pauses = 0; this.currentTime = 0; this.volume = -1; this.muted = false; this.on = false; this.url = ""; made.push(this); }
       getAttribute() { return this.url || null; } setAttribute(name, url) { this.url = url; sets++; } removeAttribute() { this.url = ""; this.released = true; } load() { this.on = false; }
@@ -34755,12 +34780,13 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
     }
     const tail = (url) => url.slice(url.indexOf("media/genesis-voice/") + 20), of = (voice, i) => tail(S.clipOf(voice, "merkle", C[i][1]));
     // A clip's fetch: answered at once (or, while slow, when owed answers are paid), OK under a generic type with bytes
-    // that know their clip (as does the blob made of them), or refused by its status or by the network.
+    // that know their clip (as does the blob made of them), or refused by its status or by the network (a "blip" once;
+    // a "body" once by the connection dropping as the 200 answer's body is read).
     window.fetch = (url, init) => {
       const u = String(url);
       if (!u.includes("media/genesis-voice/")) return RealFetch(url, init);
       asked.push(tail(u)); signals.push(init && init.signal);
-      const answer = () => { const why = refuse.get(tail(u)) || refuseAll; if (why === "network") return Promise.reject(new TypeError("Failed to fetch")); if (why === "status") return Promise.resolve({ ok: false, status: 404 }); return Promise.resolve({ ok: true, status: 200, headers: new Headers({ "Content-Type": "application/octet-stream" }), arrayBuffer: () => { const bytes = new ArrayBuffer(4); bytes.clip = tail(u); return Promise.resolve(bytes); } }); };
+      const answer = () => { const why = refuse.get(tail(u)); if (why === "blip") refuse.delete(tail(u)); if (why === "network" || why === "blip") return Promise.reject(new TypeError("Failed to fetch")); if (why === "status") return Promise.resolve({ ok: false, status: 404 }); if (why === "body") refuse.delete(tail(u)); return Promise.resolve({ ok: true, status: 200, headers: new Headers({ "Content-Type": "application/octet-stream" }), arrayBuffer: () => { if (why === "body") return Promise.reject(new TypeError("network error")); const bytes = new ArrayBuffer(4); bytes.clip = tail(u); return Promise.resolve(bytes); } }); };
       return slow ? new Promise((done) => owed.push(() => done(answer()))) : answer();
     };
     window.Blob = class extends RealBlob { constructor(parts, options) { super(parts, options); if (parts && parts[0] && parts[0].clip) this.clip = parts[0].clip; } };
@@ -34863,17 +34889,39 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
       B.advance(1, 1 / 30);
       out.stopHeld.ended = !show(); out.stopHeld.after = { asked: sets + asked.length - asked0, played: plays() - played0 };
       localStorage.setItem(V.key, "off");
-      // A page without the clips (the single file): the first clip's fetch fails before any has sounded, so the
-      // voice's button goes, no more clips are asked for and the device's voice reads the line that waited for it;
+      // On the site, the page's first clip fails to come (the network, twice): that line alone goes to the device's
+      // voice, the button stays, and the second line's clip, fetched ahead, plays from a blob: address; a clip the
+      // network drops once is asked for again after the pause and plays.
+      const v = localStorage.getItem(V.who) || "george", o0 = asked.length, lines1 = said().length, pause = () => new Promise((done) => setTimeout(done, V.retry * 1000 + 150));
+      V.found = null; localStorage.setItem(V.key, "on"); refuse.set(of(v, 0), "network"); refuse.set(of(v, 2), "blip"); refuse.set(of(v, 3), "body"); G.watch("merkle"); B.advance(0.3, 1 / 30); await tick();
+      const first = { tries: asked.slice(o0).filter((u) => u === of(v, 0)).length, spoken: said().length - lines1 }; await pause();
+      const tries = (i) => asked.slice(o0).filter((u) => u === of(v, i)).length;
+      out.one = { first, found: V.found, who: who.hidden, spoken: said().length - lines1, saying: show().stats.saying, tries: tries(0), want: of(v, 1) };
+      spoken[spoken.length - 1].onend(); B.advance(C[1][0] - show().t + 0.3, 1 / 30); await pause();
+      const e1 = made.find((a) => a.on && !a.muted);
+      out.one.second = { playing: playing(), blob: !!e1 && e1.url.startsWith("blob:"), saying: tail(show().stats.saying), found: V.found, who: who.hidden, spoken: said().length - lines1 };
+      finish(); B.advance(C[2][0] - show().t + 0.3, 1 / 30); await tick();
+      const e2 = made.find((a) => a.on && !a.muted);
+      out.one.third = { playing: playing(), want: of(v, 2), blob: !!e2 && e2.url.startsWith("blob:"), tries: tries(2), found: V.found, spoken: said().length - lines1 };
+      // The fourth line's clip, fetched ahead, answered 200 and its body's read dropped by the network: asked for again
+      // after the pause and played, not given to the device's voice.
+      await pause(); finish(); B.advance(C[3][0] - show().t + 0.3, 1 / 30); await tick();
+      const e3 = made.find((a) => a.on && !a.muted);
+      out.one.fourth = { playing: playing(), want: of(v, 3), blob: !!e3 && e3.url.startsWith("blob:"), tries: tries(3), found: V.found, spoken: said().length - lines1 };
+      show().end(); refuse.clear(); localStorage.setItem(V.key, "off");
+      // A page without the clips (the single file, opened from disk): the first clip fails in the element before any
+      // has sounded, so the voice's button goes, no more clips are asked for and the device's voice reads that line;
       // with no English voice of its own on the device the lines are shown and not said, and nothing holds the clock.
-      V.found = null; refuseAll = "network"; localStorage.setItem(V.key, "on"); G.watch("merkle"); B.advance(0.3, 1 / 30);
-      const shown = !who.hidden, lines = said().length; await tick();
-      out.none = { shown, found: V.found, who: who.hidden, toggle: toggle.hidden, spoken: said().length - lines };
+      V.found = null; V.fetched = false; localStorage.setItem(V.key, "on"); const d0 = made.length, da = asked.length; G.watch("merkle"); B.advance(0.3, 1 / 30);
+      const shown = !who.hidden, lines = said().length, el = made[d0], given = el ? el.url : "";
+      if (el) { el.on = false; el.dispatchEvent(new Event("error")); }
+      await tick();
+      out.none = { shown, given: given === S.clipOf(v, "merkle", C[0][1]), found: V.found, who: who.hidden, toggle: toggle.hidden, spoken: said().length - lines, fetches: asked.length - da };
       spoken[spoken.length - 1].onend(); const already = sets + asked.length; B.advance(C[1][0] - show().t + 0.3, 0.1);
       out.none.next = { asked: sets + asked.length - already, spoken: said().length - lines, saying: show().stats.saying };
       spoken[spoken.length - 1].onend(); voices = []; const quiet = said().length; B.advance(C[3][0] - show().t + 0.3, 0.1);
       out.none.mute = { spoken: said().length - quiet, t: show().t, at: C[3][0], saying: show().stats.saying };
-      show().end();
+      show().end(); V.fetched = true;
     } finally {
       if (show()) show().end();
       window.Audio = RealAudio; window.SpeechSynthesisUtterance = RealUtterance; window.fetch = RealFetch; window.Blob = RealBlob; URL.createObjectURL = RealCreate; URL.revokeObjectURL = RealRevoke;
@@ -34909,8 +34957,12 @@ const timechainShowVoice = { name: "timechain show voice", why: "rule: a show re
     r.stale.waiting.saying === r.stale.waiting.want && r.stale.waiting.playing === 0 && r.stale.playing.join() === r.stale.want && r.stale.fresh.length > 0 && r.stale.fresh.every((c) => c.startsWith("george/")) && r.stale.late.saying === r.stale.late.want && r.stale.late.playing === 0 && r.stale.stopped.playing === 0 && r.stale.stopped.played === 0 && r.stale.stopped.saying === "" && r.stale.stopped.came, JSON.stringify(r.stale));
   record("timechain show voice: STOP pressed while a line holds the clock just short of the next caption starts no new line: as the hologram folds the clock passes that caption's time, the caption up stays, and no clip is asked for, played or spoken",
     r.stopHeld.holding.t < r.stopHeld.holding.next && r.stopHeld.holding.t > r.stopHeld.holding.next - 0.2 && r.stopHeld.holding.playing.join() === r.stopHeld.holding.want && r.stopHeld.running && r.stopHeld.t > r.stopHeld.holding.next && r.stopHeld.asked === 0 && r.stopHeld.played === 0 && r.stopHeld.spoken === 0 && r.stopHeld.playing === 0 && r.stopHeld.saying === "" && r.stopHeld.caption && r.stopHeld.ended && r.stopHeld.after.asked === 0 && r.stopHeld.after.played === 0, JSON.stringify(r.stopHeld));
-  record("timechain show voice: on a page without the clips the first clip's failed fetch takes the voice's button away and asks for no more, the device's own voice reading the line that waited and each line after; with no English voice of its own there the lines are shown and not said and nothing holds the clock",
-    r.none.shown && r.none.found === false && r.none.who && !r.none.toggle && r.none.spoken === 1 && r.none.next.asked === 0 && r.none.next.spoken === 2 && r.none.next.saying === "speech" && r.none.mute.spoken === 0 && r.none.mute.t >= r.none.mute.at && r.none.mute.saying === "", JSON.stringify(r.none));
+  record("timechain show voice: on the site, the page's first clip failing to come (the network, tried again after a pause) gives only that line to the device's own voice, the button staying, and the second line's clip still plays from a blob: address; a clip the network drops once, before its answer or while its 200 answer's body is read, is asked for again after the pause and plays",
+    r.one.first.tries === 1 && r.one.first.spoken === 0 && r.one.found === null && !r.one.who && r.one.spoken === 1 && r.one.saying === "speech" && r.one.tries === 2 && r.one.second.playing.join() === r.one.want && r.one.second.blob && r.one.second.saying === r.one.want && r.one.second.found !== false && !r.one.second.who && r.one.second.spoken === 1
+      && r.one.third.playing.join() === r.one.third.want && r.one.third.blob && r.one.third.tries === 2 && r.one.third.found === true && r.one.third.spoken === 1
+      && r.one.fourth.playing.join() === r.one.fourth.want && r.one.fourth.blob && r.one.fourth.tries === 2 && r.one.fourth.found === true && r.one.fourth.spoken === 1, JSON.stringify(r.one));
+  record("timechain show voice: on a page opened from disk without the clips the first clip's failure in the element takes the voice's button away and asks for no more, the device's own voice reading that line and each line after; with no English voice of its own there the lines are shown and not said and nothing holds the clock",
+    r.none.shown && r.none.given && r.none.fetches === 0 && r.none.found === false && r.none.who && !r.none.toggle && r.none.spoken === 1 && r.none.next.asked === 0 && r.none.next.spoken === 2 && r.none.next.saying === "speech" && r.none.mute.spoken === 0 && r.none.mute.t >= r.none.mute.at && r.none.mute.saying === "", JSON.stringify(r.none));
   record("timechain show voice: a recorded clip of each voice loads from beside the page under its content policy, a few seconds long",
     r.real.length === 2 && r.real.every((d) => d > 1 && d < 30), JSON.stringify(r.real));
 } };
