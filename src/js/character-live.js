@@ -4,8 +4,8 @@
 // same validator the Worker runs, and takes its character's place in the registry; a withdrawn one gives the page's own
 // back. A character this page has the code of keeps it, with the revision worn over it (characters.js `publish`), so one
 // made from that code can be dressed again on this page. Bodies already shown follow on their next equipment pass
-// (equipment.js calls `refresh` for the visitor's own Ooga and every other player's): rebuilt in place where the two
-// builds have the same shape, else at the next scene.
+// (equipment.js calls `refresh` for the visitor's own Ooga and every other player's, the crew for its own): rebuilt in
+// place where the two builds have the same shape, else built anew where they stand (`outdated`), with a brief sparkle.
 (() => {
   "use strict";
   const BL = window.BL;
@@ -34,6 +34,8 @@
     if (!original.has(handle.toLowerCase())) original.set(handle.toLowerCase(), current);
     BL.characters.replace(character);
     BL.models.forgetBaked(character.handle);
+    // Its build made now, outside the frame, so a body renewed from it on the next one is a clone (models.js caches it).
+    try { BL.models.templateFor((BL.contributors || BL.characters).traitsFor(character.handle)); } catch { /* Built when first shown. */ }
     for (const fn of listeners) fn(character.handle);
   };
 
@@ -86,6 +88,27 @@
     return true;
   };
 
+  // A shown body that an in-place rebuild could not take to its character's newest revision (one with parts the old
+  // build lacks, or lacks parts it had: a hat drawn on, a pet): its holder builds the body anew where it stands
+  // (remote-players.js `renew`, crew.js `renewBody`). False until `refresh` has tried it.
+  const outdated = (cave) => {
+    const name = cave && cave.traits && cave.traits.name, character = name && BL.characters.get(name);
+    return !!character && refused.get(cave) === character && (character.baked || null) !== (cave.traits.baked || null);
+  };
+  // A brief rise of sparks over a body built anew in front of others, so the change reads as one; none under reduced
+  // motion. `fx` is the scene's own particle pool, which caps it.
+  let sparks = null;
+  const sparkle = (fx, cave) => {
+    if (!fx || !cave || !cave.root.visible) return;
+    try { if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return; } catch { /* Shown. */ }
+    sparks ||= ["#fff6d8", "#f5c542", "#9fe7ff"].map((c) => BL.models.particleGeometry(c, 0.05, 1));
+    const p = cave.root.position, h = cave.bodyHeight || cave.traits.height || 1, base = p.y - (cave.baseY || 0);
+    for (let i = 0; i < 18; i++) {
+      const a = i / 18 * Math.PI * 2 + Math.random() * 0.3, r = 0.25 + Math.random() * 0.2, y = base + h * (0.1 + Math.random() * 0.85);
+      fx.spawnParticle(sparks[i % sparks.length], p.x + Math.cos(a) * r, y, p.z + Math.sin(a) * r, Math.cos(a) * 0.3, 0.6 + Math.random() * 0.6, Math.sin(a) * 0.3, 0.7 + Math.random() * 0.4, 4, 0, -Infinity);
+    }
+  };
+
   const start = () => {
     if (started) return;
     started = true;
@@ -94,5 +117,6 @@
   };
   BL.net?.subscribe((net) => { if (net.characterRepos) start(); });
   // `subscribe(fn)` hears each handle whose revision this page shows anew (the studio redraws its Ooga).
-  BL.characterLive = { start, refresh, want, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
+  // `forget` drops what `refresh` kept of a body its holder has built anew in place (crew.js `renewBody`).
+  BL.characterLive = { start, refresh, want, outdated, sparkle, forget: (cave) => { bases.delete(cave); refused.delete(cave); }, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get started() { return started; } };
 })();

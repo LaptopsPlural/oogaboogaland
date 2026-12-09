@@ -51,7 +51,9 @@ agent sets one up is section 10 of [make-your-ooga.md](make-your-ooga.md).
   fetches a revision it lacks by digest, checks it with the same validator and puts it in the registry. The page's
   built copy carries its digest, so a page built from the published file fetches nothing. The visitor's own Ooga and
   every other player's are rebuilt in place on their next equipment pass when the new build has the same shape (new
-  meshes, colours or proportions); a revision that adds or removes parts shows from the next scene, as do NPC copies.
+  meshes, colours or proportions); a revision that adds or removes parts (a hat drawn on, a pet) is built anew where
+  each body stands, the visitor's own Ooga, its NPC copies and other players' copies alike, in the same frame and with
+  a brief sparkle, so everyone sees it without a reload or a change of zone.
 - A baked revision records what it was made from (`made`: the SHA-256 of the cast's code file and the wardrobe it
   wore). Where a page has that same code (`reproducible`), the revision is that code wearing that look, so the wardrobe
   works on it as on any Ooga: a change is built from the code with the new look. A revision made from other code is

@@ -2642,6 +2642,8 @@
       const maps = body ? world : npcWorld;
       const cave = !body && ctx.characterModel ? ctx.characterModel(contributor.name) : models.caveman(contributors.traitsFor(contributor.name));
       const h = cave.traits.height;
+      // The model's own nodes, which a renewed build swaps (`renewBody`), apart from what the crew hangs on the root.
+      cave.modelNodes = cave.root.children.slice();
       let health = maps.health.get(contributor.name);
       if (!health) { health = { value: HEALTH_MAX, delay: 0, stunned: false, recovering: false }; maps.health.set(contributor.name, health); }
       health.max = HEALTH_MAX;
@@ -2838,7 +2840,13 @@
       addChild(root, cave.sleepWeapons);
       // A pet a character builds (`parts.dog`) walks at its heel rather than riding on the body.
       if (cave.parts.dog) attachPet(cave);
-      if (cave.traits.gasMask) {
+      breatheFor(cave);
+      registerHits(cave);
+      return cave;
+    };
+    // The mask's breath for a character that wears one (`gasMask`), once a body.
+    const breatheFor = (cave) => {
+      if (cave.traits.gasMask && !cave.breathBatch) {
         // Fixed-capacity reusable puffs keep normal and huge exhales from growing the FX pool; geometry stays resident.
         cave.breathBatch = createNode({ geometry: MASK_SMOKE, sightHidden: true, instanceData: new Float32Array(MASK_SMOKE_CAP * 20), instanceCount: 0, instanceVersion: 0, fixedInstanceCapacity: true });
         cave.breathClusters = new Uint16Array(MASK_SMOKE_CAP);
@@ -2851,6 +2859,9 @@
           });
         }
       }
+    };
+    // Its body's parts as pick and hit targets.
+    const registerHits = (cave) => {
       cave.hitNodes = [];
       const registerHead = (node, owner) => {
         if (node.geometry) { cave.hitNodes.push(node); input.add(node, owner); }
@@ -2867,7 +2878,59 @@
         const owner = { kind: "caveman", cave, priority: 1, hitRegion: "body" };
         for (const key of MODELLED_ARMS) { cave.hitNodes.push(cave.parts[key]); input.add(cave.parts[key], owner); }
       }
-      return cave;
+    };
+    // A body whose character was published anew with parts the old build lacks (character-live.js `outdated`): the
+    // model's own nodes swapped for a fresh build's under the same root, in the same frame, and everything the crew
+    // measured or hung on them taken over, so the Ooga goes on with its routine, its seat, its weapon and its pet where
+    // it was. What it wore comes off first and goes back on at its next equipment pass (equipment.js `clear`).
+    const renewBody = (cave) => {
+      BL.equipment?.clear(cave);
+      // A body asleep in a bed has its club and gun standing at the bed (`putBedWeapons`): they come back to it for the
+      // swap, and the fresh build's go down there again after it.
+      const atBed = cave.parts.gun.parent === cave.sleepWeapons;
+      if (atBed) takeBedWeapons(cave);
+      const fresh = !cave.npc && ctx.characterModel ? ctx.characterModel(cave.contributor.name) : models.caveman(contributors.traitsFor(cave.contributor.name));
+      const old = cave.parts, root = cave.root, flash = old.gunFlash, lift = fresh.root.position.y - cave.template.root.position.y;
+      for (const node of cave.hitNodes) input.remove(node);
+      if (cave.pet) { removeChild(cave.pet.node.parent, cave.pet.node); cave.pet = null; }
+      if (cave.jet && cave.jet.node === old.jetpack) cave.jet = null;
+      removeChild(flash.parent, flash);
+      for (const node of cave.modelNodes) removeChild(root, node);
+      cave.modelNodes = fresh.root.children.slice();
+      for (const node of cave.modelNodes) { removeChild(fresh.root, node); addChild(root, node); }
+      for (const key of Object.keys(fresh)) if (key !== "root") Object.defineProperty(cave, key, Object.getOwnPropertyDescriptor(fresh, key));
+      BL.characterWardrobe?.forget(cave); BL.characterLive?.forget(cave);
+      const parts = cave.parts, h = cave.traits.height;
+      parts.gunFlash = flash;
+      addChild(parts.gun, flash);
+      cave.gunViewNodes = [parts.armR, parts.fingersR, parts.gunBody, flash, ...parts.gunBananas];
+      cave.baseY += lift; root.position.y += lift;
+      cave.armRZ = parts.armR.rotation.z; cave.armLZ = parts.armL.rotation.z;
+      const stunBirds = cave.stunBirds;
+      cave.sleepParts = { armRX: parts.armR.position.x, armLX: parts.armL.position.x, headX: parts.head.position.x, headY: parts.head.position.y, headZ: parts.head.position.z, equipment: root.children.filter((node) => node !== stunBirds && !BODY_PARTS.some((key) => parts[key] === node)) };
+      cave.weapon.axeIdle = cave.traits.stoneAxe ? AXE_STICK_DELAY + AXE_STICK_BLEND : 0;
+      cave.weapon.stick = cave.traits.stoneAxe ? 1 : 0;
+      cave.slingRoll = undefined;
+      if (parts.jetpack && !cave.traits.footRockets && !cave.jet) cave.jet = { node: parts.jetpack, flame: parts.jetFlame, thrust: false, spending: false, power: 0, puff: 0 };
+      if (parts.dog) { attachPet(cave); cave.pet.node.visible = root.visible; }
+      breatheFor(cave);
+      refreshBody(cave);
+      registerHits(cave);
+      if (atBed && cave.bedroll) putBedWeapons(cave);
+    };
+    // Characters the page shows anew while the crew runs (character-live.js `subscribe`), whose bodies are renewed at
+    // the top of the next update: the roster's and any separate body of the same character.
+    const renewed = new Set();
+    const stopRenewing = BL.characterLive ? BL.characterLive.subscribe((handle) => renewed.add(handle.toLowerCase())) : null;
+    const renewNamed = () => {
+      for (const name of renewed) for (const cave of members) {
+        if (cave.traits.name.toLowerCase() !== name) continue;
+        BL.equipment?.clear(cave);
+        BL.characterLive.refresh(cave);
+        if (BL.characterLive.outdated(cave)) renewBody(cave);
+        if (ctx.fx) BL.characterLive.sparkle(ctx.fx, cave);
+      }
+      renewed.clear();
     };
     contributors.roster.forEach((contributor, i) => {
       if (ctx.playerName ? contributor.name !== ctx.playerName : !contributors.activeRoster.includes(contributor)) return;
@@ -8669,6 +8732,7 @@
     };
     const update = (dt, now) => {
       elapsed = now;
+      if (renewed.size) renewNamed();
       // Solo island games retain their roster, but only the driven Ooga advances.
       const npcPaused = !!(ctx.npcPaused && ctx.npcPaused());
       if (!npcPaused) {
@@ -8773,6 +8837,7 @@
     };
     const dispose = () => {
       pause();
+      if (stopRenewing) stopRenewing();
       sleepTracing = false; sleepHistory.length = 0;
       planQueue.length = 0;
       player = null;

@@ -22057,6 +22057,45 @@ const petOptInWire = () => {
 const hubPetOptIn = { name: "hub pet opt-in", why: "regression: #523's checks set the flag themselves while Bill's own file lost it, so live Bill's dog never rode anything", run: async (b) => {
   record("hub pets: Bitcoin-Bill's own character file opts his dog in to riding", await b.evaluate("window.__billFileOptsIn === true"));
 } };
+// A character published anew from its owner's repository with a part its old build lacks (a pet) reaches every body
+// of it already shown, in place: the visitor's driven Ooga, its NPC copy and another player's copy, with no reload.
+const hubLiveRebuild = { name: "hub live rebuild", why: "rule: a character, wardrobe or pet change published from its owner's repository shows on every body of it at once, without a reload or a change of zone", run: async (b) => {
+  const out = await b.evaluate(`(async () => {
+    const B = __ooga, crew = B.crew, errors = [], heard = (e) => errors.push(String(e.message));
+    window.addEventListener("error", heard);
+    const donor = B.cavemen.get("Bitcoin-Bill");
+    const plain = [...crew.cavemen.values()].filter((c) => !c.parts.dog && c !== donor && BL.characters.get(c.traits.name)?.source);
+    const datas = new Map(), real = window.fetch;
+    window.fetch = async (u, o) => { u = String(u); if (u.endsWith("/api/characters/published")) return new Response(JSON.stringify({ characters: [] })); const d = datas.get(u.slice(-64)); return d ? new Response(JSON.stringify(d)) : real(u, o); };
+    BL.characterLive.start();
+    const publish = async (handle, digest) => { const A = BL.characters.get(handle), data = BL.characterWardrobe.bake(donor, {}); Object.assign(data.character, { handle: A.handle, github: A.github, display: A.display }); datas.set(digest, data); await BL.characterLive.want(A.handle, digest); };
+    const npc = plain[0], selected = B.pilot.possess(npc); B.advance(0.5, 1 / 60);
+    const me = crew.player, root = me.root, torso = me.parts.torso, npcTorso = npc.parts.torso, hits = me.hitNodes.slice(), x = me.root.position.x, z = me.root.position.z;
+    await publish(me.traits.name, "b".repeat(64)); B.advance(0.5, 1 / 60);
+    const shown = (c) => c.traits.baked === BL.characters.get(c.traits.name).baked && !!c.pet && !!c.pet.node.parent;
+    const driven = { selected, still: crew.player === me, sameRoot: me.root === root, rebuilt: me.parts.torso !== torso && npc.parts.torso !== npcTorso, shown: shown(me) && shown(npc),
+      hits: me.hitNodes.length > 0 && !hits.some((n) => me.hitNodes.includes(n)) && me.modelNodes.every((n) => n.parent === root || n === me.parts.dog), stood: Math.hypot(me.root.position.x - x, me.root.position.z - z) < 1 };
+    const sleeper = plain.find((c) => c !== npc && c !== plain[1] && c.parts.gun.parent === c.sleepWeapons), rest = sleeper && sleeper.sleepWeapons;
+    const bedOld = sleeper && [sleeper.parts.club, sleeper.parts.gun], bedCount = rest && rest.children.length;
+    if (sleeper) { await publish(sleeper.traits.name, "d".repeat(64)); B.advance(0.2, 1 / 60); }
+    const bed = sleeper ? { name: sleeper.traits.name, rebuilt: sleeper.parts.gun !== bedOld[1], atBed: sleeper.parts.gun.parent === rest && sleeper.parts.club.parent === rest, oldGone: bedOld.every((n) => n.parent !== rest), count: rest.children.length === bedCount } : null;
+    const other = plain[1], p = other.root.position;
+    const rec = { id: 9903, login: other.traits.name, display: "X", body: other.traits.name, zone: "outside", x: p.x + 2, y: p.y - other.baseY, z: p.z, yaw: 0, jet: 0, weapon: 0 };
+    BL.net.remotes.set(rec.id, rec); B.advance(1, 1 / 60);
+    const before = BL.remotePlayers.body(rec.id);
+    await publish(other.traits.name, "c".repeat(64)); B.advance(0.5, 1 / 60);
+    const after = BL.remotePlayers.body(rec.id);
+    const remote = { rebuilt: !!before && after !== before && !before.root.parent && !!after.root.parent, shown: shown(after), stood: Math.hypot(after.root.position.x - rec.x, after.root.position.z - rec.z) < 0.5 };
+    BL.net.remotes.delete(rec.id); B.advance(0.2, 1 / 60);
+    window.fetch = real; window.removeEventListener("error", heard);
+    return { driven, remote, bed, gone: !after.root.parent && !after.pet.node.parent, errors };
+  })()`);
+  const d = out.driven, r = out.remote, s = out.bed;
+  record("hub live rebuild: a published character with a pet its old build lacks rebuilds the driven Ooga and its NPC copy in place, on the same root and spot, with fresh hit targets, and another player's copy where it stands, which leaves with its pet",
+    d.selected && d.still && d.sameRoot && d.rebuilt && d.shown && d.hits && d.stood && r.rebuilt && r.shown && r.stood && out.gone && !out.errors.length, JSON.stringify(out));
+  record("hub live rebuild: an Ooga asleep in a bed is rebuilt with its new club and gun standing at the bed in place of the old pair",
+    !!s && s.rebuilt && s.atBed && s.oldGone && s.count, JSON.stringify(s));
+} };
 const hubPetRides = { name: "hub pet rides", why: "regression: a dog leaving a body at rest hopped to the lying body's heel spot, landed on the cloth and stood stuck at its edge, on the owner's page and every other", run: async (b) => {
   const setup = `const B=__ooga,D=BL.scenes.hub.debug,H=D.hammock,s=H.seats[0],M=BL.math.mat4,bill=B.crew.player,pet=bill.pet,dog=pet.node;
     const inverse=M.create(),point=new Float32Array(3);
@@ -33051,7 +33090,7 @@ scene("hub", { label: "black loading", query: "hubcache=keep", steps: [{ name: "
 } }] });
 scene("hub", { query: "ooga=portlandhodl:clank:lab,obl,lf&ooga=w-s-bitcoin:clank:lab,obl,lf&ooga=bc1gui:clank:lab,obl,lf&ooga=DrNeski:clank:lab,obl,lf&ooga=2140data:clank:lab,obl,lf&islandworld=0", steps: [{ name: "work movement cave trips", why: "regression: cave traffic aimed through obstacles, started backwards detours and got trapped behind players by short lane hints", run: workCaveTrips }] });
 scene("hub", { label: "hammock", query: "solo=1&character=portlandhodl&pos=0", steps: [hubHammockEntry, hubHammockGetUp, hubHammockRopes, hubHammockEnds, hubHammock, hubHammockCamera, hubHammockRemoval] });
-scene("hub", { label: "pet rides", opts: !ONLY || onlyMatches(hubPetRides.name) ? { initScript: `(${petOptInWire.toString()})()` } : {}, query: "character=Bitcoin-Bill&jetpack=1&pos=0", steps: [hubPetOptIn, hubPetRides] });
+scene("hub", { label: "pet rides", opts: !ONLY || onlyMatches(hubPetRides.name) ? { initScript: `(${petOptInWire.toString()})()` } : {}, query: "character=Bitcoin-Bill&jetpack=1&pos=0", steps: [hubPetOptIn, hubPetRides, hubLiveRebuild] });
 scene("hub", { label: "hammock exit", query: "solo=1&character=portlandhodl&pos=0&hubcache=release", steps: [hubHammockExit, trip("hub")] });
 scene("hub", { label: "room sign", query: "pos=0", steps: [{ name: "room sign copies hash", why: "rule: tapping a room sign swings it and copies its displayed eight-character code with visible confirmation", run: async (b) => {
   const point = await b.evaluate(`(() => { const B = __ooga, sign = B.headquarters.roomSigns[0], n = sign.node; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: (value) => { window.__roomHash = value; return Promise.resolve(); } } }); window.__roomSignBefore = sign.hits; B.pilot.release(true); B.pilot.navigate({ position: { x: n.position.x, y: n.position.y, z: n.position.z }, target: { x: n.position.x, y: n.position.y - 0.2, z: n.position.z }, yaw: n.rotation.y, pitch: 0, dist: 4 }); B.advance(0.6, 1 / 60); return B.project(n.position.x, n.position.y - 0.2, n.position.z, {}); })()`);

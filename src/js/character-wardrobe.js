@@ -300,5 +300,6 @@
     const body = BL.models.caveman(traits);
     return BL.characterBaked.bake(body.template, body.bareHead(), character, split(look, false) || {});
   };
-  BL.characterWardrobe = { apply, clear: (cave) => apply(cave, null), supports, wearing, rebuild, reset, bake, compose, split, bakedWorn, EQUIPPED };
+  // `forget` drops what this module kept of a body whose nodes its holder has just replaced with a fresh build (crew.js `renewBody`).
+  BL.characterWardrobe = { apply, clear: (cave) => apply(cave, null), forget: (cave) => worn.delete(cave), supports, wearing, rebuild, reset, bake, compose, split, bakedWorn, EQUIPPED };
 })();

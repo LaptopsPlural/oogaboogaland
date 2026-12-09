@@ -256,6 +256,51 @@
 
     // A character as the registry names it (claims are case-insensitive), which the crew's map is keyed by.
     const canonical = (name) => { const c = BL.characters.get(name); return c ? c.handle : name; };
+    // An Ooga's body for a remote player, built from its character as this page has it now, placed under the pool.
+    const oogaBody = (name, x, y, z) => {
+      const cave = BL.models.caveman(BL.contributors.traitsFor(name));
+      BL.crew.preparePresentation(cave);
+      const parts = cave.parts;
+      for (const key of ["snack", "gun", "jetpack", "jetFlame"]) if (parts[key]) parts[key].visible = false;
+      // Remote rigs arrive after the hub's outline registry is built. Like Tess, their attached UI uses
+      // the overlay's exact visibility test instead of requiring an entry in that static registry.
+      cave.root.sightHidden = true;
+      // Measured as built, before it is placed: feet at the root's own height, as the crew measures its Oogas.
+      const height = BL.crew.bodyHeightOf(cave);
+      addChild(root, cave.root);
+      cave.baseY = cave.root.position.y; cave.bodyHeight = height; cave.jetFuel = 1; cave.hopV = 0;
+      if (cave.parts.dog) {
+        // The shared terrain queries read the owner's standing envelope and passenger origin.
+        cave.bodyRadius = BL.crew.bodyRadiusOf(cave); cave.hop = 0;
+        cave.riding = { support: null, outside: null, x, y: y + cave.baseY, z };
+        cave.sleepParts = { headX: cave.parts.head.position.x, headZ: cave.parts.head.position.z };
+        pets.attach(cave);
+        // Detached from the sightHidden root, and as late to the outline registry as the body it follows.
+        cave.pet.node.sightHidden = true;
+      }
+      return cave;
+    };
+    // The body taken off the pool: its rest equipment, speech, root and pet.
+    const unbody = (cave) => {
+      if (cave.restEquipment) cave.restEquipment.release(cave);
+      if (fx) fx.hush(cave);
+      removeChild(root, cave.root);
+      if (cave.pet) removeChild(cave.pet.node.parent, cave.pet.node);
+    };
+    // A player whose character was published anew with parts its body lacks (character-live.js `outdated`): a body
+    // built afresh where the old one stands, in the same frame, with the entry's motion, beam and plate kept, so it
+    // goes on walking, sitting or flying from the room's next pose as before, with a brief sparkle for the change.
+    const renew = (entry) => {
+      const old = entry.cave, cave = oogaBody(entry.name, entry.x, entry.y, entry.z);
+      cave.root.position.x = old.root.position.x; cave.root.position.z = old.root.position.z;
+      cave.root.position.y += old.root.position.y - old.baseY;
+      cave.root.rotation.y = old.root.rotation.y; cave.root.visible = old.root.visible;
+      if (old.hammockRest) cave.hammockRest = old.hammockRest;
+      unbody(old);
+      entry.cave = cave; entry.pickOwner.cave = cave; entry.jetNode = entry.jetFlame = null;
+      idlePicks(0); pickCount = 0;
+      BL.characterLive.sparkle(fx, cave);
+    };
     const build = (rec) => {
       // A land's areas report from their own middles (zone-map.js `offsetOf`); this scene's coordinates add it back.
       const o = BL.zoneMap.offsetOf(rec.poseZone || rec.zone), rx = rec.x + o.x, rz = rec.z + o.z;
@@ -265,33 +310,11 @@
       const owner = gorilla && BL.characters.get(decoded), name = owner ? owner.handle : decoded;
       const cave = gorilla
         ? (createGorilla && createGorilla(name, rec)) || BL.agent.create({ managed: true, groundAt: () => rec.y, x: rx, z: rz, heading: rec.yaw })
-        : BL.models.caveman(BL.contributors.traitsFor(name));
-      if (!gorilla) {
-        BL.crew.preparePresentation(cave);
-        const parts = cave.parts;
-        for (const key of ["snack", "gun", "jetpack", "jetFlame"]) if (parts[key]) parts[key].visible = false;
-      }
-      // Remote rigs arrive after the hub's outline registry is built. Like Tess, their attached UI uses
-      // the overlay's exact visibility test instead of requiring an entry in that static registry.
-      cave.root.sightHidden = true;
-      // Measured as built, before it is placed: feet at the root's own height, as the crew measures its Oogas.
-      const height = gorilla ? 0 : BL.crew.bodyHeightOf(cave);
-      addChild(root, cave.root);
+        : oogaBody(name, rx, rec.y, rz);
       const motion = gorilla ? { walkPhase: NaN, walkGait: "knuckle", climb: 0, climbStride: 0, climbDirection: 0, climbSide: 0, swim: 0, lab: false, labRunIn: false, office: false, officeRise: 0, climbApproach: 0, climbLean: 0, haul: NaN, haulTop: 0, dragging: false, throwProgress: 0 } : null;
-      if (!gorilla) {
-        cave.baseY = cave.root.position.y; cave.bodyHeight = height; cave.jetFuel = 1; cave.hopV = 0;
-        if (cave.parts.dog) {
-          // The shared terrain queries read the owner's standing envelope and passenger origin.
-          cave.bodyHeight = height; cave.bodyRadius = BL.crew.bodyRadiusOf(cave); cave.hop = 0;
-          cave.riding = { support: null, outside: null, x: rx, y: rec.y + cave.baseY, z: rz };
-          cave.sleepParts = { headX: cave.parts.head.position.x, headZ: cave.parts.head.position.z };
-          pets.attach(cave);
-          // Detached from the sightHidden root, and as late to the outline registry as the body it follows.
-          cave.pet.node.sightHidden = true;
-        }
-      }
+      if (gorilla) { cave.root.sightHidden = true; addChild(root, cave.root); }
       // Its hip over its feet is the body's own (`cave.baseY`), which a worn height moves (character-wardrobe.js).
-      const entry = { id: rec.id, body: rec.body, name, gorilla, cave, motion, get baseY() { return gorilla ? 0 : cave.baseY; }, get height() { return gorilla ? 0 : cave.bodyHeight; }, top: NaN, dTop: 0,
+      const entry = { id: rec.id, body: rec.body, name, gorilla, cave, motion, get baseY() { return gorilla ? 0 : this.cave.baseY; }, get height() { return gorilla ? 0 : this.cave.bodyHeight; }, top: NaN, dTop: 0,
         // The walk's step from the last sample, when it came and how fast it turned since the one before.
         gaitAt: NaN, gaitPhase: 0, gaitRate: 0, puff: 0, jetNode: null, jetFlame: null, swing: 0, shotAt: -Infinity, lastHeld: 0, lastMode: 0, lastMelee: 0, sampleAt: 0, sampleSwap: 0, sampleSwapIndex: 0, x: rx, y: rec.y, z: rz, yaw: rec.yaw, phase: 0, hidden: null, hiddenOverride: null, ghosted: null, label: "", labelW: 0,
         react: "", reactT: 0, beamOut: 0, beamIn: 0, beamSlot: -1, screenX: NaN, plateLeft: NaN, plateTop: NaN, plateW: 0, plateH: 0, plateTextX: NaN, plateBaseline: NaN, plateBarLeft: NaN, plateBarTop: NaN, pickOwner: { kind: "player", id: rec.id, cave, weaponType: "none" } };
@@ -302,16 +325,14 @@
 
     const drop = (entry) => {
       beamEnd(entry);
-      if (entry.cave.restEquipment) entry.cave.restEquipment.release(entry.cave);
       // Its slots let go of its parts now, not at the next pick.
       idlePicks(0);
       pickCount = 0;
-      if (fx) fx.hush(entry.cave);
-      if (entry.gorilla) entry.cave.dispose();
-      else {
-        removeChild(root, entry.cave.root);
-        if (entry.cave.pet) removeChild(entry.cave.pet.node.parent, entry.cave.pet.node);
-      }
+      if (entry.gorilla) {
+        if (entry.cave.restEquipment) entry.cave.restEquipment.release(entry.cave);
+        if (fx) fx.hush(entry.cave);
+        entry.cave.dispose();
+      } else unbody(entry.cave);
       restoreLocal(entry);
       bodies.delete(entry.id);
     };
@@ -669,6 +690,7 @@
           entry = build(rec);
           if (arriving.delete(rec.id)) entry.beamIn = BEAM_S;
         }
+        if (!entry.gorilla && BL.characterLive?.outdated(entry.cave)) renew(entry);
         if (!entry.gorilla) BL.equipment?.applyRemote(entry.cave, rec.id);
         // A copy this page drove when the body arrived (another tab's takeover) becomes its ghost once let go.
         if (ghost && crew && !entry.gorilla && !entry.ghosted) {
