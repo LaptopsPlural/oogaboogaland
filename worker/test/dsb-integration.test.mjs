@@ -1175,3 +1175,49 @@ test("a poker table hears a spectator on the floor: the player is told which voi
   room.updateVoice();
   assert.deepEqual([heard(seated).peers, heard(seated).rail, heard(floor).peers, heard(floor).ears], [[2], undefined, [1], undefined]);
 });
+
+// Rule (#1025): in the Ember Den a listener gets near players every snapshot, far walkers every POSE_EVERY-th, players
+// seated at other tables only when their chair changes; elsewhere every snapshot holds everyone, as before.
+test("Ember Den snapshots go by distance and table, and stop once everyone stands still", async () => {
+  const { POSE_EVERY } = await import("../src/protocol.js");
+  // This harness hands the room every protocol export, so check the room imports the ones it reads.
+  const imports = readFileSync(new URL("../src/room.js", import.meta.url), "utf8").match(/import\s*\{([\s\S]*?)\}\s*from\s*"\.\/protocol\.js"/)[1];
+  for (const name of ["poseTier", "TIERED_GROUPS", "POSE_FULL", "POSE_REDUCED", "POSE_HELD", "POSE_EVERY"]) assert.match(imports, new RegExp(`\\b${name}\\b`), `room.js imports ${name}`);
+  const { room, add } = studioRoom();
+  room.inspect = { count() {}, peak() {}, tick() {} }; room.scheduleFlush = () => {};
+  const me = add(1, { zone: "emberden", x: 0, y: 0, z: 0 });
+  const near = add(2, { zone: "emberden", x: 5, y: 0, z: 0 });
+  const far = add(3, { zone: "emberden", x: 30, y: 0, z: 0 });
+  const seated = add(4, { zone: "emberden", x: 0, y: 0.1, z: 40, pokerVoice: 3 });
+  const outside = add(5, { zone: "outside", x: 0, y: 0, z: 0 });
+  const ids = p => { const m = p.ws.sent.filter(m => m.t === "state").at(-1); p.ws.sent.length = 0; if (!m) return []; const out = []; for (let i = 0; i < m.ps.length; i += 5) out.push(m.ps[i]); return out; };
+  const tick = () => { room.dirty = true; room.snapshot(); };
+  tick();
+  assert.deepEqual(ids(me), [1, 2, 3, 4, 5], "the first snapshot holds everyone (another group's players as before)");
+  assert.deepEqual(ids(outside), [1, 2, 3, 4, 5], "outside a tiered group, everyone every time");
+  const step = () => { for (const p of [near, far, seated]) { p.x += 0.1; p.poseSeq = (p.poseSeq || 0) + 1; } };
+  const got = [];
+  for (let i = 0; i < POSE_EVERY * 2; i++) { step(); tick(); got.push(ids(me)); ids(outside); }
+  assert.ok(got.every(g => g.includes(2)), "a near player every snapshot");
+  assert.equal(got.filter(g => g.includes(3)).length, 2, "a far walker every POSE_EVERY-th");
+  assert.ok(got.every(g => g.includes(4)), "a seated player whose spot moves is still sent");
+  // Seated and still at another table: nothing more of them.
+  for (const p of [near, far]) p.poseSeq++;
+  tick(); assert.ok(!ids(me).includes(4));
+  // Standing by that table, its players come back at full.
+  me.pokerNear = [3, 5]; tick(); assert.ok(ids(me).includes(4));
+  // Everyone still: the far walker's last step still arrives, then nothing keeps the snapshots coming.
+  me.pokerNear = null;
+  far.x += 1; far.poseSeq++;
+  room.dirty = true;
+  for (let i = 0; i <= POSE_EVERY && room.dirty; i++) room.snapshot();
+  assert.equal(room.players.get(1).seen.get(3).x, far.x, "the far walker's last spot was sent");
+  room.snapshot();
+  assert.equal(room.dirty, false, "nothing owed once everyone was sent where they stand");
+  // A seated player reconnecting to the same chair (a new record) is sent again, though the chair matches what was sent.
+  tick(); ids(me);
+  const back = add(4, { zone: "emberden", x: seated.x, y: seated.y, z: seated.z, pokerVoice: 3 });
+  assert.notEqual(back, seated);
+  tick(); assert.ok(ids(me).includes(4), "a new record is sent fresh");
+  assert.ok(![...room.players.get(1).seen.values()].some(v => typeof v.key !== "number"), "an entry keeps a key, never a record");
+});

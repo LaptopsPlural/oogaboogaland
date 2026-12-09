@@ -142,6 +142,9 @@
   // stands in that conversation, `passiveOpening` while it connects, `passiveArmed` while it waits for a first press.
   // (so is a table in the Ember Den, for whoever sits at it or stands by it: `overhearTable`)
   let outdoorHeard = false, tableHeard = false, tableWatched = false, tableTried = -Infinity;
+  // The Ember Den's fade by table (`overhearTable`'s `gain`): from a table's index, how loud its players play for a
+  // spectator on the floor where they stand now (0 to 1), or null to hear them at full.
+  let tableGain = null, watchedTable = -1;
   let passive = false, passiveWanted = false, passiveOpening = false, passiveArmed = false, soundWatched = false;
   // A session is up: the visitor's own voice, or the overheard conversation.
   const up = () => stats.enabled || passive;
@@ -399,8 +402,18 @@
     // At a poker table a spectator on the floor is heard from near it alone, and only while this visitor wants them.
     const rail = BL.net.state.rail;
     if (rail && rail.has(id)) return stats.rail ? railRange(id) : 0;
-    if (tableWatched && BL.net.state.tableVoices.has(id)) return 1;
-    if (!stats.radius || BL.net.voiceLink(id) === "linked" || outdoorSource(id)) return 1;
+    // A linked partner plays at full from anywhere, a table or not.
+    if (BL.net.voiceLink(id) === "linked") return 1;
+    // A player at a table heard from the floor: that table's share by the spectator's distance to it, then the hearing
+    // range as for anyone, unless it is the table followed from anywhere in the room.
+    let share = 1;
+    const tableVoices = BL.net.state.tableVoices;
+    if (tableVoices && tableVoices.has(id)) {
+      const t = BL.net.state.tableOf?.get(id);
+      share = tableGain && t !== undefined ? tableGain(t) : 1;
+      if (!share || tableWatched && (t === undefined || t === watchedTable)) return share;
+    }
+    if (!stats.radius || BL.net.voiceLink(id) === "linked" || outdoorSource(id)) return share;
     const s = BL.net.state, zone = s.zone, me = s.self, rec = BL.net.remotes.get(id);
     if (me.zone !== zone) return 1;
     const frame = BL.voiceBlend.sameFrame, Z = BL.zoneMap;
@@ -408,7 +421,7 @@
     if (!across || rec.poseZone !== rec.zone) return 0;
     // An area of a land reports from its own middle (zone-map.js `offsetOf`), added back for the distance.
     const oa = Z.offsetOf(rec.zone), ob = Z.offsetOf(zone);
-    return falloff(Math.hypot(rec.x + oa.x - me.x - ob.x, rec.y - me.y, rec.z + oa.z - me.z - ob.z), stats.radius);
+    return share * falloff(Math.hypot(rec.x + oa.x - me.x - ob.x, rec.y - me.y, rec.z + oa.z - me.z - ob.z), stats.radius);
   };
   // Whether this visitor could hear player `id` where both stand now: a voice link, or one place by the room's rule
   // (`sharesPlace` in worker/src/protocol.js) and inside the hearing range. For the Online Oogas panel's faded mark.
@@ -443,8 +456,9 @@
     else s.el.muted = !on;
   };
   const nearSub = (s, id) => {
-    const want = nearness(id), near = s.near, inRange = withinRange(id), cutoff = inRange !== s.inRange;
-    if (want === near && !cutoff) return;
+    // Heard or not changes at once; a level in between (a table's fade) glides there, as the crossing's share does.
+    const want = nearness(id), near = s.near, inRange = withinRange(id), cutoff = (inRange > 0) !== (s.inRange > 0);
+    if (want === near && inRange === s.inRange) return;
     s.inRange = inRange;
     s.near = want > near ? Math.min(want, near + NEAR_STEP) : Math.max(want, near - NEAR_STEP);
     setLevel(s, cutoff);
@@ -1044,8 +1058,10 @@
   // Every frame from the Ember Den: whether players sit at the table the visitor is at or by. Tried again now and then, for
   // a room or connection that was not ready.
   // `watched`: the table is followed from anywhere in the room, so the visitor's own hearing range does not cut it off.
-  const overhearTable = (on, watched = false) => {
-    if (watched !== tableWatched) { tableWatched = watched; subs.forEach(nearSub); }
+  // `gain`: from a table's index, its players' share where the visitor stands (the scene's fade by distance), or null;
+  // `table`, the followed table's index, whose players alone skip the hearing range.
+  const overhearTable = (on, watched = false, gain = null, table = -1) => {
+    if (watched !== tableWatched || gain !== tableGain || table !== watchedTable) { tableWatched = watched; tableGain = gain; watchedTable = table; subs.forEach(nearSub); }
     if (on === tableHeard && !(on && !passive && !stats.enabled && performance.now() - tableTried > 5000)) return;
     tableHeard = on; tableTried = performance.now(); passiveWanted = outdoorHeard || on;
     if (on) overhear();

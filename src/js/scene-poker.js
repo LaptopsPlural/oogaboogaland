@@ -1695,31 +1695,54 @@
     tableVoice(); audio.setSeated(focused);
   };
   // Whose voices the visitor hears, every frame (so a zone change or a dropped link never leaves it behind): seated, their
-  // table's; on their feet, the floor's and those of the players at the table they watch, else at the one within HEAR_M of
-  // them, kept until HEAR_KEEP further off or another is that much nearer.
-  const HEAR_M = 8, HEAR_KEEP = 1;
-  let heardTable = -1;
+  // table's; on their feet, the floor's and those of the players at the tables in reach (`HEAR_IN` of a table's middle,
+  // kept until `HEAR_OUT`, the nearest HEAR_MAX), each played at its share by distance (`tableShare`): full within
+  // FADE_FULL of its middle, its whole ring of chairs, silent by FADE_GONE, on an equal-power curve. A table connects
+  // before it is heard and a spectator hovering at a line does not churn connections. A table followed (watched, or the
+  // panel's) is heard at full wherever the visitor stands.
+  const HEAR_IN = 9, HEAR_OUT = 11, HEAR_MAX = 3, FADE_FULL = 4.5, FADE_GONE = 10.5;
+  const heardNear = [], nearDist = new Float64Array(15), nearPick = [];
+  let followedTable = -1;
+  // Hoisted, so the per-frame sorts allocate nothing: nearest first, then the list sent in ascending order.
+  const byDistance = (a, b) => nearDist[a] - nearDist[b], ascending = (a, b) => a - b;
+  const tableCentre = i => i < TABLE_N ? BL.pokerModels.TABLES[i] : BL.pokerModels.BLACKJACK[i - TABLE_N];
+  const tableShare = i => {
+    if (i === followedTable) return 1;
+    if (!avatar) return 0;
+    const p = avatar.root.position, t = tableCentre(i);
+    if (!t) return 0;
+    const k = (Math.hypot(t.x - p.x, t.z - p.z) - FADE_FULL) / (FADE_GONE - FADE_FULL);
+    return k <= 0 ? 1 : k >= 1 ? 0 : Math.cos(k * Math.PI / 2);
+  };
   // Whether anyone's own Ooga plays live at table i, counted as voice counts them: the poker tables, then the blackjack ones.
   const peopleAt = i => i < TABLE_N ? !!session.live?.serverDeals && humanAt[i] === 1 : !!blackjack?.people(i - TABLE_N);
   const tableVoice = () => {
     const at = blackjack?.active ? TABLE_N + blackjack.table : selected;
     if (seated || blackjack?.seat >= 0) {
-      heardTable = -1; BL.net.setPokerVoice(at);
+      heardNear.length = 0; followedTable = -1; BL.net.setPokerVoice(at);
       BL.voice.overhearTable(peopleAt(at)); if (seated) seatedUi.setListening(session.live ? BL.net.state.tableListeners : 0);
       return;
     }
     const followed = watching || !!blackjack?.active, on = followed || panel.focused;
-    let best = on ? at : -1, bestD = HEAR_M;
-    if (!on && avatar && !leaving && salon < 0 && !liftRide && !outdoors() && Math.abs(avatar.root.position.y - avatar.baseY) < 1) {
-      const p = avatar.root.position, T = BL.pokerModels.TABLES, W = BL.pokerModels.BLACKJACK;
-      for (let i = 0; i < TABLE_N + W.length; i++) {
-        const t = i < TABLE_N ? T[i] : W[i - TABLE_N], d = Math.hypot(t.x - p.x, t.z - p.z) - (i === heardTable ? HEAR_KEEP : 0);
-        if (d < bestD) { best = i; bestD = d; }
+    followedTable = on ? at : -1;
+    nearPick.length = 0;
+    if (avatar && !leaving && salon < 0 && !liftRide && !outdoors() && Math.abs(avatar.root.position.y - avatar.baseY) < 1) {
+      const p = avatar.root.position, n = TABLE_N + BL.pokerModels.BLACKJACK.length;
+      for (let i = 0; i < n && i < 15; i++) {
+        const t = tableCentre(i), d = Math.hypot(t.x - p.x, t.z - p.z);
+        nearDist[i] = d;
+        if (i !== followedTable && d < (heardNear.includes(i) ? HEAR_OUT : HEAR_IN)) nearPick.push(i);
       }
+      nearPick.sort(byDistance);
     }
-    heardTable = best;
-    BL.net.setPokerVoice(null, best < 0 ? null : best);
-    BL.voice.overhearTable(best >= 0 && peopleAt(best), followed);
+    if (followedTable >= 0) nearPick.unshift(followedTable);
+    if (nearPick.length > HEAR_MAX) nearPick.length = HEAR_MAX;
+    heardNear.length = 0;
+    let people = false;
+    for (let k = 0; k < nearPick.length; k++) { const i = nearPick[k]; heardNear.push(i); if (peopleAt(i)) people = true; }
+    heardNear.sort(ascending);
+    BL.net.setPokerVoice(null, heardNear.length ? heardNear : null);
+    BL.voice.overhearTable(people, followed, tableShare, followedTable);
   };
   // The table played for real this frame (`playedTable`), or -1: the floor's tables cost little to play, but every
   // hand event a table syncs (its dealer, chips and figures) is a stall on a slow computer, so only one plays at a time.
@@ -2615,8 +2638,10 @@
     catch (e) { panel.notice(e.message); }
   };
   // While walking the floor, the live link follows the table the visitor is nearest (within WARM_REACH of its edge), so
-  // it is up by the time they take a chair there.
-  const WARM_REACH = 3.5;
+  // its chips, cards and turn have filled in by the time they reach it. Tables stand 8.5 m apart edge to edge, so from
+  // that far one may be in reach from the aisle between two: the one followed stays until another is WARM_KEEP nearer,
+  // so walking down the middle of an aisle does not switch the link back and forth.
+  const WARM_REACH = 6, WARM_KEEP = 1;
   const warmTable = () => {
     const live = session.live;
     if (!live || blackjack?.active || seated || watching || seatTable >= 0 || carry.phase === QUEUED || carry.phase === WALK || claim >= 0 || panel.focused || !avatar || pilot.player !== avatar || salon >= 0) return;
@@ -2627,6 +2652,11 @@
       if (d < bestD) { bestD = d; best = i; }
     }
     if (best < 0 || best === selected || bestD > WARM_REACH * WARM_REACH) return;
+    const cur = models.TABLES[selected];
+    if (cur) {
+      const dx = Math.max(0, Math.abs(p.x - cur.x) - models.TABLE_HX), dz = Math.max(0, Math.abs(p.z - cur.z) - models.TABLE_HZ);
+      if (Math.sqrt(dx * dx + dz * dz) < Math.sqrt(bestD) + WARM_KEEP) return;
+    }
     try { live.action("watch", best); } catch { return; }
     if (quickWait >= 0 && quickWait !== best) quickWait = -1;
     selected = best;

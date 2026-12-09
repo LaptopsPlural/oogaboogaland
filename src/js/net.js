@@ -66,7 +66,7 @@
 // socket goes. Without the feature these send nothing and return false, and the sphere crosses on this page alone.
 // `recheck` looks at /api/me again after a look that went unanswered (the keypad's Retry), bounded as the first.
 // `poseNow()` sends the next pose at once, for a body just put somewhere else.
-// `setPokerVoice(table, near)` scopes Ember Den voice to one table, or the floor when null, hearing there the players of table `near` too, without moving the body; `state.pokerVoice`, `state.tableVoices` the players heard from the floor at the table stood by or watched, `state.tableListeners` how many people on the floor hear the table played at, `state.rail` the spectators round it whom a player there hears;
+// `setPokerVoice(table, near)` scopes Ember Den voice to one table, or the floor when null, hearing there the players of table `near` too (one table, or a list of up to three the page fades by distance), without moving the body; `state.pokerVoice`, `state.tableVoices` the players heard from the floor at a table stood by or watched, `state.tableOf` the table each of them plays at, `state.tableListeners` how many people on the floor hear the table played at, `state.rail` the spectators round it whom a player there hears;
 // holds it and the roster subscribers hear the change.
 // Where players stand, for the live players tab (players.js): a remote's `poseZone` is the zone its position was reported
 // in, so a player who changed zone has none there until they move (the room re-sends the last pose it holds, from the
@@ -317,7 +317,7 @@
   const offline = new URLSearchParams(location.search);
   const state = { roomLocks: false, dance: false, lockedRooms: new Uint8Array(10), roomPin: "", roomPinRoom: -1, backend: false, games: [], me: null, donations: false, tess: false, voiceTurn: false, tessShared: false, tessGuide: null, highscores: false, highscoreSnapshots: false, reviews: false, logoutEpoch: 0, started: false,
     resolved: offline.has("nosim") || offline.get("net") === "0" || location.protocol !== "http:" && location.protocol !== "https:",
-    room: "off", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, hostEpoch: 0, props: false, npcVersion: 0, catalogRequired: false, catalogMatch: false, catalog: null, doorway: false, pokerVoice: null, rail: new Set(), tableVoices: new Set(), tableListeners: 0,
+    room: "off", selfId: 0, online: 0, released: null, loopEpoch: 0, zone: "outside", body: null, bodyKind: null, bodyName: null, hostId: 0, followers: 0, hostEpoch: 0, props: false, npcVersion: 0, catalogRequired: false, catalogMatch: false, catalog: null, doorway: false, pokerVoice: null, rail: new Set(), tableVoices: new Set(), tableOf: new Map(), tableListeners: 0,
     self: { x: NaN, y: NaN, z: NaN, zone: "" }, chatUnicode: false, privateChat: false, chalk: null, blendTo: null, blendT: 0, reactions: false, customHand: false, hand: false, handTone: 0, handEmoji: "",
     voiceLinks: false, linkWants: new Set(), linked: new Set(), linkApp: Object.freeze([]), outdoorVoice: false, duel: false, placed: 0, audience: false, chats: false, call: false, clouds: NO_CLOUDS, chatMembers: new Map(), chatOnline: 0, chatPeople: Object.freeze([]),
     travel: false, copy: null, target: null, copyLeft: 0, copyReason: "", away: new Map(),
@@ -1064,8 +1064,15 @@
     } else if (msg.t === "voice") {
       if (Array.isArray(msg.peers)) {
         state.rail.clear();
-        state.tableVoices.clear();
-        if (Array.isArray(msg.table)) for (const id of msg.table) if (Number.isSafeInteger(id)) state.tableVoices.add(id);
+        state.tableVoices.clear(); state.tableOf.clear();
+        // Each one's table: the room's `tables` beside them, or the one table this page asked to hear.
+        const one = Number.isInteger(pokerNear) ? pokerNear : -1, tables = Array.isArray(msg.tables) ? msg.tables : null;
+        if (Array.isArray(msg.table)) msg.table.forEach((id, i) => {
+          if (!Number.isSafeInteger(id)) return;
+          state.tableVoices.add(id);
+          const t = tables ? tables[i] : one;
+          if (Number.isInteger(t) && t >= 0) state.tableOf.set(id, t);
+        });
         state.tableListeners = Number.isSafeInteger(msg.near) && msg.near > 0 ? msg.near : 0;
         if (Array.isArray(msg.rail)) for (const id of msg.rail) if (Number.isSafeInteger(id)) state.rail.add(id);
         peersHeard = msg.peers; gensHeard = Array.isArray(msg.gens) ? msg.gens : null;
@@ -1409,9 +1416,19 @@
     blendSent = null; blendAt = -Infinity;
     rosterChanged();
   };
-  // Voice changes without moving or hiding anybody on the shared floor.
+  // Voice changes without moving or hiding anybody on the shared floor. `near` is a table, null, or a list of tables in
+  // reach, sorted ascending as the room keeps it (the caller's own, read in place every frame and copied only on a
+  // change); a list of one is that table, and an empty one none.
+  const sameNear = (a, b) => {
+    if (a === b) return true;
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  };
   const setPokerVoice = (table, near = null) => {
-    if (zone !== "emberden" || table !== null && (!Number.isInteger(table) || table < 0 || table >= 15) || pokerVoice === table && pokerNear === near) return;
+    if (Array.isArray(near) && near.length < 2) near = near.length ? near[0] : null;
+    if (zone !== "emberden" || table !== null && (!Number.isInteger(table) || table < 0 || table >= 15) || pokerVoice === table && sameNear(pokerNear, near)) return;
+    if (Array.isArray(near)) near = near.slice();
     const moved = pokerVoice !== table;
     pokerVoice = state.pokerVoice = table; pokerNear = near;
     // Walking up to a table or away changes only whose players are heard: the floor's other voices play on.
