@@ -2207,7 +2207,7 @@
     const C = BL.pokerChips, tb = seated && heroChair >= 0 ? chips.tables[(heroChair / 9) | 0] : null, n = tb ? tb.plaques(heroChair % 9) : 0;
     plaqueShine.visible = n > 0;
     if (!n) return;
-    const T = BL.pokerModels.TABLES[(heroChair / 9) | 0], q = BL.pokerModels.ZONES.seats[heroChair % 9].plaque, p = plaqueShine.position;
+    const T = BL.pokerModels.TABLES[(heroChair / 9) | 0], q = tb.plaqueZone(heroChair % 9), p = plaqueShine.position;
     p.x = T.x + q.x; p.z = T.z + q.z; p.y = C.FELT + n * C.STEP + 0.0012; plaqueShine.rotation.y = q.yaw + Math.PI;
   };
   const stepButtons = dt => {
@@ -2495,10 +2495,11 @@
     if (!live.serverDeals) chipRest = chipGiven = -1;
     else if (live.rest >= 0) { chipRest = live.rest; chipOut = live.afar; chipGiven = live.given; }
   };
-  // From 100,000 up, shortened to two decimals, cut rather than rounded so it never says more than there is.
+  // Written out under a million (345,675); from a million up, in millions (or billions) to two decimals, cut rather than
+  // rounded so it never says more than there is (1.23M).
   const shortChips = n => {
-    if (n < 100000) return n.toLocaleString("en-US");
-    const [unit, size] = n < 1e6 ? ["K", 1e3] : n < 1e9 ? ["M", 1e6] : ["B", 1e9];
+    if (n < 1e6) return n.toLocaleString("en-US");
+    const [unit, size] = n < 1e9 ? ["M", 1e6] : ["B", 1e9];
     return (Math.floor(n * 100 / size) / 100).toFixed(2) + unit;
   };
   // The total the visitor is topped up to for free: a buy-in, or what a signed-in player's server says once they have had
@@ -4479,8 +4480,20 @@
   const stats = () => { let allNodes = 0, visibleNodes = 0; const walk = n => { allNodes++; for (const c of n.children) walk(c); }; walk(root); S.traverseVisible(root, () => visibleNodes++); return { allNodes, visibleNodes, targets: input.targetCount, tweens: S.tweenCount(), ...fx.stats(), ...(remotes ? remotes.stats() : {}), ...(crowd ? crowd.stats() : {}) }; };
   // The menu's Leave (game-menu.js): back to the ₿IFRÖST chamber, as the HUD's own `leave` goes, and only when it would.
   const wayOut = () => leaving || blackjack?.active || liftRide || tubeRise > 0 || bolt >= 0 || htlcHud?.shown ? null : { label: "Back to the ₿IFRÖST chamber", take: leaveFloor };
+  // The menu's own items (game-menu.js `menuItems`) over the 2D table: the header's buttons, which the new layout keeps
+  // out of sight there (poker-panel.css) so only the bell and the menu stand at the top right. Seated, its Hand history,
+  // Options and the 3D and 2D views side by side (`pair`); watching, its tools, Emote (where the status strip has none showing), Back to 3D and Walk the floor.
+  const menuItems = () => {
+    if (!panel || !panel.focused) return null;
+    const el = document.getElementById("poker"), strip = el.querySelector('.poker-status-strip [data-poker="emote"]'), out = [];
+    for (const b of el.querySelectorAll(el.hasAttribute("data-seated-hud") ? ".poker-head-seat > button:not(.poker-head-stand)" : ".poker-table-tools > button")) {
+      if (b.hidden || b.dataset.poker === "emote" && strip && strip.getClientRects().length) continue;
+      out.push({ label: b.dataset.menuLabel || b.getAttribute("aria-label") || b.textContent.trim(), pressed: b.getAttribute("aria-pressed") === "true", pair: b.dataset.menuPair || "", take: () => b.click() });
+    }
+    return out;
+  };
   // Voice zone: the Ember Den, a portal of its own off the Bifrost chamber.
-  const scene = BL.deferred.scene("poker", { id: "poker", padContext: "poker", voiceZone: "emberden", micKey: true, buildSteps, enter, update, stay, overlay: dt => { photo.afterDraw(); fx.drawOverlay(dt, extra); }, onKey, leave, liveGeometry, stats, renderOpts, wayOut,
+  const scene = BL.deferred.scene("poker", { id: "poker", padContext: "poker", voiceZone: "emberden", micKey: true, buildSteps, enter, update, stay, overlay: dt => { photo.afterDraw(); fx.drawOverlay(dt, extra); }, onKey, leave, liveGeometry, stats, renderOpts, wayOut, menuItems,
     onDonation(donation, counted = null) {
       game.recordDonation(donation, counted && counted.exact);
       world.level = Math.min(BL.pile.MAX_BANANAS, world.level + (counted ? counted.exact : BL.game.bananasFor(donation.sats)));

@@ -1,5 +1,5 @@
 // The island's panels in one drawer, their tabs on its rail. It keeps its tab and edge when closed.
-// The new layout (`ui=next`, docs/hud-layout.md) has no tabs: there each panel the list of the panels opens while
+// The new layout (docs/hud-layout.md; not under `ui=classic`) has no tabs: there each panel the list of the panels opens while
 // another is up stands in a window of its own, made from a copy of the drawer's chrome. Each keeps its panel and place
 // when closed and opens there again; a phone keeps one drawer, the others saved and hidden, for a larger screen.
 (() => {

@@ -143,7 +143,7 @@
   // it. Each seat's chips stand square to the felt's edge nearest them, not to the seat's facing line.
   const HOLE_OFF = 0.26 * CARD_K, PAIR_HW = HOLE_OFF + CARD_W / 2, PAIR_HD = CARD_L / 2, CHIP_D = 2 * CHIP_R;
   // A 100K plaque, half its width and depth.
-  const PLAQUE_HW = 0.105, PLAQUE_HD = 0.065;
+  const PLAQUE_HW = 0.126, PLAQUE_HD = 0.078;
   const STACK_HW = 1.5 * CHIP_D, STACK_HD = CHIP_D;
   const HAND_IN = 0.15, BET_HW = 0.09, BET_HD = 0.1, BUTTON_H = 0.08, SORT_HW = 0.14, SORT_HD = 0.12, ZONE_OWN = 0.02, LINE_CLEAR = 0.035, LINE_INNER = 0.952, PIVOT_U = 0.6, PIVOT_V = 0.1, MAX_TURN = 0.3;
   // The stacking styles, by `pokerRules.STYLE_STACKS`: one to six stacks, each style its columns' middles `{ side, fwd }`
@@ -237,26 +237,29 @@
       const bet = inside(depth(cards) + cards.hd + ZONE_OWN + BET_HD, 0, BET_HW, BET_HD), apart = BET_HW + ZONE_GAP + BUTTON_H;
       const sides = [];
       for (const ahead of [0, 0.04, 0.08]) for (const v of [apart, -apart]) sides.push({ q: inside(depth(bet) + ahead, v, BUTTON_H, BUTTON_H), left: v > 0, v, ahead });
-      // The winnings pile straight out in front of the chips, square with them.
-      const sf = stack.hd + ZONE_OWN + SORT_HD, sort = zone(stack.x + Math.sin(stack.yaw) * sf, stack.z + Math.cos(stack.yaw) * sf, stack.yaw, SORT_HW, SORT_HD);
+      // The 100K plaques (poker-chips.js) pile in front of the chips, before the stack nearest the player's middle (each
+      // style's first column, by the cards; the plaque's edge on that stack's outer edge, so the wider plaque keeps off the
+      // cards), ZONE_OWN past the front of the front row, whether the style stands one row or two: a spot for each
+      // stacking style, `plaques[n]` for n stacks, as poker-chips.js lays the columns out.
+      const sc = Math.cos(stack.yaw), ss = Math.sin(stack.yaw), plaques = [];
+      BL.pokerRules.STYLE_STACKS.forEach((n, k) => {
+        const cols = STYLES[k], u = cols[0].side - CHIP_R + PLAQUE_HW, v = Math.max(...cols.map(p => p.fwd)) + CHIP_R + ZONE_OWN + PLAQUE_HD;
+        plaques[n] = zone(stack.x + sc * u + ss * v, stack.z - ss * u + sc * v, stack.yaw, PLAQUE_HW, PLAQUE_HD);
+      });
+      // The winnings pile straight out in front of the chips, square with them. It is where a pushed pot comes to and the
+      // middle of the open felt its chips heap on (poker-chips.js `HEAPS`), which keeps off the plaques' spots.
+      const sf = stack.hd + ZONE_OWN + SORT_HD, sort = zone(stack.x + ss * sf, stack.z + sc * sf, stack.yaw, SORT_HW, SORT_HD);
       const hole = Object.freeze([1, -1].map(k => Object.freeze({ x: cards.x + sx * k * HOLE_OFF, z: cards.z + sz * k * HOLE_OFF })));
-      return { cards, stack, bet, sort, sides, hole, gap, depth, inside };
+      return { cards, stack, bet, sort, plaques: plaques.filter(Boolean), byStacks: Object.freeze(plaques), sides, hole, gap, depth, inside };
     }).map((st, j, all) => {
       // The spot furthest from every other zone, its own seat's and every other seat's (and any spot they might take).
-      const clear = (q, also) => { let least = also ? st.gap(q, also) : Infinity; all.forEach((o, k) => { for (const z of k === j ? [o.cards, o.stack, o.bet, o.sort] : [o.cards, o.stack, o.bet, o.sort, ...o.sides.map(c => c.q)]) least = Math.min(least, st.gap(q, z)); }); return least; };
+      const clear = (q, also) => { let least = also ? st.gap(q, also) : Infinity; all.forEach((o, k) => { for (const z of k === j ? [o.cards, o.stack, o.bet, o.sort, ...o.plaques] : [o.cards, o.stack, o.bet, o.sort, ...o.plaques, ...o.sides.map(c => c.q)]) least = Math.min(least, st.gap(q, z)); }); return least; };
       const pick = (list, also) => { let side = list[0], best = -Infinity; for (const c of list) { const d = clear(c.q, also); if (d > best + 1e-9) { best = d; side = c; } } return side; };
       // (the ALL IN marker on the button's seat: the bet's other side, or just beyond the button, toward the middle)
       const first = pick(st.sides), button = first.q, past = 2 * BUTTON_H + ZONE_OWN;
       const beyond = [0, 0.04].map(more => ({ q: st.inside(st.depth(button) + past + more, first.v, BUTTON_H, BUTTON_H) }));
       const other = pick(st.sides.filter(c => c.left !== first.left).concat(beyond), button).q;
-      return Object.freeze({ cards: st.cards, stack: st.stack, bet: st.bet, sort: st.sort, button, allIn: Object.freeze([button, other]), hole: st.hole });
-    });
-    // A seat's 100K plaques (poker-chips.js) pile beside its chips, at the nearest felt clear of every zone and every seat's
-    // chip shuffle: [to the Ooga's left, toward the middle, turned] from its chips, worked out once and checked by the unit tier.
-    const PLAQUE_AT = [[-0.28, 0.28, 0], [-0.08, -0.24, 0], [-0.28, 0.26, 0], [-0.28, 0.26, 0], [0.28, 0.24, 0], [-0.28, 0.26, 0], [-0.18, -0.24, 0], [-0.28, 0.26, 0], [0.32, -0.06, 1]];
-    seats.forEach((st, j) => {
-      const [u, v, turned] = PLAQUE_AT[j], q = st.stack, c = Math.cos(q.yaw), s = Math.sin(q.yaw);
-      seats[j] = Object.freeze({ ...st, plaque: zone(q.x + c * u + s * v, q.z - s * u + c * v, q.yaw + (turned ? Math.PI / 2 : 0), PLAQUE_HW, PLAQUE_HD) });
+      return Object.freeze({ cards: st.cards, stack: st.stack, bet: st.bet, sort: st.sort, plaques: st.byStacks, button, allIn: Object.freeze([button, other]), hole: st.hole });
     });
     const middle = (x, z, hw, hd) => { while (!corners(x, z, 0, hw, hd, onFeltEdge)) z += 0.005; return zone(x, z, 0, hw, hd); };
     const slots = Object.freeze(Array.from({ length: 5 }, (_, j) => Object.freeze({ x: (2 - j) * BOARD_PITCH, z: BOARD_Z })));

@@ -870,12 +870,6 @@
       <button type="button" class="primary-hud" id="primary-hud" data-action="weapon-primary" data-equipped="false" data-charging="false"
         aria-label="Equip primary melee weapon" aria-pressed="false" title="Equip primary melee weapon (1)" hidden>
         <span class="weapon-toggle"><canvas class="primary-icon" id="primary-icon" width="48" height="48" aria-hidden="true"></canvas></span>
-        <span class="equipment-compact primary-readout">
-          <span class="primary-strength" id="primary-strength" role="meter" aria-label="Melee hit strength"
-            aria-valuemin="25" aria-valuemax="200" aria-valuenow="100" aria-valuetext="100% of normal swing damage">
-            <span class="primary-strength-fill" id="primary-strength-fill"></span>
-          </span>
-        </span>
       </button>
       <button type="button" class="weapon-hud" id="weapon-hud" data-action="weapon-secondary" data-equipped="false" data-reloading="false"
         aria-label="Equip AK-47" aria-pressed="false" aria-expanded="false" aria-controls="weapon-readout" title="Equip AK-47 (2)" hidden>
@@ -2144,7 +2138,7 @@
           <canvas class="poker-crest" width="96" height="96" aria-hidden="true"></canvas>
           <div><p class="poker-kicker">THE EMBER DEN <span aria-hidden="true">/</span> <span data-poker="edition">Banana Club</span></p><div class="poker-table-title"><h3 data-poker="title" tabindex="-1">Table 01</h3><span class="poker-mode-badge" data-poker="mode-badge">PRACTICE</span></div><p data-poker="status">No-limit Hold’em · blinds 5 / 10</p></div>
           <div class="poker-table-tools"><button type="button" data-poker="tools" aria-haspopup="dialog">Table tools</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden aria-label="Emote" title="Emote"><svg class="poker-emote-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M8.2 14.2q3.8 3.6 7.6 0"/><path d="M9 9.4v.9M15 9.4v.9"/></svg></button><button type="button" data-poker-action="seat-3d" hidden>Back to 3D</button><button type="button" data-poker-action="walk">Walk the floor</button><div class="poker-emote-menu" data-poker="emote-menu" role="group" aria-label="Emotes" hidden></div></div>
-          <div class="poker-head-seat" role="group" aria-label="Table options"><button type="button" data-sheet="history">Hand history</button><button type="button" data-sheet="options">Options</button><span class="poker-head-gap" aria-hidden="true"></span><button type="button" data-poker-action="seat-3d">3D</button><button type="button" data-poker-action="seat-2d" aria-pressed="true">2D</button><button type="button" class="poker-head-stand" data-poker-action="walk">Stand up</button></div>
+          <div class="poker-head-seat" role="group" aria-label="Table options"><button type="button" data-sheet="history">Hand history</button><button type="button" data-sheet="options">Options</button><span class="poker-head-gap" aria-hidden="true"></span><button type="button" data-poker-action="seat-3d" data-menu-label="3D view" data-menu-pair="view">3D</button><button type="button" data-poker-action="seat-2d" aria-pressed="true" data-menu-label="2D table" data-menu-pair="view">2D</button><button type="button" class="poker-head-stand" data-poker-action="walk">Stand up</button></div>
         </header>
         <div class="poker-status-strip"><button type="button" data-poker="chair-view" aria-pressed="false" hidden>Chair view</button><span class="poker-connection" data-poker="connection">Practice · on your device</span><span class="poker-timer idle" data-poker="countdown" aria-label="Hand timing"></span><button type="button" data-poker="reconnect" data-poker-action="reconnect" hidden>Reconnect</button><button class="poker-emote-button" type="button" data-poker="emote" aria-expanded="false" hidden aria-label="Emote" title="Emote"><svg class="poker-emote-line" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.25"/><path d="M8.2 14.2q3.8 3.6 7.6 0"/><path d="M9 9.4v.9M15 9.4v.9"/></svg></button></div>
         <div class="poker-chair-look" data-poker="chair-look" role="group" tabindex="0" aria-label="Look around the table. Drag or use the arrow keys. Home faces the board." hidden>
@@ -2733,6 +2727,8 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
         </div>
         <button type="button" class="game-menu-close" id="game-menu-close" aria-label="Close menu">&times;</button>
       </div>
+      <!-- The place's own items (game-menu.js `menuItems`), such as the 2D poker table's buttons, filled as the menu opens. -->
+      <div class="game-menu-list game-menu-here" id="game-menu-here" role="group" hidden></div>
       <div class="game-menu-list">
         <button type="button" data-menu="map" id="game-menu-map">
           <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6.5 9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20z"/><path d="M9 4v13.5M15 6.5V20"/></svg>

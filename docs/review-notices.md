@@ -44,7 +44,7 @@ The panels' own bells are gone. A closed tab still shows its own count.
 - **A new review** rings the bell (no animation under reduced motion) and plays a soft two-note chime. The chime plays only
   after the page has had a gesture, at the game sounds' level, and never while muted. An `aria-live` line says it
   politely, for example "New review on #1125: 10 required fixes". Island notices do not ring, because they already toast.
-- **Pop-ups.** On a desktop in the new layout (`popsUp`: `ui=next`, wider than 720px, a fine pointer) each new review
+- **Pop-ups.** On a desktop in the new layout (`popsUp`: not `ui=classic`, wider than 720px, a fine pointer) each new review
   and each island line the panels add (`sheet.subscribeNotices` hands the bell the line it added or grew) also pops up
   under the rail as a card made from its list row (`#notification-pops`): at most three, newest on top, each gone after
   six seconds unless the pointer rests on them, a run of messages in The Commons growing in its one card. A click does

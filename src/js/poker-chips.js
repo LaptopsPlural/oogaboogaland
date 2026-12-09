@@ -204,7 +204,7 @@
   let heapSpots = null;
   const HEAPS = () => heapSpots || (heapSpots = (() => {
     const blocks = [Z.board, Z.pot, Z.deck, Z.burn];
-    for (const st of Z.seats) blocks.push(st.cards, st.stack, st.bet, st.button, st.allIn[1], st.plaque);
+    for (const st of Z.seats) blocks.push(st.cards, st.stack, st.bet, st.button, st.allIn[1], ...st.plaques.filter(Boolean));
     const side = Math.ceil(HEAP_R / HEAP_G), wide = 2 * side + 1;
     return Z.seats.map((st, j) => {
       const { x: ox, z: oz } = st.sort, open = new Uint8Array(wide * wide), seen = new Uint8Array(wide * wide), room = EDGE + 0.004;
@@ -217,9 +217,14 @@
         return Z.seats.every((o, k) => k === j || (Math.hypot(x - o.sort.x, z - o.sort.z) ** 2 - Math.hypot(x - ox, z - oz) ** 2) / (2 * Math.hypot(o.sort.x - ox, o.sort.z - oz)) >= room);
       };
       for (let a = -side; a <= side; a++) for (let b = -side; b <= side; b++) if (Math.hypot(a, b) <= side && clear(ox + a * HEAP_G, oz + b * HEAP_G)) open[(a + side) * wide + b + side] = 1;
-      // Only the felt that joins up with the middle of the zone.
-      const next = [side * wide + side], spots = [];
-      seen[next[0]] = 1;
+      // Only the felt that joins up with the middle of the zone, or the open felt nearest it where a plaque's spot covers it.
+      let seed = side * wide + side;
+      for (let a = -side; a <= side; a++) for (let b = -side; b <= side; b++) {
+        const at = (a + side) * wide + b + side, s0 = Math.floor(seed / wide) - side, s1 = seed % wide - side;
+        if (open[at] && (!open[seed] || a * a + b * b < s0 * s0 + s1 * s1)) seed = at;
+      }
+      const next = [seed], spots = [];
+      seen[seed] = 1;
       while (next.length) {
         const at = next.pop();
         if (!open[at]) continue;
@@ -265,7 +270,7 @@
       for (const s of [-1, 1]) { flat(fw, t, 0, s * (fd - t) / 2); flat(t, fd, s * (fw - t) / 2, 0); }
       if (!lite) {
         for (const a of [-1, 1]) for (const b of [-1, 1]) parts.push(M.moved(M.turnedY(M.box({ w: 0.009, h: NUM_H, d: 0.009, color: GOLD, emissive: 0.4, offset: { x: 0, y: y + NUM_H / 2, z: 0 } }), Math.PI / 4), a * W * 0.385, 0, b * L * 0.31));
-        numeral(parts, PLAQUE, 0.0098, y, "#f7cf5a", 0.55);
+        numeral(parts, PLAQUE, 0.0118, y, "#f7cf5a", 0.55);
       }
       const geo = M.merge(...parts); geo.castShadow = false;
       if (!lite) geo.tintedMetal = 0.5;
@@ -668,11 +673,11 @@
       if (open >= 0) { tag[t + open] = d; return open; }
       return top >= 0 ? top : short;
     };
-    // Seat j's stack. Chips stay in the stack they stand in, in their order, and a new one goes on top of the one it belongs
-    // on, so nothing else moves as chips come and go. Only when the stacks are due a tidying (`tidy`) are they sorted afresh
+    // Seat j's stack. Chips stay in the stack they stand in, and a new one goes on the one it belongs on, in among its
+    // values (low at the bottom), so little else moves as chips come and go. Only when the stacks are due a tidying (`tidy`) are they sorted afresh
     // (`arrange`): low colours first, laid out for the winnings still to come too. Then its winnings pile.
     const stackLayout = j => {
-      const q = Z.seats[j].stack, a = first[j], n = size[j], heap = Z.seats[j].plaque, t = j * MOST;
+      const q = Z.seats[j].stack, a = first[j], n = size[j], t = j * MOST;
       let plaques = 0;
       slotChip.fill(-1);
       for (let d = 0; d < N; d++) has[d] = cnt[j * N + d];
@@ -712,12 +717,21 @@
         up[s] = 0;
         for (let k = s * ROOM; k < (s + 1) * ROOM; k++) { const c = slotChip[k]; if (c < 0) continue; slotChip[k] = -1; const to = s * ROOM + up[s]++; slotChip[to] = c; place[c] = -2 - to; }
       }
+      // (the plaques before the stack nearest the player's middle, just past the stacks' front row, as they stand now)
+      const heap = Z.seats[j].plaques[cols[j] || 1];
       for (let i = a; i < a + n; i++) {
         const c = list[i], d = den[c]; if (!sorted[c]) continue;
         if (d === PLAQUE) { target(c, heap.x, FELT + plaques++ * STEP, heap.z, heap.yaw + Math.PI + ((c * 7) % 5 - 2) * 0.015, 0, 0); continue; }
         if (place[c] !== -1) continue;
         const s = stackFor(j, d), to = s * ROOM + up[s]++;
         slotChip[to] = c; place[c] = -2 - to;
+      }
+      // Each stack low values at the bottom and high ones on top: a chip that came in over a higher one goes in under it,
+      // chips of one value keeping their order.
+      for (let s = 0; s < cols[j]; s++) for (let k = s * ROOM + 1; k < s * ROOM + up[s]; k++) {
+        const c = slotChip[k]; let i = k;
+        for (; i > s * ROOM && den[slotChip[i - 1]] > den[c]; i--) { slotChip[i] = slotChip[i - 1]; place[slotChip[i]] = -2 - i; }
+        slotChip[i] = c; place[c] = -2 - i;
       }
       // Chips in the sitter's hand keep their places, those over them standing lower meanwhile.
       const at = COLUMNS[cols[j]];
@@ -766,12 +780,14 @@
     // settles on those before it as low as it will lie, flat or leaning on a neighbour's edge.
     const messy = (b, q, shares, k) => {
       const key = b * 16 + shares, w = q.hw * 2 / shares, a = first[b], n = size[b];
-      // A pot's plaques stand squared up to one side of its chips.
+      // A pot's plaques stand squared up to one side of its chips, turned a quarter (their narrow side across) where its
+      // share is narrower than a plaque, so the plaques of up to POTS pots stand apart.
       let cu = -q.hw + (k + 0.5) * w, squared = 0;
       if (b >= POT) for (let i = a; i < a + n; i++) if (den[list[i]] === PLAQUE) squared++;
       if (squared) {
-        const aside = Math.max(0, Math.min(0.24, w / 2 - P.PLAQUE_HW)), x = toX(q, cu - aside, 0), z = toZ(q, cu - aside, 0);
-        for (let i = a, up = 0; i < a + n; i++) if (den[list[i]] === PLAQUE) target(list[i], x, FELT + up++ * STEP, z, q.yaw + Math.PI, 0, 0);
+        const turned = w / 2 < P.PLAQUE_HW, half = turned ? P.PLAQUE_HD : P.PLAQUE_HW;
+        const aside = Math.max(0, Math.min(0.24, w / 2 - half)), x = toX(q, cu - aside, 0), z = toZ(q, cu - aside, 0);
+        for (let i = a, up = 0; i < a + n; i++) if (den[list[i]] === PLAQUE) target(list[i], x, FELT + up++ * STEP, z, q.yaw + Math.PI + (turned ? Math.PI / 2 : 0), 0, 0);
         cu += Math.min(aside, w / 2 - CHIP_R);
       }
       const spread = CHIP_R * 1.2 * Math.sqrt(n), ru = Math.min(w / 2 - CHIP_R, spread * 1.25), rv = Math.min(q.hd - CHIP_R, spread * 0.85);
@@ -1162,11 +1178,13 @@
     return {
       sync, update, reach, settle, lend, holds, carry, putBack, chipsOf,
       value: valueOf,
+      // Where seat j's plaques pile, by the stacks it stands in now (pokerModels.ZONES.seats[j].plaques).
+      plaqueZone: j => Z.seats[j].plaques[cols[j] || 1],
       // How many plaques seat j's pile holds, 0 while any of them is on its way.
       plaques: j => { const n = cnt[j * N + PLAQUE]; if (n && busy) for (let c = 0; c < CAP; c++) if (bucket[c] === j && den[c] === PLAQUE && mode[c] !== REST) return 0; return n; },
       counts: (b, out) => { for (let d = 0; d < N; d++) out[d] = cnt[b * N + d]; return out; },
-      // A chip's bucket, colour and resting place, for the checks; null for a free one.
-      chip: c => bucket[c] >= 0 ? { bucket: bucket[c], den: den[c], sorted: !!sorted[c], x: qx[c], y: qy[c], z: qz[c], ...slopeOf(c) } : null,
+      // A chip's bucket, colour, resting place and turn, for the checks; null for a free one.
+      chip: c => bucket[c] >= 0 ? { bucket: bucket[c], den: den[c], sorted: !!sorted[c], x: qx[c], y: qy[c], z: qz[c], yaw: qw[c], ...slopeOf(c) } : null,
       dispose: () => S.removeChild(root, holder),
       get used() { return used; }, get busy() { return busy; }, get landed() { return flown; }, get potN() { return potN; }, get dense() { return dense; }, get stagePending() { return stagePending; }, get loose() { return loose; }, holder
     };

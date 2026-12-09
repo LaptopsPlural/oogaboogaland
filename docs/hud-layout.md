@@ -1,8 +1,8 @@
-# The new HUD layout (`ui=next`)
+# The new HUD layout
 
-The new layout is an early version that replaces the banner. It runs only when the page is opened with `?ui=next`, and
-the browser then remembers that choice in localStorage `ooga-ui`. `?ui=classic` puts the old banner back and forgets
-the choice. Without either, a page runs the classic banner, as the suite does.
+The new layout replaces the banner, on every page. A page opened with `?ui=classic` runs the old banner instead, as the
+suite (`test/run.mjs` adds it to every page it opens) and the character studio do. The flag is not remembered: the
+`ooga-ui` choice the early version kept in localStorage is cleared on load.
 
 ## What goes where
 
@@ -67,6 +67,12 @@ the choice. Without either, a page runs the classic banner, as the suite does.
   Players heading (or a watched table's name) or its bare glass moves both together, kept on the screen and under the
   buttons, remembered in this browser, and let go near where it stands by default it goes back there; its edges and
   corners resize it with the windows' green lines, the top and bottom the players list's height, the sides its width.
+- **The Ember Den's table view** (the 2D table, seated or watching) covers the screen, the rail standing over it with
+  only the bell and the menu (the panels lie under the table, so their button stands aside). The table's own buttons
+  are in the menu instead, above Map, while the table view is up (the scene's `menuItems`, game-menu.js): seated, Hand
+  history, Options, and the 3D view and the 2D table side by side in one row, the one shown marked; watching, Table
+  tools, Emote (its emotes open under the rail) and Walk the floor. The table's title starts on the rail's row and
+  leaves the rail its corner.
 - **DSB Land's arrival card** stands in the middle under the rail's row, as wide as its lines, and the menu opens over
   it.
 - **The bottom** keeps only what is pressed: the Space action, and on a phone the sticks. On a phone on its side the
@@ -98,10 +104,13 @@ Someone else's Ooga or gorilla, tapped, simply stays put: the refusal that it is
 - `src/js/sheet.js` `toggle`, `opened`, `names` (the panels on offer), `unread` (one panel's count) and `selectTab`'s
   `viewed`
 - `src/js/sound-panel.js`: opens under the menu button when its own button is not shown
+- a scene's optional `menuItems()` (game-menu.js): items of its own the menu lists above Map, each `{ label, pressed,
+  pair, take }`; the Ember Den's table view (`scene-poker.js`) is the one so far
 
 ## Not yet done
 
-- No suite checks run under `ui=next`, and the phone-layout checks still measure the classic banner.
+- The suite runs every page under `ui=classic`, so no check measures the new layout yet, and the phone-layout checks
+  still measure the classic banner.
 - The games' own HUDs, title cards and dialogs keep their wood. Only what reads the shared tokens has turned to glass.
 - Escape does not open the menu, and there is no key for the panels' button.
 - A game whose own HUD stands at the top left may meet the messages there.

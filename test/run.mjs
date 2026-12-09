@@ -15,8 +15,22 @@ import v8 from "node:v8";
 import { createHash, webcrypto } from "node:crypto";
 import { externalizeAudio } from "../scripts/distribution-audio.mjs";
 import { PICTURE_MODULES, externalizeModules, externalizePage, externalizePictures } from "../scripts/distribution-modules.mjs";
-import { launch, acquire, dispose, driverError } from "./browser.mjs";
+import { launch as launchChrome, acquire as acquireChrome, dispose, driverError } from "./browser.mjs";
 import { writeCharacters } from "../scripts/characters.mjs";
+// Every page the suite opens runs the classic banner (`ui=classic`), which its checks measure, unless the address names a
+// layout itself; visitors get the new one (game-menu.js `choose`, docs/hud-layout.md).
+// (added to the address as written, before any hash, so the rest of its query reaches the page unchanged)
+const classicBanner = (url) => {
+  const hash = url.indexOf("#"), head = hash < 0 ? url : url.slice(0, hash);
+  if (!/^(https?|file):/.test(url) || /[?&]ui=/.test(head)) return url;
+  return `${head}${!head.includes("?") ? "?" : /[?&]$/.test(head) ? "" : "&"}ui=classic${hash < 0 ? "" : url.slice(hash)}`;
+};
+const pinClassic = (b) => {
+  if (!b.classicBanner) { const open = b.open; b.open = (url) => open(classicBanner(url)); b.classicBanner = true; }
+  return b;
+};
+const launch = async (opts) => pinClassic(await launchChrome(opts));
+const acquire = async (opts) => pinClassic(await acquireChrome(opts));
 import { previewResponse } from "../scripts/preview-response.mjs";
 const emptyPeerPreviewProof = async () => {
   const context={window:{}};
@@ -43030,7 +43044,8 @@ scene("hub", { label: "reset storage race", steps: [{ name: "reset storage race"
   const open = async browser => {
     await browser.open(url);
     for (let i = 0; i < 80; i++) {
-      if (await browser.evaluate('location.href === ' + JSON.stringify(url) + ' && document.readyState === "complete"')) return;
+      // (the address as the runner opens it: every page gets the classic banner's `ui=classic`, `classicBanner`)
+      if (await browser.evaluate('location.href === ' + JSON.stringify(classicBanner(url)) + ' && document.readyState === "complete"')) return;
       await browser.sleep(25);
     }
     throw driverError("Reset fixture did not finish loading");
@@ -45144,20 +45159,42 @@ const pokerMarbleHallChecks = (BL) => {
       // button and the middle's board, pot, deck and burn pile lie wholly ZONES.edge inside the felt's edge (inside the
       // rail's inner edge, clear of its piping), ZONES.gap from every other seat's and the middle's (a seat's own zones at
       // least 2 cm apart); the board's five slots a centimetre apart, never overlapping, each card in the board's zone;
-      // each hole card in its seat's cards zone.
+      // each hole card in its seat's cards zone. A seat's 100K plaques have a spot for each stacking style, only one
+      // showing at a time, each before the stack nearest the player's middle exactly 2 cm past that style's front row,
+      // however much of the stack's zone the style leaves empty.
       {
         const Z = P.ZONES, poly = q => { const c = Math.cos(q.yaw), s = Math.sin(q.yaw); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [q.x + c * a * q.hw + s * b * q.hd, q.z - s * a * q.hw + c * b * q.hd]); };
         const gapOf = (A, B) => { let best = -Infinity; for (const pl of [A, B]) for (let i = 0; i < 4; i++) { const a = pl[i], b = pl[(i + 1) % 4], nx = b[1] - a[1], nz = a[0] - b[0], l = Math.hypot(nx, nz); let p0 = Infinity, p1 = -Infinity, q0 = Infinity, q1 = -Infinity; for (const p of A) { const d = (p[0] * nx + p[1] * nz) / l; p0 = Math.min(p0, d); p1 = Math.max(p1, d); } for (const q of B) { const d = (q[0] * nx + q[1] * nz) / l; q0 = Math.min(q0, d); q1 = Math.max(q1, d); } best = Math.max(best, q0 - p1, p0 - q1); } return best; };
         const inZone = (q, x, z, hw, hd) => { const c = Math.cos(q.yaw), s = Math.sin(q.yaw), dx = x - q.x, dz = z - q.z; return Math.abs(dx * c - dz * s) + hw <= q.hw + 1e-9 && Math.abs(dx * s + dz * c) + hd <= q.hd + 1e-9; };
         const all = [];
-        Z.seats.forEach((st, j) => { for (const k of ["cards", "stack", "bet", "sort", "button", "plaque"]) all.push({ name: k + j, seat: j, q: st[k] }); all.push({ name: "allin" + j, seat: j, q: st.allIn[1] }); });
+        Z.seats.forEach((st, j) => {
+          for (const k of ["cards", "stack", "bet", "sort", "button"]) all.push({ name: k + j, seat: j, q: st[k] });
+          all.push({ name: "allin" + j, seat: j, q: st.allIn[1] });
+          st.plaques.forEach((q, n) => all.push({ name: `plaque${n}-${j}`, seat: j, q, stacks: n }));
+        });
+        // A style's own columns as a zone in its seat's stack frame, which its plaque is measured against.
+        const columns = (st, n) => {
+          const cols = Z.styles[BL.pokerRules.STYLE_STACKS.indexOf(n)], r = P.CHIP_R, q = st.stack, c = Math.cos(q.yaw), s = Math.sin(q.yaw);
+          const u0 = Math.min(...cols.map(p => p.side)) - r, u1 = Math.max(...cols.map(p => p.side)) + r, v0 = Math.min(...cols.map(p => p.fwd)) - r, v1 = Math.max(...cols.map(p => p.fwd)) + r, u = (u0 + u1) / 2, v = (v0 + v1) / 2;
+          return { x: q.x + c * u + s * v, z: q.z - s * u + c * v, yaw: q.yaw, hw: (u1 - u0) / 2, hd: (v1 - v0) / 2, front: v1, side: cols[0].side };
+        };
         for (const k of ["board", "pot", "deck", "burn"]) all.push({ name: k, seat: -1, q: Z[k] });
         const bad = [];
         for (const z of all) if (poly(z.q).some(([x, zz]) => (x / (P.FELT_A - Z.edge)) ** 2 + (zz / (P.FELT_B - Z.edge)) ** 2 > 1 + 1e-9)) bad.push("out " + z.name);
         for (let i = 0; i < all.length; i++) for (let k = i + 1; k < all.length; k++) {
-          const own = all[i].seat === all[k].seat && all[i].seat >= 0, gap = gapOf(poly(all[i].q), poly(all[k].q));
-          if (gap < (own ? 0.02 : Z.gap) - 1e-9) bad.push(all[i].name + "/" + all[k].name + " " + gap.toFixed(3));
+          const own = all[i].seat === all[k].seat && all[i].seat >= 0, a = all[i], b = all[k];
+          // (only one plaque spot shows at a time; and the winnings' zone is only where they heap from, on open felt that
+          // keeps off the plaques, as the winnings check below holds)
+          if (own && (a.stacks && b.stacks || a.stacks && b.name === "sort" + a.seat || b.stacks && a.name === "sort" + b.seat)) continue;
+          const plaque = own && (a.stacks && b.name === "stack" + a.seat ? a : b.stacks && a.name === "stack" + b.seat ? b : null);
+          const gap = plaque ? gapOf(poly(plaque.q), poly(columns(Z.seats[plaque.seat], plaque.stacks))) : gapOf(poly(a.q), poly(b.q));
+          if (gap < (own ? 0.02 : Z.gap) - 1e-9) bad.push(a.name + "/" + b.name + " " + gap.toFixed(3));
         }
+        // Each plaque before the column nearest the cards, its edge on that column's outer edge, 2 cm past its style's front row.
+        Z.seats.forEach((st, j) => st.plaques.forEach((q, n) => {
+          const k = columns(st, n), dx = q.x - st.stack.x, dz = q.z - st.stack.z, c = Math.cos(st.stack.yaw), s = Math.sin(st.stack.yaw), u = dx * c - dz * s, v = dx * s + dz * c;
+          if (Math.abs(u - (k.side - P.CHIP_R + P.PLAQUE_HW)) > 1e-9 || Math.abs(v - q.hd - k.front - 0.02) > 1e-9 || q.yaw !== st.stack.yaw) bad.push(`plaque${n}-${j} at ${u.toFixed(3)},${v.toFixed(3)}`);
+        }));
         const slots = Z.slots, cardGaps = slots.slice(1).map((sl, j) => slots[j].x - sl.x - P.CARD_W);
         const board = cardGaps.every(gp => Math.abs(gp - P.BOARD_GAP) < 1e-9) && P.BOARD_GAP === 0.01 && slots.every(sl => inZone(Z.board, sl.x, sl.z, P.CARD_W / 2, P.CARD_L / 2));
         const holes = Z.seats.every(st => st.hole.length === 2 && st.hole.every(h => inZone(st.cards, h.x, h.z, 0, 0)));
@@ -45166,7 +45203,7 @@ const pokerMarbleHallChecks = (BL) => {
         let laid = false;
         try { laid = built.tables.every(tb => tb.board.every((n, j) => n.position.x === slots[j].x && n.position.z === slots[j].z && n.scale.x === P.CARD_K) && tb.chips.every((n, j) => n.position.x === Z.seats[j].stack.x && n.position.z === Z.seats[j].stack.z) && tb.backs.every((n, j) => n.position.x === Z.seats[j].cards.x && n.position.z === Z.seats[j].cards.z)); }
         finally { for (const tb of built.tables) tb.agent.dispose(); }
-        record("poker felt zones (#958): every seat's cards, stacks, bet, sorting pile and button and the middle's board, pot, deck and burn pile stay inside the felt and apart, the board's cards a centimetre apart, and the room lays them there",
+        record("poker felt zones (#958): every seat's cards, stacks, bet, sorting pile, button and plaques (2 cm past each stacking style's front row, before the stack nearest the cards) and the middle's board, pot, deck and burn pile stay inside the felt and apart, the board's cards a centimetre apart, and the room lays them there",
           !bad.length && board && holes && laid, JSON.stringify({ bad: bad.slice(0, 8), cardGaps: cardGaps.map(gp => +gp.toFixed(4)), board, holes, laid }));
       }
       // Rule (#958, #957 owner placement): each seat's zones follow its seated Ooga's posed hands, in the Ooga's own frame.
@@ -56682,7 +56719,8 @@ const studioPreviewRangeProof = async () => {
 
 // Listen-only visitors never opted in to speak, so the HUD shows them no microphone status; an opted-in speaker still does.
 const listenOnlyMicStatusProof = async () => {
-  const source=await readFile(join(root,"src/js/hud.js"),"utf8"),start=source.indexOf("  const MIC_ON_MS"),end=source.indexOf("\n  };\n",start)+5;
+  // (through the end of showMic, so the note's placement, `placeMic`, which waits for the banner's first fit, comes too)
+  const source=await readFile(join(root,"src/js/hud.js"),"utf8"),start=source.indexOf("  const MIC_ON_MS"),end=source.indexOf("\n  };\n",source.indexOf("  const showMic",start))+5;
   if(start<0||end<5)throw Error("showMic missing");
   const note={hidden:true,textContent:"",dataset:{}},ctx={window:{matchMedia:()=>({matches:false}),setTimeout:()=>1,clearTimeout(){}},$:()=>note};
   runInNewContext("const $=globalThis.$;"+source.slice(start,end)+";globalThis.showMic=showMic;",ctx);
@@ -58716,20 +58754,26 @@ const pokerChipChecks = (BL) => {
   }
   // Rule: a seat's chips stand in as many stacks as it chose, none over 16 chips, with at least ten chips in all unless it
   // holds less than ten of the table's smallest. One or two stacks are even and mix colours; from three on each stack is one colour, only
-  // the front one or two sharing when there are more colours than stacks, and none stands far over the rest. Past one stack of
-  // 10Ks, plaques pile on their own.
+  // the front one or two sharing when there are more colours than stacks, and none stands far over the rest; in every stack
+  // the low values lie at the bottom and the high ones on top. Past one stack of 10Ks, plaques pile on their own.
   {
-    const { chips } = make(), tb = chips.tables[0], bad = [], q = P.ZONES.seats[0];
+    const { chips } = make(), tb = chips.tables[0], bad = [];
     let plaques = 0, shared = 0, varied = 0, worst = 0;
     for (const blinds of [[5, 10], [10, 20], [50, 100]]) for (let style = 0; style < R.STYLES; style++) for (const stack of [5, 7, 10, 12, 45, 50, 95, 100, 130, 250, 640, 1000, 1995, 2735, 9950, 9999, 10000, 12340, 23455, 99999, 190000, 345675, 999995]) {
       const least = R.chipOf(blinds[0]), chosen = R.STYLE_STACKS[style];
       chips.sync(0, { hand: 1, blinds, result: null, seats: [{ id: "a", name: "A", stack, style, roundBet: 0, totalBet: 0, inHand: false, folded: false, lastAction: "" }, ...new Array(8).fill(null)] }, null, true);
-      const spots = new Map(); let n = 0;
+      const spots = new Map(), rises = new Map(); let n = 0;
       for (let c = 0; c < C.CAP; c++) {
         const h = tb.chip(c); if (!h) continue;
-        if (h.den === C.PLAQUE) { plaques++; if (Math.hypot(h.x - q.plaque.x, h.z - q.plaque.z) > 0.001) bad.push({ stack, what: "plaque" }); continue; }
-        const at = h.x.toFixed(4) + "," + h.z.toFixed(4); if (!spots.has(at)) spots.set(at, []); spots.get(at).push(h.den); n++;
+        if (h.den === C.PLAQUE) { plaques++; const at = tb.plaqueZone(0); if (Math.hypot(h.x - at.x, h.z - at.z) > 0.001) bad.push({ stack, what: "plaque" }); continue; }
+        const at = h.x.toFixed(4) + "," + h.z.toFixed(4); if (!spots.has(at)) { spots.set(at, []); rises.set(at, []); } spots.get(at).push(h.den); rises.get(at).push([h.y, h.den]); n++;
       }
+      // Every stack low values at the bottom, high on top.
+      for (const [at, l] of rises) if (l.sort((p, r) => p[0] - r[0]).some((p, k) => k && p[1] < l[k - 1][1])) bad.push({ stack, style, what: "order", at, dens: l.map(p => p[1]).join("") });
+      // The plaques' spot is the one for the columns the chips stand in, so they lie just past that style's front row.
+      const st = P.ZONES.seats[0], ps = st.plaques.indexOf(tb.plaqueZone(0)), q = st.stack, co = Math.cos(q.yaw), si = Math.sin(q.yaw);
+      const columns = ps > 0 ? P.ZONES.styles[R.STYLE_STACKS.indexOf(ps)].map(c => [q.x + co * c.side + si * c.fwd, q.z - si * c.side + co * c.fwd]) : [];
+      if (ps < 0 || [...spots.keys()].some(at => { const [x, z] = at.split(",").map(Number); return !columns.some(([cx, cz]) => Math.hypot(x - cx, z - cz) < 2e-4); })) bad.push({ stack, style, what: "plaque spot", ps });
       const piles = [...spots.values()], high = piles.map(l => l.length), gap = Math.max(...high) - Math.min(...high), colours = new Set(piles.flat()).size, mixed = piles.filter(l => new Set(l).size > 1);
       const apart = chosen < 3 ? gap <= 1 : mixed.length <= (colours > chosen ? 2 : 0) && mixed.every(l => Math.min(...l) >= Math.max(...piles.filter(p => !mixed.includes(p)).flat()));
       if (chosen > 2) { worst = Math.max(worst, gap); if (gap) varied++; shared += mixed.length; }
@@ -58737,7 +58781,7 @@ const pokerChipChecks = (BL) => {
       const tidy = piles.length === Math.min(n, Math.max(chosen, chosen < 3 ? Math.ceil(n / 16) : 0)) && gap <= 12 && apart;
       if (tb.value(0) !== stack || Math.max(...high) > 16 || !tidy && !(chosen > 2 && stack > 99000 && stack % 1000 > 900) || n < 10 && stack >= 10 * least) bad.push({ blinds, chosen, stack, piles: piles.map(l => l.join("")) });
     }
-    record("poker chips: a seat's chips stand in the one to six stacks it chose, at most 16 high, from three on each one colour but the front one and none far over the rest, with ten chips or more unless they are worth less than ten of the smallest, and past 100K with plaques in a pile of their own", C.TALL === 16 && !bad.length && plaques > 0 && shared > 0 && varied > 0, JSON.stringify({ count: bad.length, bad: bad.slice(0, 6), plaques, shared, varied, worst }));
+    record("poker chips: a seat's chips stand in the one to six stacks it chose, at most 16 high, from three on each one colour but the front one and none far over the rest, each low to high from the felt up, with ten chips or more unless they are worth less than ten of the smallest, and past 100K with plaques in a pile of their own, before the columns the chips stand in", C.TALL === 16 && !bad.length && plaques > 0 && shared > 0 && varied > 0, JSON.stringify({ count: bad.length, bad: bad.slice(0, 6), plaques, shared, varied, worst }));
   }
   // A seat and a table as the rules snapshot them.
   const seat = (id, stack, extra = {}) => ({ id, name: id, bot: true, style: R.chipStyle(undefined, id, id), stack, inHand: stack > 0, folded: false, roundBet: 0, totalBet: 0, lastAction: "", cards: [null, null], ...extra });
@@ -58772,7 +58816,7 @@ const pokerChipChecks = (BL) => {
       // Winnings lie on the open felt before their seat, over nobody's zone.
       if (ch.bucket < SEATS && !ch.sorted) {
         const s = zones.seats[ch.bucket].sort, over = t => { const a = Math.cos(t.yaw), b = Math.sin(t.yaw), ex = ch.x - t.x, ez = ch.z - t.z; return Math.hypot(Math.max(0, Math.abs(ex * a - ez * b) - t.hw), Math.max(0, Math.abs(ex * b + ez * a) - t.hd)) < r; };
-        if (Math.hypot(ch.x - s.x, ch.z - s.z) > 0.4 || [zones.board, zones.pot, zones.deck, zones.burn, ...zones.seats.flatMap(t => [t.cards, t.stack, t.bet, t.button, t.allIn[1], t.plaque])].some(over)) bad.push("winnings " + ch.bucket);
+        if (Math.hypot(ch.x - s.x, ch.z - s.z) > 0.4 || [zones.board, zones.pot, zones.deck, zones.burn, ...zones.seats.flatMap(t => [t.cards, t.stack, t.bet, t.button, t.allIn[1], ...t.plaques.filter(Boolean)])].some(over)) bad.push("winnings " + ch.bucket);
       } else if (Math.abs(dx * co - dz * si) + r > q.hw + 1e-6 || Math.abs(dx * si + dz * co) + r > q.hd + 1e-6) bad.push("zone " + ch.bucket);
       for (let a = 0; a < 16; a++) { const x = ch.x + r * Math.cos(a * Math.PI / 8), z = ch.z + r * Math.sin(a * Math.PI / 8); if ((x / (P.FELT_A - zones.edge)) ** 2 + (z / (P.FELT_B - zones.edge)) ** 2 > 1 + 1e-9) { bad.push("felt " + ch.bucket); break; } }
       if (ch.y - ch.tilt < P.FELT_Y) bad.push("under " + ch.bucket);
@@ -58957,7 +59001,25 @@ const pokerChipChecks = (BL) => {
       const got = placed(tb); if (got.bad.length || tb.potN < 7) bad.push({ pots: tb.potN, bad: got.bad.slice(0, 3) });
       if (audit(tb, s)) bad.push({ pots: audit(tb, s) });
     }
-    record("poker chips: in every stacking style at every seat, up to a table's limit, every stack, bet, pot and winnings pile stays in its zone on the felt, nothing overlaps without lying over it, and higher values stand nearer the middle or on top",
+    {
+      // Regression: eight side pots of 100K or more, each with its plaques (a dense table builds its pots greedy). No two
+      // pots' plaques meet, as wide as a plaque is and however narrow a pot's share of the pot zone.
+      const s = table([12000, 26000, 41000, 59000, 80000, 107000, 143000, 197000, 197000].map((v, j) => seat("S" + j, 0, { totalBet: v, inHand: true })), { phase: "turn" });
+      chips.sync(0, s, null, true); tb.settle();
+      const plates = [];
+      for (let c = 0; c < C.CAP; c++) { const h = tb.chip(c); if (h && h.den === C.PLAQUE && h.bucket >= C.POT) plates.push(h); }
+      const corners = h => { const co = Math.cos(h.yaw), si = Math.sin(h.yaw); return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => [h.x + co * a * P.PLAQUE_HW + si * b * P.PLAQUE_HD, h.z - si * a * P.PLAQUE_HW + co * b * P.PLAQUE_HD]); };
+      // (two rectangles are apart when an edge of either separates them)
+      const apart = (A, B) => [A, B].some(pl => pl.some((p, i) => {
+        const q = pl[(i + 1) % 4], nx = q[1] - p[1], nz = p[0] - q[0], pa = A.map(v => v[0] * nx + v[1] * nz), pb = B.map(v => v[0] * nx + v[1] * nz);
+        return Math.max(...pa) <= Math.min(...pb) + 1e-9 || Math.max(...pb) <= Math.min(...pa) + 1e-9;
+      }));
+      let meet = 0;
+      for (let i = 0; i < plates.length; i++) for (let k = i + 1; k < plates.length; k++) if (plates[i].bucket !== plates[k].bucket && !apart(corners(plates[i]), corners(plates[k]))) meet++;
+      const pots = new Set(plates.map(h => h.bucket)).size;
+      if (pots < 8 || meet) bad.push({ plaquePots: pots, meet });
+    }
+    record("poker chips: in every stacking style at every seat, up to a table's limit, every stack, bet, pot and winnings pile stays in its zone on the felt, nothing overlaps without lying over it (eight pots' plaques included), and higher values stand nearer the middle or on top",
       !bad.length && !order.length, JSON.stringify({ bad: bad.slice(0, 4), order: order.slice(0, 4) }));
     chips.dispose();
   }

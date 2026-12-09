@@ -6213,8 +6213,10 @@ body.game-mode .weapon-hud[data-skin="ghost"] {
 
 body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none; }
 
+/* The club alone, in the middle of a button as wide as the others. */
 .primary-hud {
   flex: none;
+  justify-content: center;
   padding: 0;
   cursor: pointer;
   touch-action: none;
@@ -6306,14 +6308,6 @@ body.dsb-menu-open .rescue-equipment { visibility: hidden; pointer-events: none;
 
 .rescue-hunger[data-level="full"] .jetpack-compact-fuel-fill {
   background: var(--ok);
-}
-
-.primary-hud:not([data-equipped="true"]) .primary-strength-fill {
-  opacity: 0.45;
-}
-
-.primary-hud[data-charging="true"] .primary-strength-fill {
-  background: #ffd84a;
 }
 
 .magazine-hud {
@@ -9365,6 +9359,9 @@ body[data-active-scene] .weapon-equipment-row {
 body[data-active-scene] .weapon-equipment-row .magazine-hud { margin-right: 0; }
 body[data-active-scene] .weapon-hud { transition: background 0.15s ease, transform 0.15s ease; }
 
+/* The new layout: the buttons fill the rail's row up to the rail and wrap onto rows under it (hud.js `fitNext`). */
+body[data-ui="next"][data-active-scene] .weapon-equipment-row { width: var(--hub-equipment-wrap, max-content); flex-wrap: wrap; }
+
 body[data-active-scene] .equipment-hud[data-banner="below"] .weapon-equipment-row {
   width: var(--hub-equipment-width);
   flex-wrap: wrap;
@@ -9383,6 +9380,8 @@ body[data-active-scene] .equipment-hud:is([data-banner="compact"], [data-banner=
 
 body[data-active-scene] .sheet[data-dock="right"][data-sized="false"] { top: calc(72px + var(--safe-top)); }
 body[data-active-scene] .mic-note { top: var(--hub-equipment-bottom, calc(72px + var(--safe-top))); }
+/* The new layout: up in the rail's row where it fits, else under the controls (hud.js `placeMic`). */
+body[data-ui="next"][data-active-scene] .mic-note { left: var(--mic-x, 50%); top: var(--mic-top, var(--hub-equipment-bottom, calc(72px + var(--safe-top)))); }
 
 @media (max-width: 720px) {
   body[data-active-scene] #equipment-hud~.bottom-hud>#message-stack {
@@ -17483,7 +17482,7 @@ dialog.poker-chips > p:empty { display:none; }
 .poker-tab-tools-body label { display: flex; align-items: center; gap: 6px; }
 /* In the Ember Den tab the seat's own Auto deal button stands for it, so Table tools leaves its checkbox out there. */
 
-/* The new layout (game-menu.js, docs/hud-layout.md), only under ui=next. Its look is the Ember Den's (the poker tab's
+/* The new layout (game-menu.js, docs/hud-layout.md), on every page but one opened with ui=classic. Its look is the Ember Den's (the poker tab's
    den pages): dark glass with a hairline edge, system lettering, quiet translucent buttons, green for what is on and
    gold for the one thing to press. The wood and stone the classic look is made of turn to that glass through their own
    tokens, so every panel follows without a rule of its own; the rules below only take off what glass has no use for
@@ -17519,7 +17518,8 @@ body[data-ui="next"] .rail {
   z-index: 3;
   display: flex;
   align-items: center;
-  gap: 8px;
+  /* The equipment row's gap as drawn (hud.js `fitNext`). */
+  gap: var(--rail-gap, 8px);
   pointer-events: auto;
 }
 body[data-ui="next"] .rail[hidden] { display: none; }
@@ -17752,6 +17752,29 @@ body[data-ui="next"] .sheet .sheet-edge:is(:active, :focus-visible)::after { opa
   /* (lifted over a drawer, a little shorter, to fit the strip between the stick and the drawer's top) */
   body[data-ui="next"] .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .joysticks > .attack-hud { min-height: 40px; bottom: calc(var(--stick-bottom) - 46px); }
 }
+/* A phone upright: with the club or the gun to use, the attack button stands under the jump button, the two as wide as
+   a stick, 8px apart and together centred between the sticks on their middle line; over an open drawer they ride up
+   with the sticks. Neither is ever wider than the gap between the sticks, less 8px a side (`--pair-room`), so no part
+   of a stick is under a button on the narrowest phones; their padding is slight so SHOOT! still fits that gap at 320px,
+   and a longer label (RELOAD +6, DROP & ROLL!) wraps onto a second line there, the button growing up from its foot. */
+@media (pointer: coarse) and (orientation: portrait) and (max-width: 720px) {
+  body[data-ui="next"] { --pair-room: calc(100vw - 2 * (20px + var(--stick-size)) - var(--safe-left) - var(--safe-right) - 16px); }
+  body[data-ui="next"] .joysticks > .attack-hud,
+  body[data-ui="next"]:has(.joysticks > .attack-hud:not([hidden])) .bottom-hud > .act {
+    min-width: min(var(--stick-size), var(--pair-room)); max-width: var(--pair-room); padding: 0 4px;
+    white-space: normal; overflow-wrap: anywhere; line-height: 1.2;
+  }
+  body[data-ui="next"] .joysticks > .attack-hud {
+    display: block; touch-action: none;
+    bottom: calc(var(--stick-bottom) + var(--stick-size) / 2 - 48px);
+  }
+  body[data-ui="next"]:has(.joysticks > .attack-hud:not([hidden])) .bottom-hud > .act {
+    bottom: calc(max(48px, var(--act-inset) - var(--home-chrome)) + var(--safe-bottom) + 26px);
+  }
+  body[data-ui="next"]:has(.joysticks > .attack-hud:not([hidden])) .sheet[data-dock="bottom"][data-sticks="true"][data-open="true"]:not([hidden]) ~ .bottom-hud > .act {
+    bottom: calc(var(--drawer-lift) + var(--act-inset) - var(--stick-inset) + 26px);
+  }
+}
 
 /* The list of the panels (#people-menu, game-menu.js), with no title: the panels' button opens it under itself, sized
    to its rows, never resized. The rows keep the tabs' pixel icons and the panels' carved titles, the panels that are up
@@ -17851,6 +17874,14 @@ body[data-ui="next"] .game-menu[hidden] { display: none; }
 .game-menu-list > button > small { font-size: 11.5px; color: var(--ui-muted); }
 .game-menu-list > button:hover { background: var(--ui-face-hover); }
 .game-menu-list > button:hover > svg { color: var(--ui-text); }
+/* The place's own items (game-menu.js `menuItems`, the Ember Den's 2D table's buttons): their words alone, the one switched
+   on (the view shown) marked as the rail's are, and a pair (the 3D and 2D views) side by side in one row, centred. */
+.game-menu-here[hidden] { display: none; }
+.game-menu-here > button { grid-template-columns: minmax(0, 1fr); min-height: 44px; font-weight: 700; font-size: 14px; }
+.game-menu-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.game-menu-pair > button { min-height: 44px; padding: 6px 10px; border: 0; border-radius: var(--ui-r-in); background: none; color: var(--ui-text); font: 700 14px var(--ui-font); text-align: center; cursor: pointer; }
+.game-menu-pair > button:hover { background: var(--ui-face-hover); }
+.game-menu-here button[aria-pressed="true"] { color: var(--ui-on-text); background: var(--ui-on-face); box-shadow: var(--ui-on-ring); }
 .game-menu-account { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--ui-edge); border-radius: var(--ui-r-btn); }
 .game-menu-account[hidden] { display: none; }
 .game-menu-account p { flex: 1; min-width: 0; margin: 0; display: grid; }

@@ -99,11 +99,12 @@ const send = (res, status, type, body) => {
   res.end(body);
 };
 // What the page needs to be the studio and nothing else: the debug page the scene is kept to, with the island's
-// feeds, its donation simulator and the account lookup off, the debug page's position readout hidden, and the studio
-// asking this server whether to reload. The address stays short (`/?scene=studio&character=<handle>`): the page's
+// feeds, its donation simulator and the account lookup off, the debug page's position readout hidden, the classic
+// banner (`ui=classic`), whose title and buttons the studio's own controls stand among, and the studio asking this
+// server whether to reload. The address stays short (`/?scene=studio&character=<handle>`): the page's
 // first script here, `/__studio/boot.js`, writes these into it before any of the game's modules read it, and the
 // scene takes them out of sight again once it stands. The Ooga is the one the address names, else the command's.
-const NEEDS = { debug: "1", nosim: "1", net: "0", welcome: "0", pos: "0", scene: "studio", watch: "1" };
+const NEEDS = { debug: "1", nosim: "1", net: "0", welcome: "0", pos: "0", ui: "classic", scene: "studio", watch: "1" };
 const boot = `// The character studio's first script (scripts/character-studio.mjs): the flags the page needs, written into the
 // address before the game's modules read it.
 (() => {

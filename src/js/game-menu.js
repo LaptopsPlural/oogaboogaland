@@ -1,24 +1,18 @@
-// The new layout (`ui=next`, docs/hud-layout.md): the banner's title, zone line, clock, block height, controls and sound
+// The layout every page runs (docs/hud-layout.md): the banner's title, zone line, clock, block height, controls and sound
 // buttons give way to a rail of icons at the top right. In order: Sign in while signed out, the bell
 // (notification-bell.js), the panels' button (its people icon alone, no name: the list of the panels) and the menu. The
 // menu says where the visitor is and when, and holds Map, Controls, Sound, Leave and, at its foot, the account, each
 // pressing the control it stands for, so every scene's own wiring is unchanged. Leave goes back to the parent of the
 // zone the visitor is in (zone-map.js `parentOf`): where the scene says (`wayOut`), else by the place's Leave button.
-// `create()` once a page from the director; it does nothing unless the page runs the new layout.
+// `create()` once a page from the director; it does nothing on a page that asked for the classic banner.
 (() => {
   "use strict";
   const BL = window.BL = window.BL || {};
-  const KEY = "ooga-ui";
-  // The layout this page runs: `ui=next` or `ui=classic` in the address chooses and is remembered in this browser.
+  // The layout this page runs: the new one, or the classic banner for a page opened with `ui=classic` (the suite's,
+  // whose checks measure that banner). Nothing is remembered: the key the opt-in kept while the layout was new is let go.
   const choose = (params) => {
-    const asked = params.get("ui");
-    try {
-      if (asked === "next") localStorage.setItem(KEY, "next");
-      else if (asked === "classic") localStorage.removeItem(KEY);
-      return asked === "next" || asked !== "classic" && localStorage.getItem(KEY) === "next" ? "next" : "classic";
-    } catch {
-      return asked === "next" ? "next" : "classic";
-    }
+    try { localStorage.removeItem("ooga-ui"); } catch { /* Storage may be unavailable. */ }
+    return params.get("ui") === "classic" ? "classic" : "next";
   };
 
   const create = () => {
@@ -29,7 +23,7 @@
     const panel = $("game-menu"), place = $("game-menu-place"), time = $("game-menu-time");
     const account = $("game-menu-account"), accountLabel = $("game-menu-account-label");
     const accountName = $("game-menu-account-name"), accountButton = $("game-menu-account-button");
-    const leaveItem = $("game-menu-leave"), mapItem = $("game-menu-map");
+    const leaveItem = $("game-menu-leave"), mapItem = $("game-menu-map"), hereList = $("game-menu-here");
     const destination = $("destination-hud"), sheetNode = $("sheet");
     const signIn = $("account-top"), bell = $("notification-bell");
     // The bell and Sign in join the rail, left of the panels' button, for as long as the page lives.
@@ -198,11 +192,39 @@
       const own = BL.scenes[scene];
       return own && own.wayOut ? own.wayOut(banner) : banner;
     };
+    // The place's own items over the menu's (the scene's `menuItems()`, a list of `{ label, pressed, pair, take }`, or
+    // nothing): what a screen over the banner would otherwise show beside the rail, such as the Ember Den's 2D table's
+    // buttons (scene-poker.js), each pressing its own button as the menu's other items do. Items in a row with the same
+    // `pair` stand side by side in one row, as a switch between them (the 3D and 2D views).
+    let here = [];
+    const listHere = (scene, name) => {
+      const own = BL.scenes[scene];
+      here = (own && own.menuItems && own.menuItems()) || [];
+      hereList.hidden = !here.length;
+      hereList.setAttribute("aria-label", name);
+      hereList.replaceChildren();
+      let pairRow = null;
+      here.forEach((item, i) => {
+        const row = document.createElement("button");
+        row.type = "button"; row.dataset.menu = "here"; row.dataset.index = String(i);
+        row.textContent = item.label;
+        if (item.pressed) row.setAttribute("aria-pressed", "true");
+        if (!item.pair) { pairRow = null; hereList.append(row); return; }
+        if (!pairRow || pairRow.dataset.pair !== item.pair) {
+          pairRow = document.createElement("div");
+          pairRow.className = "game-menu-pair"; pairRow.dataset.pair = item.pair; pairRow.setAttribute("role", "group");
+          hereList.append(pairRow);
+        }
+        pairRow.append(row);
+      });
+    };
     const render = () => {
       const scene = document.body.dataset.activeScene || "";
       // A game with no line under the banner's title (Ooga Drop, Orbit, Mine, Block Frenzy) goes by its title card's name.
       const card = scene && document.querySelector(`[data-intro="${scene}"][aria-label], #${CSS.escape(scene)}-intro[aria-label]`);
-      carve(place, visibleText(`.brand > p[data-scene="${scene}"]`) || card?.getAttribute("aria-label") || "Ooga Booga Land");
+      const name = visibleText(`.brand > p[data-scene="${scene}"]`) || card?.getAttribute("aria-label") || "Ooga Booga Land";
+      carve(place, name);
+      listHere(scene, name);
       // The clock is drawn in sign letters; its words are on its picture's label ("Local time 9:21 AM EST").
       const clock = ($("world-clock").querySelector("svg")?.getAttribute("aria-label") || "").replace(/^.*time /, "");
       const block = $("world-block-height").textContent.trim();
@@ -254,6 +276,7 @@
       controls: () => press("controls-help-button"),
       sound: () => press("environment-sound"),
       leave: () => { if (way) way.take(); },
+      here: (row) => here[Number(row.dataset.index)]?.take(),
     };
     on(button, "click", () => { button.blur(); if (panel.hidden) open(); else close(); });
     on(people, "click", () => { people.blur(); togglePeople(); });
@@ -263,7 +286,7 @@
       const item = e.target.closest("[data-menu]");
       if (!item || !items[item.dataset.menu]) return;
       close();
-      items[item.dataset.menu]();
+      items[item.dataset.menu](item);
     });
     // Escape closes the menu alone; the scene never hears it.
     on(panel, "keydown", (e) => {

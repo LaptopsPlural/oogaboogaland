@@ -7,7 +7,7 @@
   const { clearTweens, tweenCount } = scene;
   const params = new URLSearchParams(location.search);
   const DEBUG = params.has("debug");
-  // The banner's layout, chosen before any HUD is made: the new one (game-menu.js) under `ui=next`, remembered after.
+  // The banner's layout, chosen before any HUD is made: the new one (game-menu.js), or the classic one under `ui=classic`.
   document.body.dataset.ui = window.BL.gameMenu.choose(params);
   // Local play-tests can run the donation show without emitting a paid event or changing the tally.
   const TEST_DONATIONS = params.get("testdonations") === "1" && ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
