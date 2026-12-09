@@ -197,6 +197,7 @@
       box(0,.53,.37,.68,.064,.065,brass,.33),beam(-.28,.91,.36,.14,.56,.38,.056,copper));
     if(W.fitted){ W.outfit("waiter"); W.vest(apron); }
     else { add(p.torso,d.torso); add(p.torso,apron); add(p.armL,d.sleeve); add(p.armR,d.sleeve); }
+    BL.pokerHoliday.santa(agent);
     p.armL.rotation.x=-.83; S.addChild(root,agent.root);
     const silver="#c8d2c9";
     const shaker=turned(0,0,0,[[0,0],[.071,0],[.105,.21],[.108,.265],[.071,.305],[.048,.33],[.05,.375],[0,.375]],silver,12,.55);

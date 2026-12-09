@@ -197,6 +197,28 @@
     if (!lite) round.push(M.moved(crystal(.07 * scale, lite), x, y - .95 * scale, z), M.beam(x, y, z, x, y - .8 * scale, z, .008, gold, .3));
   };
 
+  // One of the canopy's pendants from (x, y, z), a single ornament on its thread, hanging down no more than 1.6 * scale:
+  // a great glass ball, a long finial, a star or a cut crystal. `kind` indexes PENDANTS.
+  const thread = (flat, x, y, z, to) => flat.push(M.beam(x, y, z, x, to, z, .012, gold, .35));
+  const PENDANTS = [
+    (round, flat, x, y, z, s, lite, color) => {
+      const r = .3 * s, cy = y - .55 * s - r;
+      thread(flat, x, y, z, cy + r * 1.1); round.push(M.moved(ball(r, color, lite, .16), x, cy, z));
+    },
+    (round, flat, x, y, z, s, lite, color) => {
+      const r = .26 * s, cy = y - .45 * s - r * 1.1;
+      thread(flat, x, y, z, cy + r * 1.1); round.push(M.moved(finial(r, color, lite), x, cy, z));
+    },
+    (round, flat, x, y, z, s) => {
+      const r = .34 * s, cy = y - .6 * s - r;
+      thread(flat, x, y, z, cy + r); flat.push(M.moved(star(r), x, cy, z));
+    },
+    (round, flat, x, y, z, s, lite) => {
+      const r = .2 * s, cy = y - .5 * s - r * .9;
+      thread(flat, x, y, z, cy + r * .9); round.push(M.moved(crystal(r, lite), x, cy, z));
+    }
+  ];
+
   const fir = (height, footprint, lite) => {
     const rand = seeded(1225), radius = footprint * .93, topper = .55, crown = height - 2 * topper, bottom = .78;
     const flat = [], round = [];
@@ -343,32 +365,43 @@
 
   // The ceiling's span over the approach: from each tie at the vault an evergreen garland, wound with velvet and thick
   // with lights, swags to the middle; ornament clusters hang from it, bows tie it at its ends, and a starburst hangs
-  // under the great bow in the middle. Pendants stay high over the public aisle.
-  const canopy = lite => {
-    const flat = [], round = [], halfSpan = 8.6, height = 8.15, sag = 1.45;
-    for (const x of [-halfSpan, 0, halfSpan]) {
-      const roof = V.surfaceAt(x, lite) - .34;
+  // under the great bow in the middle; two spans a side. Each rib's canopy (`seed`) hangs its own pendants, one
+  // ornament each: how many on each span, where, how far down, how large, which shape and which colour, so the rows
+  // down the hall never repeat. Pendants stay high over the public aisle.
+  const PENDANT_COLORS = [crimson, gold, ivory, ruby];
+  const canopy = (lite, seed) => {
+    const rand = seeded(seed);
+    const flat = [], round = [], halfSpan = 8.6, height = 8.15, sag = 1.45, SECTIONS = 2;
+    for (let k = -SECTIONS; k <= SECTIONS; k++) {
+      const x = k * halfSpan, roof = V.surfaceAt(x, lite) - .34;
       flat.push(M.beam(x, height, 0, x, roof, 0, .05, gold, .34),
         M.moved(lathe([[.07, -.13], [.21, -.04], [.23, 0]], gold, 8, .32), x, roof, 0));
     }
-    for (const side of [-1, 1]) {
-      const hem = t => height - 4 * sag * t * (1 - t);
-      const frames = garland(flat, t => [side * halfSpan * t, hem(t), 0],
-        { rings: lite ? 26 : 64, thick: .11, reach: .34, tufts: lite ? 5 : 8, lights: lite ? 50 : 150, back: [0, 1, 0], seed: 31 + side, lite });
+    const hem = t => height - 4 * sag * t * (1 - t);
+    for (const side of [-1, 1]) for (let k = 0; k < SECTIONS; k++) {
+      const x0 = side * k * halfSpan, along = t => x0 + side * halfSpan * t;
+      const frames = garland(flat, t => [along(t), hem(t), 0],
+        { rings: lite ? 26 : 64, thick: .11, reach: .34, tufts: lite ? 5 : 8, lights: lite ? 50 : 150, back: [0, 1, 0], seed: 31 + side + 4 * k, lite });
       flat.push(wind(frames, lite ? 5 : 9, .16, .1));
       // A velvet drape below the garland, its hem fringed in gold.
       const rows = [], steps = lite ? 12 : 24;
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
-        rows.push([side * halfSpan * t, hem(t) - .28 - .2 * Math.sin(t * Math.PI), .02, 0, .2 + .08 * Math.sin(t * Math.PI), 0]);
+        rows.push([along(t), hem(t) - .28 - .2 * Math.sin(t * Math.PI), .02, 0, .2 + .08 * Math.sin(t * Math.PI), 0]);
       }
       flat.push(ribbon(rows, VELVET, .16));
-      for (const [t, drop, scale] of [[.32, .38, 1.05], [.56, .3, .8], [.8, .38, 1.2]]) {
-        const x = side * halfSpan * t, y = hem(t) - .5;
+      const count = 3 + Math.floor(rand() * 3);
+      let kind = -1;
+      for (let i = 0; i < count; i++) {
+        // A different pendant from the one before it.
+        kind = kind < 0 ? Math.floor(rand() * PENDANTS.length) : (kind + 1 + Math.floor(rand() * (PENDANTS.length - 1))) % PENDANTS.length;
+        // A pendant hangs no lower than 4.8 m: longer threads and larger glass where the garland rides high, less at its dip.
+        const t = (i + .3 + .4 * rand()) / count * .8 + .12, x = along(t), y = hem(t) - .5;
+        const scale = Math.min(.7 + .45 * rand(), (y - .1 - 4.8) / 1.6), drop = .1 + Math.max(0, Math.min(.6, y - 1.6 * scale - 4.8)) * rand();
         flat.push(M.beam(x, y + .2, 0, x, y - drop, 0, .015, gold, .35));
-        cluster(round, flat, x, y - drop, 0, scale, lite);
+        PENDANTS[kind](round, flat, x, y - drop, 0, scale, lite, PENDANT_COLORS[Math.floor(rand() * PENDANT_COLORS.length)]);
       }
-      flat.push(M.moved(bow(.7, lite, .9), side * halfSpan, height - .05, .2));
+      flat.push(M.moved(bow(.7, lite, .9), side * (k + 1) * halfSpan, height - .05, .2));
     }
     flat.push(M.moved(bow(1.0, lite, 1.1), 0, height - .05, .2),
       M.beam(0, height - .4, 0, 0, height - 1.55, 0, .03, gold, .44),
@@ -513,22 +546,58 @@
     };
     const tree = trees[0], height = V.surfaceAt(tree.x, lite) - .45;
     put(fir(height, tree.hx, lite), tree.x, 0, tree.z);
-    const ceiling = canopy(lite);
-    for (const z of V.RIBS) if (Math.abs(z) <= 18) put(ceiling, 0, 0, z);
-    const greens = swag(lite), ring = wreath(lite);
+    for (const z of V.RIBS) if (Math.abs(z) <= 18) put(canopy(lite, 4100 + z), 0, 0, z);
+    const greens = swag(lite), ring = wreath(lite), pitch = G.COLUMN_Z[1] - G.COLUMN_Z[0];
+    // A swag in every bay between two columns along both long walls; the east wall's two beside the terrace door stay bare.
     for (const side of [-1, 1]) {
       const wall = side < 0 ? G.WEST_X : G.SIDE_X, yaw = -side * Math.PI / 2;
-      for (const bay of [-3, -2, 1, 2]) {
-        const z = (bay + .5) * 8.5;
+      for (let bay = -4; bay < 4; bay++) {
+        const z = (bay + .5) * pitch;
+        if (side > 0 && Math.abs(z) < G.OPEN + pitch / 2) continue;
         put(greens, wall - side * .25, 5.6, z, yaw);
         if (bay === -2 || bay === 2) put(ring, wall - side * .28, 4.27, z, yaw);
       }
     }
+    // A great wreath centred on the glass over the terrace door, between the door's sign and the cornice.
+    // Its boughs reach about 0.9 over its middle and its bow's tails about 1.3 under it, at its own size.
+    const GREAT = 1.9, great = S.createNode({ geometry: ring, position: { x: G.SIDE_X - .45, y: G.HEAD - .1 - .9 * GREAT, z: 0 } });
+    great.rotation.y = -Math.PI / 2; great.scale.x = great.scale.y = great.scale.z = GREAT; S.addChild(root, great);
     // A single nine-light hanukkiah, between the trays on the green marble bar, lit for the night the room is built in.
     put(menorahPlinth(lite), 9.15, 1.02 - MENORAH_BASE, -33.52);
     put(menorah(lite, candlesLit(date)), 9.15, 1.02 + MENORAH_LIFT, -33.52);
     return root;
   };
+
+  // A Santa hat for the gorillas, in the frame `clanker-dress.js` seats a hat in (its rim at y 0, the face toward +z,
+  // about a gorilla's head across): a thick white fur band, a red cap rising out of it and flopping over to one side
+  // and back, and a white pompom at its tip. `santa(agent, date)` puts it on a gorilla while the display stands.
+  const SANTA_RED = "#c8162e", FUR = "#f5f0e8";
+  const santaHat = M.cached(() => {
+    const cap = M.geometry(), sides = 12, ring = [];
+    // The cap's spine (x, y, z, radius): straight up from the band, then over to +x and back, hanging down at the tip.
+    const spine = [[0, .1, 0, .37], [0, .26, -.02, .33], [.02, .42, -.05, .26], [.07, .55, -.09, .19], [.16, .62, -.13, .13],
+      [.26, .6, -.16, .09], [.34, .52, -.18, .065], [.39, .42, -.19, .045]];
+    for (let i = 0; i < spine.length; i++) {
+      const [x, y, z, r] = spine[i], a = spine[Math.max(0, i - 1)], b = spine[Math.min(spine.length - 1, i + 1)];
+      // The ring stands square to the spine: its plane holds z's axis and the spine's normal in x-y.
+      const tx = b[0] - a[0], ty = b[1] - a[1], tl = Math.hypot(tx, ty) || 1, nx = ty / tl, ny = -tx / tl;
+      ring.push(Array.from({ length: sides }, (_, k) => {
+        const t = k * tau / sides, c = Math.cos(t), sn = Math.sin(t);
+        return M.pushVert(cap, x + nx * r * c, y + ny * r * c, z + r * sn);
+      }));
+    }
+    for (let i = 0; i + 1 < ring.length; i++) for (let k = 0; k < sides; k++) {
+      const q = (k + 1) % sides;
+      M.face(cap, [ring[i][k], ring[i + 1][k], ring[i + 1][q], ring[i][q]], rgb(i % 2 ? SANTA_RED : "#b8122a"), { emissive: .08 });
+    }
+    const [tx, ty, tz] = spine[spine.length - 1];
+    return M.shaded([
+      cap,
+      lathe([[.34, -.03], [.43, -.02], [.47, .06], [.45, .14], [.36, .17], [.3, .16]], FUR, 14, .1),
+      M.moved(lathe(Array.from({ length: 7 }, (_, k) => { const t = Math.PI * k / 6; return [Math.sin(t) * .1, -Math.cos(t) * .1]; }), FUR, 10, .1), tx + .02, ty - .1, tz)
+    ], []);
+  });
+  const santa = (agent, date) => { if (treesFor(date).length) agent.wear.hat(santaHat()); };
 
   // Light snow outside the glass. Each flake keeps its own spot in a shell round the pavilion (most of them close to the
   // glass, where they are seen from inside, a fifth over the vault, falling onto it), drifts a little as it falls and
@@ -599,5 +668,5 @@
     return { node, update, count: N };
   };
 
-  BL.pokerHoliday = Object.freeze({ treesFor, candlesLit, build, snow });
+  BL.pokerHoliday = Object.freeze({ treesFor, candlesLit, build, snow, santa, santaHat });
 })();

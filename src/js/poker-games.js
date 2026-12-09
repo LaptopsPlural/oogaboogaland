@@ -381,6 +381,7 @@
       agent.poseManaged(1, st.x, 0, st.z, 0, 0, false, true);
       if (dress && agent.wear.fitted) agent.wear.outfit("poker");
       else if (dress) { S.addChild(agent.parts.torso, node(dress.jacket)); for (const arm of [agent.parts.armR, agent.parts.armL]) S.addChild(arm, node(dress.sleeve), node(dress.cuff)); }
+      BL.pokerHoliday.santa(agent);
       S.addChild(group, agent.root);
       const t = { kind, index: i, k, x: L.x, z: L.z, yaw: L.yaw, root: group, body, agent, clock: (k * 0.5 + i * 0.07) * CYCLE[kind], count: 0, cycles: 0, far: false,
         chips: null, chipCount: 0, chipAt: 0, marker: null, rotor: null, ball: null, pocket: -1, number: -1, rotorAngle: 0, rotor0: 0, rotorD: 0, phi: 0, phi0: 0, phiD: 0, ballR: 0,

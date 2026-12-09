@@ -85,6 +85,8 @@
   // A long side's frame, built at +x (a node turned half about y stands it at -x): sill, coping, posts, mullions, the
   // transom and a head rail under the cornice.
   const OPEN = 4.25;
+  // The terrace door's upper light: glass from the top of the TERRACE sign over the door (poker-terrace.js) to the head.
+  const OPEN_TOP = 4.74;
   const eastWing=grid(OPEN,END_Z,8);
   const eastGrid=Object.freeze([...eastWing].reverse().map(z=>-z).concat(eastWing));
   const side = (lite, east = false) => once("side:" + lite + ":" + east, () => {
@@ -104,7 +106,11 @@
     const posts = east?eastGrid:sideGrid;
     for (const z of posts) parts.push(box(POST.d, tall, Math.abs(z) === END_Z ? POST.d : POST.w, GOLD, SIDE_X, ym, z));
     for (const [a, b] of bays(posts)) {
-      if (east && Math.abs((a+b)/2)<OPEN) continue;
+      if (east && Math.abs((a+b)/2)<OPEN) {
+        if (!lite) for (const z of splits(a, b)) parts.push(box(MULLION.d, HEAD - OPEN_TOP, MULLION.w, GOLD, SIDE_X, (OPEN_TOP + HEAD) / 2, z));
+        parts.push(box(TRANSOM.d, TRANSOM.h, b - a, GOLD, SIDE_X, OPEN_TOP + TRANSOM.h / 2, (a + b) / 2));
+        continue;
+      }
       if (!lite) for (const z of splits(a, b)) parts.push(box(MULLION.d, tall, MULLION.w, GOLD, SIDE_X, ym, z));
       parts.push(box(TRANSOM.d, TRANSOM.h, b - a, GOLD, SIDE_X, TRANSOM_Y, (a + b) / 2));
     }
@@ -372,7 +378,7 @@
     };
     for (const s of [1, -1]) {
       for (const [a,b] of bays(s>0?eastGrid:sideGrid)) {
-        if(s>0 && Math.abs((a+b)/2)<OPEN)continue;
+        if(s>0 && Math.abs((a+b)/2)<OPEN){ add("+x",1,s,a,b,true,OPEN_TOP); continue; }
         for(const tier of [0,1])add(s>0?"+x":"-x",tier,s,a,b,true);
       }
       for(const {left,right,mid,open} of endLights(s<0)){
@@ -555,6 +561,6 @@
     return { root, walkway, glass, flames, shardNodes:shards, dispose, panes: () => list, blockers, shatter, update, intact, broken, shards: shardsOut, reset };
   };
   // `balustrade` (a run of the walkway's rail, newels and balusters) and `moonlit` dress the chapel's bridge in the same family.
-  BL.pokerGlazing = Object.freeze({ barDoor, barHeadroom, barGlass, OPEN, BRIDGE_X, BRIDGE_HALF, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
+  BL.pokerGlazing = Object.freeze({ barDoor, barHeadroom, barGlass, OPEN, OPEN_TOP, BRIDGE_X, BRIDGE_HALF, SIDE_X, WEST_X, innerSideX, END_Z, SILL_TOP, HEAD, TRANSOM_Y, SILL, TERRACE, RAIL, columnX, COLUMN_X, COLUMN_Z, SCONCE_Y, CUPS, PORTAL_Z, BOARD_Y, BOARD_Z,
     supportAt, HEAL_AFTER, HEAL_TIME, SHARD_LIFE, SHARDS_PER, SHARD_CAP, MAX_BROKEN, sidePosts, endPosts, parts, panes, blockers, build, balustrade: run, moonlit });
 })();

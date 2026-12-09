@@ -45376,11 +45376,11 @@ const pokerMarbleHallChecks = (BL) => {
           return (fx / ax) ** 2 + (fz / az) ** 2 > 1 ? best : -best;
         };
         const gaps = P.SEATS.map(s => frontGap(s.x, s.z, s.yaw)), tucked = P.SEATS.map(s => frontGap(s.tuckX, s.tuckZ, s.yaw));
-        // The dealer as the room builds it (standing upright behind its table), its highest point.
+        // The dealer as the room builds it (standing upright behind its table), its highest point, under December's Santa hat.
         let dealer = -Infinity;
         try {
           const ag = dealerRoom.tables[0].agent; S.updateWorld(dealerRoom.root, null);
-          S.traverseVisible(ag.root, n => { const v = n.geometry && vertsOf(n.geometry); if (!v) return; const m = n.world; for (let i = 0; i < v.length; i += 3) dealer = Math.max(dealer, m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13]); });
+          S.traverseVisible(ag.root, n => { const v = n.geometry && n.geometry !== BL.pokerHoliday.santaHat() && vertsOf(n.geometry); if (!v) return; const m = n.world; for (let i = 0; i < v.length; i += 3) dealer = Math.max(dealer, m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13]); });
         } finally { for (const tb of dealerRoom.tables) tb.agent.dispose(); }
         const ratio = { tall, seat: seat / tall, crest: crest / tall, rail: rail / tall, counter: counter / tall, dealer: dealer / tall, card: Math.max(...cardSize) / tall, chip: Math.max(...chipSize) / tall };
         const shinRise = cave.modelled && !tr.slim ? (BL.heroBody.SHIN ?? 0) * tr.height / 16 : 0;
@@ -45513,7 +45513,7 @@ const pokerMarbleHallChecks = (BL) => {
             let staff = 0;
             const rRail = topOf(gg.rouletteBody, (x, z) => Math.abs(x - R.WHEEL_X) > R.BOWL + 0.02), cRail = topOf(gg.crapsBody, (x, z) => Math.abs(x) < 1.2 && Math.abs(z) > C.W / 2 - 0.13);
             S.updateWorld(groom.root, null);
-            for (const t of T) { let top = -Infinity; S.traverseVisible(t.agent.root, n => { const v = n.geometry && vertsOf(n.geometry); if (!v) return; const m = n.world; for (let i = 0; i < v.length; i += 3) top = Math.max(top, m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13]); }); staff = Math.max(staff, top / tall); }
+            for (const t of T) { let top = -Infinity; S.traverseVisible(t.agent.root, n => { const v = n.geometry && n.geometry !== BL.pokerHoliday.santaHat() && vertsOf(n.geometry); if (!v) return; const m = n.world; for (let i = 0; i < v.length; i += 3) top = Math.max(top, m[1] * v[i] + m[5] * v[i + 1] + m[9] * v[i + 2] + m[13]); }); staff = Math.max(staff, top / tall); }
             const gr = { roulette: rRail / tall, craps: cRail / tall, staff };
             record("regression: the gaming tables stand at an Ooga's scale: the roulette rail and the craps rail 0.5 to 0.62 of a middle-height Ooga's height, their staff full-sized",
               gr.roulette >= 0.5 && gr.roulette <= 0.62 && gr.craps >= 0.5 && gr.craps <= 0.62 && Math.abs(rRail - R.RAIL_TOP) < 1e-6 && Math.abs(cRail - C.RAIL_TOP) < 1e-6 && staff >= 1.3 && staff <= 1.6,
@@ -45600,6 +45600,7 @@ const pokerMarbleHallChecks = (BL) => {
                 BL.models = new Proxy(stub, { get: (t, k) => t[k] || geo });
                 BL.pokerMarble = { GOLD: "#c8a45f", WHITE: "#ece8e1", SHADE: "#cbc4b8" }; BL.pokerThemes = { club: { felt: "#317459" } };
                 BL.hubModels = { SIGN_GLYPHS: new Proxy({}, { get: () => ["000", "000", "000", "000", "000"] }) }; BL.poolModels = { carve: () => ({ geometry: geo(), width: 0.1 }) };
+                BL.pokerHoliday = { santa() {} };
                 // (the driver's hips, chest and arms as agent.js stands them, which the croupiers' arm aim reads)
                 BL.agent = { create: () => { const root = S.createNode(), hips = S.createNode({ position: { x: 0, y: 0.688, z: 0 } }), chest = S.createNode({ rotation: { x: 0.16, y: 0, z: 0 } });
                   const armR = S.createNode({ position: { x: -0.516, y: 0.946, z: 0.043 } }), armL = S.createNode({ position: { x: 0.516, y: 0.946, z: 0.043 } });

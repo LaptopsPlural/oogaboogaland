@@ -112,6 +112,7 @@
     agent.poseManaged(1, 0, 0, 0, 0, 0, false, true);
     if (agent.wear.fitted) agent.wear.outfit("poker");
     else { S.addChild(agent.parts.torso, S.createNode({ geometry: dress.jacket })); for (const arm of [agent.parts.armR, agent.parts.armL]) S.addChild(arm, S.createNode({ geometry: dress.sleeve }), S.createNode({ geometry: dress.cuff })); }
+    BL.pokerHoliday.santa(agent);
     const booth = S.createNode({ geometry: INSIDE[lite ? "lite" : "full"]() });
     S.addChild(root, agent.root, booth);
     const C = BL.pokerChips, geos = C.geometry()[lite ? "lite" : "full"], count = new Int32Array(C.DENOMS.length), gap = 2.15 * BL.pokerModels.CHIP_R;

@@ -192,6 +192,7 @@
         node(agent.parts.torso, kit.jacket);
         for (const arm of [agent.parts.armR, agent.parts.armL]) { node(arm, kit.sleeve); node(arm, kit.cuff); }
       }
+      BL.pokerHoliday.santa(agent);
       S.addChild(root, agent.root);
       const dealer = BL.blackjackDealer.create(root, agent, DEALER, seats);
       let lastResult = -1, occupied = [];
