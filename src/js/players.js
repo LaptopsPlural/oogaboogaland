@@ -153,7 +153,7 @@
     presence.setAttribute("aria-label", "Online"); presence.title = "Online";
     name.className = "players-name"; label.className = "roster-label"; label.id = id;
     host.className = "roster-host"; host.hidden = true; host.setAttribute("role", "img");
-    host.setAttribute("aria-label", "Host: runs the Oogas for everyone"); host.title = "Host: runs the Oogas for everyone";
+    host.setAttribute("aria-label", "Host: keeps the island's props in step"); host.title = "Host: keeps the island's props in step";
     const mark = document.createElement("span"), hand = document.createElement("span"), react = document.createElement("span");
     mark.className = "players-mark";
     hand.className = "players-hand"; hand.hidden = true; hand.setAttribute("role", "img"); hand.setAttribute("aria-label", "Hand raised"); hand.title = "Hand raised";

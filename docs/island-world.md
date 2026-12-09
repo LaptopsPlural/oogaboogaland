@@ -1,9 +1,10 @@
 # The island's world on the server
 
-The island's Oogas nobody drives run today on one elected browser page, the room's NPC host (`npc-sync.js`).
-Every other signed-in page follows that host's frames. This moves them onto the server, the way the ghost hunt
-moved (`docs/game-host.md`). One Durable Object runs their routine, and every signed-in page follows it. Players
-stay out of it: each page still owns its own Ooga, and the room still relays it.
+The island's Oogas nobody drives run on a server-owned Durable Object (`worker/src/games/island.js`).
+Signed-in pages follow that world over `game-net.js`. They moved there from one elected browser page,
+the room's host (`npc-sync.js`), the way the ghost hunt moved (`docs/game-host.md`). That host still keeps the loose
+props in step (`prop-sync.js`) and carries the crew for a page opened with `?islandworld=0`.
+Players stay out of it: each page still owns its own Ooga, and the room still relays it.
 
 ## Why
 

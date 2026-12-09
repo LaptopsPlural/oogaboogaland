@@ -75,7 +75,7 @@ First-time visitors start with a local default character named **Ooga**. After a
 
 The banner always includes an Ooga button. Its orange underline marks the character you are controlling. Unavailable jetpacks are hidden, and the Ember Den has no weapons or weapon buttons. The location label below the island button fades after three seconds and returns on hover or keyboard focus.
 
-Signed-in players also share the crew: one player's page runs the Oogas for everyone, so each Ooga walks, works and sleeps in the same place on every screen. If that player leaves, another page takes over by itself.
+Signed-in players also share the crew: the island's world runs on the server, so each Ooga walks, works and sleeps in the same place on every screen. Signed-out visitors run the same routine on their own page. One signed-in page, the room's host, still keeps the loose props in step for everyone (and carries the crew for a page opened with `?islandworld=0`). If that player leaves, another page takes over by itself.
 
 Who drives which Ooga:
 

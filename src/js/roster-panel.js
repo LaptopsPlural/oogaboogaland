@@ -167,8 +167,8 @@
         presence.className = "roster-presence"; presence.setAttribute("role", "img");
         const label = doc.createElement("span"), host = doc.createElement("span");
         host.className = "roster-host";
-        host.setAttribute("role", "img"); host.setAttribute("aria-label", "Host: runs the Oogas for everyone");
-        host.title = "Host: runs the Oogas for everyone";
+        host.setAttribute("role", "img"); host.setAttribute("aria-label", "Host: keeps the island's props in step");
+        host.title = "Host: keeps the island's props in step";
         dots.append(presence, host);
         // The name, on one line and cut short with an ellipsis, opens the row onto the contributor's stats.
         name.className = "roster-name"; name.type = "button"; label.className = "roster-label";
