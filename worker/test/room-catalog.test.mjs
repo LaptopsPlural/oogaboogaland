@@ -222,3 +222,30 @@ test("catalog expiry stops NPC authority in memory while keeping connected playe
   assert.equal(ws.sent.findLast((msg) => msg.t === "catalog").catalog, null);
   assert.equal(h.state.reads, reads, "expiry detection never reads storage from a message");
 });
+
+test("lost and reclaimed sockets keep private suite poses and voice until a real drop or revocation", async()=>{
+  const h=await host({enabled:false,rows:[{handle:"owner"}]});
+  const {ws}=await h.join();
+  const room=h.room,p=room.players.get(1);
+  Object.assign(p,{zone:"emberden",body:"owner",x:-20,y:-7.8,z:0,suite:{index:0,generation:3}});
+  const view={index:0,generation:3,revision:5,host:1,members:[1],available:false,opened:0};
+  await room.suiteChanged(view);
+  room.webSocketClose(ws,1006,"",false);
+  assert.ok(p.held);
+  assert.equal(room.suitePresent(1,0,3),false);
+  for(let i=0;i<2;i++){
+    const resumed=(await h.join(1,"owner",p.resumeKey)).ws;
+    assert.equal(room.suitePresent(1,0,3),true);
+    assert.equal(resumed.sent.find(m=>m.t==="suite").admitted,true);
+    assert.deepEqual(plain(resumed.attachment.suite),{index:0,generation:3});
+    assert.ok(room.suitePose(p,{x:-22,y:-7.8,z:0}));
+    const mic={track:"mic",sub:"sub"};
+    const voices=protocol.voicePeers([{...p,voice:mic},{id:2,zone:"emberden",body:"visitor",voice:mic}]);
+    assert.deepEqual(voices.get(1),[]);
+  }
+  room.hold(p,{code:1006});
+  await room.suiteChanged({...view,revision:6,host:0,available:true,members:[]});
+  const back=(await h.join(1,"owner",p.resumeKey)).ws;
+  assert.equal(back.sent.find(m=>m.t==="suite").admitted,false);
+  assert.equal(room.suitePresent(1,0,3),false);
+});

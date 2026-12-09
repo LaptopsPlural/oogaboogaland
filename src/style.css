@@ -17327,6 +17327,12 @@ dialog.poker-chips > p:empty { display:none; }
   color:var(--pk-text); background:linear-gradient(160deg,#24404f,var(--pk-surface) 55%,var(--pk-deep)); border:1px solid var(--pk-accent); border-radius:var(--ui-r); box-shadow:0 0 22px #9fdcff33; }
 .htlc-card::backdrop { background:#050c10bf; }
 .htlc-card:focus { outline:none; }
+#poker #den-suite { --pk-surface:#193b30; --pk-deep:#142821; --pk-accent:#d7b46b; --pk-bright:#fff2d6; max-height:86dvh; overflow:auto; }
+#poker #den-suite input { text-transform:none; letter-spacing:normal; }
+#poker #den-suite [data-suite-body] span { flex:1 1 42%; overflow-wrap:anywhere; }
+#den-suite [data-suite-body] { display:grid; gap:10px; margin-top:12px; }
+#den-suite [data-suite-body] p { margin:0; }
+#den-suite [data-suite-body] div { margin:0; }
 .htlc-card h3 { margin:0; font:500 24px Georgia,serif; color:var(--pk-bright); }
 .htlc-card p { margin:10px 0 0; line-height:1.45; }
 .htlc-hash { padding:8px 10px; font:600 13px/1.5 ui-monospace,monospace; letter-spacing:.04em; color:var(--pk-bright); background:#0b1820; border:1px solid var(--pk-line); border-radius:var(--ui-r-in); overflow-wrap:anywhere; }

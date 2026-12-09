@@ -122,7 +122,24 @@
       box(west,east,y,y+.52,front-.18,front,green);
       box(west,east,y+.52,lid-.4,front-.09,front-.04,"#73aaa5",windows);
       box(west,east,lid-.4,lid,front-.18,front,green);
-      for(let x=west;x<east;x+=4.8)box(x,x+.13,y+.5,lid-.39,front-.21,front,gold);
+      for(const h of [y+.46,lid-.43])box(west,east,h,h+.11,front-.29,front,gold);
+      for(let x=west;x<east;x+=4.8){
+        box(x,x+.13,y+.5,lid-.39,front-.21,front,gold);
+        // Tie the pleats at the mullions, keeping the middle of each whale window clear.
+        if(x<west+1 || x>east-1)continue;
+        for(let j=-3;j<=3;j++){
+          const xx=x+j*.13,depth=j%2?.31:.38;
+          box(xx-.07,xx+.07,y+.54,lid-.42,front-depth,front-.17,j%2?"#7c2033":"#b33c46");
+          box(xx-.075,xx+.075,y+2.1,y+2.24,front-depth-.03,front-.16,gold);
+        }
+        box(x-.61,x+.61,lid-.77,lid-.44,front-.42,front-.19,red);
+        box(x-.64,x+.64,lid-.82,lid-.76,front-.44,front-.18,gold);
+      }
+      for(let x=west+4;x<east-4;x+=3.2){
+        for(const h of [.35,1.24,5.42])box(x,x+3.13,y+h,y+h+.07,rear+.18,rear+.26,gold);
+        for(const xx of [x,x+3.08])box(xx,xx+.05,y+.35,lid-.51,rear+.18,rear+.25,gold);
+        box(x+.21,x+2.91,y+1.47,lid-.77,rear+.18,rear+.22,"#2a5045");
+      }
     }
     // Reuse a single woven field for the four rooms and the public conversation group.
     // The flat motifs sit a few millimetres apart to keep both renderers free of z-fighting.
@@ -140,6 +157,11 @@
       diamond(sign*.91,i*.195,.032,.068,.026,gold);
     }
     for(const size of [.66,.51,.34])diamond(0,0,size,size,.028+(.66-size)*.02,size===.51?"#632f39":"#bf955e");
+    for(const x of [-.62,.62])for(const z of [-.62,.62]){
+      diamond(x,z,.19,.19,.032,"#542435");
+      diamond(x,z,.14,.14,.035,gold);
+      diamond(x,z,.09,.09,.038,red);
+    }
     const rug=BL.pokerMarble.staticMesh(cloth);
     const lightTop=S.boundsOf(g.chandelier).max[1];
     const chandelier=(x,z,ceiling,scale)=>{
@@ -150,9 +172,23 @@
     };
     add(rug,-6,lower,0,0,7.4,6.8);
     chandelier(-6,0,top,1);
+    root.suiteDoors=[];
     for(const q of suites){
       yield* BL.buildTasks.pause(slice);
       const {x,y,x0,x1,door,sign}=q,v=y+6,face=door+sign*.4;
+      // The hinge sits on the room side. At ninety degrees both leaves clear the gallery.
+      const leaves=[],signs=[];
+      for(const side of [-1,1]){
+        const leaf=M.merge(M.box({w:.10,h:3.14,d:1.18,color:walnut,offset:{x:0,y:1.57,z:-side*.59}}),
+          M.box({w:.12,h:2.74,d:.94,color:gold,offset:{x:0,y:1.57,z:-side*.59}}),
+          M.box({w:.14,h:2.62,d:.82,color:green,offset:{x:0,y:1.57,z:-side*.59}}));
+        leaves.push(add(leaf,face,y,side*1.2,-side*sign*Math.PI/2));
+      }
+      for(const text of ["AVAILABLE","PRIVATE"]){
+        const plaque=BL.pokerIce.line("P"+(root.suiteDoors.length+1)+" "+text,.053,gold,renderer.kind==="canvas2d");
+        const n=add(plaque.geometry,face-sign*.16,y+3.68,0,-sign*Math.PI/2);n.visible=!signs.length;signs.push(n);
+      }
+      root.suiteDoors.push({leaves,signs});
       for(const z of [-12,12])box(x0,x1,y,v,z-.15,z+.15,green);
       for(const [a,b] of [[-12,-1.2],[1.2,12]]){
         box(face-.10,face+.10,y,v,a,b,green);
@@ -194,5 +230,5 @@
     }
     return root;
   };
-  BL.pokerBasement=Object.freeze({floorAt,ceilingAt,areaAt,clear,lighting,buildSteps});
+  BL.pokerBasement=Object.freeze({suites,floorAt,ceilingAt,areaAt,clear,lighting,buildSteps});
 })();

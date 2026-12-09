@@ -2250,6 +2250,12 @@
               <details class="poker-rules"><summary>How to play</summary><p>Make the best five-card hand from your two private cards and the five community cards. Check when no bet is owed, call to match, raise to increase the bet, or fold to leave this hand.</p><p>The bet amount is your total for this round. Presets only choose an amount. All-ins create side pots; ties split pots. Banana chips are free, have no cash value and cannot be bought, transferred or redeemed. No rake.</p><p>Walk the floor asks before giving up your seat. In practice, Leave seat during a hand checks or folds your remaining turns and releases the seat afterward. Live players must stay connected after folding and leave between hands.</p><p>Live contributions and betting turns have a 90-second deadline. If it expires, the hand cancels and committed chips return. Signed-in recovery works on the same browser and device: reconnect before the deadline. Anonymous local-service keys are lost on reload. Use Forget recovery after standing to remove saved keys.</p><p>Voice follows the table you watch. Walking returns to floor voice. Spectators can join table conversations; private cards remain hidden.</p></details></div></section>
         <div class="poker-sheet-content"></div>
       </dialog>
+      <dialog class="htlc-card" id="den-suite" aria-labelledby="den-suite-title">
+        <h3 id="den-suite-title"></h3>
+        <section data-suite-body></section>
+        <p role="status"></p>
+        <div><button type="button" data-suite-close>Close</button></div>
+      </dialog>
       <!-- Cold Storage's frozen coin (scene-poker.js, poker-hud.js `htlc`): the padlock opens for the words whose SHA-256 it
            shows, checked on this page; the card after it is pretend, carved words with nothing a wallet could read. -->
       <dialog class="htlc-card" id="htlc-lock" aria-labelledby="htlc-lock-title" aria-describedby="htlc-lock-help">
@@ -3327,6 +3333,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-vault-stairs.js" data-defer="poker"></script>
   <script src="js/poker-glazing.js" data-defer="poker"></script>
   <script src="js/poker-crossing.js" data-defer="poker"></script>
+  <script src="js/poker-promenade.js" data-defer="poker"></script>
   <script src="js/poker-games.js" data-defer="poker"></script>
   <script src="js/poker-cashier.js" data-defer="poker"></script>
   <script src="js/poker-chips-board.js" data-defer="poker"></script>
@@ -3363,6 +3370,8 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-lounge-stone.js" data-defer="poker"></script>
   <script src="js/poker-lounge-grass.js" data-defer="poker"></script>
   <script src="js/poker-lounge-exterior.js" data-defer="poker"></script>
+  <script src="js/roller-motion.js" data-defer="poker"></script>
+  <script src="js/poker-high-rollers.js" data-defer="poker"></script>
   <script src="js/poker-salons.js" data-defer="poker"></script>
   <script src="js/poker-moon-map.js" data-defer="poker"></script>
   <script src="js/poker-bull.js" data-defer="poker"></script>
@@ -3373,6 +3382,8 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-blue-whale.js" data-defer="poker"></script>
   <script src="js/poker-onyx-map.js" data-defer="poker"></script>
   <script src="js/poker-whale-breach.js" data-defer="poker"></script>
+  <script src="js/poker-treasury-layout.js" data-defer="poker"></script>
+  <script src="js/poker-treasury.js" data-defer="poker"></script>
   <script src="js/poker-aquarium.js" data-defer="poker"></script>
   <script src="js/poker-ice-chain.js" data-defer="poker"></script>
   <script src="js/poker-hall.js" data-defer="poker"></script>
@@ -3384,6 +3395,7 @@ When it is sent, tell me what happens next and when I can sign in at oogabooga.l
   <script src="js/poker-holiday.js" data-defer="poker"></script>
   <script src="js/poker-models.js" data-defer="poker"></script>
   <script src="js/poker-basement.js" data-defer="poker"></script>
+  <script src="js/poker-suites.js" data-defer="poker"></script>
   <script src="js/poker-deal.js" data-defer="poker"></script>
   <script src="js/blackjack-dealer.js" data-defer="poker"></script>
   <script src="js/poker-block-light.js" data-defer="poker"></script>

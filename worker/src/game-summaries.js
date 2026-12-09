@@ -40,12 +40,13 @@ export const createGameSummaries = (cacheOf = () => globalThis.caches && globalT
   };
   const hit = cache ? await cache.match(key) : null;
   if (hit) return forPage(hit);
-  const read = await Promise.all(kind.venues.map((venue) => {
+  const visible=kind.publicVenues || kind.venues;
+  const read = await Promise.all(visible.map((venue) => {
     const name = gameName(id, venue);
     return Promise.resolve().then(() => stubOf(env, name).summary(name, named)).catch(() => null);
   }));
   const venues = {};
-  kind.venues.forEach((venue, i) => { venues[venue] = read[i]; });
+  visible.forEach((venue, i) => { venues[venue] = read[i]; });
   const response = json({ kind: id, venues, at: Date.now() }, 200, { "cache-control": `public, max-age=${SUMMARY_MAX_AGE}` });
   if (cache) ctx.waitUntil(cache.put(key, response.clone()));
   return forPage(response);

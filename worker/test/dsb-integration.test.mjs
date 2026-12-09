@@ -683,6 +683,103 @@ test("Studio wake migrates old snapshots, clamps catalogue edits and rechecks co
   assert.equal(removed.studio.source, studio.STUDIO_SOURCES[0].id); assert.equal(removed.studio.playing, false); assert.equal(removed.studio.position, 0);
 });
 
+test("High Rollers room sends two visitors and a late arrival the same manifest and authoritative recovery",async()=>{
+  let now=10000;
+  const Room=roomClass({Date:class extends Date{static now(){return now;}},setTimeout:()=>1,clearTimeout:()=>{}});
+  const room=Object.create(Room.prototype),saved=new Map();
+  const accounts=new Map([[1,100000],[2,99999],[3,150000]]);
+  room.env={DB:{prepare:()=>({bind:id=>({first:async()=>({chips:accounts.get(id),play:"{}",revision:1})})})}};
+  room.ctx={storage:{put:async(k,v)=>saved.set(k,structuredClone(v))}};
+  room.sockets=new Map();room.players=new Map();room.rollers=protocol.rollers.fresh();room.pinTries=new Map();room.chatBuckets=new Map();
+  const join=id=>{
+    const sent=[],ws={serializeAttachment(){},send:raw=>sent.push(JSON.parse(raw))};
+    const p=room.record(ws,{id,login:"YellowBrokeIt",body:"YellowBrokeIt",zone:"emberden",x:-16,y:0,z:-28});
+    room.players.set(id,p);room.sockets.set(ws,p);
+    return {p,sent,call:()=>room.webSocketMessage(ws,JSON.stringify({t:"lift",floor:0}))};
+  };
+  const a=join(1),b=join(2);
+  await b.call();assert.ok(b.sent.some(m=>m.error?.includes("100,000")));
+  await a.call();await a.call();
+  assert.equal(room.rollers.trip.riders.length,1);
+  assert.equal(room.rollerPose(a.p,{x:4,y:1,z:5}),false);
+  accounts.set(1,20);
+  const c=join(3);room.showRollers(c.p);
+  const last=who=>who.sent.filter(m=>m.t==="rollers" && m.trip).at(-1);
+  assert.deepEqual(last(a).trip,last(b).trip);assert.deepEqual(last(a).trip,last(c).trip);
+  assert.ok(last(a).admitted && !last(b).admitted);
+  assert.ok(!JSON.stringify(last(b)).includes("chips"));
+  room.rollers=structuredClone(saved.get("rollers"));
+  now=room.rollers.trip.end;room.advanceRollers();
+  assert.ok(room.deckGuest(1));
+  Object.assign(b.p,{x:-6,y:15.2,z:-48.5});
+  await room.rollerEntry(b.p,null);
+  const held=b.sent.at(-1).held;
+  assert.equal(held.id,2);
+  assert.deepEqual(a.sent.at(-1).held,c.sent.at(-1).held);
+  now=held.impact;room.advanceRollers();
+  assert.equal(c.sent.at(-1).pane.broken,true);
+  assert.equal(room.rollerPose(b.p,{x:0,y:15,z:0}),false);
+  now=held.end;room.advanceRollers();
+  assert.equal(b.p.y,0);assert.equal(b.p.x,4.5);
+  assert.ok(room.rollerPose(b.p,{x:4.5,y:0,z:-26}));
+});
+
+test("suite grants permit a doorway crossing, never a direct jump, another guest or a stale generation",async()=>{
+  const Room=roomClass(),room=Object.create(Room.prototype),saved=[];
+  room.players=new Map();room.sockets=new Map();room.suiteViews=[];room.updateVoice=()=>{};room.saveAttachment=()=>{};
+  room.ctx={storage:{put:async(k,v)=>saved.push(structuredClone(v))}};
+  const add=id=>{
+    const messages=[],ws={send:t=>messages.push(JSON.parse(t))};
+    const p={ws,id,messages,x:-17.5,z:0,y:-7.8,zone:"emberden",body:"visitor"};
+    room.players.set(id,p);room.sockets.set(ws,p);return p;
+  };
+  const host=add(1),visitor=add(2);
+  const view={index:0,revision:2,generation:1,available:false,opened:123,host:1,members:[1]};
+  await room.suiteChanged(view);
+  assert.equal(visitor.messages[0].admitted,false);
+  assert.equal(visitor.messages[0].members,undefined);
+  assert.equal(visitor.messages[0].host,false);
+  const door={x:-18.5,y:-7.8,z:0};
+  host.suiteEntry={index:0,generation:1};
+  assert.equal(room.suitePose(visitor,door),false);
+  assert.equal(room.suitePose(host,{...door,x:-27}),false);
+  assert.equal(room.suitePose(host,{...door,j:1}),false);
+  assert.equal(room.suitePresent(1,0,1),false);
+  assert.equal(room.suitePose(host,door),true);
+  Object.assign(host,door);
+  assert.equal(room.suitePresent(1,0,1),true);
+  assert.equal(room.suitePresent(1,0,2),false);
+  await room.suiteChanged({...view,members:[],revision:3});
+  await room.suiteChanged(view);
+  assert.equal(room.suitePresent(1,0,1),false);
+  assert.equal(saved.length,2);
+});
+
+test("treasury visitors share one timed machine movement, including arrivals and cancellation", () => {
+  const Room=roomClass(), room=Object.create(Room.prototype);
+  room.env={};room.sockets=new Map();room.players=new Map();room.chatBuckets=new Map();room.pinTries=new Map();
+  const add=(id,zone)=>{
+    const heard=[],ws={send:text=>heard.push(JSON.parse(text)),serializeAttachment() {}};
+    const p=room.record(ws,{id,zone,login:"YellowBrokeIt",body:"YellowBrokeIt",x:-21.5,y:0,z:-47});
+    room.players.set(id,p);room.sockets.set(ws,p);
+    return {p,heard};
+  };
+  const a=add(1,"emberden"), b=add(2,"emberden"), outside=add(3,"outside");
+  const activate=p=>room.webSocketMessage(p.ws,JSON.stringify({t:"treasury",index:0}));
+  activate(outside.p);assert.equal(a.heard.length,0);
+  a.p.y=-7.8;activate(a.p);assert.equal(a.heard.length,0);
+  a.p.y=0;activate(a.p);assert.equal(a.heard.length,1);assert.deepEqual(a.heard,b.heard);
+  activate(a.p);activate(b.p);assert.equal(a.heard.length,1);assert.equal(outside.heard.length,0);
+  const late=add(4,"emberden");room.showExhibits(late.p);assert.deepEqual(late.heard,a.heard);
+  const action=a.heard[0];
+  assert.deepEqual(Object.keys(action).sort(),["at","index","on","t"]);
+  assert.equal(room.record(a.p.ws,room.attachment(a.p)).exhibit.at,action.at);
+  room.scheduleFlush=()=>{};a.p.savedAt=0;
+  room.webSocketMessage(a.p.ws,JSON.stringify({t:"pose",x:0,y:0,z:-31,yaw:0}));
+  assert.deepEqual(b.heard.at(-1),{...action,on:false});assert.deepEqual(late.heard,b.heard);
+  assert.equal(a.p.exhibit,null);
+});
+
 // Regression: a table voice choice survives hibernation, but never a scene change.
 test("room scopes poker voice to Ember Den and clears it on departure", () => {
   const Room = roomClass(), room = Object.create(Room.prototype);

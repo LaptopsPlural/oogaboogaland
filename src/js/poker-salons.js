@@ -5,8 +5,8 @@
   const GOLD = "#b8893b", LACQUER = "#191713", IVORY = "#efe6d2", WALNUT = "#3c271e", ICE = "#9cc9e3";
   const ROOMS = [
     { name: "Cypherpunk Lounge", x: BL.pokerCrossing.X, z: BL.pokerCrossing.CHAPEL_Z, y: 0, ...BL.pokerCrossing.CHAPEL },
-    { name: "Cold Storage", x: 1, z: -43, y: 0, w: 13, d: 11, h: 5 },
-    { name: "21 Club", x: 10, z: -28, y: 17, w: 18, d: 15, h: 6 }
+    { name: "Cold Storage", x: 1, z: 0, y: -23, w: 13, d: 11, h: 5 },
+    { name: "High Rollers", x: -6, z: -53.25, y: 15.2, w: 40, d: 32.5, h: 6 }
   ];
   // Where the secret way's tube comes up in Cold Storage, local to ROOMS[1]: near the front wall, clear of the plinth.
   const TUBE = Object.freeze({ x: -4.3, z: 3.2 });
@@ -15,19 +15,11 @@
   // where a walker reaches the mouth clear of the chairs at z -0.4 and of the tube.
   const ALCOVES = Object.freeze({ satoshi: Object.freeze({ x: -5.5, z: 1, yaw: Math.PI / 2 }), coin: Object.freeze({ x: 5.5, z: 1, yaw: -Math.PI / 2 }) });
   const club = ROOMS[2], shaft = BL.pokerVault.LIFT;
-  const east = club.x+club.w/2, front = club.z+club.d/2;
-  const stairX = club.x-5.5, stairHalf = 1.24, tread = .37, steps = 9;
   const onDeck = (x,z) => Math.abs(x-club.x)<=club.w/2 && Math.abs(z-club.z)<=club.d/2;
-  const onBridge = (x,z) => x>=east && x<=shaft.x-shaft.half && Math.abs(z-shaft.z)<=shaft.half;
-  const onStair = (x,z) => Math.abs(x-stairX)<=stairHalf && z>=front && z<front+steps*tread;
-  const stairTop = (i,lite) => {
-    const foot=BL.pokerVault.surfaceAt(stairX,lite);
-    return club.y-(club.y-foot)*i/steps;
-  };
+  const onBridge = (x,z) => Math.abs(x-shaft.x)<=2.25 && z>=-37 && z<=-34.25;
   const roofHeight = (x,z,lite) => {
-    if (Math.abs(x-shaft.x)<=shaft.half && Math.abs(z-shaft.z)<=shaft.half) return club.y+2.8;
+    if (Math.abs(x-shaft.x)<=shaft.half && Math.abs(z-shaft.z)<=shaft.half) return club.y+4.2;
     if (onDeck(x,z) || onBridge(x,z)) return club.y;
-    if (onStair(x,z)) return Math.max(BL.pokerVault.surfaceAt(x,lite),stairTop(Math.floor((z-front)/tread),lite));
     return BL.pokerVault.surfaceAt(x,lite);
   };
   // The hearth's light in the chapel, from the middle of the hearth wall: across, up from the floor, out into the nave.
@@ -35,11 +27,11 @@
   // From, to, local x/z of the control, and local x/z where the player arrives. -1 is the main floor.
   const DOORS = [
     [-1, 0, ROOMS[0].x, BL.pokerCrossing.FRONT_Z, 0, 3.5, "Chapel"],
-    [-1, 1, 0, -35.8, 0, 3.5, "Genesis Vault"],
-    [-1, 2, shaft.x-shaft.half-.3, shaft.z, east-club.x-.85, shaft.z-club.z, "21 Club lift"],
+    [-1, 1, -6, -68.35, 0, 3.5, "Cold Storage"],
+    [-1, 2, shaft.x-1.9, -29.47, shaft.x-club.x, -38.7-club.z, "High Rollers"],
     [0, -1, 0, 5.1, -19.53, -34.0, "Back to the bar"],
-    [1, -1, 0, 5.1, 0, -33, "Back to the hall"],
-    [2, -1, east-club.x-.4, shaft.z-club.z, shaft.x-shaft.half-1.05, shaft.z, "Gaming floor"],
+    [1, -1, 0, 5.1, -6, -66, "Back to the treasury"],
+    [2, -1, shaft.x-club.x-1.9, -34.65-club.z, shaft.x, -27.5, "Gaming floor"],
     [0, 0, .035, BL.pokerLoungeStone.tableZ(ROOMS[0])-.43, 0, 0, "Founders pass"]
   ];
   const mesh = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
@@ -53,7 +45,7 @@
   const interior = (id, lite) => {
     const key = id + ":" + lite;
     if (cache.has(key)) return cache.get(key);
-    const r = ROOMS[id], a = r.w / 2, b = r.d / 2, ice = id === 1, open = id >= 2;
+    const r = ROOMS[id], a = r.w / 2, b = r.d / 2, ice = id === 1;
     const seats=[];
     const trim = ice ? "#7297ae" : GOLD, wall = ice ? "#263c4d" : LACQUER, parts = [], solids = [];
     const slab = (x, y, z, w, h, d, c, glow = 0) => parts.push(mesh(w, h, d, c, x, y, z, glow));
@@ -73,22 +65,10 @@
         }
         parts.push(M.moved(M.turnedY(M.merge(...tuft),yaw),x,0,z));
       }
-      if (open) seats.push({ geometry: seat, x, z, yaw, top: .545, label: "Firepit chair" });
-      else parts.push(M.moved(M.turnedY(seat,yaw),x,0,z));
+      parts.push(M.moved(M.turnedY(seat,yaw),x,0,z));
       solid(x, z, 1.05, 1.05);
     };
     const cylinder = (x, z, profile, c, glow = 0) => parts.push(M.moved(M.lathe({ profile, color: c, segments: lite ? 8 : 16, emissive: glow }), x, 0, z));
-    const fire = (x, z, scale) => {
-      cylinder(x, z, [[0, 0], [scale, 0], [scale, 0.35], [scale * 0.83, 0.48], [0, 0.48]], wall);
-      for (const side of [-1, 1]) {
-        rail(x - scale * 0.55, 0.51, z + side * 0.18, x + scale * 0.55, 0.55, z - side * 0.19, 0.14, "#553327");
-      }
-      for (let k = 0; k < 7; k++) {
-        const t = k * 2.4, d = scale * 0.44 * Math.sin(k); cylinder(x + Math.cos(t) * d, z + Math.sin(t) * d,
-          [[0, 0.47], [0.22, 0.51], [0.16, 0.78], [0, 0.9 + 0.35 * Math.cos(t)]], k % 2 ? "#e16b26" : "#f7ba55", 0.6);
-      }
-      solid(x, z, scale * 2, scale * 2);
-    };
     // Canvas 2D sorts whole faces, so in Cold Storage the floor stops at the alcoves' mouths and a strip carries it on
     // beneath each: one slab across the room would sort nearer than, and paint over, the foot of everything in them.
     // Each strip is cut short either side of its alcove too, or seen from close by its long run sorts over the alcove.
@@ -96,12 +76,8 @@
       slab(0, -0.14, 0, r.w - 2, 0.28, r.d, "#315267");
       for (const al of [ALCOVES.satoshi, ALCOVES.coin])
         for (const [z0, z1] of [[-b, al.z - 1.2], [al.z - 1.2, al.z + 1.2], [al.z + 1.2, b]]) slab(Math.sign(al.x) * (a - 0.5), -0.14, (z0 + z1) / 2, 1, 0.28, z1 - z0, "#315267");
-    } else slab(0, -0.14, 0, r.w, 0.28, r.d, ice ? "#315267" : open ? "#2b2520" : "#354c32");
-    if (open) for (let k = -1; k <= 1; k += 2) {
-      slab(k * (a - 0.32), 0.008, 0, 0.045, 0.012, r.d - 0.6, trim);
-      slab(0, 0.008, k * (b - 0.32), r.w - 0.6, 0.012, 0.045, trim);
-    }
-    if (!open && !ice) {
+    } else slab(0, -0.14, 0, r.w, 0.28, r.d, ice ? "#315267" : "#354c32");
+    if (!ice) {
       // The two-sided hearth mural covers the back wall. A room-height backing
       // face sorts over half that painting when Canvas sees it through the door.
       if(!lite)slab(0, r.h / 2, -b, r.w, r.h, 0.22, wall);
@@ -111,25 +87,6 @@
 
       }
       // The lounge vault opens between its marble ribs onto the casino sky.
-    } else if (open) {
-      // Exposed balcony edge, slim brass posts and two continuous rails looking down to the hall.
-      for (const sign of [-1, 1]) for (const y of [0.44, 1]) {
-        if(sign<0) {
-          slab(0,y,-b,r.w,.075,.09,trim); slab(-a,y,0,.09,.075,r.d,trim);
-        } else {
-          const stair=stairX-r.x, landing=shaft.z-r.z;
-          for(const [lo,hi] of [[-a,stair-stairHalf],[stair+stairHalf,a]])
-            slab((lo+hi)/2,y,b,hi-lo,.075,.09,trim);
-          for(const [lo,hi] of [[-b,landing-shaft.half],[landing+shaft.half,b]])
-            slab(a,y,(lo+hi)/2,.09,.075,hi-lo,trim);
-        }
-      }
-      for (const sign of [-1, 1]) {
-        for (let x = -a; x <= a; x += r.w / 6)
-          if(sign<0 || Math.abs(r.x+x-stairX)>stairHalf)slab(x,.5,sign*b,.09,1,.09,trim);
-        for (let z = -b; z < b; z += r.d / 4)
-          if(sign<0 || Math.abs(r.z+z-shaft.z)>shaft.half)slab(sign*a,.5,z,.09,1,.09,trim);
-      }
     }
     if (id === 0) {
       // The exterior masonry backs the entrance glass. The nave shares that wall when the doors open.
@@ -184,16 +141,6 @@
         }
       }
       solid(0,0,3.18,3.18);
-    } else {
-      parts.push(BL.pokerTerrace.roofBar(lite),BL.pokerClub.roof(lite));
-      for (const x of [-7.63,.40]) for (const z of [-6.40,-2.65]) solid(x,z,.52,.52); solid(-3.6, -4.8, 6.6, 1.14);
-      const stool = BL.pokerTerrace.roofStool();
-      for (const x of [-6, -4, -2]) {
-        seats.push({ geometry: stool, x, z: -3.62, yaw: Math.PI, top: .87, label: "Bar stool" });
-        solid(x, -3.62, 0.68, 0.68);
-      }
-      for (const s of [-1, 1]) { fire(s * 4.3, 1, 0.86); chair(s * 6.3, 1.1, -s * 1.4, "#553e30"); chair(s * 4.3, 3.1, Math.PI, "#553e30"); }
-      solid(0,-3,1.25,1.25); solid(0,6.96,5.48,.6);
     }
     const built = { seats, geometry: BL.pokerMarble.staticMesh(M.merge(...parts)), solids };
     if (ice) {
@@ -214,22 +161,6 @@
       built.coin = coin;
       built.glyph = BL.pokerIce.glyph(lite);
       built.tube = BL.pokerIce.tube(lite);
-    }
-    if (id === 2) {
-      // Every other marble row repeats exactly. Bake each of the two patterns once.
-      const stone = BL.pokerFloor.tiles(lite);
-      built.paving = [0, 1].map(row => {
-        const tiles = [];
-        for (let col = 0; col < 9; col++) {
-          const set = (col + row) % 2 ? stone.border : stone.field, tile = M.merge(set[(col + 3 * row) % set.length]);
-          const v = tile.verts;
-          for (let i = 0; i < v.length; i += 3) {
-            v[i] = v[i] * .5 + (col - 4) * 2; v[i+1] *= .12; v[i+2] *= 1.875 / 4;
-          }
-          tiles.push(tile);
-        }
-        return BL.pokerMarble.staticMesh(M.merge(...tiles));
-      });
     }
     cache.set(key, built);
     return built;
@@ -270,7 +201,7 @@
     };
   };
   const origin = i => i < 0 ? { x: 0, y: 0, z: 0 } : ROOMS[i];
-  const build = (lite, vaultDoor, den, onLoungeReady, prepare) => {
+  const build = (lite, storageDoor, den, onLoungeReady, prepare) => {
     let iceExhibit, glyph, figure, frozen, hearth, heirlooms, entry, wind, landscapes, exterior, gardenLife;
     const glasswork={};
     const chairs=[],roofSeats=[],windowLight=S.createNode({visible:false});
@@ -340,20 +271,14 @@
       onLoungeReady?.(heirlooms,landscapes,chairs,entry);
     };
     const lounge=BL.doorReady.create({code:"poker",scope:"poker",steps:buildLounge});
+    const high=BL.highRollers.build(root,lite);
     ROOMS.forEach((r, i) => {
+      if(i===2){rooms.push(high.deck);solids.push(high.solids);return;}
       if(i===0){
         rooms.push(add(root,null,r.x,r.y,r.z));solids.push([]);return;
       }
       const g = interior(i, lite), room = add(root, g.geometry, r.x, r.y, r.z);
       rooms.push(room); solids.push(i===1 ? g.solids.slice() : g.solids);
-      if (i === 2) for (const seat of g.seats) {
-        const n = add(room, seat.geometry, seat.x, 0, seat.z);
-        n.rotation.y = seat.yaw;
-        roofSeats.push({ node: n, label: seat.label, x: r.x + seat.x, z: r.z + seat.z, yaw: seat.yaw, top: seat.top, floor: r.y });
-      }
-      if (g.paving) for (let row = 0; row < 8; row++)
-        add(room, g.paving[row % 2], 0, -.013, (row - 3.5) * 1.875);
-
       if (g.cavern) {
         add(room, g.cavern);
         iceExhibit=BL.pokerIceChain.exhibit(room,solids[i]);
@@ -368,55 +293,16 @@
         frozen.bolts.visible = false;
       }
     });
-    const {x,z,half}=shaft, height=club.y, steel="#253743", light="#77efe4", silver="#adc7cd";
-    const frame=[], cab=[];
-    const panel=(list,w,h,d,color,dx,y,dz,glow=0)=>list.push(mesh(w,h,d,color,dx,y,dz,glow));
-    for(const side of [-1,1]){
-      panel(frame,.16,height+2.8,.20,steel,half,(height+2.8)/2,side*half);
-      panel(frame,.055,height+2.7,.07,light,half-.10,(height+2.7)/2,side*half,.85);
-      for(let y=1;y<height;y+=1)panel(frame,.28,.04,.28,silver,half,y,side*half,.42);
-      panel(cab,.12,2.55,.12,silver,-half+.18,1.26,side*(half-.16));
-      panel(cab,2.28,.075,.07,light,0,1.03,side*(half-.15),.83);
-    }
-    for(const y of [-.08,2.54]){
-      panel(cab,2.45,.16,2.43,steel,0,y,0);
-      panel(cab,2.48,.034,2.46,light,0,y-.025,0,.9);
-    }
-    panel(cab,.14,2.5,.94,steel,half-.18,1.26,0);
-    panel(cab,.045,.84,.26,light,half-.27,1.43,0,.95);
-    panel(frame,half*2,.12,half*2,steel,0,height+2.74,0);
-    panel(frame,half*2+.015,.035,half*2+.015,light,0,height+2.70,0,.85);
-    const bridgeEnd=x-half, bridgeW=bridgeEnd-east;
-    panel(frame,bridgeW,.16,2*half,steel,east+bridgeW/2-x,height-.08,0);
-    for(const side of [-1,1])panel(frame,bridgeW,.055,.07,light,east+bridgeW/2-x,height+.012,side*half,.85);
-    const eave=BL.pokerTerrace.inner-BL.pokerVault.WALL_X;
-    panel(frame,eave,.12,2*BL.pokerTerrace.halfSpan,silver,BL.pokerVault.WALL_X+eave/2-x,BL.pokerVault.FOOT-.06,-z);
-    for(let i=0;i<steps;i++){
-      const top=stairTop(i,lite), dz=front+(i+.5)*tread-z;
-      panel(frame,2*stairHalf,.20,tread+.008,steel,stairX-x,top-.10,dz);
-      panel(frame,2*stairHalf,.035,.04,light,stairX-x,top-.019,dz+tread/2,.78);
-    }
-    add(root,M.merge(...frame),x,0,z);
-    const car=add(root,M.merge(...cab),x,0,z);
-    const glass=mesh(2.24,2.34,.048,"#b4dfdf",0,1.24,0);
-    glass.glassOpacity=.16; glass.glassGrazing=.54; glass.castShadow=false;
-    for(const side of [-1,1])add(car,glass,0,0,side*(half-.16));
-    const leaf=mesh(.08,2.40,1.12,steel,0,1.21,0);
-    const doorLeaf=[add(car,leaf,-half+.13),add(car,leaf,-half+.13)];
-    for(const n of doorLeaf)add(n,mesh(.095,.034,1.10,light,0,1.2,0,.9));
-    const liftPose=(y,open)=>{
-      car.position.y=y;
-      for(let i=0;i<2;i++)doorLeaf[i].position.z=(i?1:-1)*(.56+open*1.07);
-    };
-    liftPose(0,1);
-    const roof=ROOMS[2], roofScope=BL.pokerTerrace.mount({x:roof.x,y:roof.y+1.62,z:roof.z-3});
+    const {car,liftPose,guards,showStaff,disposeStaff}=BL.highRollers.lift(root,add,mesh);
+    const roofScope=BL.pokerTerrace.mount({x:-6,y:club.y+1.62,z:-68});
+    high.solids.push({x:0,z:-14.75,w:.62,d:.62});
     S.addChild(root,roofScope.root);
     // The chapel's own door is no control of the hall's, so it keeps an empty place among the targets as the way back
     // to the bar does.
     const facade=BL.pokerTimelineGlass.facade(root,lite);
     DOORS.forEach(([from, to, x, z, , , label], i) => {
       if (i === 0 || i === 3) { targets.push(S.createNode()); return; }
-      if (i === 1) { targets.push(vaultDoor); return; }
+      if (i === 1) { targets.push(storageDoor); return; }
       const p = origin(from);
       if (i === 6) {
         const card = add(root, BL.pokerSpeakeasy.passCard(), p.x + x, p.y + .539, p.z + z);
@@ -426,21 +312,13 @@
       const parts = [mesh(1.9, 0.51, 0.12, LACQUER, 0, 0, 0), mesh(1.94, 0.045, 0.15, GOLD, 0, 0.27, 0),
         letters(label, Math.min(0.072, 0.44 / label.length), IVORY, 0, 0.09, -0.055)];
       const n = add(root, M.merge(...parts), p.x + x, p.y + 1.55, p.z + z);
-      if (i === 3 || i === 4) n.rotation.y = Math.PI;
+      if (i === 3 || i === 4 || i===5) n.rotation.y = Math.PI;
       targets.push(n);
     });
-    const sighting=BL.pokerClub.nightWalk(rooms[2]);
-    const roofWins=BL.pokerClub.fameWall(rooms[2],0,6.96,Math.PI);
     const gate=targets[2], meter=add(gate,mesh(1.92,.26,.13,LACQUER,0,-.42,0));
-    const gateProgress=BL.pokerClub.line(meter,0,-.44,1.74,16,.075);
-    let gateText="";
-    const refreshGate=()=>{
-      const text=den.bigWin||den.visits>=21?"CLUB OPEN":den.visits+"/21 VISITS";
-      if(gateText!==text){gateProgress(text);gateText=text;}
-    };
+    BL.pokerClub.line(meter,0,-.44,1.74,16,.075)("100000 CHIPS");
     // The two closed rooms have opaque walls behind the bar. The rooftop is visible from outside.
     const show = id => {
-      refreshGate();
       if(id===0 && !BL.offlineLoungePack && !lounge.ready)lounge.step(Infinity);
       if(id!==0)windowLight.visible=false;
       facade.visible=id<=0;
@@ -462,9 +340,13 @@
     const roofShown=on=>{rooms[2].visible=roofScope.root.visible=on;};
     const chapelView=eye=>{if(windowLight.visible)heirlooms?.view(eye);};
     show(-1);
-    const dispose=()=>{lighting.abort();lounge.reset();heirlooms?.dispose();};
-    return { root, solids, targets, chairs, roofSeats, car, liftPose, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
-      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, chapelView, iceExhibit, glyph, figure, frozen, roofScope, roofWins, sighting, refreshGate, show };
+    const dispose=()=>{
+      lighting.abort();lounge.reset();heirlooms?.dispose();disposeStaff();
+      for(const table of high.blackjack)table.agent.dispose();
+      for(const dealer of high.dealers)dealer.dispose();
+    };
+    return { root, solids, targets, chairs, roofSeats, car, liftPose, showStaff, approach, finish, nave, roofShown, dispose, get ready(){return lounge.ready;}, get facadeReady(){return lounge.ready && glasswork.entranceSettled===true;}, get exterior(){return exterior;}, get hearth(){return hearth;}, get wind(){return wind;}, get gardenLife(){return gardenLife;},
+      get heirlooms(){return heirlooms;}, get landscapes(){return landscapes;}, get entry(){return entry;}, get projector(){return windowLight.visible?windowLight.projector:null;}, windowLights:windowLight.lights, chapelView, iceExhibit, glyph, figure, frozen, roofScope, high, guards, show };
   };
   // Test the whole walking segment against furniture expanded by the visitor's body radius.
   const clear = (set, r, ax, az, bx, bz, radius, bounds = true) => {
@@ -499,5 +381,5 @@
     return clear(salons.solids[0],r,az>front?ax+slope*(front-az):ax,Math.min(front,az),
       bz>front?ax+slope*(front-az):bx,Math.min(front,bz),radius);
   };
-  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, HEARTH_LIGHT, TUBE, ALCOVES, build, clear, loungeWalk, roofHeight, onDeck, onBridge, onStair, stairX, stairHalf });
+  BL.pokerSalons = Object.freeze({ ROOMS, DOORS, HEARTH_LIGHT, TUBE, ALCOVES, build, clear, loungeWalk, roofHeight, onDeck, onBridge });
 })();

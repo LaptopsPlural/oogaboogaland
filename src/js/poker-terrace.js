@@ -27,9 +27,6 @@
   const lamp = (x,y,z,h) => M.merge(turned(x,y,z,[[0,0],[.19,0],[.16,.05],[.042,.1],[.034,h*.69],[.2,h*.72]],brass),
     turned(x,y,z,[[.23,h*.72],[.21,h*.86],[.13,h],[0,h]],opal,10,.92));
   const ring = (x,y,z,r,wire,color=brass) => M.moved(M.torus(r,wire,color,.24,20,5),x,y,z);
-  const globeLamp = (x,y,z,h) => M.merge(
-    turned(x,y,z,[[0,0],[.23,0],[.23,.07],[.09,.14],[.064,h*.77],[.24,h*.80]],brass,12,.19),
-    turned(x,y+h*.8,z,[[.16,0],[.24,.08],[.275,.19],[.25,.30],[.17,.38],[0,.42]],opal,14,.93));
   const terraceLamp = (x,y,z) => {
     const p=[turned(x,y,z,[[0,0],[.17,0],[.17,.08],[.12,.11],[.15,.16],[.15,.43],[.19,.46],[.19,.50],[.08,.59],[0,.61]],dark,8,.26),
       turned(x,y,z,[[.152,.17],[.152,.42]],opal,8,.95)];
@@ -433,51 +430,6 @@
     };
     return {update,sources,ventLevel};
   };
-  const roofStool = () => M.merge(turned(0,0,0,[[0,0],[.3,0],[.26,.06],[.065,.13],[.065,.68],[.29,.7]],brass),
-    turned(0,0,0,[[.29,.7],[.33,.75],[.31,.85],[0,.87]],leather));
-  const roofBar = lite => {
-    const p=[], x=-3.6,z=-4.8;
-    p.push(box(x,.6,z,6.45,1.20,.92,copper),K.slab({w:6.65,h:.14,d:1.16,seed:81,color:"#44312e",offset:{x,y:1.26,z}}));
-    for(let k=0;k<9;k++){
-      const dx=x+(k-4)*.68;
-      p.push(box(dx,.61,z+.472,.60,.78,.05,k%2?"#a45d40":"#b47855"));
-      // Engraved moon phases: a lit disc with a travelling dark chord cut into the copper panel.
-      const disc=turned(0,0,0,[[0,0],[.21,0],[.21,.032],[0,.032]],edge,16,.27);
-      const face=M.turnedX(disc,Math.PI/2);p.push(M.moved(face,dx,.66,z+.50));
-      if(k!==4){
-        const shade=M.merge(), pts=[];
-        for(let j=0;j<=12;j++){const a=-Math.PI/2+j*Math.PI/12;pts.push([Math.cos(a)*.208,Math.sin(a)*.208]);}
-        for(let j=12;j>=0;j--){const a=-Math.PI/2+j*Math.PI/12;pts.push([(.96-Math.abs(k-4)*.47)*Math.cos(a)*.208,Math.sin(a)*.208]);}
-        const ids=pts.map(([u,v])=>M.pushVert(shade,dx+Math.sign(k-4)*u,.66+v,z+.537));
-        M.face(shade,k<4?ids.reverse():ids,BL.math.hexToRgb("#604032"),{doubleSided:true});p.push(shade);
-      }
-    }
-    for(const dx of [-2.8,2.8]){
-      p.push(globeLamp(x+dx,1.33,z,1.20));
-      p.push(beam(x+dx,1.36,z-.35,x+dx,2.54,z-.35,.055,brass));
-    }
-    p.push(box(x,2.47,z-.36,5.8,.10,.44,dark),box(x,2.53,z-.36,5.96,.045,.46,edge));
-    for(const dx of [-2.08,-1.78,-1.48,-1.18,1.18,1.48,1.78,2.08])
-      p.push(M.moved(M.turnedZ(goblet(0,0,0,8),Math.PI),x+dx,2.42,z-.18));
-    for(const angle of [0,1.07,-.7])
-      p.push(M.moved(M.turnedZ(M.turnedX(M.torus(.34,.015,edge,.43,24,5),1.13),angle),x,2.92,z-.34));
-    p.push(turned(x,2.54,z-.34,[[.14,0],[.05,.10],[.045,.24],[0,.27]],brass));
-    for(const dx of [-1.8,1.8]) for(let i=0;i<3;i++) p.push(goblet(x+dx+i*.18,1.33,z+.27,8));
-
-    for(let i=0;i<(lite?28:82);i++){
-      const xx=x-3.1+(i*.618034%1)*6.2, yy=.2+(i*.3817%1)*.6;
-      p.push(box(xx,yy,z+.47,.044+(i%3)*.012,.025,.014,i%2?"#e19b67":"#854e38",.23));
-    }
-    for(const sy of [.14,1.17]) p.push(box(x,sy,z+.48,6.5,.044,.045,edge));
-    p.push(beam(x-3.17,.21,z+.72,x+3.17,.21,z+.72,.065,brass));
-    for(const rr of [1.52,1.62,2.15]) p.push(ring(1.5,.045,2,rr,.026,edge));
-    for(let i=0;i<8;i++) p.push(bottle(x-1.65+i*.44,1.33,z-.15,.32+(i%3)*.11,["#744128","#3b7166","#a57b4a"][i%3],lite?5:9));
-    for(let i=0;i<16;i++){
-      const a=i*Math.PI/8, b=a+Math.PI/16, r=i%2?1.3:2.0;
-      p.push(beam(1.5+.37*Math.cos(b),.025,2+.37*Math.sin(b),1.5+r*Math.cos(a),.025,2+r*Math.sin(a),.042,brass));
-    }
-    return M.merge(...p);
-  };
   const booths=[], pitRadius=1.04;
   const fixtures=[{x:station.x,z:station.z,r:.55}];
   for(const side of [-1,1]) for(const [x,offset] of [[30.6,9],[40,17.8],[far-5.7,8.4]]){
@@ -539,7 +491,24 @@
   // The promenade joins the loggia inside both end posts. Keep a swept body between the sill and rail.
   const promenadeClear=(ax,az,bx,bz,r)=>{
     const limit=RAIL.x-.10-r;
-    if(Math.min(ax,bx)<-limit-wing || Math.max(ax,bx)>limit || Math.max(Math.abs(az),Math.abs(bz))>RAIL.z-.10-r)return false;
+    const walk=BL.pokerPromenade, west=-limit-wing;
+    // In the ordinary terrace bounds the original sill and furniture checks still apply.
+    // Beyond them, both ends of a sweep must have floor, and the body must clear every railing it crosses.
+    if(Math.min(ax,bx)<west || Math.max(Math.abs(az),Math.abs(bz))>RAIL.z-.10-r){
+      const a=walk.heightAt(ax,az),b=walk.heightAt(bx,bz);
+      if(a===-Infinity && b===-Infinity)return false;
+      if(a===-Infinity || b===-Infinity){
+        const x=a===-Infinity?ax:bx,z=a===-Infinity?az:bz;
+        if(x<west || x>limit || Math.abs(z)>RAIL.z-.10-r)return false;
+      }
+      if((ax<west)!==(bx<west)){
+        const z=az+(bz-az)*(west-ax)/(bx-ax);
+        // A crossing on another bridge leg is already wholly outside the terrace.
+        if((a===-Infinity || b===-Infinity || Math.max(az,bz)>-30) && Math.abs(z-walk.exitZ)>walk.half-.10-r)return false;
+      }
+      if(!walk.railsClear(ax,az,bx,bz,r))return false;
+    }
+    if(Math.max(ax,bx)>limit)return false;
     if(BL.pokerModels.crosses(ax,az,bx,bz,r,hall))return false;
     // Only the loggia has furniture. All other stretches are clear between the sill and the rail.
     return Math.max(ax,bx)<inner || Math.min(az,bz)>halfSpan || Math.max(az,bz)<-halfSpan || fixturesClear(ax,az,bx,bz,r);
@@ -559,7 +528,7 @@
     };
     for(const side of [-1,1]){
       for(let j=0;j<(lite?1:2);j++){
-        const x=side*(6.9+j*6.05), z=-31.67+j*.18, beat=j*2.3+(side+1)*.8;
+        const x=side<0?-18+j*2.9:6.9+j*6.05, z=side<0?-60.6:-31.67+j*.18, beat=j*2.3+(side+1)*.8;
         const first=person(x-.65,z,1.72,cast[(j+(side+1))%cast.length],"talk",beat);
         const second=person(x+.65,z-.13,-1.78,guests[(j+(side+1))%guests.length],"talk",beat+Math.PI);
         couples.push([first,second]);
@@ -570,7 +539,7 @@
           j%2?guests[(j+(side+1))%guests.length]:cast[(j+(side+1))%cast.length],"rail",j*1.73+side);
       }
     }
-    person(-11.4,-34.81,.06,guests[0],"serve",2.12);
+    person(8.1,-34.81,.06,guests[0],"serve",2.12);
     const lines=[["You saved me a seat?","Only if you stay for the next set."],
       ["One more dance?","I thought you’d never ask."],["You know the pianist?","Only his favorite request."]];
     let nextLine=0,partner=null,exchange=0;
@@ -620,6 +589,7 @@
     const install = () => {
       const g=K.staticMesh(M.merge(...p));g.castShadow=false;add(root,g);p.length=0;
     };
+    S.addChild(root,BL.pokerPromenade.build(terraceLamp));
     S.addChild(root,BL.pokerVaultStairs.build());
     const floor=BL.pokerFloor.tiles(lite);
     // Reuse full-size casino marble. At the two chamfers only the outermost tile is tapered.
@@ -762,5 +732,5 @@
     for(const y of [-.43,-.13,.23,.60]){const r=y>.2?.165:.134;const band=turned(0,0,0,[[r,y],[r+.007,y+.016],[r,y+.044]],dark,16);S.addChild(pitch,S.createNode({geometry:M.turnedX(band,Math.PI/2)}));}
     const target=add(pitch,M.turnedX(tube,Math.PI/2));return {root,yaw,pitch,target,station};
   };
-  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,bar,roofBar,roofStool,mount,build});
+  BL.pokerTerrace=Object.freeze({westBar,station,booths,inner,halfSpan,outer,contains,clear,promenadeClear,serviceX,cocktail,bar,mount,build});
 })();

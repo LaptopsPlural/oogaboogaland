@@ -1,8 +1,14 @@
 import { tessQueue } from "./tess-queue.js";
 export { tessQueue };
+import * as pokerSuites from "./poker-suites.js";
+export {pokerSuites};
+import * as rollers from "./high-rollers.js";
+export {rollers};
 import "../../src/js/arcade-cabinets.js";
 export const CABINETS = globalThis.BL.arcadeCabinets;
 export { hockey } from "./hockey.js";
+import "../../src/js/poker-treasury-layout.js";
+export const TREASURY=globalThis.BL.pokerTreasuryLayout;
 import "../../src/js/hockey-wire.js";
 export const HOCKEY = globalThis.BL.hockeyWire;
 export { block } from "./block.js";
@@ -319,7 +325,7 @@ export const SWING_HZ = 4;
 export const SWING_BURST = 4;
 // The frames that change who sees and hears whom, each fanned out to the whole room: well over anything a page sends,
 // and low enough that one account cannot saturate the island's only room.
-export const CONTROL_FRAMES = new Set(["hub", "visible", "zone", "poker-voice", "mute", "call", "travel", "body", "audience-view", "audience-resync"]);
+export const CONTROL_FRAMES = new Set(["lift", "suite", "hub", "visible", "zone", "poker-voice", "mute", "call", "travel", "body", "audience-view", "audience-resync"]);
 export const TRAVEL_FEATURE = "travel-v1";
 // A page in a hosted chat's voice (docs/ooga-chat-hosts.md) says so, and its Ooga carries the mark on every page.
 export const CALL_FEATURE = "call-v1";
@@ -474,6 +480,9 @@ export const parseClientMessage = (text) => {
     if (typeof msg.on !== "boolean" || msg.roster !== undefined && (typeof msg.roster !== "string" || !/^[a-f0-9]{64}$/.test(msg.roster))) return null;
     return { t: "hub", on: msg.on, ...(msg.props === true ? { props: true } : {}), ...(msg.roster !== undefined ? { roster: msg.roster } : {}) };
   }
+  if(msg.t==="lift")return msg.floor===0 || msg.floor===15.2?{t:"lift",floor:msg.floor}:null;
+  if (msg.t === "suite")return pokerSuites.parse(msg);
+  if (msg.t === "treasury") return Number.isInteger(msg.index) && msg.index>=0 && msg.index<TREASURY.stations.length ? {t:msg.t,index:msg.index} : null;
   if (msg.t === "prop") return PROP_KINDS.has(msg.k) && Array.isArray(msg.a) && msg.a.length === 6 && msg.a.every((n) => typeof n === "number" && Number.isFinite(n) && Math.abs(n) <= PROP_RANGE) ? { t: "prop", k: msg.k, a: msg.a } : null;
   if (msg.t === "visible") return typeof msg.on === "boolean" ? { t: "visible", on: msg.on } : null;
   if (msg.t === "mute") return typeof msg.on === "boolean" ? { t: "mute", on: msg.on } : null;
@@ -736,6 +745,10 @@ export const voicePeers = (players, studio = null, links = null) => {
       const passive = overhearing(p), listens = voiceListener(p, studio) && !passive;
       for (const q of players) {
         if (q === p || !q.voice || !q.voice.track) continue;
+        if(p.suite || q.suite){
+          if(p.suite && q.suite && p.suite.index===q.suite.index && p.suite.generation===q.suite.generation && p.body && q.body && p.zone==="emberden" && q.zone==="emberden")ids.push(q.id);
+          continue;
+        }
         if (voiceLinked(links, p.id, q.id) || listens && voiceAudible(q, studio) && voiceTogether(p, q) || passive && voiceAudible(q, studio) && tableHeard(p, q)) ids.push(q.id);
       }
       ids.sort((a, b) => a - b);

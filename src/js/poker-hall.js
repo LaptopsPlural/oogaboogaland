@@ -591,9 +591,9 @@
     // Fixed lengths of amber inlay run from the hourglass, past the bull's west flank, to the vault.
     const ribbon=child(root,null), ribbonParts=[], amber=box(0,0,0,.27,.018,1,"#ffc364",1);
     amber.castShadow=false;ribbon.visible=false;
-    const pathX=t=>BL.pokerHourglass.X*(1-t)-2.15*Math.sin(Math.PI*t);
+    const pathX=t=>BL.pokerHourglass.X*(1-t)-9.65*t-2.15*Math.sin(Math.PI*t);
     for(let i=0;i<32;i++){
-      const a=i/32,b=(i+1)/32, x=pathX(a),dx=pathX(b)-x, dz=(-35.1-BL.pokerHourglass.Z)/32;
+      const a=i/32,b=(i+1)/32, x=pathX(a),dx=pathX(b)-x, dz=(-31.05-BL.pokerHourglass.Z)/32;
       const n=child(ribbon,amber,x+dx/2,.038,BL.pokerHourglass.Z+(i+.5)*dz);
       n.rotation.y=Math.atan2(dx,dz);n.scale.z=Math.hypot(dx,dz)*.985;ribbonParts.push(n);
     }
@@ -613,7 +613,8 @@
     bronze.scale.y = 1.10;
     bronze.rotation.y = -0.72;
     const quote=bullQuote(root);
-    const vaultDoor = child(root, g.safe, 0, 0, -35.8);
+    const vaultDoor = child(root,g.safe,-9.65,0,-33.28);
+    vaultDoor.rotation.y=Math.PI/2;vaultDoor.scale.x=.89;vaultDoor.scale.z=.69;
     const aquarium = BL.pokerAquarium.build(lite);
     const random = BL.math.mulberry32(210000);
     const seeded=CELLS+6;

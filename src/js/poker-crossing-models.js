@@ -14,15 +14,15 @@
   // The balustrade's line, on the gap's newels; the walk keeps to the deck's HALF inside the kerbs.
   const EDGE = G.BRIDGE_HALF, KERB = EDGE + 0.1;
   // The first slab tucks its bevel under the walkway's gold nosing, so its top meets the nosing's outer face flush.
-  const START = -(G.TERRACE.endOut - 0.015), UNDER = G.TERRACE.under, FLAME = "#ffd27a", BRONZE = "#5a4630";
+  const START = C.HEAD_Z, UNDER = G.TERRACE.under, FLAME = "#ffd27a", BRONZE = "#5a4630";
   const box = (w, h, d, color, x, y, z, emissive = 0) => M.box({ w, h, d, color, emissive, offset: { x, y, z } });
   const cache = M.scopedMap();
   const once = (key, make) => { if (cache.has(key)) return cache.get(key); const g = make(); cache.set(key, g); return g; };
   // Where the lanterns stand: LANTERN_PAIRS pairs (the 45 m bridge's count, one at each of its eight inner newels a
   // side), one pair at every LANTERN_EVERY-th newel out from the walkway's; the landing's newels stand in the parapet's gap.
-  const LANTERN_PAIRS = 8, LANTERN_EVERY = Math.floor((SEGMENTS - 1) / LANTERN_PAIRS);
+  const LANTERN_PAIRS = 8, LANTERN_EVERY = Math.floor((SEGMENTS - 2) / (LANTERN_PAIRS-1));
   const LANTERNS = Object.freeze(Array.from({ length: LANTERN_PAIRS * 2 }, (_, i) => {
-    const s = i & 1 ? 1 : -1, k = ((i >> 1) + 1) * LANTERN_EVERY;
+    const s = i & 1 ? 1 : -1, k = Math.floor((SEGMENTS-(LANTERN_PAIRS-1)*LANTERN_EVERY)/2)+(i >> 1)*LANTERN_EVERY;
     return Object.freeze({ x: C.X + s * (EDGE - 0.16), z: C.HEAD_Z - k * SPAN });
   }));
   // The deck in two parts, split at the fog bank's front face (`BANK.z1`, a span boundary): `far` false the part out
@@ -48,10 +48,17 @@
     for (const s of [-1, 1]) {
       if (far) G.balustrade(parts, lite, true, C.X + s * EDGE, SPLIT, C.LAND_Z, SEGMENTS - NEAR_BAYS, true);
       else {
-        G.balustrade(parts, lite, true, C.X + s * EDGE, C.HEAD_Z, C.HEAD_Z - SPAN, 1, false);
-        G.balustrade(parts, lite, true, C.X + s * EDGE, C.HEAD_Z - SPAN, SPLIT, NEAR_BAYS - 1, true);
+        const x=C.X+s*EDGE;
+        if(s>0)G.balustrade(parts,lite,true,x,START,SPLIT,NEAR_BAYS,true);
+        else {
+          const walk=BL.pokerPromenade,before=walk.joinZ+walk.half,after=walk.joinZ-walk.half;
+          G.balustrade(parts,lite,true,x,START,before,Math.max(1,Math.round((START-before)/SPAN)),true);
+          G.balustrade(parts,lite,true,x,after,SPLIT,Math.round((after-SPLIT)/SPAN),true);
+        }
       }
     }
+    // A capped lookout at the old bridge's inner end. Visitors enter from its western side.
+    if(!far)G.balustrade(parts,lite,false,C.HEAD_Z,C.X-EDGE,C.X+EDGE,1,true);
     // A bent on each of PIERS' lines (over the water, so all in the near part): two square piers under the kerbs from
     // the pool's bed to a capping beam under the deck.
     const bed = BL.pokerAquarium.BED, tall = UNDER - 0.3 - bed;

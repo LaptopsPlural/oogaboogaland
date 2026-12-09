@@ -1,4 +1,4 @@
-// The public portrait court and the private copper-roofed 21 Club.
+// The public portrait court, winners wall and terrace weather.
 (() => {
   "use strict";
   const BL=window.BL, M=BL.models, S=BL.scene, tau=2*Math.PI;
@@ -56,41 +56,6 @@
     stand.push(M.moved(lens,0,1.39,-.43));
     return node(root,M.merge(...stand),x,0,camZ);
   };
-  const roof=(lite)=>{
-    const p=[];
-    // Offset the loggia to shelter the bar and keep the centre of the roof open to the telescope.
-    for(const x of [-7.63,.40]) for(const z of [-6.40,-2.65]){
-      p.push(turn(x,0,z,[[0,0],[.26,0],[.27,.12],[.185,.22],[.13,.39],[.13,3.12],[.25,3.23],[.25,3.34],[0,3.34]],brass,8),
-        lamp(x,2.51,z+.19,.69));
-    }
-    for(const z of [-6.4,-2.65]){
-      p.push(box(-3.62,3.37,z,8.46,.24,.35,copper),box(-3.62,3.24,z+.17,8.45,.045,.055,edge));
-      for(let i=0;i<7;i++)p.push(beam(-7.54+i*1.18,3.49,z,-6.97+i*1.18,3.97,z,.043,brass),
-        beam(-6.97+i*1.18,3.97,z,-6.40+i*1.18,3.49,z,.043,brass));
-    }
-    for(let i=0;i<9;i++){
-      const x=-7.65+i; p.push(beam(x,3.42,-6.62,x,4.16,-4.54,.085,brass),beam(x,4.16,-4.54,x,3.42,-2.42,.085,brass));
-      if(i<8) for(const side of [-1,1]){
-        const pane=box(0,0,0,.94,.07,2.20,(i+side)%2?"#835037":"#a36a46");
-        p.push(M.moved(M.turnedX(pane,side*.336),x+.5,3.80,-4.54+side*1.04));
-      }
-    }
-    for(let i=0;i<(lite?12:24);i++){
-      const x=-7.28+(i*.618034%1)*7.21,z=-6.05+(i*.3817%1)*3.1;
-      p.push(box(x,4.08-Math.abs(z+4.54)*.36,z,.078,.047,.078,opal,.98));
-    }
-    p.push(box(-3.63,3.41,-2.41,2.42,.57,.11,dark),word("21 CLUB",.066,-3.63,3.42,-2.32));
-    for(const side of [-1,1]){
-      const x=4.3*side;
-      p.push(M.moved(M.torus(1.06,.045,brass,.42,24,5),x,.14,1),
-        M.moved(M.torus(1.17,.018,copper,.4,24,4),x,.027,1));
-      for(let j=0;j<8;j++){
-        const a=j*tau/8,b=a+tau/8;
-        p.push(beam(x+.95*Math.cos(a),.18,1+.95*Math.sin(a),x+.95*Math.cos(b),.18,1+.95*Math.sin(b),.06,brass));
-      }
-    }
-    return M.merge(...p);
-  };
   const displayFrame=M.cached(()=>{
     const p=[box(0,1.72,0,5.28,3.42,.32,dark),box(0,3.26,.19,5.46,.17,.13,brass),
       box(0,3.59,0,3.38,.42,.27,copper),word("WALL OF FAME",.052,0,3.59,.17),
@@ -138,27 +103,6 @@
       const row=wins[i]; name(row?row.name:"OPEN");amount(row?row.amount+" CHIPS":"");table(row?(row.game==="blackjack"?"BLACKJACK ":"TABLE ")+(row.table+1):"");
     });
   };
-  // A single silhouette makes the nightly rail walk. The local clock determines its position even
-  // when a visitor arrives halfway through. No timers survive a visit to the room.
-  const nightWalk=root=>{
-    const coat="#272d37", lining="#404655";
-    const shape=M.merge(turn(0,0,0,[[0,0],[.33,0],[.30,.18],[.23,.79],[.31,1.05],[.18,1.18],[0,1.18]],coat),
-      box(0,1.40,-.08,.39,.38,.24,coat),box(0,1.4,.068,.26,.28,.038,"#14151b"),
-      beam(-.18,1.23,.12,-.16,1.55,.11,.081,lining),beam(.18,1.23,.12,.16,1.55,.11,.081,lining),
-      beam(-.16,1.55,.11,0,1.65,.07,.079,lining),beam(0,1.65,.07,.16,1.55,.11,.079,lining),
-      beam(-.24,1.06,0,-.13,.66,.19,.16,coat),beam(.24,1.06,0,.13,.66,.19,.16,coat));
-    const n=node(root,shape,0,.19,5.42);n.rotation.y=Math.PI*.5;n.visible=false;
-    let next=0, start=0;
-    return (now,calm)=>{
-      if(now>=next || now<next-61000){
-        const d=new Date(now);d.setHours(21,21,0,0);start=d.getTime();
-        next=now+60000;
-      }
-      const s=(now-start)/1000;
-      n.visible=s>=0 && s<42;
-      if(n.visible){n.position.x=calm?2:-7.4+14.8*s/42;n.position.y=.17+(calm?0:.025*Math.cos(s*4));}
-    };
-  };
   const weather=(root,lite)=>{
     // A few banks of snow beyond the terrace rail, all flakes in each bank share a single mesh.
     const random=BL.math.mulberry32(7721), banks=[], flecks=[];
@@ -191,5 +135,5 @@
   };
   const fixtures=[{x:booth.x,z:booth.z,hx:2.06,hz:.32},{x:booth.x,z:booth.z+3.52,hx:.45,hz:.47},
     {x:wall.x,z:wall.z,hx:2.74,hz:.29}];
-  BL.pokerClub=Object.freeze({booth,wall,fixtures,portraitCourt,roof,fameWall,word,line,nightWalk,weather});
+  BL.pokerClub=Object.freeze({booth,wall,fixtures,portraitCourt,fameWall,word,line,weather});
 })();

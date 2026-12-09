@@ -1,7 +1,7 @@
 // One instance of a game the Worker hosts (games.js): a Durable Object per kind and venue, named only by the Worker
 // (index.js `handleGame`, which also decides who each player is), holding the sockets of the pages that follow it and
-// running the kind's rules on the server's clock. Nothing here touches the island's room: a busy game slows no one
-// else's presence, voice or chat, and each instance runs on its own.
+// running the kind's rules on the server's clock. Restricted Ember Den tables verify admission with the room
+// and publish suite changes. Each game's ticks and dealing stay local to its instance.
 //
 // From the room's patterns (room.js): hibernatable sockets with attachments, one socket per account (a newer one kicks
 // the older with `replaced`), a cap on sockets (`full`), per-socket token buckets (protocol.js `takeToken`), and the
@@ -37,7 +37,7 @@
 // handed back (`ran(job, result, now)`) and the game saved before the next. One that fails is run again, at the next message
 // or RETRY_MS on; an account's record of work left undone is offered back to the game by the alarm (`owes`).
 import { DurableObject } from "cloudflare:workers";
-import { CLOSE_KICK, CLOSE_PROTOCOL, inspectReporter, playerFromHeaders, takeToken } from "./protocol.js";
+import { CLOSE_KICK, CLOSE_PROTOCOL, pokerSuites, inspectReporter, playerFromHeaders, takeToken } from "./protocol.js";
 import { kindOf } from "./games.js";
 import "../../src/js/game-wire.js";
 
@@ -53,6 +53,7 @@ export class GameHost extends DurableObject {
     // Account id → { ws, id, login, display, debug, buckets }.
     this.sockets = new Map();
     this.kind = null;
+    this.suite=null;this.suiteIndex=-1;
     this.game = null;
     this.queue = [];
     this.working = null;
@@ -75,6 +76,8 @@ export class GameHost extends DurableObject {
         if (!a || !Number.isSafeInteger(a.id) || !this.bind(a.name)) continue;
         this.sockets.set(a.id, this.record(ws, a));
       }
+      const suite=await ctx.storage.get("privateSuite");
+      if(suite && this.bind(suite.name) && this.suiteIndex>=0)this.suite=suite.state;
       const saved = await ctx.storage.get("game");
       this.stored = !!saved;
       const alarmAt = await ctx.storage.getAlarm();
@@ -86,6 +89,9 @@ export class GameHost extends DurableObject {
       // table, the island's world) runs for them, each account with its record.
       for (const p of this.sockets.values()) {
         const kept = this.kind.accounts && !p.watcher ? (await ctx.storage.get(ACCOUNT + p.id)) ?? null : null;
+        if(this.suite && !pokerSuites.insideSuite(this.suite,p.id)){
+          this.sockets.delete(p.id);p.ws.serializeAttachment(null);p.ws.close(CLOSE_KICK,"suite closed");continue;
+        }
         this.game.join(p, Date.now(), kept);
       }
       // (not waited on: nothing reaches the object before this returns)
@@ -127,6 +133,13 @@ export class GameHost extends DurableObject {
       const keep = this.kind?.accountKeepMs ?? ACCOUNT_KEEP_MS;
       if (now - at >= keep) await this.ctx.storage.delete(key);
       else next = Math.min(next, at + keep);
+    }
+    if(this.suite){
+      if(pokerSuites.reconcile(this.suite,now,this.game.suiteSettled())){
+        await this.ctx.storage.put("privateSuite",{name:this.name,state:this.suite});
+      }
+      await this.env.ROOM.getByName("island").suiteChanged(this.suiteView());
+      next=Math.min(next,pokerSuites.nextDeadline(this.suite,now));
     }
     if (next < Infinity) this.sweep(next);
     await this.work();
@@ -175,6 +188,9 @@ export class GameHost extends DurableObject {
     if (!kind) return false;
     this.name = name;
     this.kind = kind;
+    this.highRoller=/^(poker:hr-p|blackjack:hr-b)[1-4]:v1$/.test(name);
+    this.suiteIndex=pokerSuites.suiteIndex(name);
+    if(this.suiteIndex>=0)this.suite=pokerSuites.emptySuite();
     this.game = kind.create(Date.now(), this.env, name);
     return true;
   }
@@ -190,7 +206,13 @@ export class GameHost extends DurableObject {
     if (who ? !who.contributor : !watching) return new Response("Contributors with an Ooga only", { status: 403 });
     if (!this.bind(name)) return new Response("No such game", { status: 404 });
     if (watching && !this.kind.watchers) return new Response("Sign in first", { status: 403 });
-    const generation = this.forgetGeneration;
+    if(this.suite && (!who || !pokerSuites.insideSuite(this.suite,who.id)))return new Response("Private suite",{status:403});
+    if(this.highRoller && (!who || !await this.env.ROOM.getByName("island").deckGuest(who.id)))return new Response("High Rollers guests only",{status:403});
+    const generation = this.forgetGeneration, suiteGeneration=this.suite?.generation;
+    if(this.suite){
+      const room=this.env.ROOM.getByName("island");
+      if(!await room.suitePresent(who.id,this.suiteIndex,suiteGeneration))return new Response("Enter the suite first",{status:403});
+    }
     if (who && this.kind.admit) {
       try {
         if (!await this.kind.admit(this.env, who.id, request.headers.get("x-game-session"))) return new Response("Session expired", {status:403});
@@ -200,6 +222,7 @@ export class GameHost extends DurableObject {
     // Reload the latest owner after admission, then fence deletion across both reads.
     if (this.kind.admit && generation !== this.forgetGeneration) return new Response("Retry connection", {status:503});
     // A record's account came back: its sweep starts over.
+    if(this.suite && (this.suite.generation!==suiteGeneration || !pokerSuites.insideSuite(this.suite,who.id)))return new Response("Private suite",{status:403});
     if (kept && this.kind.accountKeepMs !== Infinity) this.keepAccount(who.id, kept, Date.now());
 
     const pair = new WebSocketPair();
@@ -246,6 +269,17 @@ export class GameHost extends DurableObject {
     const now = Date.now(), name = this.kind.bucketOf(msg.t), b = this.kind.buckets[name];
     const bucket = p.buckets[name] || (p.buckets[name] = { tokens: b.burst, at: now });
     if (!takeToken(bucket, b.rate, now, b.burst)) return;
+    if(this.highRoller && msg.t==="sit"){
+      return this.env.ROOM.getByName("island").deckGuest(p.id).then(ok=>{
+        if(this.byWs(ws)!==p)return;
+        if(ok)return this.applyMessage(p,msg,Date.now());
+        else this.evict(p,"visit ended");
+      });
+    }
+    return this.applyMessage(p,msg,now);
+  }
+
+  applyMessage(p,msg,now) {
     // Saved before the state goes out, so a durable kind's page hears only what storage holds.
     // `{ relay }` hands what one page said on to the others (`relay`), nothing kept and no state sent.
     const said = this.game.message(p, msg, now), changed = !!said && !said.relay;
@@ -365,17 +399,57 @@ export class GameHost extends DurableObject {
     const p = this.sockets.get(id);
     if (p) this.evict(p, "deleted");
     const now = Date.now(), changed = this.game.forget ? this.game.forget(id, now) : false;
+    const privateSession=this.suite?.revision>0;
+    if(privateSession)pokerSuites.forget(this.suite,id,now,this.game.suiteSettled());
     if (!this.kind.durable) this.flush();
     else if ((this.stored || changed || this.kind.keepMs !== Infinity) && !await this.save(now)) return false;
     await this.ctx.storage.delete(ACCOUNT + id);
+    if(privateSession){
+      await this.ctx.storage.put("privateSuite",{name,state:this.suite});
+      const deadline=pokerSuites.nextDeadline(this.suite,now);
+      if(Number.isFinite(deadline))this.sweep(deadline);
+      // Retry the publication even when a previous attempt already removed the id.
+      await this.env.ROOM.getByName("island").suiteChanged(this.suiteView());
+    }
     if (changed) this.broadcastState(now);
     this.schedule();
     return true;
   }
 
+  // Trusted RPC from the island room. Occupancy gates the socket at the same object that sends cards.
+  // Only the room gets member ids. Its hallway broadcast uses the public fields alone.
+  ownedStack(name,id,sid) {
+    if(!this.bind(name) || !this.game.ownedStack || !Number.isSafeInteger(id) || !sid)return null;
+    return this.game.ownedStack(id,sid);
+  }
+
+  suiteView() {
+    const s=this.suite;
+    return {...pokerSuites.summary(s,this.suiteIndex),host:s.host,members:s.occupants.filter(p=>p.present).map(p=>p.id)};
+  }
+
+  async changeSuite(name,id,generation,op,arg) {
+    if(!this.bind(name) || !this.suite || !Number.isSafeInteger(id) || id<1)return null;
+    const now=Date.now(),s=this.suite;
+    const ok=pokerSuites.apply(s,id,generation,op,arg,now);
+    if(ok) {
+      for(const p of this.sockets.values()){
+        if(pokerSuites.insideSuite(s,p.id))continue;
+        if(op!=="disconnect")this.game.message(p,{t:"stand"},now);
+        this.evict(p,"suite closed");
+      }
+      this.work();this.schedule();
+    }
+    pokerSuites.reconcile(s,now,this.game.suiteSettled());
+    await this.ctx.storage.put("privateSuite",{name,state:s});
+    const deadline=pokerSuites.nextDeadline(s,now);
+    if(Number.isFinite(deadline))this.sweep(deadline);
+    return {ok,...this.suiteView()};
+  }
+
   // Called by the Worker for the lobby (game-summaries.js): the game's short public summary, or null.
   async summary(name, named = false) {
-    if (!this.bind(name) || !this.game.summary) return null;
+    if (!this.bind(name) || this.highRoller || this.suite || !this.game.summary) return null;
     return this.game.summary(Date.now(), named);
   }
 
@@ -414,7 +488,7 @@ export class GameHost extends DurableObject {
   inspectState() {
     const running = !!this.game && this.game.running(Date.now());
     return { status: running ? "running" : this.sockets.size ? "open" : "idle", sockets: this.sockets.size, maxSockets: this.kind ? this.kind.limits.sockets : 0,
-      running, savedAt: this.savedAt || null, ...(this.game && this.game.inspect ? { game: this.game.inspect() } : {}) };
+      running, savedAt: this.savedAt || null, ...(!this.suite && this.game && this.game.inspect ? { game: this.game.inspect() } : {}) };
   }
 
   // The Inspector, when a viewer connects: report now.

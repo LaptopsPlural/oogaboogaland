@@ -125,13 +125,14 @@
       [.58,6.79],[1.09,6.75],[1.71,6.71],[2.20,6.65],[2.70,6.55],
       [3.08,6.20],[3.48,5.83],[3.63,5.36],[3.82,4.87],[4.115,4.10]
     ].map(Object.freeze)) });
-  const inBarDoor = x => Math.abs(x-barDoor.x)<barDoor.cut;
+  const entryHead=x=>Math.abs(x+6)<3?6:Math.abs(x-barDoor.x)<barDoor.cut?barDoor.top:0;
+  const inBarDoor = x => entryHead(x)>0;
   // Clip the panes and transom at the jambs while keeping the upstairs bars on their grid.
   const endLights = bar => {
     const lights=[];
     for(const [a,b] of bays(endGrid)){
       const mid=(a+b)/2, cuts=[a];
-      if(bar)for(const jamb of [barDoor.x-barDoor.cut,barDoor.x+barDoor.cut])
+      if(bar)for(const jamb of [barDoor.x-barDoor.cut,barDoor.x+barDoor.cut,-9,-3])
         if(jamb>a && jamb<b)cuts.push(jamb);
       cuts.push(b);
       for(const [left,right] of bays(cuts))lights.push({left,right,mid,open:bar && inBarDoor((left+right)/2)});
@@ -160,7 +161,7 @@
     };
     if(bar){
       const centre=-barDoor.x;
-      sill(-SILL.inner,centre-barDoor.cut);sill(centre+barDoor.cut,SILL.inner+extension);
+      sill(-SILL.inner,3);sill(9,centre-barDoor.cut);sill(centre+barDoor.cut,SILL.inner+extension);
       const start=36.2;
       parts.push(K.slab({w:2*barDoor.cut,h:.14,d:z1-start,seed:62,veins:3,on:"top",
         offset:{x:centre,y:TERRACE.top-.07,z:(start+z1)/2}}));
@@ -173,9 +174,9 @@
     const sign=bar?-1:1;
     const upright=(x,w,d,bottom)=>parts.push(box(w,HEAD-bottom,d,GOLD,sign*x,(HEAD+bottom)/2,END_Z));
     for(const x of endGrid.slice(1,-1))
-      upright(x,POST.w,POST.d,bar && inBarDoor(x)?barDoor.top:SILL_TOP);
+      upright(x,POST.w,POST.d,bar && inBarDoor(x)?entryHead(x):SILL_TOP);
     for(const {left,right,mid,open} of endLights(bar)){
-      if(!lite && mid>left && mid<right)upright(mid,MULLION.w,MULLION.d,open?barDoor.top:SILL_TOP);
+      if(!lite && mid>left && mid<right)upright(mid,MULLION.w,MULLION.d,open?entryHead(mid):SILL_TOP);
       if(!open)parts.push(box(right-left,TRANSOM.h,TRANSOM.d,GOLD,sign*(left+right)/2,TRANSOM_Y,END_Z));
     }
     return noShadow(M.merge(...parts));
@@ -221,22 +222,30 @@
     const rail=(a,b)=>run(parts,lite,true,RAIL.x,sign*a,sign*b,Math.max(1,Math.round(RAIL.sideSegments*(b-a)/(2*RAIL.z))),true);
     rail(-RAIL.z,-35.9);
     if(east){rail(-24.9,-BL.pokerTerrace.halfSpan);rail(BL.pokerTerrace.halfSpan,RAIL.z);}
-    else rail(-24.9,RAIL.z);
+    else {
+      const walk=BL.pokerPromenade;
+      rail(-24.9,walk.exitZ-walk.half);rail(walk.exitZ+walk.half,RAIL.z);
+    }
     return noShadow(moonlit(M.merge(...parts)));
   });
   // What lies outside an end wall, built at +z, fitted between the long sides' pieces.
-  const terraceEnd = (lite,bridge=false) => once("terrace-end:"+lite+":"+bridge, () => {
-    const T = TERRACE, d = T.endOut - SILL.endOuter, pd = T.podiumEnd - (SILL.endInner - 0.1);
-    const parts = [M.merge(K.slab({ w: SILL.outer * 2, h: T.top - T.under, d, seed: 62, veins: 10, on: "top", offset: { x: 0, y: (T.top + T.under) / 2, z: (SILL.endOuter + T.endOut) / 2 } })),
-      box(T.out * 2 + 0.14, 0.1, 0.05, GOLD, 0, T.top - 0.05, T.endOut + 0.02),
-      box(T.podiumIn * 2, T.under - T.podium, pd, SHADE, 0, (T.under + T.podium) / 2, T.podiumEnd - pd / 2),
-      box(T.podiumIn * 2, 0.05, pd + 0.06, GOLD, 0, T.under - 0.12, T.podiumEnd - pd / 2 + 0.03)];
-    if(bridge){
-      // Unbroken but for the bridge head, a newel either side, where the crossing to the chapel leaves.
-      const bay=2*RAIL.x/RAIL.endSegments;
-      for(const [from,to] of [[-RAIL.x,BRIDGE_X-BRIDGE_HALF],[BRIDGE_X+BRIDGE_HALF,RAIL.x]]) run(parts,lite,false,RAIL.z,from,to,Math.max(1,Math.round((to-from)/bay)),false);
-      for(const x of [BRIDGE_X-BRIDGE_HALF,BRIDGE_X+BRIDGE_HALF]) parts.push(...newel(x,T.top,RAIL.z));
-    }else run(parts, lite, false, RAIL.z, -RAIL.x, RAIL.x, RAIL.endSegments, false);
+  const terraceEnd = (lite,rear=false) => once("terrace-end:"+lite+":"+rear, () => {
+    const T=TERRACE, d=T.endOut-SILL.endOuter, pd=T.podiumEnd-(SILL.endInner-.1), parts=[];
+    // This mesh faces +z and turns through pi at the rear of the hall.
+    const vault=BL.pokerTreasury.bounds;
+    const sections=rear?[[-RAIL.x,-vault.x1],[-vault.x0,RAIL.x]]:[[-RAIL.x,RAIL.x]];
+    for(const [a,b] of sections){
+      const railBays=Math.max(1,Math.round(RAIL.endSegments*(b-a)/(2*RAIL.x)));
+      run(parts,lite,false,RAIL.z,a,b,railBays,false);
+      const slabA=Math.max(-SILL.outer,a),slabB=Math.min(SILL.outer,b);
+      if(slabB>slabA)parts.push(M.merge(K.slab({w:slabB-slabA,h:T.top-T.under,d,seed:62,veins:10,on:"top",
+        offset:{x:(slabA+slabB)/2,y:(T.top+T.under)/2,z:(SILL.endOuter+T.endOut)/2}})));
+      const trimA=a===-RAIL.x?-T.out-.07:a,trimB=b===RAIL.x?T.out+.07:b;
+      parts.push(box(trimB-trimA,.1,.05,GOLD,(trimA+trimB)/2,T.top-.05,T.endOut+.02));
+      const pa=Math.max(-T.podiumIn,a),pb=Math.min(T.podiumIn,b);
+      if(pb>pa)parts.push(box(pb-pa,T.under-T.podium,pd,SHADE,(pa+pb)/2,(T.under+T.podium)/2,T.podiumEnd-pd/2),
+        box(pb-pa,.05,pd+.06,GOLD,(pa+pb)/2,T.under-.12,T.podiumEnd-pd/2+.03));
+    }
     return noShadow(moonlit(M.merge(...parts)));
   });
   // The marble abacus a column carries under the cornice: a gold bead on the capital, a veined block, a gold lip.
@@ -369,7 +378,7 @@
       for(const {left,right,mid,open} of endLights(s<0)){
         const a=s>0?left:-right,b=s>0?right:-left, bars=mid>left && mid<right?[s*mid]:[];
         if(!open)add(s>0?"+z":"-z",0,s,a,b,false,SILL_TOP,bars);
-        add(s>0?"+z":"-z",1,s,a,b,false,open?barDoor.top:TRANSOM_Y,bars);
+        add(s>0?"+z":"-z",1,s,a,b,false,open?entryHead((left+right)/2):TRANSOM_Y,bars);
       }
     }
     // Frozen only once all exist: by then every pane has the one map with its fields' final representations, so the
@@ -391,7 +400,8 @@
   const BLOCKERS = Object.freeze([
     ...[-1, 1].flatMap(s => COLUMN_Z.filter(z => s < 0 || z !== 0).map(z => cylinder(columnX(s,z), z, COLUMN_BASE, 0, HEAD))),
     slab(-OUTER - 0.3, OUTER + 0.3, 0, ARCH_TOP + 0.26, PORTAL_Z - BM.FRAME.courseFront - 0.15, SILL.endInner),
-    slab(barDoor.x+barDoor.cut,barGlass.right,0,HEAD,barGlass.z-.02,barGlass.z+.02),
+    slab(barDoor.x+barDoor.cut,-9,0,HEAD,barGlass.z-.02,barGlass.z+.02),
+    slab(-9,-3,6,HEAD,barGlass.z-.02,barGlass.z+.02),slab(-3,barGlass.right,0,HEAD,barGlass.z-.02,barGlass.z+.02),
     slab(barGlass.left,barDoor.x+barDoor.cut,barDoor.top,HEAD,barGlass.z-.02,barGlass.z+.02),
     slab(-6.75, 6.75, 4.6, 8.2, -36.6, -36.1)].map(b => Object.freeze(b)));
   const blockers = () => BLOCKERS;

@@ -323,14 +323,6 @@
       sheet([[x-5.25,5.98,.40],[x-6.55,5.17,.30],[x-7.35,4.98,.16],[-30.78,4.12,.025]],true);
       sheet([[-11.1,5.1,.46],[x+6.72,6.85,.42],[x+5.58,7.17,.56],[x+4.99,6.18,.37],[x+4.75,4.53,.13]],true);
 
-      // The seam from the vault divides over the bottle niches. Its heavier fold
-      // lands on the central pier; the thin tongue ends at the far springing.
-      const bar=BL.pokerTerrace.westBar;
-      sheet([[bar.x-2.1,5.30,.29],[bar.x-.77,5.08,.23],[bar.x-.30,4.76,.16],
-        [bar.x,4.55,.11],[bar.x+.035,4.05,.018]],false);
-      sheet([[bar.x-.77,5.08,.12],[bar.x+1.24,5.16,.095],[bar.x+3.25,4.76,.09],
-        [bar.x+4.93,4.65,.06],[bar.x+5.98,4.39,.018]],false);
-
       // Cross-sections through one continuous ice mass. The courtyard face swells out
       // at the feet; above, a fractured overhang and thin flakes catch the hall light.
       const left=crown[0][0], right=crown[crown.length-1][0], cut=door.cut;
@@ -886,5 +878,5 @@
     for (const f of bolts.faces) f.emissive = 1;
     return { shell, front: lite ? M.merge(...front) : null, coin, coinIce: block, padlock, bolts };
   };
-  BL.pokerIce = Object.freeze({ door, intakeRime, sign, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
+  BL.pokerIce = Object.freeze({ material:ice, door, intakeRime, sign, line, wallRime, cavern, tube, glyph, floe, shelfIce, figure, satoshiAlcove, satoshiFigure, coinAlcove, NICHE, COIN, HTLC, FRONT_BIAS });
 })();

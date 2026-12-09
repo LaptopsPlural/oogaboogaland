@@ -13,7 +13,7 @@
 (() => {
   "use strict";
   const BL = window.BL, G = BL.pokerGlazing;
-  const X = -G.BRIDGE_X, HEAD_Z = -G.RAIL.z, HALF = 2, DECK_Y = G.TERRACE.top;
+  const X = -G.BRIDGE_X, HEAD_Z = -G.RAIL.z-12*5, HALF = 2, DECK_Y = G.TERRACE.top;
   const WATER_EDGE_Z = -G.END_Z - 150, SPAN = 5, FOG_Z = HEAD_Z - SPAN * Math.ceil((HEAD_Z - WATER_EDGE_Z) / SPAN);
   const SPACE = 60, LENGTH = HEAD_Z - FOG_Z + SPACE, LAND_Z = HEAD_Z - LENGTH;
   // The island's outline, |dx/a|^n + |dz/b|^n <= 1 about (cx, cz), its north rim at LAND_Z; the parapet stands on it,
@@ -110,10 +110,7 @@
   const clear = (ax, az, bx, bz, r) => {
     const aHall = az > HEAD_Z, bHall = bz > HEAD_Z;
     if (aHall && bHall) return true; // the promenade's to judge
-    if (aHall || bHall) {
-      // Through the balustrade only where the deck meets it.
-      return Math.abs(ax - X) <= HALF - r && Math.abs(bx - X) <= HALF - r && (aHall ? onDeck(bx, bz, r) : onDeck(ax, az, r));
-    }
+    if (aHall || bHall) return false;
     // Inside here takes the sill's line itself, so a step to or from it is the door's to judge.
     const aIn = Math.abs(ax - X) < CW && az > BACK_Z && az <= FRONT_Z, bIn = Math.abs(bx - X) < CW && bz > BACK_Z && bz <= FRONT_Z;
     if (aIn && bIn) return true; // the lounge's to judge
@@ -125,7 +122,7 @@
       return Math.abs(x - X) <= DOOR_HALF - r && !meetsFront(x, FRONT_Z, ox, oz, r) && !blocked(x, FRONT_Z, ox, oz, r);
     }
     const aDeck = onDeck(ax, az, r), bDeck = onDeck(bx, bz, r);
-    if (aDeck && bDeck) return true;
+    if (aDeck && bDeck) return Math.max(az,bz)<=HEAD_Z-r-.1;
     const aIsle = onIsland(ax, az, r), bIsle = onIsland(bx, bz, r);
     if (!(aDeck || aIsle) || !(bDeck || bIsle)) return false;
     // The ground inside the parapet is convex, and so is it with the gap's column; a move with an end off it (on the

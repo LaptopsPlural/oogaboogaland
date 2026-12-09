@@ -56,12 +56,12 @@
       return joins[joins.length-1][1];
     };
     const {barDoor}=BL.pokerGlazing;
-    const cuts=[left,right,barDoor.x-barDoor.cut,barDoor.x+barDoor.cut,...joins.map(p=>p[0])];
+    const cuts=[left,right,-9,-3,barDoor.x-barDoor.cut,barDoor.x+barDoor.cut,...joins.map(p=>p[0])];
     const xs=cuts.filter(x=>x>=left && x<=right).sort((a,b)=>a-b);
     const wall=M.geometry(),tint=vault.GLAZE.color.match(/\w\w/g).map(h=>parseInt(h,16));
     for(let i=1;i<xs.length;i++){
       const a=xs[i-1],b=xs[i];if(b-a<.00001)continue;
-      const bottom=Math.abs((a+b)/2-barDoor.x)<barDoor.cut?barDoor.top:.015;
+      const x=(a+b)/2,bottom=Math.abs(x+6)<3?6:Math.abs(x-barDoor.x)<barDoor.cut?barDoor.top:.015;
       M.face(wall,[[a,bottom],[b,bottom],[b,top(b)],[a,top(a)]].map(([x,y])=>M.pushVert(wall,x,y,0)),tint);
     }
     vault.glaze(wall,vault.GLAZE.wall);

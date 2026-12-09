@@ -941,8 +941,8 @@
     S.addChild(environment, cashier.root);
     const signY = 6.4;
     for (const sheet of geo.vaultRime) S.addChild(environment, node(sheet, 0, 0, -BL.pokerGlazing.END_Z));
-    S.addChild(environment, node(geo.vaultSign, 0, signY, -36.18),
-      node(geo.title.geometry, 0, signY, -35.85));
+    S.addChild(environment, node(geo.vaultSign, -6, signY, -36.18),
+      node(geo.title.geometry, -6, signY, -35.85));
     return { root, updateInstruments, tables, wallSeats, fixtures, sparkle, rays, hall, statues, floor, vault, glazing, games, blackjack, waterfrontSign, cashier };
   };
   // Banana Club's fittings as axis-aligned boxes (centre, half-extents) in room coordinates; the geometry is built from
@@ -954,7 +954,6 @@
   const HIGH_ROLLER = 7;
   const FURNITURE = Object.freeze([
     { kind: "lift", x: BL.pokerVault.LIFT.x, z: BL.pokerVault.LIFT.z, hx: BL.pokerVault.LIFT.half, hz: BL.pokerVault.LIFT.half, solid: true },
-    BL.pokerTerrace.westBar,
     { kind: "bar", x: 10, z: -34.55, hx: 8, hz: 1.65, solid: true, stools: [-6,-3,0,3,6] },
     // Each table's sign and its theme piece's side table, boxed round as turned (SIGN_YAW).
     ...TABLES.flatMap(t=>[{kind:"eraSign",x:t.x+SIGN_X,z:t.z+SIGN_Z,hx:.85,hz:.65,solid:true},{kind:"eraStand",x:t.x+STAND_X,z:t.z+STAND_Z,hx:.53,hz:.48,solid:true}]),
@@ -1135,6 +1134,7 @@
       const side = -Math.sign(f.x);
       if (f.kind === "bar") {
         for (const dx of f.stools) add("stool", f.x + dx, f.z + f.hz + .24, Math.PI);
+        for(const end of [-1,1])stand("bar",f.x+end*(f.hx-.75),f.z+f.hz+.95,Math.PI);
         for(let i=1;i<f.stools.length;i++){
           const x=f.x+(f.stools[i-1]+f.stools[i])/2;
           if(Math.abs(x)>4)stand("bar",x,f.z+f.hz+.95,Math.PI);

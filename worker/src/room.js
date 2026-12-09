@@ -32,7 +32,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import {
-  CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
+  rollers, pokerSuites, TREASURY, CABINETS, hockey, block, BLOCK, duel, tessQueue, CLOSE_KICK, CLOSE_PROTOCOL, CLOSE_ERROR, CLOSE_RECONNECT, HOLD_MS, MAX_PLAYERS, MOVE_HZ, STALE_MS, SWEEP_MS, MEMBER_SWEEP_MS, CLEANUP_MS, TICK_HZ,
   NPC_FRAME_MAX, NPC_HZ, PROP_MAGIC, PROP_FEATURE, PROP_FRAME_MAX, PROP_HZ, POSE_SAVE_MS, OUTSIDE, HP_HZ, VOICE_TRACK, CHAT_HZ, CHAT_BURST, CHAT_BUCKET_KEEP, CHAT_RETRY_KEEP, CHAT_FEATURE,
   DOOR_ZONE, DOOR_ROOM, DOOR_GRANT_MS, DOOR_TRANSIT_MS, DOOR_PASS_MS, DOOR_HZ, DOOR_BURST, ROOM_LOCK_FEATURE, PIN_PASS_MS, PIN_TRIES, PIN_WAIT_MS, CONTROL_FRAMES, CONTROL_HZ, CONTROL_BURST, SHOT_HZ, SHOT_BURST, SWING_HZ, SWING_BURST, REACT_FEATURE, HAND_EMOJI_FEATURE, REACT_HZ, REACT_BURST,
   GHOST_MAGIC, inGhostArena, watchesGhost, DANCE_FEATURE,
@@ -44,7 +44,7 @@ import {
   BLEND, BLEND_HZ, seenTogether, inspectReporter, INSPECT_FEATURE, worldReporter, audienceRoom, commonsRoom, chatMembersRoom, roomCatalog, equipmentRoom, sessionGone, cleanupPass,
   copyRoom, COPY_FEATURE, TRAVEL_FEATURE,
 } from "./protocol.js";
-import { sha256Hex } from "./crypto.js";
+import { randomToken, sha256Hex } from "./crypto.js";
 import { getPlayer } from "./db.js";
 import { deliverHighscores } from "./highscore-store.js";
 import { sfuClient, turnCredentials } from "./sfu.js";
@@ -78,6 +78,7 @@ export class Room extends DurableObject {
     super(ctx, env);
     // A hosted chat's copy of its zone (room-copy.js), `chat:<id>`, or null for the island itself.
     this.copy = copyRoom.of(ctx && ctx.id && ctx.id.name);
+    this.suiteViews=[];this.rollers=rollers.fresh();
     this.catalog = roomCatalog.create(env, CAST_ROWS, castIndex, () => Date.now());
     this.inspect = inspectReporter(ctx, env, "Room", () => ctx.id.name, (detail) => this.inspectState(detail));
     // The World Map's live layer (world-report.js): who stands where, told to WorldWatch as it changes.
@@ -187,6 +188,23 @@ export class Room extends DurableObject {
         this.clouds = audienceRoom.cleanClouds(this, clouds && clouds.list);
         this.cloudsRev = clouds && Number.isSafeInteger(clouds.revision) ? clouds.revision : 0;
       }, () => { this.clouds = []; this.cloudsRev = 0; });
+      await this.restoring("rollers",state=>{
+        if(!state)return;
+        this.rollers=state;
+        for(const g of state.grants.slice())if(!this.players.has(g.id) && !g.until)rollers.disconnect(state,g.id,Date.now());
+        if(state.catch && !this.players.has(state.catch.id))rollers.disconnect(state,state.catch.id,Date.now());
+        state.chase=state.chase.filter(a=>this.players.has(a.id));
+        this.advanceRollers();
+      });
+      await this.restoring("suiteViews",views=>{
+        if(!Array.isArray(views))return;
+        this.suiteViews=views;
+        for(const view of views)if(view)for(const id of view.members){
+          const p=this.players.get(id);
+          if(p?.suite?.index===view.index || p?.suiteEntry?.index===view.index)continue;
+          this.background(this.suiteCommand({id},{op:"disconnect",index:view.index,generation:view.generation}));
+        }
+      });
       await this.restoring("voiceLinks", (links) => { this.links = restoreLinks(links); });
       if (this.copy) await this.restoring("copy", (saved) => copyRoom.restore(this, saved));
       else await this.restoring("away", (stored) => copyRoom.restoreAway(this, stored), () => { this.away = new Map(); });
@@ -313,7 +331,7 @@ export class Room extends DurableObject {
 
   attachment(p) {
     const equipment = this.env?.EQUIPMENT_ENABLED === "1" ? { equipment: p.equipment || null, equipmentSession: p.equipmentSession || null } : {};
-    return { cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, w: p.w, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
+    return { ...(p.suiteEntry ? {suiteEntry:p.suiteEntry} : {}), ...(p.suite ? {suite:p.suite} : {}), ...(p.exhibit ? {exhibit:p.exhibit} : {}), cabinet: p.cabinet || null, cabinetBucket: p.cabinetBucket || null, hockey: p.hockey || null, hockeyBuckets: p.hockeyBuckets || null, block: p.block || null, id: p.id, login: p.login, display: p.display, contributor: p.contributor, body: p.body, connectionToken: p.connectionToken, resumeKey: p.resumeKey, studioSeat: p.studioSeat, studioRevoked: !!p.studioRevoked, x: p.x, y: p.y, z: p.z, yaw: p.yaw, g: p.g, gx: p.gx, j: p.j, w: p.w, v: p.v, va: p.va, r: p.r, d: p.d, voice: p.voice, muted: p.muted, call: !!p.call, hand: p.hand, handTone: p.handTone, handEmoji: p.handEmoji, hp: p.hp, ko: p.ko, sent: p.sent, zone: p.zone, pokerVoice: p.pokerVoice, pokerNear: p.pokerNear, inHub: p.inHub, props: !!p.props, ...(p.catalogRoster ? { catalogRoster: p.catalogRoster } : {}), visible: p.visible, joinedAt: p.joinedAt, door: p.door, passes: p.passes, roomLock: p.roomLock, pinTries: this.pinTries.get(p.id) || null, blendTo: p.blendTo, blendK: p.blendK, pm: p.pm, audienceZone: p.audienceZone || null, outdoor: p.outdoor || null, ...(p.travel ? { travel: true } : {}), ...equipment, ...duel.saved(p) };
   }
 
   view(p) {
@@ -381,6 +399,207 @@ export class Room extends DurableObject {
   broadcastZone(zone, msg) {
     const text = JSON.stringify(msg);
     for (const p of this.players.values()) if (p.zone === zone) this.send(p.ws, text);
+  }
+
+  deckGuest(id) {
+    const p=this.players.get(id),s=this.rollers;
+    return !!p && !!p.body && !p.held && p.zone==="emberden" && rollers.deck(p) &&
+      !!rollers.guest(s,id) && !rollers.controlled(s,id);
+  }
+
+  showRollers(p) {
+    if(!this.rollers || p.zone!=="emberden")return;
+    const {revision,floor,trip,guards,catch:held,pane}=this.rollers;
+    this.send(p.ws,{t:"rollers",revision,floor,trip,guards,held,pane,admitted:!!rollers.guest(this.rollers,p.id)});
+  }
+
+  advanceRollers() {
+    const s=this.rollers,now=Date.now();
+    clearTimeout(this.rollerTimer);
+    const prior=s.catch,trip=s.trip;
+    rollers.advance(s,this.players,now);
+    s.revision++;
+    for(const p of this.players.values()){
+      if(p.zone!=="emberden")continue;
+      if(prior && !s.catch && prior.id===p.id || trip && trip!==s.trip && trip.riders.some(r=>r.id===p.id)){
+        this.saveAttachment(p);this.dirty=true;this.scheduleFlush();
+      }
+      this.showRollers(p);
+    }
+    // A pursuit can be reconstructed from saved poses. Commit phase transitions and trips,
+    // never write storage for each step along a patrol route.
+    if(!s.chase.length || s.catch!==prior || trip!==s.trip || !this.rollerSaved || now-this.rollerSaved>=1000){
+      this.rollerSaved=now;this.background(this.ctx.storage.put("rollers",s));
+    }
+    const wait=rollers.delay(s,now);
+    if(Number.isFinite(wait))this.rollerTimer=setTimeout(()=>this.advanceRollers(),wait);
+  }
+
+  async rollerEntry(p,floor) {
+    const s=this.rollers,token=p.connectionToken;
+    if(!s || this.copy || p.suite || p.suiteEntry || p.rollerCheck || p.held || !p.body || p.zone!=="emberden" || p.cabinet ||
+      rollers.controlled(s,p.id) || (floor==null?!rollers.deck(p):!rollers.near(p,floor)))return;
+    p.rollerCheck=true;
+    try{
+      const qualified=floor===15.2 || !!rollers.guest(s,p.id) || await rollers.qualifies(this.env,p.id);
+      if(this.players.get(p.id)!==p || p.connectionToken!==token || !p.body || p.held || p.zone!=="emberden")return;
+      if(floor==null){
+        if(!rollers.deck(p))return;
+        rollers.visit(s,p,qualified,Date.now());
+      }else{
+        const error=rollers.request(s,p,floor,qualified,Date.now());
+        if(error)this.send(p.ws,{t:"rollers",error});
+      }
+      this.advanceRollers();
+    }catch{
+      this.send(p.ws,{t:"rollers",error:"Chip account unavailable. Please try again."});
+    }finally{p.rollerCheck=false;}
+  }
+
+  rollerPose(p,msg) {
+    if(!this.rollers || p.zone!=="emberden")return true;
+    const s=this.rollers;
+    if(rollers.controlled(s,p.id))return false;
+    const grant=rollers.guest(s,p.id),chasing=s.chase.some(a=>a.id===p.id);
+    if(rollers.deck(msg)){
+      if(grant)grant.until=0;
+      else if(!chasing && !p.rollerCheck)this.background(Promise.resolve().then(()=>this.rollerEntry(p,null)));
+    }else if((grant || chasing) && !rollers.near(msg,15.2)){
+      rollers.leave(s,p.id);this.advanceRollers();
+    }
+    return true;
+  }
+
+  exitRollers(p,lost) {
+    const s=this.rollers;
+    if(!s || !rollers.guest(s,p.id) && !s.chase.some(a=>a.id===p.id) && !rollers.controlled(s,p.id))return;
+    if(lost)rollers.disconnect(s,p.id,Date.now());
+    else rollers.leave(s,p.id);
+    this.advanceRollers();
+  }
+
+  suitePresent(id,index,generation) {
+    const p=this.players.get(id);
+    return !!p && !!p.body && !p.held && p.zone==="emberden" && p.suite?.index===index &&
+      p.suite.generation===generation && pokerSuites.atSuite(p)===index;
+  }
+
+  sendSuite(p,view) {
+    const {index,generation,revision,available,opened}=view;
+    this.send(p.ws,{t:"suite",index,generation,revision,available,opened,host:view.host===p.id,
+      admitted:view.members.includes(p.id)});
+  }
+
+  showSuites(p) {
+    if(p.zone!=="emberden")return;
+    for(const view of this.suiteViews || [])if(view)this.sendSuite(p,view);
+  }
+
+  async suiteChanged(view) {
+    const i=view.index,prior=this.suiteViews[i];
+    if(prior && prior.revision>=view.revision)return;
+    this.suiteViews[i]=view;
+    let changed=false;
+    for(const p of this.players.values()){
+      if(p.zone!=="emberden")continue;
+      if((p.suite?.index===i || p.suiteEntry?.index===i) && !view.members.includes(p.id)){
+        p.suite=p.suiteEntry=null;changed=true;this.saveAttachment(p);
+      }
+      this.sendSuite(p,view);
+    }
+    if(changed)this.updateVoice();
+    await this.ctx.storage.put("suiteViews",this.suiteViews);
+  }
+
+  async suiteCommand(p,msg) {
+    const {op,index,generation}=msg, token=p.connectionToken;
+    const internal=op==="disconnect" || op==="leave";
+    if(!this.env.GAMES || this.copy)return;
+    if(!internal && (p.zone!=="emberden" || !p.body || p.held || p.cabinet))return;
+    const crossing=op==="claim" || op==="enter";
+    if(crossing && (p.suiteEntry && p.suiteEntry.index!==index || p.suite && p.suite.index!==index || !pokerSuites.atDoor(p,index) || p.pokerVoice!=null)){
+      this.send(p.ws,{t:"suite",error:"Stand at the suite entrance with a free Ooga."});return;
+    }
+    if(crossing)p.suitePending=true;
+    try{
+      const link=op==="invite"?randomToken():typeof msg.arg==="string"?msg.arg:null;
+      const arg=link?await sha256Hex(link):msg.arg;
+      const name="poker:"+pokerSuites.privateVenues[index]+":v1";
+      const host=this.env.GAMES.get(this.env.GAMES.idFromName(name));
+      const result=await host.changeSuite(name,p.id,generation,op,arg);
+      if(!result)return;
+      const {ok,...view}=result;
+      if(crossing && ok && (this.players.get(p.id)!==p || p.held || !p.body || p.connectionToken!==token || p.zone!=="emberden" || !pokerSuites.atDoor(p,index))){
+        const cancelled=await host.changeSuite(name,p.id,view.generation,"disconnect");
+        if(cancelled)await this.suiteChanged(cancelled);
+        return;
+      }
+      if(crossing && ok && !p.suite){p.suiteEntry={index,generation:view.generation};this.saveAttachment(p);}
+      await this.suiteChanged(view);
+      if(internal || p.connectionToken!==token || p.held || this.players.get(p.id)!==p)return;
+      if(!ok)this.send(p.ws,{t:"suite",error:"Suite access was declined or the session changed."});
+      else if(op==="invite")this.send(p.ws,{t:"suite",index,generation,link});
+      else if(!crossing)this.send(p.ws,{t:"suite",confirmed:op,index,generation});
+    } catch(error){
+      if(internal)throw error;
+      if(this.players.get(p.id)===p)this.send(p.ws,{t:"suite",error:"Suite unavailable. Try again."});
+    } finally {if(crossing)p.suitePending=false;}
+  }
+
+  releaseSuite(p,op) {
+    const old=p.suite || p.suiteEntry;
+    if(!old)return;
+    p.suite=p.suiteEntry=null;
+    this.background(this.suiteCommand(p,{op,index:old.index,generation:old.generation}));
+  }
+
+  suitePose(p,msg) {
+    if(p.zone!=="emberden")return true;
+    const index=pokerSuites.atSuite(msg), view=this.suiteViews?.[index];
+    if(p.suiteEntry && index!==p.suiteEntry.index && !pokerSuites.atDoor(msg,p.suiteEntry.index))this.releaseSuite(p,"leave");
+    if(index>=0 && (!view || view.available || !view.members.includes(p.id)))return false;
+    if(p.suite && p.suite.index!==index){
+      this.releaseSuite(p,"leave");this.updateVoice();
+    }
+    if(index>=0 && view && !view.available && !p.suite){
+      if(!pokerSuites.atDoor(p,index) || !pokerSuites.atDoor(msg,index) || p.suiteEntry?.generation!==view.generation || p.suiteEntry.index!==index || msg.j)return false;
+      p.suiteEntry=null;p.suite={index,generation:view.generation};
+      this.saveAttachment(p);this.updateVoice();
+    }
+    return true;
+  }
+
+  exhibitInReach(p,index) {
+    return p.zone==="emberden" && p.body && !p.cabinet && p.pokerVoice==null && Math.abs(p.y)<.36 &&
+      TREASURY.near(p.x,p.z)===index;
+  }
+
+  startExhibit(p,index) {
+    const now=p.seenAt, duration=TREASURY.duration;
+    if(!this.exhibitInReach(p,index) || p.exhibit && now-p.exhibit.at<duration) return;
+    for(const q of this.players.values()) {
+      if(q.exhibit?.index===index && now-q.exhibit.at<duration) return;
+    }
+    p.exhibit={index,at:now};
+    this.saveAttachment(p);
+    this.broadcastZone("emberden",{t:"treasury",index,at:now,on:true});
+  }
+
+  finishExhibit(p) {
+    if(!p.exhibit) return;
+    const {index,at}=p.exhibit;
+    p.exhibit=null;
+    if(Date.now()-at<TREASURY.duration) this.broadcastZone("emberden",{t:"treasury",index,at,on:false});
+    this.saveAttachment(p);
+  }
+
+  showExhibits(p) {
+    if(p.zone!=="emberden") return;
+    const now=Date.now();
+    for(const q of this.players.values()) {
+      const e=q.exhibit;
+      if(e && now-e.at<TREASURY.duration) this.send(p.ws,{t:"treasury",index:e.index,at:e.at,on:true});
+    }
   }
 
   restoreDoor() {
@@ -801,6 +1020,10 @@ export class Room extends DurableObject {
   hold(p, detail) {
     if (this.players.get(p.id) !== p || p.held) return;
     const step = (t, fn) => { try { fn(); } catch (error) { this.failed("hold", p, error, { t }); } };
+    this.finishExhibit(p);
+    // The resume key carries the same body and voice through HOLD_MS. Keep its suite
+    // partition too. A revocation still reaches the held record, and expiry calls drop.
+    this.exitRollers(p,true);
     this.sockets.delete(p.ws);
     // A wake never rebuilds the player from the socket it lost (the constructor reads attachments).
     try { p.ws.serializeAttachment(null); } catch { /* already closed */ }
@@ -868,6 +1091,8 @@ export class Room extends DurableObject {
   // and its `zone` repeats the zone the record already has, which the room takes as no change. The locked room's PIN
   // while the room is still locked, the air hockey tables, a Block Frenzy match, and a doorway crossing under way.
   rearrive(p) {
+    this.showExhibits(p);
+    this.showSuites(p);this.showRollers(p);
     const lock = p.roomLock && this.roomOf(p.zone) === p.roomLock.room ? this.roomLocks.get(p.roomLock.room) : null;
     if (lock) this.send(p.ws, { t: "door", op: "room-pin", room: p.roomLock.room, pin: lock.pin });
     hockey.arrive(this, p);
@@ -971,17 +1196,21 @@ export class Room extends DurableObject {
       this.send(p.ws, { t: msg.t, sent: !!ok });
       return;
     }
+    if (msg.t === "treasury") { this.startExhibit(p,msg.index); return; }
     if (msg.t === "duel") { duel.message(this, p, msg); return; }
     if (msg.t === "hockey") { hockey.message(this, p, msg); ws.serializeAttachment(this.attachment(p)); return; }
     if (CONTROL_FRAMES.has(msg.t)) {
       if (!p.controlBucket) p.controlBucket = { tokens: CONTROL_BURST, at: p.seenAt };
       if (!takeToken(p.controlBucket, CONTROL_HZ, p.seenAt, CONTROL_BURST)) return;
     }
+    if(msg.t==="lift")return this.rollerEntry(p,msg.floor);
+    if(msg.t==="suite"){if(!p.suitePending)return this.suiteCommand(p,msg);return;}
     if (msg.t === "studio") {
       this.studioMessage(p, msg);
     } else if (msg.t === "pose") {
-      if (!takeToken(p.bucket, MOVE_HZ, p.seenAt)) return;
+      if (!takeToken(p.bucket, MOVE_HZ, p.seenAt) || !this.rollerPose(p,msg) || !this.suitePose(p,msg)) return;
       p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw;
+      if(p.exhibit && !this.exhibitInReach(p,p.exhibit.index)) this.finishExhibit(p);
       if (msg.g && p.body && p.body.startsWith("gorilla:")) { p.g = msg.g; p.gx = msg.gx || null; }
       // Only an Ooga wears a jetpack or holds a weapon; a pose without one says it has none.
       const ooga = !!p.body && !p.body.startsWith("gorilla:");
@@ -1034,7 +1263,11 @@ export class Room extends DurableObject {
       const leavingStudio = p.zone === STUDIO_ZONE, from = p.zone;
       if (msg.name !== "arcade.hall") hockey.leave(this, p.id);
       if (msg.name !== BLOCK.ZONE) block.leave(this, p.id);
+      this.finishExhibit(p);
+      this.releaseSuite(p,"leave");this.exitRollers(p,false);
       p.zone = msg.name;
+      this.showExhibits(p);
+      this.showSuites(p);this.showRollers(p);
       duel.check(this, p);
       tessQueue.presence(this, p);
       this.inspect.event("zone", p, { from, to: p.zone });
@@ -1162,6 +1395,8 @@ export class Room extends DurableObject {
       return;
     } else if (msg.t === "body") {
       if (msg.name === p.body) return;
+      this.releaseSuite(p,"leave");this.exitRollers(p,false);
+      this.finishExhibit(p);
       if (msg.name !== null && !cast) { this.send(ws, { t: "release", name: msg.name, reason: "catalog-unavailable" }); return; }
       hockey.leave(this, p.id);
       block.leave(this, p.id);
@@ -1285,6 +1520,8 @@ export class Room extends DurableObject {
   // often in the same helper that failed it, and so do a close and a socket error.
   drop(p, reason, detail = null) {
     if (this.players.get(p.id) !== p) return;
+    this.finishExhibit(p);
+    this.releaseSuite(p,"disconnect");this.exitRollers(p,true);
     if (p.held) { clearTimeout(p.held.timer); p.held = null; }
     const step = (t, fn) => { try { fn(); } catch (error) { this.failed("drop", p, error, { t }); } };
     if (this.inspect.on) step("inspect", () => this.inspect.event("leave", p, { reason, ...detail, zone: p.zone, on: Date.now() - p.joinedAt, heard: Date.now() - this.heardAt(p), voice: inVoice(p) }));

@@ -198,6 +198,11 @@ const create = (now, env, name) => {
     // (an idle seat is told of by the alarm, never a running table)
     wakeAt() { let next = due() || Infinity; for (const q of people.values()) if (q.tell) next = Math.min(next, q.tell); return next < Infinity ? next : 0; },
     motion: () => false,
+    ownedStack(id,sid){
+      const q=people.get(id);
+      if(!q || q.sid!==sid || q.job || q.seat<0)return null;
+      return game.state.seats[q.seat]?.stack ?? null;
+    },
     stateFor(p) {
       const q = people.get(p.id), state = p.watcher ? publicView() : namedView();
       return { game: state, seat: q?.seat ?? -1, rest: q?.rest ?? -1, afar: q?.afar || 0, given: q?.given ?? -1, purse: purse(q), pending: !!q?.job, leaving: !!q?.leaving,
@@ -248,7 +253,7 @@ const create = (now, env, name) => {
     }
   };
 };
-export const blackjack = { id: "blackjack", version: 1, code: 5, venues, tickMs: 500, stateEvery: 40,
+export const blackjack = { id: "blackjack", version: 1, code: 5, publicVenues:venues, venues:[...venues,"hr-b1","hr-b2","hr-b3","hr-b4"], tickMs: 500, stateEvery: 40,
   watchers: true, accounts: true, lobby: true, durable: true, limits: { sockets: 48, watchers: 24, chars: 120 },
   buckets: { table: { rate: 4, burst: 8 } }, bucketOf: () => "table", parse, create,
   run: (env, job) => run(env.DB, job) };

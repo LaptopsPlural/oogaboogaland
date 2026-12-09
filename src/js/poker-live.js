@@ -31,8 +31,8 @@
   // table (`local`, the rules object scene-poker.js steps as it steps practice), until someone sits there. `tables[i]` is
   // whichever of the two table i is now (`local(i)`); a change calls `swapped(i)` first, and a local hand under way is
   // called off as the server's table takes over, so it never comes back half played.
-  const createHosted = (changed, notice, local = null, swapped = () => {}) => {
-    const count = BL.pokerCarry.npcSeats.length;
+  const createHosted = (changed, notice, local = null, swapped = () => {}, venue = null) => {
+    const count = venue ? 1 : BL.pokerCarry.npcSeats.length;
     const snapshots = Array.from({ length: count }, () => ({ ...blank(), fairPhase: "idle" })), revisions = new Array(count).fill(0);
     const remote = snapshots.map((_, i) => ({ snapshot: () => snapshots[i], get version() { return revisions[i]; }, get playing() { return !["waiting", "showdown"].includes(snapshots[i].phase); } }));
     // Whether the server's table i has anyone seated (its host, or anyone in a chair): from the followed table's state,
@@ -55,9 +55,9 @@
     const follow = i => {
       if (link) link.close();
       selected = i; last = null; pending = -1;
-      link = BL.gameNet.open("poker", `table-${i + 1}`, { keep: playing, state: msg => {
+      link = BL.gameNet.open("poker", venue?.name || `table-${i + 1}`, { keep: playing, state: msg => {
         const s = msg.s;
-        if (!s || s.v !== 1 || s.table !== i) return;
+        if (!s || s.v !== 1 || s.table !== (venue?.index ?? i)) return;
         if (pending >= 0 && (s.game.version !== pending || s.you && s.you.ack === pending)) pending = -1;
         // The server keeps the turn's clocks itself (`s.clock`, ms on its clock): they stand in for the rules' own practice
         // clock, which it never ticks, as the panel and seated view draw one, in seconds on the server's clock (`now`), with
@@ -95,6 +95,7 @@
       async connect(table) {
         account = BL.net.state.me ? String(BL.net.state.me.id) : null;
         follow(table);
+        if(venue)return;
         readSummaries();
         summaryTimer = setInterval(() => { if (!document.hidden) readSummaries(); }, SUMMARY_MS);
       },

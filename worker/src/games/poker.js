@@ -88,6 +88,7 @@
 // nobody hosts keeps its NPCs (each page plays those for itself); the first person to sit there, in any of its chairs, ends
 // their hand and hosts.
 import "../../../src/js/math.js";
+import { privateVenues } from "../poker-suites.js";
 import "../../../src/js/poker-rules.js";
 import "../../../src/js/poker-carry.js";
 import { createPlay } from "./poker-play.js";
@@ -104,6 +105,7 @@ export const HAND_GAP_MS = RULES.PACES[0] * 1000, FIRST_DEAL_MS = 2000, AWAY_MS 
 // now and then a tank on a big spot. Every range ends inside ACTION_MS, so no NPC ever times out.
 const THINK_EASY = [400, 1200], THINK_CALL = [800, 2000], THINK_BIG = [1600, 4000], TANK = [4000, 5800], TANK_CHANCE = 0.08;
 const ACTIONS = new Set(["fold", "check", "call", "raise"]);
+const allVenues=Object.freeze([...VENUES,...privateVenues,"hr-p1","hr-p2","hr-p3","hr-p4"]);
 /** The action clocks a table's host may choose, seconds; the default is ACTION_MS's. */
 export const ACT_CHOICES = Object.freeze([10, 15, 20, 30, 45]);
 const ACT_DEFAULT = ACTION_MS / 1000;
@@ -143,7 +145,7 @@ const PERSON = ["id", "seatId", "name", "connected", "awayAt", "stack", "bank", 
   "sid", "op", "done", "want", "due", "purse", "away", "rest", "full", "ends", "given"];
 
 const create = (now, env, name = "") => {
-  const venue = String(name).split(":")[1], index = Math.max(0, VENUES.indexOf(venue));
+  const venue = String(name).split(":")[1], index = Math.max(0, allVenues.indexOf(venue));
   // With racks: chips of a person's own that do not fit on the felt under TABLE_MAX wait beside it (poker-rules.js).
   const rules = RULES.create({ racks: true, draw: true });
   CARRY.preseat(rules, index);
@@ -756,6 +758,12 @@ const create = (now, env, name = "") => {
       if (changed && !connected) pausedAt = at;
       return changed;
     },
+    ownedStack(id,sid){
+      const q=people.get(id);
+      if(!q || q.sid!==sid || q.want || seatOf(q)<0)return null;
+      return stackOf(q);
+    },
+    suiteSettled: () => !peopleInHand() && !held.size && !debts.size && ![...people.values()].some(q=>q.pending>=0 || seatOf(q)>=0 || q.want),
     running: () => connected > 0,
     nextTickIn(at) {
       // (waiting on a host's rules, or with nobody seated, nothing comes due but a host going away)
@@ -887,7 +895,7 @@ const create = (now, env, name = "") => {
 };
 
 export const poker = {
-  id: "poker", code: 3, version: 1, venues: VENUES, tickMs: TICK_MS, stateEvery: 40,
+  id: "poker", code: 3, version: 1, venues: allVenues, publicVenues: VENUES, tickMs: TICK_MS, stateEvery: 40,
   // Anyone may watch (a signed-out page follows as a watcher); the host keeps a record for each account (`accounts`);
   // the Worker serves the tables' summaries for the lobby (`lobby`, game-summaries.js).
   // `durable`: the host writes the game's record and the accounts' records together, confirmed before the state goes out.
