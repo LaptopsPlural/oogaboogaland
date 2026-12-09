@@ -1646,9 +1646,14 @@
   // shows.js) will play, pressed to start it. `R` out from the middle (the hologram's own), its middle `y` up: over
   // the plinth's piece and well under the dome's chips from anywhere within its reach (the first version's, FIRST).
   // `w` by `h` metres, its words `proud` of the plate (far enough for Canvas 2D to sort them over it), `press` the radius a press on it is taken within, `time` its fade in and out, `pulse` how far
-  // it swells and the seconds of one swell. `mid`: the two for the middle's pieces, over the door where theirs play,
-  // `apart` metres to either side, larger for the distance, shown to a visitor within `reach` of the middle.
-  const PLAY = { R: 18.6, y: 4.6, w: 2.3, h: 0.8, proud: 0.1, press: 0.95, time: 0.35, pulse: 0.035, period: 2.4, mid: { y: 6.3, scale: 1.7, apart: 2.35, reach: 5.2 } };
+  // it swells and the seconds of one swell. `mid`: the two for the middle's pieces (`midSign`), shown to a visitor
+  // within `reach` of the middle: each `w` by `h` metres, side by side `gap` apart and facing the visitor, on the
+  // drum's front (`r` out) on their side, following them round, their feet `foot` up, just over the drum's card, and
+  // their tops under the line from the eye over the emitter, so they cover neither the card, the emitter nor the
+  // figure, and are only ever pressed looking at the middle, where their shows play. On a screen narrower than `fit`
+  // (its width over its height) the pair is smaller by as much, so both stay on it; `press` the radius a press is
+  // taken within, each sign's own.
+  const PLAY = { R: 18.6, y: 4.6, w: 2.3, h: 0.8, proud: 0.1, press: 0.95, time: 0.35, pulse: 0.035, period: 2.4, mid: { r: MID_R + 0.04, foot: MID_CARD.y + MID_CARD.h / 2 + 0.01, w: 0.44, h: 0.2, gap: 0.03, fit: 0.9, press: 0.21, reach: 5.2 } };
   // Its face is toward -z, as a lit word's is: a dark plate in a lit frame, a triangle, PLAY, and for the middle's a
   // line under it saying whose.
   const playSign = (under) => own(() => {
@@ -1660,7 +1665,17 @@
     return noShadow(merge(...parts));
   });
   const shutterFace = own(() => noShadow(box({ w: 1, h: CARD.h + 0.1, d: 0.016, color: C.concrete })));
-  const playRing = playSign(""), playPaper = playSign("THE WHITEPAPER"), playSatoshi = playSign("SATOSHI NAKAMOTO");
+  // The middle's, at its own size: the same plate and frame, a triangle and PLAY over the name of whose show it is.
+  const midSign = (name) => own(() => {
+    const { merge, moved, prism } = BL.models, { w, h } = PLAY.mid, T = BL.jumbotron.text, cols = (n) => n * (T.GLYPH_W + T.TRACKING) - T.TRACKING;
+    const big = 0.011, small = Math.min(0.0068, (w - 0.04) / cols(name.length)), left = (0.06 + 0.02 + cols(4) * big) / 2, parts = [box({ w, h, d: 0.012, color: "#0d1524", emissive: 0.35 })];
+    for (const sy of [-1, 1]) parts.push(box({ w, h: 0.008, d: 0.016, color: C.glow, emissive: 1, offset: { y: sy * (h - 0.008) / 2 } }));
+    for (const sx of [-1, 1]) parts.push(box({ w: 0.008, h, d: 0.016, color: C.glow, emissive: 1, offset: { x: sx * (w - 0.008) / 2 } }));
+    parts.push(moved(prism([[left - 0.06, 0], [left, -0.035], [left, 0.035]], 0.008, C.glow, 1), 0, 0.035, -0.008), moved(RM.helpers.litWord("PLAY", big, C.white, 1, -0.02), left - 0.08 - cols(4) * big / 2, 0.035, 0));
+    parts.push(moved(RM.helpers.litWord(name, small, C.glow, 1, -0.02), 0, -0.055, 0));
+    return noShadow(merge(...parts));
+  });
+  const playRing = playSign(""), playPaper = midSign("WHITEPAPER"), playSatoshi = midSign("SATOSHI");
   const holoCone = own(() => {
     const g = RM.helpers.blank(), N = 28, H = HOLO.foot - 0.14, r0 = 0.9, r1 = 0.47 * HOLO.tall / 0.909;
     for (let i = 0; i < N; i++) {
@@ -2109,11 +2124,10 @@
     // plays (one for the room, moved and stretched to the plinth), so the lit cards do not shine under the show.
     K.node("showShutter", shutterFace(), 0, CARD.y, 0, { scale: 0.001 });
     // The PLAY signs: one for the ring, stood behind whichever plinth the visitor is at, and the middle's two over
-    // the door. A press on one is its own (`priority`), though the plinth's piece stands in front of it.
+    // the drum's rim, facing the visitor. A press on one is its own (`priority`), though the plinth's piece stands in front of it.
     K.node("showPlay", playRing(), 0, PLAY.y, -PLAY.R, { glow: true, scale: 0.001, target: { kind: "genesis-play", tip: "Play this plinth's show", radius: PLAY.press, priority: 1 } });
-    [["showPlayPaper", playPaper, "whitepaper", -1], ["showPlaySatoshi", playSatoshi, "satoshi", 1]].forEach(([name, sign, key, side]) => {
-      const x = side * PLAY.mid.apart;
-      K.node(name, sign(), x, PLAY.mid.y, PLAY.R, { ry: headingTo(x, PLAY.R, 0, 0), glow: true, scale: 0.001, target: { kind: "genesis-play", tip: "Play this show", radius: PLAY.press, priority: 1, index: EXHIBITS.findIndex((ex) => ex.key === key) } });
+    [["showPlayPaper", playPaper, "whitepaper"], ["showPlaySatoshi", playSatoshi, "satoshi"]].forEach(([name, sign, key]) => {
+      K.node(name, sign(), 0, PLAY.mid.foot, PLAY.mid.r, { ry: headingTo(0, 0, 0, PLAY.mid.r), glow: true, scale: 0.001, target: { kind: "genesis-play", tip: "Play this show", radius: PLAY.mid.press, priority: 1, index: EXHIBITS.findIndex((ex) => ex.key === key) } });
     });
     // The words cut into the plinths, in INSC_GROUPS nodes round the ring (each shown only to a visitor near it).
     // The words are laid out as at the museum's size, on faces `WORDS` times smaller than these, and cut `WORDS` times as large.
@@ -2308,10 +2322,11 @@
     // lights given back. While it plays no plinth offers its LOOK.
     const SHOWS = BL.timechainGenesisShows || null;
     let showing = null;
-    // The middle's pieces (the paper, Satoshi) have no wall behind them: theirs plays on the wall the lectern faces,
-    // over the door and between the timeline's two ends (`MID_SHOW`: from 8° over the eye, clear of the door's
-    // frame, to 29°, and never over 10.2 m, under the band's end discs, from wherever in the middle it is watched).
-    const MID_SHOW = { az: 180, window: { low: 8, high: 29, top: 10.2 } };
+    // The middle's pieces (the paper, Satoshi) have no wall behind them: theirs plays in the air over the middle,
+    // over Satoshi's hologram, turned to face the visitor where they stood to start it (`MID_SHOW`: its foot never
+    // under `floor`, 0.35 m over the figure's head, and from there as many degrees tall as a wall's window from 8° to
+    // 29° over the eye; never over `top` metres, well under the dome, and at its widest well inside the ring).
+    const MID_SHOW = { at: { x: 0, z: 0 }, window: { low: 8, high: 29, floor: MID_TOP + HOLO.foot + HOLO.tall + 0.35, top: 12 } };
     // While a show plays, what stands on its plinth (the piece, its first version, the column and FIRST VERSION word
     // that go with it) is put away and its plaques are shuttered, so nothing of the plinth's own shows under the
     // hologram; so is the piece of any other plinth that stands in the hologram's frame as the visitor sees it (within
@@ -2339,10 +2354,12 @@
       BL.modelViewer.close();
       if (showing) showing.end();
       unveil();
-      // The room's camera has a 58° vertical field (timechain-interior.js).
+      // The view's vertical field as the pilot sets it (pilot.js MIN_HFOV, BASE_FOV, MAX_FOV): 58° across at the
+      // least, and from 48° to 64° high.
+      const aspect = innerWidth / Math.max(1, innerHeight), fov = Math.min(64, Math.max(48, 2 * Math.atan(Math.tan(29 * DEG) / aspect) / DEG));
       showing = SHOWS.play(key, {
-        root: built.root, az: mid ? MID_SHOW.az : azOf(plinth), window: mid ? MID_SHOW.window : null, eye: { x: px, y: 1.6, z: pz }, from: { x: px, z: pz }, turn: BL.pilot.turnToward,
-        fov: 58, aspect: innerWidth / Math.max(1, innerHeight), holo: drawnBy !== "canvas2d", lights: BL.scenes.timechain.renderOpts,
+        root: built.root, az: mid ? null : azOf(plinth), at: mid ? MID_SHOW.at : null, window: mid ? MID_SHOW.window : null, eye: { x: px, y: 1.6, z: pz }, from: { x: px, z: pz }, turn: BL.pilot.turnToward,
+        fov, aspect, holo: drawnBy !== "canvas2d", lights: BL.scenes.timechain.renderOpts,
         ui: { box: document.getElementById("genesis-show"), kicker: document.getElementById("genesis-show-kicker"), caption: document.getElementById("genesis-show-caption"), close: document.getElementById("genesis-show-close"), voice: document.getElementById("genesis-show-voice"), who: document.getElementById("genesis-show-who") },
         sound: BL.sound,
         done: () => { showing = null; unveil(); }
@@ -2373,7 +2390,16 @@
       }
       playSize(play.node, play.level, 1, now);
       play.midLevel = mid ? Math.min(1, play.midLevel + step) : Math.max(0, play.midLevel - step);
-      for (let i = 0; i < play.mid.length; i++) playSize(play.mid[i], play.midLevel, PLAY.mid.scale, now);
+      // The middle's two on the drum's front on the visitor's side, the paper's on their left, square to the line to them.
+      const M = PLAY.mid, fit = Math.min(1, innerWidth / Math.max(1, innerHeight) / M.fit);
+      if (play.midLevel > 0) {
+        const d = Math.hypot(px, pz), ux = px / d, uz = pz / d, h = headingTo(0, 0, px, pz);
+        for (let i = 0; i < play.mid.length; i++) {
+          const n = play.mid[i], side = (2 * i - 1) * (M.w + M.gap) / 2 * fit;
+          n.position.x = ux * M.r + uz * side; n.position.y = M.foot + M.h / 2 * fit; n.position.z = uz * M.r - ux * side; n.rotation.y = h;
+        }
+      }
+      for (let i = 0; i < play.mid.length; i++) playSize(play.mid[i], play.midLevel, fit, now);
     };
     BL.timechainGenesis.play = play;
     BL.timechainGenesis.showing = () => showing;

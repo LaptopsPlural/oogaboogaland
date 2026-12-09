@@ -35030,11 +35030,11 @@ const timechainShowVoiceHttp = { name: "timechain show voice over http", why: "r
 // pieces, the strip) and finds a PLAY sign on screen.
 const showsKit = `window.__shows = (() => { const B = window.__ooga, G = BL.timechainGenesis, S = BL.timechainGenesisShows, N = () => B.timechain.built.nodes, L = () => BL.scenes.timechain.renderOpts;
   const stand = (id, back = 2.5, pitch = -0.38) => { const i = G.PLINTHS.findIndex((p) => p.id === id), s = G.spotOf(i), len = Math.hypot(s.x, s.z); B.pilot.navigate({ position: { x: s.x - s.x / len * back, y: 0, z: s.z - s.z / len * back }, yaw: Math.atan2(-s.x, -s.z), pitch, dist: 0.6 }); B.pilot.enterClose(); B.advance(1.2, 1 / 30); return i; };
-  const middle = () => { B.pilot.navigate({ position: { x: 0, y: 0, z: 3.5 }, yaw: Math.PI, pitch: -0.3, dist: 0.6 }); B.pilot.enterClose(); B.advance(1.2, 1 / 30); };
+  const middle = (yaw = 0) => { B.pilot.navigate({ position: { x: 0, y: 0, z: 3.5 }, yaw, pitch: 0, dist: 0.6 }); B.pilot.enterClose(); B.advance(1.2, 1 / 30); };
   const lights = () => JSON.stringify([Array.from(L().lights.slice(0, L().lightCount * 8)), Array.from(L().sky), Array.from(L().ground), L().ambientFloor, L().directStrength, L().bloomStrength]);
   const strip = () => document.getElementById("genesis-show").hidden;
   const state = () => ({ lights: lights(), plinths: B.genesis.plinthState(), strip: strip(), showing: G.showing() ? G.showing().key : "", direct: L().directStrength });
-  const sign = (name) => { const n = N()[name], m = n.world, p = B.renderer.project(m[12], m[13], m[14]); return { shown: n.visible && n.scale.x > 0.9, x: p ? p.x : -1, y: p ? p.y : -1 }; };
+  const sign = (name) => { const n = N()[name], m = n.world, p = B.renderer.project(m[12], m[13], m[14]); return { shown: n.visible && (name === "showPlay" ? G.play.level : G.play.midLevel) > 0.9, x: p ? p.x : -1, y: p ? p.y : -1, on: !!p && p.x > 0 && p.x < innerWidth && p.y > 0 && p.y < innerHeight }; };
   const tip = () => { const t = document.getElementById("tooltip"); return t && !t.hidden && getComputedStyle(t).display !== "none" && getComputedStyle(t).visibility !== "hidden" && +getComputedStyle(t).opacity > 0 ? document.getElementById("tooltip-text").textContent : ""; };
   return { B, G, S, N, stand, middle, state, sign, strip, tip, play: (seconds, dt = 0.1) => B.advance(seconds, dt) }; })()`;
 const timechainShows = { name: "timechain shows", why: "rule: a plinth's PLAY sign starts that plinth's show, which plays to its end, and however it ends (its end, Esc, walking away, leaving the room) the lights, the plinths and the strip are as they were", run: async (b) => {
@@ -35065,19 +35065,21 @@ const timechainShows = { name: "timechain shows", why: "rule: a plinth's PLAY si
   record("timechain shows: Esc stops a show and leaves the visitor in the room; walking more than six metres from where it was started stops it too, five does not; either way the lights and the plinths are given back",
     again.key === "hashcash" && esc.state.showing === "" && esc.state.strip && esc.scene === "timechain" && esc.room === 8 && !esc.leaving && esc.state.lights === at.before.lights && esc.state.plinths === at.before.plinths && walk.key === "hashcash" && walk.near === "hashcash" && walk.far === "" && walk.strip && walk.back.lights === at.before.lights && walk.back.plinths === at.before.plinths,
     JSON.stringify({ again, esc: { ...esc, state: { ...esc.state, lights: 0, plinths: 0 } }, walk: { ...walk, back: 0 }, same: [esc.state.lights === at.before.lights, esc.state.plinths === at.before.plinths, walk.back.lights === at.before.lights, walk.back.plinths === at.before.plinths] }));
-  // The middle's two signs, each its own entry's: a press on Satoshi's plays Satoshi's show.
+  // The middle's two signs, each its own entry's, on the drum facing the visitor: off the screen to one facing away,
+  // and a press on Satoshi's plays Satoshi's show in the air over the middle, over the figure's head.
+  const away = await b.evaluate(`(() => { const K = __shows; K.middle(Math.PI); return [K.sign("showPlayPaper").on, K.sign("showPlaySatoshi").on]; })()`);
   const mid = await b.evaluate(`(() => { const K = __shows; K.middle(); return { before: K.state(), ring: K.sign("showPlay").shown, paper: K.sign("showPlayPaper"), satoshi: K.sign("showPlaySatoshi") }; })()`);
   await b.click(mid.satoshi.x, mid.satoshi.y);
-  const midShow = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const key = K.G.showing() ? K.G.showing().key : ""; return { key, signs: K.sign("showPlayPaper").shown || K.sign("showPlaySatoshi").shown, plinths: K.state().plinths }; })()`);
+  const midShow = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const s = K.G.showing(), key = s ? s.key : ""; return { key, aim: s ? s.stats.aim : null, low: s ? s.stats.foot - 0.65 * s.stats.scale : 0, signs: K.sign("showPlayPaper").shown || K.sign("showPlaySatoshi").shown, plinths: K.state().plinths }; })()`);
   // Leaving mid-show: the room left with a show playing leaves nothing behind, here or on the way back in.
   await b.evaluate(`(async () => { const B = window.__ooga, t0 = performance.now(); B.go("timechain", "0"); while ((B.transitioning || B.scene !== "timechain" || B.timechain.room.id !== 0) && performance.now() - t0 < 20000) { B.advance(1 / 30, 1 / 30); await new Promise(r => setTimeout(r, 0)); } B.advance(0.3, 1 / 30); B.housekeep(); })()`);
   const left = await b.evaluate(`({ strip: document.getElementById("genesis-show").hidden, caption: document.getElementById("genesis-show-caption").textContent, room: __ooga.timechain.room.id, gone: !BL.timechainGenesis.showing, row: BL.sound.channels().some((c) => c.id === "genesis") })`);
   await b.evaluate(genesisGo);
   await b.evaluate(showsKit);
   const back = await b.evaluate(`(() => { const K = __shows; K.middle(); const mid = K.state(); K.stand("hashcash"); return { mid, ring: K.state(), sign: K.sign("showPlay").shown }; })()`);
-  record("timechain shows: at the middle the two signs show in place of the ring's, and a press on Satoshi's plays Satoshi's show with no plinth shuttered; the room left mid-show takes the strip and the voice's row with it, and the room entered again has its lights and every plinth as a first visit has them",
-    !mid.ring && mid.paper.shown && mid.satoshi.shown && midShow.key === "satoshi" && !midShow.signs && / shutter0$/.test(midShow.plinths) && left.strip && left.caption === "" && left.room === 0 && left.gone && !left.row && back.mid.showing === "" && back.mid.lights === mid.before.lights && back.mid.plinths === mid.before.plinths && back.ring.lights === at.before.lights && back.ring.plinths === at.before.plinths && back.ring.strip && back.sign,
-    JSON.stringify({ mid: { ...mid, before: 0 }, midShow: { ...midShow, plinths: midShow.plinths.slice(-30) }, left, same: [back.mid.lights === mid.before.lights, back.mid.plinths === mid.before.plinths, back.ring.lights === at.before.lights, back.ring.plinths === at.before.plinths], sign: back.sign }));
+  record("timechain shows: at the middle the two signs show in place of the ring's, on the screen facing the middle and off it facing away, and a press on Satoshi's plays Satoshi's show over the middle above the figure, with no plinth shuttered; the room left mid-show takes the strip and the voice's row with it, and the room entered again has its lights and every plinth as a first visit has them",
+    !mid.ring && mid.paper.shown && mid.satoshi.shown && mid.paper.on && mid.satoshi.on && mid.paper.x < mid.satoshi.x && !away[0] && !away[1] && midShow.key === "satoshi" && Math.hypot(midShow.aim.x, midShow.aim.z) < 0.01 && midShow.low > 3.9 && !midShow.signs && / shutter0$/.test(midShow.plinths) && left.strip && left.caption === "" && left.room === 0 && left.gone && !left.row && back.mid.showing === "" && back.mid.lights === mid.before.lights && back.mid.plinths === mid.before.plinths && back.ring.lights === at.before.lights && back.ring.plinths === at.before.plinths && back.ring.strip && back.sign,
+    JSON.stringify({ away, mid: { ...mid, before: 0 }, midShow: { ...midShow, plinths: midShow.plinths.slice(-30) }, left, same: [back.mid.lights === mid.before.lights, back.mid.plinths === mid.before.plinths, back.ring.lights === at.before.lights, back.ring.plinths === at.before.plinths], sign: back.sign }));
   // A phone held upright (375 by 812): the strip, its caption and its buttons all on the screen, each a fingertip's size.
   await b.send("Emulation.setDeviceMetricsOverride", { width: 375, height: 812, deviceScaleFactor: 1, mobile: false });
   try {
@@ -35097,6 +35099,35 @@ const timechainShows = { name: "timechain shows", why: "rule: a plinth's PLAY si
       phone.size.join() === "375,812" && phone.text && /sideways/.test(phone.kicker) && inside(phone.off.strip) && inside(phone.off.caption) && !phone.off.caption.clipped && finger(phone.off.stop) && finger(phone.off.voice) && phone.off.who.hidden && apart(phone.off.stop, phone.off.voice) && apart(phone.off.caption, phone.off.stop)
         && inside(phone.on.strip) && inside(phone.on.caption) && !phone.on.caption.clipped && finger(phone.on.stop) && finger(phone.on.voice) && finger(phone.on.who) && apart(phone.on.stop, phone.on.voice) && apart(phone.on.who, phone.on.voice) && apart(phone.on.who, phone.on.stop) && apart(phone.on.caption, phone.on.who),
       JSON.stringify(phone));
+    // At the middle on the same phone: both signs whole on the screen (their corners, by PLAY.mid's half width and
+    // height), a press on Satoshi's plays its show, and the hologram (the stage's SIZE: 12 by 5.4, its foot 0.65 under
+    // the group) stands whole between the bar at the top and the strip.
+    const midPhone = await b.evaluate(`(() => { const K = __shows; K.middle(); const R = K.B.renderer, N = K.N();
+      return ["showPlayPaper", "showPlaySatoshi"].map((k) => { const n = N[k], m = n.world, s = n.scale.x, c = Math.cos(n.rotation.y), z = Math.sin(n.rotation.y);
+        return { ...K.sign(k), corners: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => R.project(m[12] + u * 0.22 * s * c, m[13] + v * 0.1 * s, m[14] - u * 0.22 * s * z)) }; }); })()`);
+    await b.click(midPhone[1].x, midPhone[1].y);
+    const midHolo = await b.evaluate(`(() => { const K = __shows; K.play(1.6); const s = K.G.showing(); if (!s) return { key: "" };
+      const st = s.stats, R = K.B.renderer, hw = st.wide / 2 * st.scale, y0 = st.foot - 0.65 * st.scale, y1 = y0 + 5.4 * st.scale, pts = [];
+      for (const u of [-1, 1]) for (const y of [y0, y1]) pts.push(R.project(hw * u, y, 0));
+      const out = { key: s.key, pts, strip: document.getElementById("genesis-show").getBoundingClientRect().top }; s.end(); K.play(1); return out; })()`);
+    const onPhone = (p, top = 0, foot = 812) => !!p && p.x >= 0 && p.x <= 375 && p.y >= top && p.y <= foot;
+    record("timechain shows: on a phone held upright, at the middle both PLAY signs stand whole on the screen and a press on Satoshi's plays its show, the hologram whole on the screen between the bar at the top and the strip",
+      midPhone.every((m) => m.shown && m.corners.every((p) => onPhone(p))) && midHolo.key === "satoshi" && midHolo.pts.every((p) => onPhone(p, 40, midHolo.strip)),
+      JSON.stringify({ midPhone, midHolo }));
+    // A phone on its side under its browser's bars (812 by 200), too short for the window and the strip both, with
+    // Satoshi's long caption at the middle and Hashcash's at its plinth: the hologram stands upright (its scale over
+    // nothing, its top over its foot on the screen), never turned upside down by a stage of negative height.
+    await b.send("Emulation.setDeviceMetricsOverride", { width: 812, height: 200, deviceScaleFactor: 1, mobile: false });
+    const short = await b.evaluate(`(async () => { const K = __shows, R = K.B.renderer, out = [];
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      for (const [key, at] of [["satoshi", () => { K.middle(); return -1; }], ["hashcash", () => K.stand("hashcash")]]) {
+        const plinth = at(); K.G.watch(key, plinth); K.play(1.6); const s = K.G.showing(); if (!s) { out.push({ key, playing: false }); continue; }
+        const st = s.stats, y0 = st.foot - 0.65 * st.scale, y1 = y0 + 5.4 * st.scale, lo = R.project(st.aim.x, y0, st.aim.z), hi = R.project(st.aim.x, y1, st.aim.z);
+        out.push({ key, playing: st.key === key, scale: st.scale, y0, y1, foot: lo ? lo.y : null, top: hi ? hi.y : null }); s.end(); K.play(1); }
+      return { size: [innerWidth, innerHeight], out }; })()`);
+    record("timechain shows: on a phone on its side under its browser's bars (812 by 200), Satoshi's show at the middle and Hashcash's at its plinth stand upright, the stage's height over nothing and the hologram's top over its foot on the screen",
+      short.size.join() === "812,200" && short.out.length === 2 && short.out.every((h) => h.playing && h.scale > 0 && h.y1 > h.y0 && h.foot !== null && h.top !== null && h.top < h.foot),
+      JSON.stringify(short));
   } finally { await b.send("Emulation.clearDeviceMetricsOverride"); await b.evaluate(`delete window.__shows`); }
 } };
 // Every entry's show at its own plinth (timechain-room-genesis.js `plinthIndex`, `watch`): a shared plinth's entries

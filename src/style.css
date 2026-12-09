@@ -16992,7 +16992,7 @@ body:is([data-active-scene="keep"], [data-active-scene="keephalls"]) .toast {
 @media (max-height: 500px) {
   .genesis-show { bottom: var(--gs-bottom, 6px); padding: 4px 10px 6px; width: min(980px, calc(100vw - 220px)); gap: 10px; }
   .genesis-show .gs-kicker { font-size: 10px; }
-  .genesis-show .gs-caption { font-size: 18px; line-height: 1.25; min-height: 0; }
+  .genesis-show .gs-caption { font-size: 15px; line-height: 1.25; min-height: 0; }
   .genesis-show .gs-stop { min-height: 44px; min-width: 96px; font-size: 15px; padding: 0 12px; }
   .genesis-show .gs-voice, .genesis-show .gs-who { min-height: 44px; min-width: 44px; padding: 0 10px; font-size: 12px; }
   .genesis-show .gs-voice[aria-pressed="true"] .gs-voice-on { display: none; }
